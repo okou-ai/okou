@@ -28,18 +28,8 @@ import { logger } from "./log.ts";
 
 const L = logger("Realtime");
 
-/**
- * Register listeners without Ably's default implicit attach.
- *
- * With the default, `channel.subscribe()` attaches as a side effect, and that
- * attach rejects outright while the connection is suspended, closing, closed
- * or failed. This module then dropped the listener it had just registered, and
- * a channel without listeners never recovers: `Channels.onTransportActive()`
- * reattaches the channel, but it cannot restore a listener we removed.
- *
- * Subscribing therefore only registers the listener. Attaching happens once,
- * while the connection is known to be usable, and Ably owns it from there.
- */
+/** Register listeners independently of transport state. The initial explicit
+ * attach starts the channel; Ably owns subsequent recovery. */
 function realtimeChannelOptions(): ChannelOptions {
   return { attachOnSubscribe: false };
 }
@@ -51,19 +41,10 @@ interface RealtimeMessage {
 
 type ChannelCallback = (message: RealtimeMessage) => void;
 
-/**
- * Called when Ably reports that message continuity on the channel was lost, so
- * the subscription has to re-read whatever baseline it established when it
- * first went live. Ably replays everything it can by itself; this only fires
- * for the gap it cannot replay.
- */
-type ChannelResyncCallback = () => void;
-
 interface RealtimeSubscriptionChannel {
   readonly subscribe: (
     topic: string | null,
     callback: ChannelCallback,
-    onResync: ChannelResyncCallback,
     signal: AbortSignal,
   ) => Promise<unknown>;
   readonly unsubscribe: (
@@ -102,10 +83,6 @@ interface RealtimeSubscribeOptions {
   readonly onSubscribed?: () => void;
   /** Handle a background subscription failure in its owning feature. */
   readonly onError?: (error: unknown) => void;
-  /** Observe a continuity gap in addition to the loop's own recovery. */
-  readonly onResync?: () => void;
-  /** Payload baselines run by default; false skips only the initial read. */
-  readonly runOnSubscribe?: boolean;
 }
 
 export type RealtimeInvalidationCommands = readonly [
@@ -138,10 +115,6 @@ interface RealtimePayloadLoopArgs {
     [unknown, AbortSignal]
   >;
   readonly includeMessage?: boolean;
-  readonly initializeCommand$?: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
   readonly options?: RealtimeSubscribeOptions;
 }
 
@@ -167,23 +140,12 @@ interface SetAblyPayloadLoopArgs {
     [unknown, AbortSignal]
   >;
   readonly includeMessage?: boolean;
-  readonly initializeCommand$?: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
   readonly options?: RealtimeSubscribeOptions;
 }
 
 interface RealtimePayloadLoopState {
   deferred: ReturnType<typeof createDeferredPromise<boolean>>;
   poked: boolean;
-  /**
-   * A continuity gap is waiting to be handled on the next iteration. It only
-   * produces work for a subscription that has an `initializeCommand$`: a purely
-   * event-driven payload subscription has no baseline to re-read, so its data
-   * stays as stale as the events it missed.
-   */
-  resyncPending: boolean;
   readonly pendingPayloads: unknown[];
 }
 
@@ -193,10 +155,6 @@ interface RealtimePayloadLoopIterationArgs {
     Promise<boolean> | boolean,
     [unknown, AbortSignal]
   >;
-  readonly initializeCommand$?: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
   readonly pokeLoop: () => void;
 }
 
@@ -204,12 +162,11 @@ interface SubscribeChannelArgs {
   readonly channel: RealtimeSubscriptionChannel;
   readonly topic: string | null;
   readonly callback: ChannelCallback;
-  readonly onResync: ChannelResyncCallback;
   readonly run: () => Promise<void>;
 }
 
 async function subscribeChannel(
-  { channel, topic, callback, onResync, run }: SubscribeChannelArgs,
+  { channel, topic, callback, run }: SubscribeChannelArgs,
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
@@ -226,35 +183,22 @@ async function subscribeChannel(
   };
   signal.addEventListener("abort", unsubscribeChannel, { once: true });
 
-  // The attach that brings this subscription up also reports a continuity gap,
-  // because it replayed nothing. That is not a gap for a subscription that had
-  // no baseline yet, so resyncs only count once the subscription is live.
-  let live = false;
-  const handleResync = () => {
-    if (live) {
-      onResync();
-    }
-  };
+  // A rejected attach does not remove Ably's listener. Keep it registered
+  // until the owner aborts, rather than undoing SDK-owned recovery.
+  await channel.subscribe(topic, callback, signal);
+  signal.throwIfAborted();
 
   // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  await withCleanup(
-    (async () => {
-      await channel.subscribe(topic, callback, handleResync, signal);
-      signal.throwIfAborted();
-      live = true;
-      await run();
-    })(),
-    async () => {
-      unsubscribeChannel();
-      const results = await cleanup;
-      const failure = results?.find((result) => {
-        return result.status === "rejected";
-      });
-      if (failure?.status === "rejected") {
-        L.warn("realtime channel cleanup failed", failure.reason);
-      }
-    },
-  );
+  await withCleanup(run(), async () => {
+    unsubscribeChannel();
+    const results = await cleanup;
+    const failure = results?.find((result) => {
+      return result.status === "rejected";
+    });
+    if (failure?.status === "rejected") {
+      L.warn("realtime channel cleanup failed", failure.reason);
+    }
+  });
   signal.throwIfAborted();
 }
 
@@ -264,10 +208,6 @@ const runWithChannel$ = command(
     { channel, topic, action, options }: RealtimeLoopArgs,
     signal: AbortSignal,
   ): Promise<void> => {
-    // No implicit prime on subscribe by default. Callers whose loop body sets
-    // up baseline state must run the body themselves before calling this, then
-    // opt in to runOnSubscribe if they also need to catch events that occurred
-    // between the baseline and subscription.
     signal.throwIfAborted();
     let deferred = createDeferredPromise(signal);
     let poked = false;
@@ -291,21 +231,8 @@ const runWithChannel$ = command(
         channel,
         topic,
         callback,
-        // A continuity gap is indistinguishable from an unseen event on this
-        // topic: both mean the loop body has to read current state again.
-        onResync: () => {
-          if (signal.aborted) {
-            return;
-          }
-          L.debug("resyncing topic after a continuity gap", topic);
-          options?.onResync?.();
-          pokeLoop();
-        },
         run: async () => {
           options?.onSubscribed?.();
-          if (options?.runOnSubscribe) {
-            pokeLoop();
-          }
           L.debug("subscribed to topic: " + topic);
 
           await waitLoopUntil(
@@ -344,59 +271,16 @@ const runWithChannel$ = command(
   },
 );
 
-/**
- * Read the subscription's baseline state. Runs when the subscription goes live
- * unless opted out, and after every continuity gap Ably could not replay. Resolves
- * true when the subscription is finished and its loop should stop.
- */
-const runSubscriptionBaseline$ = command(
-  async (
-    { set },
-    initializeCommand$: Command<Promise<boolean> | boolean, [AbortSignal]>,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const initialized = await settle(
-      (async () => {
-        return await set(initializeCommand$, signal);
-      })(),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!initialized.ok) {
-      L.warn("realtime subscription initialization failed", initialized.error);
-      return false;
-    }
-    return initialized.value;
-  },
-);
-
 const runPayloadLoopIteration$ = command(
   async (
     { set },
-    {
-      state,
-      loopCommand$,
-      initializeCommand$,
-      pokeLoop,
-    }: RealtimePayloadLoopIterationArgs,
+    { state, loopCommand$, pokeLoop }: RealtimePayloadLoopIterationArgs,
     signal: AbortSignal,
   ): Promise<boolean> => {
     await state.deferred.promise;
     signal.throwIfAborted();
     state.deferred = createDeferredPromise(signal);
     state.poked = false;
-
-    if (state.resyncPending) {
-      state.resyncPending = false;
-      if (
-        initializeCommand$ &&
-        (await set(runSubscriptionBaseline$, initializeCommand$, signal))
-      ) {
-        return true;
-      }
-      signal.throwIfAborted();
-    }
 
     if (state.pendingPayloads.length === 0) {
       return false;
@@ -436,20 +320,12 @@ const runWithChannelPayload$ = command(
     args: RealtimePayloadLoopArgs,
     signal: AbortSignal,
   ): Promise<void> => {
-    const {
-      channel,
-      topic,
-      loopCommand$,
-      includeMessage,
-      initializeCommand$,
-      options,
-    } = args;
+    const { channel, topic, loopCommand$, includeMessage, options } = args;
     signal.throwIfAborted();
     const subscriptionLabel = topic ?? "channel";
     const state: RealtimePayloadLoopState = {
       deferred: createDeferredPromise(signal),
       poked: false,
-      resyncPending: false,
       pendingPayloads: [],
     };
 
@@ -474,26 +350,8 @@ const runWithChannelPayload$ = command(
         channel,
         topic,
         callback,
-        // Ably replays what it can; this only fires for the gap it cannot, so
-        // the subscription re-reads its baseline on the next loop iteration.
-        onResync: () => {
-          if (signal.aborted) {
-            return;
-          }
-          L.debug("resyncing payload topic after a gap", subscriptionLabel);
-          state.resyncPending = true;
-          options?.onResync?.();
-          pokeLoop();
-        },
         run: async () => {
           options?.onSubscribed?.();
-          if (
-            options?.runOnSubscribe !== false &&
-            initializeCommand$ &&
-            (await set(runSubscriptionBaseline$, initializeCommand$, signal))
-          ) {
-            return;
-          }
           signal.throwIfAborted();
           L.debug("subscribed to payload topic: " + subscriptionLabel);
 
@@ -504,7 +362,6 @@ const runWithChannelPayload$ = command(
                 {
                   state,
                   loopCommand$,
-                  ...(initializeCommand$ ? { initializeCommand$ } : {}),
                   pokeLoop,
                 },
                 loopSignal,
@@ -523,7 +380,6 @@ const runWithChannelPayload$ = command(
 interface ActiveChannelSubscription {
   readonly topic: string | null;
   readonly ablyCallback: (message: InboundMessage) => void;
-  readonly onResync: ChannelResyncCallback;
 }
 
 function subscribeToRealtimeChannel(
@@ -549,53 +405,19 @@ function unsubscribeFromRealtimeChannel(
 
 function createRealtimeSubscriptionChannel(
   channel: RealtimeChannel,
-  signal: AbortSignal,
 ): RealtimeSubscriptionChannel {
   const subscriptions = new Map<ChannelCallback, ActiveChannelSubscription>();
-  // `resumed` is Ably's own continuity signal: false means the reattach could
-  // not replay everything, so each subscriber has to re-read its baseline.
-  // A preserved reattach reports true and must not trigger extra reads.
-  const handleChannelStateChange = (stateChange: ChannelStateChange): void => {
-    if (stateChange.current !== "attached" || stateChange.resumed) {
-      return;
-    }
-    for (const subscription of subscriptions.values()) {
-      subscription.onResync();
-    }
-  };
-  channel.on(handleChannelStateChange);
-  signal.addEventListener(
-    "abort",
-    () => {
-      channel.off(handleChannelStateChange);
-    },
-    { once: true },
-  );
   return {
-    subscribe: async (topic, callback, onResync, subscriptionSignal) => {
+    subscribe: async (topic, callback, subscriptionSignal) => {
       const subscription: ActiveChannelSubscription = {
         topic,
         ablyCallback: (message) => {
           callback({ data: message.data, name: message.name ?? null });
         },
-        onResync,
       };
       subscriptions.set(callback, subscription);
-      // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: remove the failed subscription and its listener.
-      await onRejection(
-        // Registering the listener cannot fail on a transport condition;
-        // waiting for `attached` is what makes the subscription live.
-        async () => {
-          await subscribeToRealtimeChannel(channel, subscription);
-          await whenChannelAttached(channel, subscriptionSignal);
-        },
-        () => {
-          if (subscriptions.get(callback) === subscription) {
-            subscriptions.delete(callback);
-          }
-          unsubscribeFromRealtimeChannel(channel, subscription);
-        },
-      );
+      await subscribeToRealtimeChannel(channel, subscription);
+      await whenChannelAttached(channel, subscriptionSignal);
       if (subscriptions.get(callback) !== subscription) {
         unsubscribeFromRealtimeChannel(channel, subscription);
       }
@@ -623,7 +445,7 @@ function createSessionOutputSubscriptionChannel(
   }
   const entries = new Map<string, Entry>();
   return {
-    async subscribe(topic, callback, _onResync, signal) {
+    async subscribe(topic, callback, signal) {
       if (!topic) {
         throw new Error("Session output requires a run ID");
       }
@@ -881,10 +703,9 @@ const initializeRealtime$ = command(
       ),
       credential: createRealtimeSubscriptionChannel(
         connected.channels.credential,
-        signal,
       ),
-      user: createRealtimeSubscriptionChannel(connected.channels.user, signal),
-      org: createRealtimeSubscriptionChannel(connected.channels.org, signal),
+      user: createRealtimeSubscriptionChannel(connected.channels.user),
+      org: createRealtimeSubscriptionChannel(connected.channels.org),
     };
     const session: RealtimeSession = {
       ably: connected.ably,
@@ -1049,7 +870,6 @@ const internalSetAblyPayloadLoop$ = command(
       topic,
       loopCommand$,
       includeMessage,
-      initializeCommand$,
       options,
     }: SetAblyPayloadLoopArgs,
     signal: AbortSignal,
@@ -1063,7 +883,6 @@ const internalSetAblyPayloadLoop$ = command(
         topic,
         loopCommand$,
         includeMessage,
-        initializeCommand$,
         options,
       },
       signal,

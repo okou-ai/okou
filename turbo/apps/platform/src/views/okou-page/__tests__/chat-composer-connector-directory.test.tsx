@@ -162,7 +162,7 @@ function twoProbeConnectors() {
   return [entry(0), entry(1)] as const;
 }
 
-test("chat-composer-connector-overview-003 a targeted account update, removal and continuity gap restore the current directory", async () => {
+test("chat-composer-connector-overview-003 targeted account notifications update and remove the current directory entry", async () => {
   const [first, second] = twoProbeConnectors();
   const off = {
     ...first,
@@ -175,12 +175,10 @@ test("chat-composer-connector-overview-003 a targeted account update, removal an
     }),
     currentConnectionId: null,
   };
-  const recovered = { ...second, label: "Probe 2 after reconnect" };
   const updates: string[] = [];
   let remove = false;
-  let afterGap = false;
   context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, afterGap ? [recovered] : [first, second]);
+    return respond(200, [first, second]);
   });
   context.mocks.api(
     chatConnectorAccessContract.overviewTarget,
@@ -222,10 +220,6 @@ test("chat-composer-connector-overview-003 a targeted account update, removal an
     expect(queryFastControl("button", /^Probe 1\b/)).toBeNull();
     expect(queryFastControl("button", /^Probe 2\b/)).toBeVisible();
   });
-  afterGap = true;
-  context.mocks.ably.triggerChannelGap("user:test-user-123");
-  await findFastControl("button", "Probe 2 after reconnect");
-  expect(queryFastControl("button", /^Probe 1\b/)).toBeNull();
 });
 
 test("chat-composer-connector-overview-007 A failed account refresh can be retried while the other connector continues receiving updates", async () => {

@@ -114,8 +114,6 @@ function createWalletConnectSignals(
           {
             topic: "wallet:changed",
             loopCommand$: onWalletChanged$,
-            initializeCommand$: refreshCompletion$,
-            options: { runOnSubscribe: true },
           },
           signal,
         );
@@ -151,8 +149,6 @@ function createWalletConnectSignals(
       {
         topic: "wallet:changed",
         loopCommand$: onWalletChanged$,
-        initializeCommand$: refreshCompletion$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );
@@ -209,8 +205,6 @@ function createWalletApprovalSignals(
       {
         topic: "wallet:changed",
         loopCommand$: changed$,
-        initializeCommand$: refresh$,
-        options: { runOnSubscribe: false },
       },
       signal,
     );

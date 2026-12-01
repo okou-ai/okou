@@ -456,7 +456,7 @@ async function checkPreview(state: string, filename: string) {
   });
   return card;
 }
-test("chat-capability-browser-actions-002 a delayed subscription and interrupted connection restore the matching Research snapshot", async () => {
+test("chat-capability-browser-actions-002 notifications after attachment and reconnect update the matching Research snapshot", async () => {
   const browser = managedBrowser();
   const subscription = context.mocks.ably.deferSubscribeOnChannel(
     "user:test-user-123",
@@ -483,6 +483,9 @@ test("chat-capability-browser-actions-002 a delayed subscription and interrupted
   context.mocks.ably.triggerConnectionState("suspended");
   browser.resume();
   context.mocks.ably.triggerReconnect();
+  context.mocks.ably.triggerOnChannel(channel, "browserSessionChanged", {
+    threadId: browser.tid,
+  });
   await waitFor(() => {
     const restored = queryButton("Open Research browser")!;
     expect(within(restored).getByText("Live")).toBeInTheDocument();

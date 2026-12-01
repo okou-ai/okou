@@ -22,7 +22,7 @@ const context = testContext();
 
 const path = "/connectors?scope=remote-control&type=ssh";
 
-test("connectors-ssh-001 returning to each directory picks up its latest inventory", async () => {
+test("connectors-ssh-001 notifications update inventory while moving between directories", async () => {
   const host = sshHost(1, "Original SSH host");
   const screenHost = vncHost(1, "Original VNC host");
   const gateway = {
@@ -46,6 +46,7 @@ test("connectors-ssh-001 returning to each directory picks up its latest invento
   await screen.findByText(screenHost.displayName);
   click(await findFastControl("link", /^Private networks/i));
   await screen.findByText(gateway.name);
+  let previousNetworkName = gateway.name;
   for (const [hostName, screenName, networkName] of [
     ["Updated SSH host", "Updated VNC host", "Network after SSH change"],
     ["Latest SSH host", "Latest VNC host", "Latest private network"],
@@ -53,11 +54,16 @@ test("connectors-ssh-001 returning to each directory picks up its latest invento
     db.ssh = [{ ...host, displayName: hostName }];
     db.vnc = [{ ...screenHost, displayName: screenName }];
     click(await findFastControl("link", /^Connections/i));
+    await screen.findByRole("list", { name: "Remote connections" });
+    context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
     await expect(screen.findByText(hostName)).resolves.toBeInTheDocument();
     await expect(screen.findByText(screenName)).resolves.toBeInTheDocument();
     db.cloudflare = [{ ...gateway, name: networkName }];
     click(await findFastControl("link", /^Private networks/i));
+    await screen.findByText(previousNetworkName);
+    context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
     await expect(screen.findByText(networkName)).resolves.toBeInTheDocument();
+    previousNetworkName = networkName;
   }
 });
 

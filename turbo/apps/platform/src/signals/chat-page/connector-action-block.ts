@@ -601,8 +601,6 @@ function createBuiltinConnectorAccountInvalidation(
       {
         topic: "connector:changed",
         loopCommand$: receive$,
-        initializeCommand$: invalidate$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );

@@ -45,7 +45,6 @@ export const setupWorkflowDetailPage$ = command(
       {
         topic: "connector:changed",
         invalidations: [reloadWorkflowData$],
-        options: { runOnSubscribe: true },
       },
       signal,
     );

@@ -7,7 +7,10 @@ import { screen, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { changeChatThreadList } from "../../../mocks/mock-helpers.ts";
+import {
+  changeChatThreadList,
+  createChatEvent,
+} from "../../../mocks/mock-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
@@ -23,8 +26,8 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 const context = testContext(),
   old = "Earlier title",
-  updated = "Updated while away",
-  missed = "Reply received while away";
+  updated = "Updated after reconnect",
+  reply = "Reply received after reconnect";
 async function conversation() {
   const member = chatListAuth(854),
     chat = chatListThread(31, old);
@@ -57,6 +60,7 @@ async function conversation() {
   await screen.findByText("Original reply");
   await findFastControl("link", new RegExp(old));
   return {
+    threadId: chat.id,
     rename() {
       list.setEvents([
         chatListEvent(854, 2, "renamed", chat.id, { title: updated }),
@@ -80,13 +84,13 @@ test("chat-sync-recovery-001 a hidden browser tab applies the ordinary title upd
   await renamed();
   expect(document.visibilityState).toBe("visible");
 });
-test("chat-sync-recovery-003 reconnecting after a continuity gap retrieves both the renamed chat and its missed reply", async () => {
+test("chat-sync-recovery-003 new notifications after reconnect update the chat title and replies", async () => {
   const page = await conversation();
   context.mocks.ably.triggerConnectionState("suspended");
   page.rename();
   page.replies.push({
     role: "assistant",
-    content: missed,
+    content: reply,
     seqId: 3,
     runId: "d0000000-0000-4000-a000-000000000104",
     runEventId: "missed",
@@ -94,10 +98,12 @@ test("chat-sync-recovery-003 reconnecting after a continuity gap retrieves both 
     createdAt: "2026-08-01T09:10:00Z",
   });
   context.mocks.ably.triggerConnectionState("connected");
+  changeChatThreadList();
+  createChatEvent(page.threadId);
   await renamed();
-  await expect(screen.findByText(missed)).resolves.toBeInTheDocument();
+  await expect(screen.findByText(reply)).resolves.toBeInTheDocument();
 });
-test("chat-sync-recovery-006 a credential gap reconciles renamed, retired and new Projects on the home route", async () => {
+test("chat-sync-recovery-006 a new notification after credential reconnect updates Projects on the home route", async () => {
   const now = "2026-08-02T09:00:00Z";
   const project = (name: string, sortOrder: string): Project => {
     return {
@@ -166,12 +172,12 @@ test("chat-sync-recovery-006 a credential gap reconciles renamed, retired and ne
     };
   }) as ProjectEvent[];
   context.mocks.ably.triggerConnectionState("connected");
+  changeChatThreadList();
   await findFastControl("button", row("Renamed Project"));
   await findFastControl("button", row(created.name));
   await waitFor(() => {
     expect(queryFastControl("button", row(first.name))).toBeNull();
     expect(queryFastControl("button", row(retired.name))).toBeNull();
   });
-  expect(screen.queryByText(missed)).toBeNull();
   expect(location.pathname).toBe("/");
 });

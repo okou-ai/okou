@@ -284,20 +284,15 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
     return respond(200, { authorizationUrl, oauthAttemptId: attempt });
   });
-  const pending = context.mocks.deferred<void>();
   const finalLookup = context.mocks.deferred<void>();
   context.mocks.api(
     connectorAccountsContract.oauthCompletion,
-    async ({ params, query, respond, never }) => {
+    ({ params, query, respond }) => {
       if (
         params.attemptId === attempt &&
         query.kind === "builtin" &&
         query.connectorSlug === "stripe"
       ) {
-        if (!popup.closed) {
-          pending.resolve();
-          return await never();
-        }
         finalLookup.resolve();
       }
       return respond(404, {
@@ -308,8 +303,9 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   await setupPage({ context, path: "/connectors" });
   click(await findButton("Connect Stripe"));
 
-  await pending.promise;
-  expect(popup.location.href).toBe(authorizationUrl);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(authorizationUrl);
+  });
   expect(queryButton("Connect Stripe")).toBeDisabled();
   popup.close();
   await finalLookup.promise;

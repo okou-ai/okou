@@ -99,7 +99,6 @@ function createBrowserAuthorizationSignals(
       {
         topic: "desktopShellAuthorizationChanged",
         loopCommand$: invalidate$,
-        options: { runOnSubscribe: true },
       },
       signal,
     );

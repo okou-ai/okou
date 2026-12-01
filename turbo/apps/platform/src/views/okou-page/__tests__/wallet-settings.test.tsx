@@ -172,7 +172,7 @@ test("settings-wallet-012 forbidden activity displays an error while the wallet 
   expect(within(region).getByText("Connected")).toBeInTheDocument();
 });
 
-test("realtime-011 Link settings refresh on subscription, handle the member event, and recover missed changes", async () => {
+test("realtime-011 Link settings handle member notifications before and after reconnect", async () => {
   const source = context.mocks.ably;
   const channel = "user:test-user-123";
   const topic = "wallet:changed";
@@ -189,8 +189,12 @@ test("realtime-011 Link settings refresh on subscription, handle the member even
   await findAction("button", "Connect", region);
   await subscription.started;
 
-  status = linkStatus("scope-mismatch");
   subscription.attach();
+  await waitFor(() => {
+    expect(source.hasSubscriptionOnChannel(channel, topic)).toBeTruthy();
+  });
+  status = linkStatus("scope-mismatch");
+  source.triggerOnChannel(channel, topic, { orgId: "org_default" });
   await within(region).findByText("Update permissions");
   status = linkStatus("connected");
   source.triggerOnChannel(channel, topic, { orgId: "org_default" });
@@ -199,6 +203,7 @@ test("realtime-011 Link settings refresh on subscription, handle the member even
   source.triggerConnectionState("suspended");
   status = linkStatus("reconnect-required");
   source.triggerConnectionState("connected");
+  source.triggerOnChannel(channel, topic, { orgId: "org_default" });
   await expect(
     within(region).findByText("Reconnect required"),
   ).resolves.toBeInTheDocument();

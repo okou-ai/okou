@@ -94,7 +94,7 @@ test("teams-connect-page-009 a visibility return reconciles the pending installa
   expect(location.pathname).toBe(settings);
 });
 
-test("teams-connect-page-010 installation during subscription attachment reaches the Teams launch page", async () => {
+test("teams-connect-page-010 an installation notification after attachment reaches the Teams launch page", async () => {
   const subscription = context.mocks.ably.deferSubscribeOnChannel(
     "user:test-user-123",
     "teams:changed",
@@ -112,6 +112,7 @@ test("teams-connect-page-010 installation during subscription attachment reaches
     linkedAccounts: [account],
   });
   subscription.attach();
+  context.mocks.ably.trigger("teams:changed", {});
   await screen.findByText("Connected to Microsoft Teams");
   const launch = await findAction("link", "Open Teams");
   expect(launch).toHaveAttribute("href", "https://teams.microsoft.com/");

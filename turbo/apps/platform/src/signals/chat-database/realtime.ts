@@ -9,7 +9,6 @@ import {
   refreshChatThreadIndicators$,
   startChatThreadIndicatorsRefresh$,
 } from "../chat-page/chat-thread-indicators.ts";
-import { requestChatSync$ } from "../chat-sync.ts";
 import { logger } from "../log.ts";
 import { syncProjects$ } from "../projects/projects.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
@@ -276,9 +275,6 @@ const acquireChatDatabaseRealtime$ = command(
             }
             onError(error);
           },
-          onResync: () => {
-            set(requestChatSync$, signal);
-          },
         },
       },
       signal,
@@ -289,8 +285,7 @@ const acquireChatDatabaseRealtime$ = command(
         scope: "credential",
         topic: "chatIndicatorsChanged",
         loopCommand$: startChatThreadIndicatorsRefreshFromRealtime$,
-        // Indicators load lazily on the first read, so subscribing must not
-        // fetch them again. Continuity gaps still reload through onResync.
+        // Indicators load lazily on the first read.
         options: { onError },
       },
       signal,
@@ -311,10 +306,7 @@ const acquireChatDatabaseRealtime$ = command(
         scope: "user",
         topic: "billing:changed",
         loopCommand$: reloadQueueDataFromRealtime$,
-        options: {
-          onError,
-          runOnSubscribe: true,
-        },
+        options: { onError },
       },
       signal,
     );
