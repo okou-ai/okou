@@ -130,7 +130,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         input.assertTextContains("Draft edited in the second Project")
         back.performClick()
         compose.onNodeWithText("Research").performClick()
-        compose.onNodeWithText("Project chat").performClick()
+        // Project metadata and chat rows are published independently.
+        val projectChat = hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")
+        compose.waitUntilExactlyOneExists(projectChat, 10_000)
+        compose.onNode(projectChat).performClick()
         compose.onNodeWithText("Research").assertIsDisplayed()
         input.assertIsDisplayed()
         hint.assertDoesNotExist()
