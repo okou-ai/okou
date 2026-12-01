@@ -659,7 +659,7 @@ async fn size_drift_payload_preserves_exact_lengths_and_bounded_encodings() {
                 .exists()
         );
         let operations = telemetry.pending_ops_snapshot();
-        assert_op_count(&operations, STORAGE_CACHE_FRESH_DELIVERY_SINGLE_REQUEST, 1);
+        assert_op_count(&operations, STORAGE_CACHE_FRESH_DELIVERY_ADMITTED, 1);
         assert_op_count(
             &operations,
             STORAGE_CACHE_FRESH_DELIVERY_HEADERS,

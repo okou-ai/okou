@@ -670,7 +670,7 @@ async fn execute_inner_retries_fresh_after_home_cache_hit_create_failure() {
     let ops = telemetry.pending_ops_snapshot();
     assert_eq!(
         ops.iter()
-            .filter(|(action, _, _)| action == "storage_cache_fresh_delivery_single_request")
+            .filter(|(action, _, _)| action == "storage_cache_fresh_delivery_admitted")
             .count(),
         2,
         "home fallback must replace, not retain, the old owner: {ops:?}"
