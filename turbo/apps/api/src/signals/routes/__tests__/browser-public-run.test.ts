@@ -165,7 +165,631 @@ async function setupPasswordInputScene(login: string, siblingUrl: string) {
   return { owned, provider, chatA, targetA };
 }
 
+async function browserRecoveryScene(url: string) {
+  const provider = fixtures.profileProvider();
+  installBrowserWindowContentCommands(provider.native);
+  const { owned, start } = await fixtures.fixture(provider);
+  const chat = await start();
+  const initial = activeBrowser(await fixtures.open(chat));
+  const [page] = provider.native.targets.values();
+  const [sessionId] = provider.sessionIds;
+  if (!page || !sessionId) {
+    throw new Error("Expected a provider session with an initial Browser page");
+  }
+  page.url = url;
+  const headers = {
+    authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
+  };
+  return { provider, owned, chat, initial, page, sessionId, headers };
+}
+
+async function closeRecoveryWindow(
+  scene: Awaited<ReturnType<typeof browserRecoveryScene>>,
+) {
+  await accept(
+    client.close({
+      headers: signIn(scene.owned.actor),
+      params: { threadId: scene.chat.threadId },
+      body: {},
+    }),
+    [200],
+  );
+}
+
+async function siblingBrowserRecovery() {
+  const provider = fixtures.profileProvider();
+  installBrowserWindowContentCommands(provider.native);
+  const { owned, start } = await fixtures.fixture(provider);
+  const [source, sibling] = await Promise.all([start(), start()]);
+  const original = activeBrowser(await fixtures.open(source));
+  provider.native.windowIds.push(17);
+  const other = activeBrowser(await fixtures.open(sibling));
+  expect(other.window.instanceId).toBe(original.window.instanceId);
+  expect(other.window.primaryWindowId).not.toBe(
+    original.window.primaryWindowId,
+  );
+
+  const firstPage = [...provider.native.targets.values()].find((page) => {
+    return page.windowId === original.window.primaryWindowId;
+  });
+  if (!firstPage) {
+    throw new Error("Expected the source Browser window's original page");
+  }
+  const url = "https://notes.example.com/accepted";
+  firstPage.url = url;
+  await accept(
+    client.close({
+      headers: signIn(owned.actor),
+      params: { threadId: source.threadId },
+      body: {},
+    }),
+    [200],
+  );
+
+  function viewSibling() {
+    signIn(owned.actor);
+    return fixtures.view(sibling);
+  }
+
+  async function renewSiblingBeforeExpiry() {
+    mockNow(START + 9 * MINUTE);
+    signIn(owned.actor);
+    const renewed = activeBrowser(await fixtures.renew(sibling));
+    expect(renewed.window).toStrictEqual(other.window);
+    mockNow(START + 11 * MINUTE);
+    return renewed;
+  }
+
+  function expectRestoredWindow(browser: BrowserSession) {
+    const restored = activeBrowser(browser);
+    expect(restored.window.instanceId).toBe(original.window.instanceId);
+    expect(restored.window.primaryWindowId).not.toBe(
+      original.window.primaryWindowId,
+    );
+    const restoredPages = [...provider.native.targets.values()].filter(
+      (page) => {
+        return page.windowId === restored.window.primaryWindowId;
+      },
+    );
+    expect(restoredPages).toStrictEqual([expect.objectContaining({ url })]);
+    expect(provider.sessionRequests).toHaveLength(1);
+  }
+
+  return {
+    provider,
+    source,
+    original,
+    other,
+    firstPage,
+    owned,
+    viewSibling,
+    renewSiblingBeforeExpiry,
+    expectRestoredWindow,
+  };
+}
+
 describe("Shared Browser public consumers (R79)", () => {
+  it(
+    "browser-reclaim-001 (1/2) denies a disabled Run's restart without stopping the live Browser",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { start, provider } = await fixtures.fixture();
+      const [source, disabled] = await Promise.all([start(), start(false)]);
+      const active = activeBrowser(await fixtures.open(source));
+      const [providerSession] = provider.sessionIds;
+      const response = await accept(
+        client.restart({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(disabled.execution)}`,
+          },
+          body: { instanceId: active.window.instanceId },
+        }),
+        [403],
+      );
+      expect(response.body.error.code).toBe("FORBIDDEN");
+      expect(provider.sessionIds).toStrictEqual(new Set([providerSession]));
+      expect(provider.stoppedSessionIds.size).toBe(0);
+      expect(activeBrowser(await fixtures.open(source)).window).toStrictEqual(
+        active.window,
+      );
+    },
+  );
+
+  it(
+    "browser-reclaim-001 (2/2) retires every bound window and restores the saved page on an explicit restart",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scene = await siblingBrowserRecovery();
+      const { source, owned, provider } = scene;
+      const instanceId = scene.original.window.instanceId;
+      const [sessionId] = provider.sessionIds;
+      if (!sessionId) {
+        throw new Error("Expected the original shared Browser session");
+      }
+      for (const browser of [scene.original, scene.other]) {
+        provider.native.nativeWindowErrors.set(
+          browser.window.primaryWindowId,
+          "Native window unavailable",
+        );
+      }
+      const restart = () => {
+        return client.restart({
+          headers: {
+            authorization: `Bearer ${okouTokenFromExecution(source.execution)}`,
+          },
+          body: { instanceId },
+        });
+      };
+      await accept(restart(), [200]);
+      expect(provider.stoppedSessionIds).toStrictEqual(new Set([sessionId]));
+      signIn(owned.actor);
+      const suspended = await Promise.all([
+        fixtures.view(source),
+        scene.viewSibling(),
+      ]);
+      expect(suspended).toMatchObject([
+        { status: "suspended" },
+        { status: "suspended" },
+      ]);
+
+      const reopened = activeBrowser(await fixtures.open(source));
+      expect(reopened.window.instanceId).not.toBe(instanceId);
+      expect(provider.createdIds).toHaveLength(1);
+      expect(provider.sessionRequests).toHaveLength(2);
+      expect([...provider.native.targets.values()]).toStrictEqual([
+        expect.objectContaining({
+          windowId: reopened.window.primaryWindowId,
+          url: scene.firstPage.url,
+        }),
+      ]);
+      await accept(restart(), [409]);
+      expect(activeBrowser(await fixtures.open(source)).window).toStrictEqual(
+        reopened.window,
+      );
+      expect(provider.sessionRequests).toHaveLength(2);
+    },
+  );
+
+  it(
+    "browser-reuse-001 renews the original Run window with one provider read and leaves its unhealthy sibling unchanged",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owned, start, provider } = await fixtures.fixture();
+      const [source, sibling] = await Promise.all([start(), start()]);
+      const first = activeBrowser(await fixtures.open(source));
+      provider.native.windowIds.push(17);
+      const other = activeBrowser(await fixtures.open(sibling));
+      expect(other.window.instanceId).toBe(first.window.instanceId);
+      expect(other.window.primaryWindowId).not.toBe(
+        first.window.primaryWindowId,
+      );
+      provider.native.nativeWindowErrors.set(
+        other.window.primaryWindowId,
+        "Sibling window unavailable",
+      );
+      const [sessionId] = provider.sessionIds;
+      if (!sessionId) {
+        throw new Error(
+          "Expected the two Browser windows to share one provider session",
+        );
+      }
+      let providerReads = 0;
+      server.use(
+        http.get(`${PROVIDER_URL}/browsers/${sessionId}`, () => {
+          providerReads += 1;
+        }),
+      );
+      const commandsBefore = provider.native.commands.length;
+      const connectionsBefore = provider.native.connections;
+      mockNow(START + MINUTE);
+      const renewed = activeBrowser(await fixtures.open(source));
+      expect(renewed.window).toStrictEqual(first.window);
+      expect(renewed.idleExpiresAt).toBe(
+        new Date(START + 11 * MINUTE).toISOString(),
+      );
+      expect(providerReads).toBe(1);
+      expect(provider.native.connections - connectionsBefore).toBe(1);
+      expect(provider.native.commands.slice(commandsBefore)).toStrictEqual([
+        expect.objectContaining({
+          method: "Browser.getWindowBounds",
+          params: { windowId: first.window.primaryWindowId },
+        }),
+      ]);
+      expect(provider.sessionRequests).toHaveLength(1);
+      signIn(owned.actor);
+      await expect(fixtures.view(sibling)).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+    },
+  );
+
+  it(
+    "browser-reclaim-004 retires both expired windows and lazily restores each one with the replacement extension",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const originalExtension = randomUUID();
+      const updatedExtension = randomUUID();
+      mockEnv("OKOU_BROWSER_USE_EXTENSION_ID", originalExtension);
+      const provider = fixtures.profileProvider();
+      installBrowserWindowContentCommands(provider.native);
+      const { owned, start } = await fixtures.fixture(provider);
+      const [source, sibling] = await Promise.all([start(), start()]);
+      const first = activeBrowser(await fixtures.open(source));
+      mockEnv("OKOU_BROWSER_USE_EXTENSION_ID", updatedExtension);
+      provider.native.windowIds.push(17);
+      const other = activeBrowser(await fixtures.open(sibling));
+      expect(other.window.instanceId).toBe(first.window.instanceId);
+      const viewOther = () => {
+        return accept(
+          client.get({
+            headers: signIn(owned.actor),
+            params: { threadId: sibling.threadId },
+            query: { viewer: "native" },
+          }),
+          [200],
+        );
+      };
+      expect((await viewOther()).body.viewer).toMatchObject({
+        extension: { id: originalExtension },
+        browser: { window: other.window },
+      });
+      const url = "https://notes.example.com/restored";
+      const otherUrl = "https://notes.example.com/other";
+      for (const page of provider.native.targets.values()) {
+        page.url =
+          page.windowId === first.window.primaryWindowId ? url : otherUrl;
+      }
+      const [sessionId] = provider.sessionIds;
+      if (!sessionId) {
+        throw new Error("Expected the original provider session");
+      }
+      let pagesAtStop: number | undefined;
+      server.use(
+        http.patch(`${PROVIDER_URL}/browsers/${sessionId}`, () => {
+          pagesAtStop = provider.native.targets.size;
+        }),
+      );
+      mockNow(START + 11 * MINUTE);
+
+      const restored = activeBrowser(await fixtures.open(source));
+      expect(restored.window.instanceId).not.toBe(first.window.instanceId);
+      expect(pagesAtStop).toBe(0);
+      expect(provider.stoppedSessionIds.has(sessionId)).toBeTruthy();
+      expect([...provider.native.targets.values()]).toStrictEqual([
+        expect.objectContaining({
+          url,
+          windowId: restored.window.primaryWindowId,
+        }),
+      ]);
+      signIn(owned.actor);
+      await expect(fixtures.view(sibling)).resolves.toMatchObject({
+        status: "suspended",
+      });
+
+      const restoredSibling = activeBrowser(await fixtures.open(sibling));
+      expect(restoredSibling.window.instanceId).toBe(
+        restored.window.instanceId,
+      );
+      expect(restoredSibling.window.primaryWindowId).not.toBe(
+        restored.window.primaryWindowId,
+      );
+      const siblingPages = [...provider.native.targets.values()].filter(
+        (page) => {
+          return page.windowId === restoredSibling.window.primaryWindowId;
+        },
+      );
+      expect(siblingPages).toStrictEqual([
+        expect.objectContaining({ url: otherUrl }),
+      ]);
+      expect((await viewOther()).body.viewer).toMatchObject({
+        extension: { id: updatedExtension },
+        cdpUrl: provider.native.url,
+        browser: { window: restoredSibling.window },
+      });
+      const [profileId] = provider.createdIds;
+      expect(provider.createdIds).toHaveLength(1);
+      expect(provider.sessionRequests).toStrictEqual([
+        expect.objectContaining({
+          profileId,
+          extensionIds: [originalExtension],
+        }),
+        expect.objectContaining({
+          profileId,
+          extensionIds: [updatedExtension],
+        }),
+      ]);
+    },
+  );
+
+  it(
+    "browser-native-extension-002 keeps the sibling Browser active when a closing-window snapshot is empty",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scene = await siblingBrowserRecovery();
+      const other = await scene.renewSiblingBeforeExpiry();
+      scene.firstPage.url = "https://notes.example.com/unsaved";
+      scene.provider.native.emptySnapshot = true;
+      await fixtures.open(scene.source);
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+      expect(scene.provider.sessionRequests).toHaveLength(1);
+
+      scene.provider.native.emptySnapshot = false;
+      scene.expectRestoredWindow(await fixtures.open(scene.source));
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+    },
+  );
+
+  it(
+    "browser-native-extension-003 restores only accepted source pages after the native Browser bridge returns",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scene = await siblingBrowserRecovery();
+      const other = await scene.renewSiblingBeforeExpiry();
+      scene.firstPage.url = "https://notes.example.com/unsaved";
+      scene.provider.native.bridgeAvailable = false;
+      const headers = {
+        authorization: `Bearer ${okouTokenFromExecution(scene.source.execution)}`,
+      };
+      await accept(client.use({ headers, body: {} }), [502]);
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+      expect(scene.provider.sessionRequests).toHaveLength(1);
+
+      scene.provider.native.bridgeAvailable = true;
+      scene.expectRestoredWindow(await fixtures.open(scene.source));
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+    },
+  );
+
+  it(
+    "browser-recovery-008 refuses to renew a missing Browser window and reopens it beside its unchanged sibling",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scene = await siblingBrowserRecovery();
+      scene.provider.native.targets.delete(scene.firstPage.targetId);
+      mockNow(START + MINUTE);
+      const params = { threadId: scene.source.threadId };
+      const headers = signIn(scene.owned.actor);
+      await accept(client.leaseByThread({ headers, params, body: {} }), [409]);
+      await expect(fixtures.view(scene.source)).resolves.toMatchObject({
+        status: "suspended",
+      });
+
+      scene.expectRestoredWindow(await fixtures.open(scene.source));
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: scene.other.window,
+        idleExpiresAt: scene.other.idleExpiresAt,
+      });
+    },
+  );
+
+  it(
+    "browser-expiry-004 restores a saved window without importing its orphaned page or reclaiming the sibling",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scene = await siblingBrowserRecovery();
+      const other = await scene.renewSiblingBeforeExpiry();
+      const orphanUrl = "https://notes.example.com/orphan";
+      scene.firstPage.url = orphanUrl;
+      const { native } = scene.provider;
+      native.nativeWindowErrors.set(
+        scene.original.window.primaryWindowId,
+        "Native window unavailable",
+      );
+      native.closeSucceeds = false;
+      scene.expectRestoredWindow(await fixtures.open(scene.source));
+      expect(native.targets.get(scene.firstPage.targetId)?.url).toBe(orphanUrl);
+      expect(scene.provider.stoppedSessionIds.size).toBe(0);
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+      native.nativeWindowErrors.clear();
+      await expect(scene.viewSibling()).resolves.toMatchObject({
+        window: other.window,
+        idleExpiresAt: other.idleExpiresAt,
+      });
+    },
+  );
+
+  it(
+    "browser-expiry-010 keeps a live provider instance during a lookup outage and retires it after recovery",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const savedUrl = "https://notes.example.com/saved";
+      const scene = await browserRecoveryScene(savedUrl);
+      await closeRecoveryWindow(scene);
+      let lookupFails = true;
+      server.use(
+        http.get(`${PROVIDER_URL}/browsers/${scene.sessionId}`, () => {
+          if (lookupFails) {
+            return HttpResponse.json(
+              { detail: "Provider unavailable" },
+              { status: 503 },
+            );
+          }
+        }),
+      );
+
+      mockNow(START + 9 * MINUTE);
+      await accept(client.use({ headers: scene.headers, body: {} }), [502]);
+      expect(scene.provider.sessionRequests).toHaveLength(1);
+      mockNow(START + 11 * MINUTE);
+      const retiring = await accept(
+        client.use({ headers: scene.headers, body: {} }),
+        [409],
+      );
+      expect(retiring.body.error.code).toBe("BROWSER_RECLAIMING");
+      expect(scene.provider.sessionIds).toStrictEqual(
+        new Set([scene.sessionId]),
+      );
+      expect(scene.provider.stoppedSessionIds.size).toBe(0);
+      expect(scene.provider.sessionRequests).toHaveLength(1);
+
+      lookupFails = false;
+      const restored = activeBrowser(await fixtures.open(scene.chat));
+      expect(restored.window.instanceId).not.toBe(
+        scene.initial.window.instanceId,
+      );
+      expect(
+        scene.provider.stoppedSessionIds.has(scene.sessionId),
+      ).toBeTruthy();
+      expect(scene.provider.createdIds).toHaveLength(1);
+      expect(scene.provider.sessionRequests).toHaveLength(2);
+      expect([...scene.provider.native.targets.values()]).toStrictEqual([
+        expect.objectContaining({
+          windowId: restored.window.primaryWindowId,
+          url: savedUrl,
+        }),
+      ]);
+    },
+  );
+
+  it(
+    "browser-recovery-002 replaces a Browser profile only after the provider confirms deletion",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const savedUrl = "https://notes.example.com/restored";
+      const scene = await browserRecoveryScene(savedUrl);
+      const [profileId] = scene.provider.createdIds;
+      if (!profileId) {
+        throw new Error("Expected the Browser provider to create a profile");
+      }
+      let lookupStatus: 404 | 503 = 503;
+      server.use(
+        http.get(`${PROVIDER_URL}/profiles/${profileId}`, () => {
+          return HttpResponse.json(
+            { detail: "Profile lookup failed" },
+            { status: lookupStatus },
+          );
+        }),
+      );
+      mockNow(START + 11 * MINUTE);
+      await accept(client.use({ headers: scene.headers, body: {} }), [502]);
+      expect(scene.provider.createdIds).toStrictEqual([profileId]);
+      expect(scene.provider.sessionRequests).toHaveLength(1);
+
+      lookupStatus = 404;
+      const restored = activeBrowser(await fixtures.open(scene.chat));
+      const [, newProfile] = scene.provider.createdIds;
+      expect(newProfile).toStrictEqual(expect.any(String));
+      expect(newProfile).not.toBe(profileId);
+      expect(scene.provider.sessionRequests).toStrictEqual([
+        expect.objectContaining({ profileId }),
+        expect.objectContaining({ profileId: newProfile }),
+      ]);
+      expect([...scene.provider.native.targets.values()]).toStrictEqual([
+        expect.objectContaining({
+          windowId: restored.window.primaryWindowId,
+          url: savedUrl,
+        }),
+      ]);
+    },
+  );
+
+  it(
+    "browser-recovery-005 restores two saved pages after confirmed provider stop when native close fails",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const firstUrl = "https://notes.example.com/first";
+      const secondUrl = "https://notes.example.com/second";
+      const scene = await browserRecoveryScene(firstUrl);
+      const tab = {
+        targetId: randomUUID(),
+        windowId: scene.initial.window.primaryWindowId,
+        url: secondUrl,
+      };
+      const { native } = scene.provider;
+      native.targets.set(tab.targetId, tab);
+      native.closeSucceeds = false;
+      let pagesBeforeProviderStop: (string | undefined)[] = [];
+      server.use(
+        http.patch(`${PROVIDER_URL}/browsers/${scene.sessionId}`, () => {
+          pagesBeforeProviderStop = [...native.targets.values()].map(
+            (target) => {
+              return target.url;
+            },
+          );
+        }),
+      );
+      mockNow(START + 11 * MINUTE);
+
+      const restored = activeBrowser(await fixtures.open(scene.chat));
+      expect(restored.window.instanceId).not.toBe(
+        scene.initial.window.instanceId,
+      );
+      expect(pagesBeforeProviderStop).toStrictEqual([firstUrl, secondUrl]);
+      expect(scene.provider.stoppedSessionIds).toStrictEqual(
+        new Set([scene.sessionId]),
+      );
+      expect(scene.provider.sessionRequests).toHaveLength(2);
+      expect(
+        [...native.targets.values()].map((target) => {
+          expect(target.windowId).toBe(restored.window.primaryWindowId);
+          return target.url;
+        }),
+      ).toStrictEqual([firstUrl, secondUrl]);
+    },
+  );
+
+  it(
+    "browser-reclaim-005 reopens the Browser only once the provider confirms the failed stop can complete",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const savedUrl = "https://notes.example.com/confirmed";
+      const scene = await browserRecoveryScene(savedUrl);
+      let stopFails = true;
+      server.use(
+        http.patch(`${PROVIDER_URL}/browsers/${scene.sessionId}`, () => {
+          if (stopFails) {
+            return HttpResponse.json(
+              { detail: "Stop unavailable" },
+              { status: 503 },
+            );
+          }
+        }),
+      );
+      mockNow(START + 11 * MINUTE);
+      const reclaiming = await accept(
+        client.use({ headers: scene.headers, body: {} }),
+        [409],
+      );
+      expect(reclaiming.body.error.code).toBe("BROWSER_RECLAIMING");
+      expect(scene.provider.native.targets.size).toBe(0);
+      expect(scene.provider.sessionIds).toStrictEqual(
+        new Set([scene.sessionId]),
+      );
+      expect(scene.provider.sessionRequests).toHaveLength(1);
+
+      stopFails = false;
+      const restored = activeBrowser(await fixtures.open(scene.chat));
+      expect(restored.window.instanceId).not.toBe(
+        scene.initial.window.instanceId,
+      );
+      expect(scene.provider.createdIds).toHaveLength(1);
+      expect(scene.provider.sessionIds.size).toBe(1);
+      expect(scene.provider.sessionRequests).toHaveLength(2);
+      expect([...scene.provider.native.targets.values()]).toStrictEqual([
+        expect.objectContaining({
+          windowId: restored.window.primaryWindowId,
+          url: savedUrl,
+        }),
+      ]);
+    },
+  );
+
   it(
     "browser-extensions-001 installs configured extensions before CDP and keeps the running instance",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

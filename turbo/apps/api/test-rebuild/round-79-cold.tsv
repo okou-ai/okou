@@ -41,3 +41,16 @@ src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-ca
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-006	r79-revisit-accepted	851.5,858.1,787.5	851.5	858.1	1000	0
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-009	r79-revisit-accepted	759.3,734.4,756.0	756.0	759.3	800	0
 src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	web-file-url-007	r79-revisit-accepted	829.5,778.6,868.3	829.5	868.3	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-expiry-004	r79-revisit-accepted	871.0,883.8,937.2	883.8	937.2	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-expiry-010	r79-revisit-accepted	804.2,750.9,794.8	794.8	804.2	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-native-extension-002	r79-revisit-accepted	903.3,889.6,955.6	903.3	955.6	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-native-extension-003	r79-revisit-accepted	915.8,897.8,960.0	915.8	960.0	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-004	r79-revisit-accepted	947.1,972.8,946.5	947.1	972.8	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-005	r79-revisit-accepted	725.0,754.0,767.1	754.0	767.1	800	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-recovery-002	r79-revisit-accepted	732.8,735.9,762.8	735.9	762.8	800	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-recovery-005	r79-revisit-accepted	730.5,723.4,724.3	724.3	730.5	800	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-recovery-008	r79-revisit-accepted	986.3,908.1,897.2	908.1	986.3	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-reuse-001	r79-revisit-accepted	764.5,820.2,796.3	796.3	820.2	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-lifecycle-006	r79-held: Slack and web shared the Browser and the window survived the Slack failure, but the combined two-run journey exceeded 1000 ms in cold processes	1077.8,1041.2,957.0	1041.2	1077.8	1000	1
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-001 (1/2)	r79-revisit-accepted: both independent paths settle one canonical ID	823.7,749.6,762.6	762.6	823.7	1000	0
+src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-001 (2/2)	r79-revisit-accepted: both independent paths settle one canonical ID	898.6,984.2,958.2	958.2	984.2	1000	0
