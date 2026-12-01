@@ -739,3 +739,13 @@ The current connector check derives Run scope from issued authority. The retired
 The hosted-artifact rewrite covers the member's previous access, the owner's latest deployment, denial through the old URL and redaction in the favorites list. A separate explicit re-share and member read-back probe stopped at the mocked mail-provider response and remains available for follow-up.
 
 The updated lint group passed plain and type-aware Oxlint plus ESLint. Its one-worker shuffle passed 76 of 76 rows after narrowing the Discord workspace-membership Given. Each later accepted file passed its gate, types and one shuffle. The five whole-pool shuffles are due after the first sweep. File-size and Knip cleanup remain open with their existing audit evidence.
+
+### Round 77 public API journeys
+
+Round 77 started at b399c759 and handled 46 unique first-sweep IDs against a target of 50. The round rewrote 33 and recorded 13 for follow-up. The candidate table excludes earlier cold samples, completed probes and existing follow-up notes. At T+40 there were 20 committed IDs and two measured Run reads awaiting acceptance. Work then moved to the VNC and SSH reserve cases with shared setup.
+
+The frozen ledger has 3090 rewrites, 219 revisits and 242 skips. Accepted execution rows by tier are 0 at 400 ms, 2 at 600 ms, 18 at 800 ms and 18 at 1000 ms. The cold ledger preserves the original shapes as well as the independent Givens. Membership-refresh-002 peaked at 599.9 ms in isolated calibration. Its per-file gate independently reported 677.2 ms with a successful status. Older revisits and Stripe retests were outside the first-sweep count. Stripe still has 129 pending execution rows across nine files, including 67 previously at 400 ms.
+
+The remaining timing records include the full Google Analytics and Forms evidence. Pi startup exposes the skill bundle names and downloaded content. The physical mount paths are resolved by the Runner and are outside the assertions for its API packet. Frozen behavior differences include queued Codex account binding, an ambiguous shared connector URL without explicit intent, the SSH legacy approval response and the free balance of 100,000 credits where the frozen BDD expects 120,000. The earlier X pricing, retired entrypoints, VNC status, Atom retry and both TikTok timing samples remain in the audit.
+
+Main was synchronized at bdea7fa7. #52288 extends assertions in existing Runner dispatch transport Node tests and adds no frozen Vitest IDs. The API production source diff against this main is empty. Every committed test file passed its gate, scoped lint, types and one shuffle. The five whole-pool shuffles follow the end of the first sweep. File-size, Knip and aggregate CI cleanup retain their existing audit evidence.
