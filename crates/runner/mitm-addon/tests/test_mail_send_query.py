@@ -49,7 +49,7 @@ def mail_target(request: pytest.FixtureRequest) -> tuple[str, str, str, str]:
 
 def _blocks_send(host: str, path: str) -> bool:
     if host == "graph.microsoft.com":
-        return outlook_send.blocks_outlook_send(host, path, None)
+        return outlook_send.classify_outlook_send(host, path) == "block"
     return gmail_send.blocks_gmail_send(host, path)
 
 
