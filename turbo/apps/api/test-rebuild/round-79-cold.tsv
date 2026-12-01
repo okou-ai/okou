@@ -16,3 +16,6 @@ src/signals/routes/__tests__/telegram-whatsapp-public-run.test.ts	whatsapp-032	r
 src/signals/routes/__tests__/suggestions-public-run.test.ts	suggestions-019	r79-revisit-accepted	843.8,789.3,850.4	843.8	850.4	1000	0
 src/signals/routes/__tests__/suggestions-public-run.test.ts	suggestions-023	r79-revisit-accepted	754.8,825.7,762.7	762.7	825.7	1000	0
 src/signals/routes/__tests__/suggestions-public-run.test.ts	suggestions-004	r79-overlimit-held	1136.0	1136.0	1136.0	split-or-slow-setup	1
+src/signals/routes/__tests__/chat-validation-and-subscription-public.test.ts	chat-events-attachments-029	r79-revisit-accepted-non-run	178.0	178.0	178.0	none	0
+src/signals/routes/__tests__/chat-validation-and-subscription-public.test.ts	personal-subscription-run-identity-032	r79-revisit-accepted-non-run	152.0	152.0	152.0	none	0
+src/signals/routes/__tests__/chat-validation-and-subscription-public.test.ts	personal-subscription-run-identity-033	r79-revisit-accepted-non-run	151.3	151.3	151.3	none	0
