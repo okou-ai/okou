@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">%1$s が一時停止されました</string>
     <string name="for_you_automation_recovery">Okou が自動で再有効化を試みます。</string>
     <string name="for_you_enable">再有効化</string>
+    <string name="for_you_action_processing">処理中…</string>
     <string name="for_you_dismiss_reminder">この通知を閉じる</string>
     <string name="for_you_previous">前のカード</string>
     <string name="for_you_next">次のカード</string>

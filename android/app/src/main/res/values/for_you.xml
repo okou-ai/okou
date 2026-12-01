@@ -16,6 +16,7 @@
     <string name="for_you_automation_paused">%1$s was paused</string>
     <string name="for_you_automation_recovery">Okou will try to re-enable it automatically.</string>
     <string name="for_you_enable">Re-enable</string>
+    <string name="for_you_action_processing">Working…</string>
     <string name="for_you_dismiss_reminder">Dismiss this reminder</string>
     <string name="for_you_previous">Previous card</string>
     <string name="for_you_next">Next card</string>

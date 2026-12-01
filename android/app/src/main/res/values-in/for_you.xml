@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">%1$s dijeda</string>
     <string name="for_you_automation_recovery">Okou akan mencoba mengaktifkannya kembali secara otomatis.</string>
     <string name="for_you_enable">Aktifkan kembali</string>
+    <string name="for_you_action_processing">Sedang memproses…</string>
     <string name="for_you_dismiss_reminder">Abaikan pengingat ini</string>
     <string name="for_you_previous">Kartu sebelumnya</string>
     <string name="for_you_next">Kartu berikutnya</string>
