@@ -49,3 +49,6 @@ src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks
 src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks-google-forms-022 (2/2)	held	1087.5,1097.4,1080.2	1087.5	1097.4	-	3
 src/signals/routes/__tests__/workflow-forms-delivery-public-run.test.ts	webhooks-google-forms-005	held	1005.2,965.9,1014.5	1005.2	1014.5	-	0
 src/signals/routes/__tests__/billing-agent-public-run.test.ts	billing-concurrency-checkout-034	first-sweep	634.7,616.4,612.4	616.4	634.7	800	0
+src/signals/routes/__tests__/membership-refresh-public-expiry.test.ts	membership-refresh-002	first-sweep	563.6,599.9,549.3	563.6	599.9	600	0
+src/signals/routes/__tests__/membership-refresh-public-expiry.test.ts	membership-refresh-006 (1/2)	first-sweep	789.1,785.9,788.5	788.5	789.1	800	0
+src/signals/routes/__tests__/membership-refresh-public-expiry.test.ts	membership-refresh-006 (2/2)	first-sweep	536.7,560.0,585.0	560.0	585.0	600	0
