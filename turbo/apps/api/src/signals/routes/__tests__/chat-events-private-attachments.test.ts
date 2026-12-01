@@ -983,6 +983,7 @@ describe("private attachments through normal chat send", () => {
   });
 
   it("chat-events-private-attachments-012 handles private attachment withdrawal before selection", async () => {
+    await runs.configureRunnerGroup({ registerRunner: false });
     const { actor } = await provisionMemberWorkspace();
     const [artifactUpload, pendingUpload] = await Promise.all([
       uploadSingleFile(actor, {
