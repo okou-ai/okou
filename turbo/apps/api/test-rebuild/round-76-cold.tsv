@@ -58,3 +58,5 @@ src/signals/routes/__tests__/chat-native-public-completion.test.ts	run-lifecycle
 src/signals/routes/__tests__/chat-native-public-completion.test.ts	run-lifecycle-completion.bdd-035 (2/2)	first-sweep	918.3,928.1,908.4	918.3	928.1	1000	0
 src/signals/routes/__tests__/chat-native-public-completion.test.ts	model-catalog-009	first-sweep	649.6,695.3,635.4	649.6	695.3	800	0
 src/signals/routes/__tests__/chat-native-public-completion.test.ts	pf-209	upstream-first-sweep	793.3,787.9,801.5	793.3	801.5	1000	0
+src/signals/routes/__tests__/artifact-favorite-public-run.test.ts	pf-224	upstream-first-sweep	832.5,865.1,865.5	865.1	865.5	1000	0
+src/signals/routes/__tests__/artifact-favorite-public-run.test.ts	pf-217	upstream-first-sweep	676.3,684.1,674.5	676.3	684.1	800	0
