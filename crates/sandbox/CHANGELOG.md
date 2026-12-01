@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/okou-ai/okou/compare/sandbox-v0.28.75...sandbox-v0.29.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.28.75](https://github.com/okou-ai/okou/compare/sandbox-v0.28.74...sandbox-v0.28.75) (2026-12-01)
 
 ## [0.28.74](https://github.com/okou-ai/okou/compare/sandbox-v0.28.73...sandbox-v0.28.74) (2026-12-01)

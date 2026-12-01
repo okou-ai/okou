@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.11...runner-provider-v0.24.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.23.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.10...runner-provider-v0.23.11) (2026-12-01)
 
 ## [0.23.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.23.9...runner-provider-v0.23.10) (2026-12-01)
