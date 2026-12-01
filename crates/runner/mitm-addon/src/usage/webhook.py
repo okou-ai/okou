@@ -39,8 +39,15 @@ _MIN_RETRYABLE_HTTP_STATUS_CODE = 500
 _RETRYABLE_HTTP_STATUS_CODES = {408, 429}
 _WEBHOOK_RETRY_DELAY_SECONDS = 0.5
 
+_WEBHOOK_JSON_ENCODER = json.JSONEncoder()
+WEBHOOK_JSON_ITEM_SEPARATOR_SIZE = len(_WEBHOOK_JSON_ENCODER.item_separator.encode())
 
 _opener = build_api_opener()
+
+
+def encode_webhook_json(value: object) -> bytes:
+    """Encode both webhook bodies and the fragments used for batch sizing."""
+    return _WEBHOOK_JSON_ENCODER.encode(value).encode()
 
 
 def _payload_log_summary(payload: dict) -> dict:
@@ -211,7 +218,7 @@ def _do_post_webhook_attempts(
     max_retries: int,
 ) -> WebhookDeliveryOutcome:
     try:
-        data = json.dumps(payload).encode()
+        data = encode_webhook_json(payload)
     except Exception as exc:
         _log_webhook_entry(
             proxy_log_path,
