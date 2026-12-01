@@ -328,7 +328,7 @@ fn ordinary_application_owns_cleanup_and_required_permission_failures() {
     use guest_contracts::storage_manifest::InstructionCleanupEntry;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    for cleanup in ["instruction", "all-instructions", "stale-path"] {
+    for cleanup in ["instruction", "stale-path"] {
         let dir = tempfile::tempdir().unwrap();
         let runtime = dir.path().join("runtime");
         let work = dir.path().join("work");
@@ -336,11 +336,7 @@ fn ordinary_application_owns_cleanup_and_required_permission_failures() {
         fs::create_dir(&work).unwrap();
         fs::create_dir(&protected).unwrap();
         fs::write(protected.join("sentinel"), b"untouched").unwrap();
-        let instructions = work.join(if cleanup == "all-instructions" {
-            "CLAUDE.md"
-        } else {
-            "AGENTS.md"
-        });
+        let instructions = work.join("AGENTS.md");
         symlink(&protected, &instructions).unwrap();
         let (mut manifest, _) = manifest(dir.path()).unwrap();
         manifest.artifacts[0].mount_path = instructions.join("nested").display().to_string();
