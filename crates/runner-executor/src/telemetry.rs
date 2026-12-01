@@ -338,6 +338,8 @@ struct SandboxOp {
     #[serde(flatten)]
     storage_batch: Option<StorageBatchTelemetryFields>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    instructions_check_guest_duration_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     storage_stage_write: Option<runner_storage::StorageStageWrite>,
     #[serde(skip_serializing_if = "Option::is_none")]
     archive_size_mismatch: Option<ArchiveSizeMismatch>,
@@ -790,6 +792,23 @@ impl JobTelemetry {
         let mut op = sandbox_op(action_type, Duration::ZERO, success, error, None);
         op.outcome = Some(outcome.to_string());
         op.reason = reason.map(str::to_string);
+        self.push_operation(op);
+    }
+
+    pub(crate) fn record_instructions_check(
+        &mut self,
+        duration: Duration,
+        success: bool,
+        guest_duration_ms: Option<u32>,
+    ) {
+        let mut op = sandbox_op(
+            "runner_agent_instructions_check",
+            duration,
+            success,
+            (!success).then_some("instruction_file_check_failed"),
+            None,
+        );
+        op.instructions_check_guest_duration_ms = guest_duration_ms;
         self.push_operation(op);
     }
 
@@ -1327,6 +1346,7 @@ fn sandbox_op_at(
         runner_resource_budget_lease_count_bucket: None,
         dns_readiness: None,
         storage_batch: None,
+        instructions_check_guest_duration_ms: None,
         storage_stage_write: None,
         archive_size_mismatch: None,
         archive_connection_attempt: None,

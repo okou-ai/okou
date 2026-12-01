@@ -449,6 +449,51 @@ describe("shared SDK ingestion", () => {
     });
   });
 
+  it("preserves optional instructions check Guest timing through the webhook", async () => {
+    // The SDK ingest record is the observable output of the telemetry webhook.
+    const owned = await publicChatActor(context);
+    const { runId } = await owned.sendChatRun(owned.actor, {
+      prompt: "measure instructions check",
+    });
+    const { execution } = await owned.runExecution(runId);
+    await owned.run(async () => {
+      const operation = {
+        ts: "2026-12-01T00:00:00Z",
+        action_type: "runner_agent_instructions_check",
+        duration_ms: 40,
+        success: true,
+      };
+      const timed = { ...operation, instructions_check_guest_duration_ms: 0 };
+      await accept(
+        setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
+          webhookTelemetryContract,
+        ).send({
+          headers: { authorization: `Bearer ${execution.sandboxToken}` },
+          body: { runId, sandboxOperations: [operation, timed] },
+        }),
+        [200],
+      );
+
+      const expected = {
+        _time: operation.ts,
+        source: "sandbox",
+        sandbox_type: "runner",
+        op_type: operation.action_type,
+        duration_ms: operation.duration_ms,
+        success: true,
+        run_id: runId,
+      };
+      expect(context.mocks.axiom.sdkIngest).toHaveBeenCalledWith(
+        "vm0-sandbox-op-log-dev",
+        [expected],
+      );
+      expect(context.mocks.axiom.sdkIngest).toHaveBeenCalledWith(
+        "vm0-sandbox-op-log-dev",
+        [{ ...expected, instructions_check_guest_duration_ms: 0 }],
+      );
+    });
+  });
+
   it("preserves storage batch measurements through the sandbox-operation SDK transport", async () => {
     // Logger-suite exception: the SDK ingestion record is the subject, and no
     // production read endpoint exposes it. Exercise the real webhook so its

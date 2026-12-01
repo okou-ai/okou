@@ -24,6 +24,40 @@ import {
 const storageId = "00000000-0000-4000-8000-000000000000";
 const manifestHash = "a".repeat(64);
 
+describe("instructions check telemetry", () => {
+  const operation = {
+    ts: "2026-12-01T00:00:00Z",
+    action_type: "runner_agent_instructions_check",
+    duration_ms: 40,
+    success: true,
+  };
+
+  it("preserves the optional Guest duration including zero", () => {
+    const sandboxOperations = [
+      operation,
+      { ...operation, instructions_check_guest_duration_ms: 0 },
+      { ...operation, instructions_check_guest_duration_ms: 4_294_967_295 },
+    ];
+    expect(
+      webhookTelemetryContract.send.body.parse({ sandboxOperations })
+        .sandboxOperations,
+    ).toStrictEqual(sandboxOperations);
+  });
+
+  it.each([-1, 0.5, 4_294_967_296])(
+    "rejects invalid Guest duration %s",
+    (ms) => {
+      expect(
+        webhookTelemetryContract.send.body.safeParse({
+          sandboxOperations: [
+            { ...operation, instructions_check_guest_duration_ms: ms },
+          ],
+        }).success,
+      ).toBe(false);
+    },
+  );
+});
+
 describe("staging write observations", () => {
   const operation = {
     ts: "2026-11-17T00:00:00Z",

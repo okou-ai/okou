@@ -512,6 +512,7 @@ fn sandbox_op_serializes_base_observations() {
         runner_resource_budget_lease_count_bucket: None,
         dns_readiness: None,
         storage_batch: None,
+        instructions_check_guest_duration_ms: None,
         storage_stage_write: None,
         archive_size_mismatch: None,
         archive_connection_attempt: None,
@@ -554,6 +555,34 @@ fn bounded_outcome_serializes_fixed_dimensions() {
             "outcome": "17_plus",
             "reason": "prepared",
         })
+    );
+}
+
+#[test]
+fn instructions_check_telemetry_preserves_available_guest_duration() {
+    let mut telemetry = JobTelemetry::new(
+        http_client(),
+        RunId::from(uuid::Uuid::nil()),
+        "tok".to_string(),
+        None,
+    );
+    telemetry.record_instructions_check(Duration::from_millis(40), true, Some(32));
+    telemetry.record_instructions_check(Duration::from_millis(2), false, Some(0));
+    telemetry.record_instructions_check(Duration::from_millis(3), false, None);
+
+    let operations = telemetry.pending.operations();
+    let payload = serde_json::to_value(operations).unwrap();
+    assert_eq!(payload[0]["action_type"], "runner_agent_instructions_check");
+    assert_eq!(payload[0]["duration_ms"], 40);
+    assert_eq!(payload[0]["success"], true);
+    assert_eq!(payload[0]["instructions_check_guest_duration_ms"], 32);
+    assert_eq!(payload[1]["error"], "instruction_file_check_failed");
+    assert_eq!(payload[1]["instructions_check_guest_duration_ms"], 0);
+    assert_eq!(payload[2]["error"], "instruction_file_check_failed");
+    assert!(
+        payload[2]
+            .get("instructions_check_guest_duration_ms")
+            .is_none()
     );
 }
 

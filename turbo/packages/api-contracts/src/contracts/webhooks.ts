@@ -734,6 +734,11 @@ const sandboxOperationSchema = object({
   archive_size_mismatch: archiveSizeMismatchSchema.optional(),
   archive_connection_attempt: archiveConnectionAttemptSchema.optional(),
   storage_stage_write: storageStageWriteSchema.optional(),
+  instructions_check_guest_duration_ms: number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .optional(),
   dns_readiness_attempt: number().int().min(1).max(3).optional(),
   dns_readiness_final_attempt: boolean().optional(),
   dns_readiness_guest_duration_ms: number()

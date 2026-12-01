@@ -67,6 +67,7 @@ interface SandboxOperationDimensionInput {
   readonly archive_size_mismatch?: ArchiveSizeMismatch;
   readonly archive_connection_attempt?: ArchiveConnectionAttempt;
   readonly storage_stage_write?: StorageStageWrite;
+  readonly instructions_check_guest_duration_ms?: number;
   readonly dns_readiness_attempt?: number;
   readonly dns_readiness_final_attempt?: boolean;
   readonly dns_readiness_guest_duration_ms?: number;
@@ -434,6 +435,12 @@ function sandboxOperationDimensions(
       : {}),
     ...archiveConnectionAttemptDimensions(op),
     ...storageStageWriteDimensions(op),
+    ...(op.instructions_check_guest_duration_ms === undefined
+      ? {}
+      : {
+          instructions_check_guest_duration_ms:
+            op.instructions_check_guest_duration_ms,
+        }),
     ...dnsReadinessDimensions(op),
     ...storageBatchDimensions(op),
     ...sandboxStartupContextDimensions(op),

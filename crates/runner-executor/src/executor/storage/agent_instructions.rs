@@ -123,18 +123,8 @@ pub(in crate::executor) async fn check_instruction_reuse(
                 InstructionReusePlan::Repair => return repair(context, previous),
                 InstructionReusePlan::Check(input) => input,
             };
-            let started = Instant::now();
-            let checked = check_instruction_target(sandbox, context, &input).await;
-            telemetry.record(
-                "runner_agent_instructions_check",
-                started.elapsed(),
-                checked.is_ok(),
-                checked
-                    .as_ref()
-                    .err()
-                    .map(|_| "instruction_file_check_failed"),
-            );
-            (checked?, input.check_memory_root)
+            let checked = check_instruction_target(sandbox, context, &input, telemetry).await?;
+            (checked, input.check_memory_root)
         }
     };
     if checked.instructions_current {
@@ -162,16 +152,26 @@ async fn check_instruction_target(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
     input: &InstructionCheck,
+    telemetry: &mut JobTelemetry,
 ) -> RunnerResult<InstructionCheckResult> {
-    let result = exec(sandbox, context, InstructionOperation::Check, input).await?;
-    if !helper_exec_succeeded(&result) {
-        return Err(storage_helper_failure(
-            format_helper_exec_failure("instruction file check", &result),
-            &result,
-        ));
-    }
-    serde_json::from_slice(&result.stdout)
-        .map_err(|_| RunnerError::Internal("Invalid instruction file check response".into()))
+    let started = Instant::now();
+    let result = exec(sandbox, context, InstructionOperation::Check, input).await;
+    let guest_duration_ms = result
+        .as_ref()
+        .ok()
+        .and_then(|result| result.guest_duration_ms);
+    let checked = result.and_then(|result| {
+        if !helper_exec_succeeded(&result) {
+            return Err(storage_helper_failure(
+                format_helper_exec_failure("instruction file check", &result),
+                &result,
+            ));
+        }
+        serde_json::from_slice(&result.stdout)
+            .map_err(|_| RunnerError::Internal("Invalid instruction file check response".into()))
+    });
+    telemetry.record_instructions_check(started.elapsed(), checked.is_ok(), guest_duration_ms);
+    checked
 }
 
 pub(in crate::executor) async fn apply_agent_instructions(
