@@ -26,17 +26,11 @@ class ContentReadTimingTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun confirmedEmptyContentAndTerminalFailureSuppressTheFirstReadSkeleton() {
-        val rows = mutableStateOf<List<String>?>(null)
-        val reading = mutableStateOf(true)
+    fun shortPreparationStaysQuietAndEndingPreparationClearsTheSkeleton() {
+        val preparing = mutableStateOf(true)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            if (
-                rememberContentReadSkeleton(
-                    hasContent = rows.value != null,
-                    awaitingRead = reading.value,
-                )
-            ) {
+            if (rememberPreparationSkeleton(preparing.value)) {
                 Box(Modifier.size(24.dp).testTag("skeleton"))
             }
         }
@@ -44,15 +38,15 @@ class ContentReadTimingTest {
         compose.mainClock.advanceTimeBy(224)
         skeleton.assertDoesNotExist()
 
-        updateRead { rows.value = emptyList() }
+        updateRead { preparing.value = false }
         compose.mainClock.advanceTimeBy(112)
         skeleton.assertDoesNotExist()
 
-        updateRead { rows.value = null }
+        updateRead { preparing.value = true }
         compose.mainClock.advanceTimeBy(304)
         skeleton.assertExists()
 
-        updateRead { reading.value = false }
+        updateRead { preparing.value = false }
         skeleton.assertDoesNotExist()
     }
 
