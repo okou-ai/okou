@@ -1,6 +1,7 @@
 import CCState
 import CCStateSwiftUI
 import ChatData
+import ChatDomain
 import SwiftUI
 
 /// Owns the subscription usage read and idempotent reset action for one chat card.

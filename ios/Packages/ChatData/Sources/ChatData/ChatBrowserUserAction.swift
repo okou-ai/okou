@@ -27,13 +27,17 @@ public struct ChatBrowserUserActionLink: Hashable, Sendable {
     guard path.count == 4, path[1] == "browser", path[2] == "actions" else { return nil }
     let token = String(path[3])
     guard isValidToken(token) else { return nil }
-    let items = parts.queryItems ?? []
+    let items = parts.percentEncodedQueryItems ?? []
     let expectedKeys: Set<String> = ["threadId", "callbackPrompt"]
     guard items.count == 2, items.allSatisfy({ expectedKeys.contains($0.name) }) else {
       return nil
     }
-    let queryThread = items.first(where: { $0.name == "threadId" })?.value ?? ""
-    let callbackPrompt = items.first(where: { $0.name == "callbackPrompt" })?.value ?? ""
+    let queryThread =
+      items.first(where: { $0.name == "threadId" })?.value?
+      .replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? ""
+    let callbackPrompt =
+      items.first(where: { $0.name == "callbackPrompt" })?.value?
+      .replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? ""
     guard let parsedThread = UUID(uuidString: queryThread),
       parsedThread.uuidString.lowercased() == expectedThread.uuidString.lowercased(),
       !callbackPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

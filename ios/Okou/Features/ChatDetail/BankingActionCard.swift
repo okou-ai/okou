@@ -122,7 +122,7 @@ final class BankingActionStore {
   }
 
   func startConnect(mode: String, institutionLoginId: String? = nil) async {
-    await runOperation {
+    await runOperation { [self] in
       let session = try await client.createBankingConnectSession(
         mode: mode, institutionLoginId: institutionLoginId)
       try checkOwner(generation)
@@ -133,7 +133,7 @@ final class BankingActionStore {
 
   func saveGrant(accountIDs: [String], duration: ChatBankingGrantDuration) async {
     guard !accountIDs.isEmpty else { return }
-    await runOperation {
+    await runOperation { [self] in
       _ = try await client.saveBankingGrant(
         accountIDs: accountIDs, duration: duration, purpose: action.reason)
       try checkOwner(generation)
@@ -149,7 +149,7 @@ final class BankingActionStore {
   }
 
   func revokeGrant() async {
-    await runOperation {
+    await runOperation { [self] in
       _ = try await client.revokeBankingGrant()
       try checkOwner(generation)
       invalidate()
@@ -158,7 +158,7 @@ final class BankingActionStore {
   }
 
   func continueChat() async {
-    await runOperation {
+    await runOperation { [self] in
       _ = try await commands.send(
         thread: thread, text: action.callbackPrompt, clientEventID: callbackID)
       try checkOwner(generation)

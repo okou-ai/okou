@@ -21,16 +21,13 @@ public struct ChatBankingAction: Hashable, Sendable {
       parts.percentEncodedPath == "/banking/access",
       let expectedThread = UUID(uuidString: threadID)
     else { return nil }
-    let items = parts.queryItems ?? []
-    let reason =
-      items.first(where: { $0.name == "reason" })?.value?
-      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let queryThread =
-      items.first(where: { $0.name == "threadId" || $0.name == "chatThreadId" })?.value?
-      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let callbackPrompt =
-      items.first(where: { $0.name == "callbackPrompt" })?.value?
-      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let items = parts.percentEncodedQueryItems ?? []
+    let reason = formDecodedValue(items, names: ["reason"])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let queryThread = formDecodedValue(items, names: ["threadId", "chatThreadId"])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let callbackPrompt = formDecodedValue(items, names: ["callbackPrompt"])
+      .trimmingCharacters(in: .whitespacesAndNewlines)
     guard !reason.isEmpty, reason.count <= 500, !callbackPrompt.isEmpty,
       let parsedThread = UUID(uuidString: queryThread),
       parsedThread.uuidString.lowercased() == expectedThread.uuidString.lowercased()
@@ -38,6 +35,11 @@ public struct ChatBankingAction: Hashable, Sendable {
     return Self(
       reason: reason, threadID: expectedThread.uuidString.lowercased(),
       callbackPrompt: callbackPrompt, originalURL: url)
+  }
+
+  private static func formDecodedValue(_ items: [URLQueryItem], names: [String]) -> String {
+    guard let raw = items.first(where: { names.contains($0.name) })?.value else { return "" }
+    return raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? raw
   }
 }
 

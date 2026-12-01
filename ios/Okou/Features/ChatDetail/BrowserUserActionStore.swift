@@ -151,7 +151,7 @@ final class BrowserUserActionStore {
   }
 
   func submit(values: [ChatBrowserUserActionSubmission]) async {
-    await runOperation {
+    await runOperation { [self] in
       let updated = try await client.applyBrowserUserAction(link, values: values)
       try checkOwner(generation)
       if updated.state == .succeeded && updated.callbackDelivered != true {
@@ -168,7 +168,7 @@ final class BrowserUserActionStore {
   }
 
   func cancelRequest() async {
-    await runOperation {
+    await runOperation { [self] in
       let updated = try await client.cancelBrowserUserAction(link)
       try checkOwner(generation)
       if updated.state == .cancelled && updated.callbackDelivered != true {
