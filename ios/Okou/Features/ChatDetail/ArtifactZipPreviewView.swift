@@ -78,13 +78,7 @@ private struct ArtifactZipEntryDetailView: View {
   private enum Loaded {
     case text(ArtifactTextContent)
     case image(UIImage)
-    case quickLook(TemporaryEntryFile)
-  }
-
-  private final class TemporaryEntryFile: QuickLookPreviewFile, @unchecked Sendable {
-    let url: URL
-    init(url: URL) { self.url = url }
-    deinit { try? FileManager.default.removeItem(at: url) }
+    case quickLook(ZipTemporaryEntryFile)
   }
 
   @State private var loaded: Loaded?
@@ -101,9 +95,16 @@ private struct ArtifactZipEntryDetailView: View {
           ArtifactZipEntryTextView(
             content: content, kind: entry.kind, markdown: markdown, baseURL: baseURL)
         case .image(let image):
-          MessageZoomableImage(image: image)
+          ScrollView([.horizontal, .vertical]) {
+            Image(uiImage: image)
+              .resizable()
+              .scaledToFit()
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .padding(OkouSpace.md)
+          }
+          .background(OkouColor.background)
         case .quickLook(let file):
-          MessageFileQuickLook(file: file)
+          ZipQuickLookPreview(file: file)
         }
       } else {
         OkouLoadingRow("Opening file…")
@@ -135,7 +136,7 @@ private struct ArtifactZipEntryDetailView: View {
           .appendingPathComponent(UUID().uuidString)
           .appendingPathExtension("pdf")
         try data.write(to: tempURL, options: .atomic)
-        loaded = .quickLook(TemporaryEntryFile(url: tempURL))
+        loaded = .quickLook(ZipTemporaryEntryFile(url: tempURL))
       default:
         throw ArtifactZipError.unsupportedCompression
       }
@@ -185,6 +186,42 @@ private struct ArtifactZipEntryTextView: View {
             .padding(OkouSpace.xl)
         }
       }
+    }
+  }
+}
+
+private final class ZipTemporaryEntryFile: @unchecked Sendable {
+  let url: URL
+  init(url: URL) { self.url = url }
+  deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+private struct ZipQuickLookPreview: UIViewControllerRepresentable {
+  let file: ZipTemporaryEntryFile
+
+  func makeCoordinator() -> Coordinator { Coordinator(file: file) }
+
+  func makeUIViewController(context: Context) -> QLPreviewController {
+    let controller = QLPreviewController()
+    controller.dataSource = context.coordinator
+    return controller
+  }
+
+  func updateUIViewController(_ controller: QLPreviewController, context: Context) {
+    if context.coordinator.file.url != file.url {
+      context.coordinator.file = file
+      controller.reloadData()
+    }
+  }
+
+  final class Coordinator: NSObject, QLPreviewControllerDataSource {
+    var file: ZipTemporaryEntryFile
+    init(file: ZipTemporaryEntryFile) { self.file = file }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int)
+      -> any QLPreviewItem
+    {
+      file.url as NSURL
     }
   }
 }

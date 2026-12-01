@@ -12,17 +12,24 @@ final class ChatCardGapsTests: XCTestCase {
     let webURL = URL(string: "https://app.okou.ai")!
     let threadID = "75000000-0000-4000-8000-000000000001"
     let token = "vm0_browser_user_action_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    let text = """
-      https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002
-      https://app.okou.ai/browsers/\(threadID)
-      https://app.okou.ai/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue
-      https://app.okou.ai/banking/access?reason=Check+balance&threadId=\(threadID)&callbackPrompt=Continue
-      https://app.link.com/approve/sp_123
-      https://app.okou.ai/subscriptions/75000000-0000-4000-8000-000000000009/reset?idempotencyKey=75000000-0000-4000-8000-000000000010
-      https://app.okou.ai/?settings=billing&billingView=plans
-      """
+    let urls = [
+      "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002",
+      "https://app.okou.ai/browsers/\(threadID)",
+      "https://app.okou.ai/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue",
+      "https://app.okou.ai/banking/access?reason=Check+balance&threadId=\(threadID)&callbackPrompt=Continue",
+      "https://app.link.com/approve/sp_123",
+      "https://app.okou.ai/subscriptions/75000000-0000-4000-8000-000000000009/reset?idempotencyKey=75000000-0000-4000-8000-000000000010",
+      "https://app.okou.ai/?settings=billing&billingView=plans"
+    ]
+    var attributed = AttributedString()
+    for (index, raw) in urls.enumerated() {
+      if index > 0 { attributed.append(AttributedString("\n")) }
+      var part = AttributedString(raw)
+      part.link = URL(string: raw)
+      attributed.append(part)
+    }
     let blocks = MessageActionBody.blocks(
-      AttributedString(text), webURL: webURL, threadID: threadID, permissionMember: nil)
+      attributed, webURL: webURL, threadID: threadID, permissionMember: nil)
     XCTAssertTrue(blocks.contains { if case .vncAuthorization = $0 { true } else { false } })
     XCTAssertTrue(blocks.contains { if case .browserSession = $0 { true } else { false } })
     XCTAssertTrue(blocks.contains { if case .browserUserAction = $0 { true } else { false } })

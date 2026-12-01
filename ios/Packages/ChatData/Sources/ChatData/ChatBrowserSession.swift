@@ -62,7 +62,7 @@ extension APIClient {
       return .session(envelope.browser)
     } catch let error as APIClientError {
       if error.statusCode == 404 { return .missing }
-      if error.statusCode == 403 && error.code == "BROWSER_AUTHORIZATION_REQUIRED" {
+      if error.statusCode == 403 && error.serverCode == "BROWSER_AUTHORIZATION_REQUIRED" {
         return .unauthorized
       }
       throw error
@@ -76,7 +76,7 @@ extension APIClient {
       return .session(envelope.browser)
     } catch let error as APIClientError {
       if error.statusCode == 404 { return .missing }
-      if error.statusCode == 403 && error.code == "BROWSER_AUTHORIZATION_REQUIRED" {
+      if error.statusCode == 403 && error.serverCode == "BROWSER_AUTHORIZATION_REQUIRED" {
         return .unauthorized
       }
       throw error
@@ -90,7 +90,7 @@ extension APIClient {
       return .session(envelope.browser)
     } catch let error as APIClientError {
       if error.statusCode == 404 { return .missing }
-      if error.statusCode == 403 && error.code == "BROWSER_AUTHORIZATION_REQUIRED" {
+      if error.statusCode == 403 && error.serverCode == "BROWSER_AUTHORIZATION_REQUIRED" {
         return .unauthorized
       }
       throw error

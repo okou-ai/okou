@@ -104,7 +104,7 @@ struct OkouApprovalStatusRow: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: OkouSpace.sm) {
-      OkouLineIcon(icon, size: OkouIconSize.inline)
+      OkouLineIcon(icon, font: .okou(.subheadline), size: OkouIconSize.inline)
         .foregroundStyle(color)
         .accessibilityHidden(true)
       Text(verbatim: message)
