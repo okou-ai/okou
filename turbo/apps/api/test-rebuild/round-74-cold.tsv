@@ -36,3 +36,9 @@ src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	mem
 src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	memory-publication-authorization-004	first-sweep	894.1,911.6,901.4	901.4	911.6	1000	0
 src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	memory-publication-authorization-010	first-sweep	1075.5,1120.3,1126.8	1120.3	1126.8	-	2
 src/signals/routes/__tests__/memory-publication-lifecycle-public-run.test.ts	member-memory-initialization-010	first-sweep	797.1,776.8,808.0	797.1	808.0	1000	0
+src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-008	initial-overlimit	1258.6,1196.6,1239.9	1239.9	1258.6	-	3
+src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-003	first-sweep	865.4,870.6,949.6	870.6	949.6	1000	0
+src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-005	first-sweep	867.5,982.3,833.0	867.5	982.3	1000	0
+src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-007	first-sweep	918.4,992.0,887.5	918.4	992.0	1000	0
+src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-008 (1/2)	first-sweep	1131.8,955.6,946.2	955.6	1131.8	-	0
+src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-008 (2/2)	first-sweep	990.4,1050.9,1145.2	1050.9	1145.2	-	1
