@@ -69,7 +69,7 @@ async fn assert_finalizing_home(successor: Successor) {
 
     let reuse_key = "thread:direct-finalizing-home";
     let source = RunId::new_v4();
-    let mut first = envelope(identity, source);
+    let mut first = envelope(&env, identity, source);
     first["executionContext"]["reuseKey"] = json!(reuse_key);
     assert_eq!(
         client(&socket, identity, source, &first.to_string())
@@ -111,7 +111,7 @@ async fn assert_finalizing_home(successor: Successor) {
     ));
 
     let run_id = RunId::new_v4();
-    let mut next = envelope(identity, run_id);
+    let mut next = envelope(&env, identity, run_id);
     next["executionContext"]["reuseKey"] = json!(reuse_key);
     if !matches!(successor, Successor::NewSession) {
         next["executionContext"]["nativeContinuation"] = json!({
