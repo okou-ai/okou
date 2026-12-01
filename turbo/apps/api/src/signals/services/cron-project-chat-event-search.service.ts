@@ -44,12 +44,6 @@ interface ChatEventSearchProjectionStats {
   readonly indexedEvents: number;
   readonly deletedDocs: number;
   readonly orphanedThreads: number;
-  readonly convergence: ChatEventSearchProjectionConvergence;
-}
-
-interface ChatEventSearchProjectionConvergence {
-  readonly eligibleThreads: number;
-  readonly durableCaughtUpThreads: number;
 }
 
 interface CandidateThread {
@@ -676,46 +670,11 @@ export const projectChatEventSearch$ = command(
       indexedEvents += stats.indexedEvents;
       deletedDocs += stats.deletedDocs;
     }
-    const convergence =
-      await (async (): Promise<ChatEventSearchProjectionConvergence> => {
-        // The sequence's cascading thread FK already guarantees a canonical parent.
-        const eligibleScope = gt(chatEventSequences.lastSeqId, 0);
-        const [stats] = await db
-          .select({
-            eligibleThreads: count(),
-            durableCaughtUpThreads: count(
-              chatEventSearchMessageWatermarks.chatThreadId,
-            ),
-          })
-          .from(chatEventSequences)
-          .leftJoin(
-            chatEventSearchMessageWatermarks,
-            and(
-              eq(
-                chatEventSearchMessageWatermarks.chatThreadId,
-                chatEventSequences.chatThreadId,
-              ),
-              gte(
-                chatEventSearchMessageWatermarks.indexedSeqId,
-                chatEventSequences.lastSeqId,
-              ),
-            ),
-          )
-          .where(eligibleScope);
-        if (!stats) {
-          throw new Error(
-            "Chat search projection convergence query returned no row",
-          );
-        }
-        return stats;
-      })();
-    signal.throwIfAborted();
     return {
       threads,
       indexedEvents,
       deletedDocs,
       orphanedThreads,
-      convergence,
     };
   },
 );
