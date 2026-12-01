@@ -7621,8 +7621,6 @@
     "feishuConnected": "Feishu は正常に接続されました",
     "github": {
       "adminInstall": "組織管理者に GitHub App のインストールを依頼してください",
-      "description": "GitHub イベントからワークフローオートメーションを起動",
-      "install": "GitHub App をインストール",
       "title": "GitHub"
     },
     "header": {
@@ -7631,7 +7629,6 @@
     },
     "slack": {
       "adminInstall": "Slack 統合をインストールするように管理者に依頼してください",
-      "description": "チームのコミュニケーションとコラボレーション",
       "install": "Slack にインストールします",
       "permissionsUpdated": "Slack 権限が更新されました",
       "title": "Slack",
@@ -7639,8 +7636,6 @@
       "uninstallTitle": "Slack 統合をアンインストールしますか?"
     },
     "teams": {
-      "connectAccount": "Microsoft アカウントに接続してセットアップを完了してください",
-      "description": "チームのコミュニケーションとコラボレーション",
       "disconnect": "Microsoft Teams を切断します",
       "install": "Teams にインストールする",
       "moreOptions": "その他の Microsoft Teams オプション",
@@ -7651,7 +7646,6 @@
       "uninstallTitle": "Microsoft Teams 統合をアンインストールしますか?"
     },
     "telegram": {
-      "description": "Telegram を Okou に接続します。",
       "title": "Telegram"
     },
     "wechat": {
@@ -7660,7 +7654,6 @@
       "connect": "接続",
       "connected": "接続済み",
       "creating": "QRコードを作成中…",
-      "description": "WeChat で Okou とチャットできます。",
       "disconnect": "接続解除",
       "expired": "このQRコードは期限切れです。新しく作成してください。",
       "failed": "WeChatに接続できませんでした。",

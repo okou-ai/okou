@@ -1,10 +1,5 @@
-import { useLastResolved } from "ccstate-react";
-import {
-  worksChannelCards$,
-  worksChannelCardsDefault,
-} from "../../../signals/works-page/works-channel-cards.ts";
 import type { ReactNode } from "react";
-import { EllipsisVertical, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import { Button } from "@okouai/ui";
 import {
   Popover,
@@ -32,8 +27,6 @@ export function ProviderCardMenu({
   onUninstall?: () => void;
   disconnecting: boolean;
 }) {
-  const compact =
-    useLastResolved(worksChannelCards$) ?? worksChannelCardsDefault;
   const { t } = useTranslation();
   return (
     <Popover>
@@ -47,7 +40,7 @@ export function ProviderCardMenu({
             className="shrink-0"
             aria-label={moreOptionsLabel}
           >
-            {compact ? <Settings size={16} /> : <EllipsisVertical size={16} />}
+            <Settings size={16} />
           </Button>
         }
       />
