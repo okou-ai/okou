@@ -2,3 +2,7 @@ test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_t
 src/signals/routes/__tests__/member-run-access.test.ts	email-subscription-014	first-sweep	482.7,496.3,558.3	496.3	558.3	600	0
 src/signals/routes/__tests__/member-run-access.test.ts	welcome-chat-threads-003	first-sweep	626.0,637.9,758.7	637.9	758.7	800	0
 src/signals/routes/__tests__/member-run-access.test.ts	projects-006	first-sweep	649.3,691.7,578.0	649.3	691.7	-	3
+src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	chat-thread-pdf-filename-001	first-sweep	758.7,760.8,753.5	758.7	760.8	800	0
+src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	chat-thread-pdf-filename-004	first-sweep	570.7,626.0,577.1	577.1	626.0	800	0
+src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	run-activity-002	first-sweep	610.0,624.5,610.8	610.8	624.5	800	0
+src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	run-activity-006	first-sweep	598.4,580.7,613.2	598.4	613.2	800	0
