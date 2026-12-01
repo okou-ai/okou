@@ -52,6 +52,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -584,7 +585,7 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(
+        Button(
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
         ) {
@@ -766,7 +767,6 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         onDismiss = dismiss,
         scroll = SettingsSheetScroll.Panel,
         dismissible = !state.busy,
-        snackbar = snackbar,
         progress =
             if (state.busy) {
                 { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -796,6 +796,7 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
                 }
             }
         }
+        WorkspaceFeedbackHost(snackbar, Modifier)
     }
 }
 
