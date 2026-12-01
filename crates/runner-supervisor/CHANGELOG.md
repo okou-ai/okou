@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.22](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.21...runner-supervisor-v0.30.22) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** retire legacy startup compatibility ([#52274](https://github.com/okou-ai/okou/issues/52274)) ([bdea7fa](https://github.com/okou-ai/okou/commit/bdea7fa7dfda4f915238ec36ec7bcc36d1eba1cb))
+
 ## [0.30.21](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.20...runner-supervisor-v0.30.21) (2026-12-01)
 
 ## [0.30.20](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.30.19...runner-supervisor-v0.30.20) (2026-12-01)

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.27.21](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.20...runner-executor-v0.27.21) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** retire legacy startup compatibility ([#52274](https://github.com/okou-ai/okou/issues/52274)) ([bdea7fa](https://github.com/okou-ai/okou/commit/bdea7fa7dfda4f915238ec36ec7bcc36d1eba1cb))
+
+
+### Performance Improvements
+
+* **runner:** fold fresh home instructions check into pending restore ([#52255](https://github.com/okou-ai/okou/issues/52255)) ([ffb8eb9](https://github.com/okou-ai/okou/commit/ffb8eb911b504720ca73d5d111e4c194ee26b6c2))
+* **runner:** overlap fresh instructions apply with bootstrap publication ([#52285](https://github.com/okou-ai/okou/issues/52285)) ([85a0c1e](https://github.com/okou-ai/okou/commit/85a0c1e2a9b88ddf7d35105d3f70dbb064a084f6))
+
 ## [0.27.20](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.19...runner-executor-v0.27.20) (2026-12-01)
 
 

@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.152.2](https://github.com/okou-ai/okou/compare/api-v2.152.1...api-v2.152.2) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** retire legacy startup compatibility ([#52274](https://github.com/okou-ai/okou/issues/52274)) ([bdea7fa](https://github.com/okou-ai/okou/commit/bdea7fa7dfda4f915238ec36ec7bcc36d1eba1cb))
+
+
+### Performance Improvements
+
+* **api:** attribute runner dispatch connection reuse ([#52288](https://github.com/okou-ai/okou/issues/52288)) ([8fff4dd](https://github.com/okou-ai/okou/commit/8fff4dd7062c759a95fa5f184fbce0d43ce74294))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.3
+    * @okouai/core bumped to 8.892.6
+    * @okouai/db bumped to 2.74.21
+    * @okouai/pi-agent-runtime bumped to 1.52.130
+
 ## [2.152.1](https://github.com/okou-ai/okou/compare/api-v2.152.0...api-v2.152.1) (2026-12-01)
 
 
