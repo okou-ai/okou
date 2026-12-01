@@ -1,0 +1,2 @@
+case_id	disposition	test_file	samples_ms	median_ms	max_ms	local_tier_ms	failures	evidence
+connector-account-default-wakeups-001	held	src/signals/routes/__tests__/connector-policy-public-run.test.ts	1159.0	1159.0	1159.0	1000	1	The complete two-Run public OpenAI default flow satisfied all account flags, ownership, exact Ably messages, post-cancel silence, and peer continuity at CI width (1341 ms). The independent no-CI probe timed out at the real-Run 1000 ms cap (1159 ms including cleanup). The draft is outside the committed suite.
