@@ -82,37 +82,56 @@ struct ComputerAuthorizationCardContent: View {
   @Binding var selectedHostID: String?
   let decide: (ComputerAuthorizationStore.Decision) -> Void
   let retry: () -> Void
-  @ScaledMetric(relativeTo: .body) private var informationHeight: CGFloat = 80
+  @State private var showsDetails = false
 
   var body: some View {
     TimelineView(.explicit(request.map { [$0.expiresAt] } ?? [])) { _ in
       let status = request?.effectiveStatus(at: .now)
-      ChatActionCard {
-        ChatCardHeader(title: title, icon: icon) {
-          if kind == .shell {
-            Text(request?.computerName ?? String(localized: "Your computer"))
-              .lineLimit(1, reservesSpace: true)
-            Text(description(status)).lineLimit(1, reservesSpace: true)
-          } else {
-            Text(description(status)).lineLimit(2, reservesSpace: true)
-          }
-          Text(error ?? " ").foregroundStyle(OkouColor.destructive)
-            .lineLimit(1, reservesSpace: true).accessibilityHidden(error == nil)
-        }
-        .frame(minHeight: informationHeight, alignment: .top)
-      } actions: {
-        VStack(alignment: .leading, spacing: OkouSpace.sm) {
-          if kind == .computerUse {
-            Picker("Computer", selection: $selectedHostID) {
-              Text("Select computer").tag(nil as String?)
-              ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
-                Text(verbatim: host.displayName).tag(Optional(host.id))
-              }
+      Button {
+        showsDetails = true
+      } label: {
+        ChatCardSummary(
+          title: title, icon: icon, subtitle: request?.computerName,
+          status: summaryStatus(status)
+        )
+      }
+      .buttonStyle(.plain)
+      .sheet(isPresented: $showsDetails) {
+        OkouApprovalSheet(title: title) {
+          if let error {
+            Section {
+              OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
             }
-            .pickerStyle(.menu)
-            .disabled(isWorking || status != .pending)
-            .accessibilityIdentifier("authorization-computer")
+          } else if status == .approved {
+            Section {
+              OkouApprovalStatusRow(
+                message: description(status), icon: "circle-check", tone: .success)
+            }
           }
+          Section {
+            if let name = request?.computerName {
+              OkouApprovalDetailRow(title: "Computer", value: name)
+            }
+            if kind == .computerUse {
+              Picker("Computer", selection: $selectedHostID) {
+                Text("Select computer").tag(nil as String?)
+                ForEach(request?.hosts.filter { $0.status == "online" } ?? []) { host in
+                  Text(verbatim: host.displayName).tag(Optional(host.id))
+                }
+              }
+              .okouValuePicker()
+              .disabled(isWorking || status != .pending)
+              .accessibilityIdentifier("authorization-computer")
+            }
+            if status != .approved {
+              Text(verbatim: description(status))
+                .font(.okou(.body))
+                .textSelection(.enabled)
+            }
+          } header: {
+            Text("Details").okouSectionHeader()
+          }
+        } footer: {
           controls(status)
         }
       }
@@ -138,6 +157,13 @@ struct ComputerAuthorizationCardContent: View {
 
   private var approvalLabel: String {
     kind == .shell ? String(localized: "Allow for 1 hour") : String(localized: "Authorize")
+  }
+
+  private func summaryStatus(_ status: ChatShellAuthorization.Status?) -> String {
+    if error != nil { return String(localized: "Check request status") }
+    if isWorking { return String(localized: "Updating access…") }
+    if status == .pending { return String(localized: "Waiting for your confirmation") }
+    return description(status)
   }
 
   private func description(_ status: ChatShellAuthorization.Status?) -> String {
@@ -172,29 +198,51 @@ struct ComputerAuthorizationCardContent: View {
   }
 
   @ViewBuilder private func controls(_ status: ChatShellAuthorization.Status?) -> some View {
-    HStack(spacing: OkouSpace.sm) {
-      if loading || isWorking { ProgressView().controlSize(.small) }
-      if status == .pending || (status == .approved && needsContinuation) {
-        Button(approvalLabel) { decide(.approve) }
-          .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
-          .disabled(
-            loading || isWorking || request?.approvalBlockedReason != nil
-              || (kind == .computerUse && status == .pending && selectedHostID == nil)
-          )
+    if loading {
+      OkouLoadingRow("Loading request…")
+    } else if status == .pending || (status == .approved && needsContinuation) {
+      let primaryTitle =
+        status == .approved ? String(localized: "Continue task") : approvalLabel
+      let isDisabled =
+        loading || isWorking || request?.approvalBlockedReason != nil
+        || (kind == .computerUse && status == .pending && selectedHostID == nil)
+      if kind == .shell && status == .pending {
+        HStack(spacing: OkouSpace.sm) {
+          Button("Deny", role: .destructive) { decide(.deny) }
+            .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
+            .disabled(isWorking)
+          Button {
+            decide(.approve)
+          } label: {
+            ChatSettingsActionLabel(title: LocalizedStringKey(primaryTitle), isBusy: isWorking)
+          }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
+          .disabled(isDisabled)
           .accessibilityIdentifier("authorization-approve")
-        if kind == .shell && status == .pending {
-          Button("Deny", role: .destructive) { decide(.deny) }.disabled(isWorking)
         }
-      } else if status == .approved {
-        if kind == .shell {
-          Button("Revoke access", role: .destructive) { decide(.revoke) }.disabled(isWorking)
-        } else {
-          Label("Authorized", okouSymbol: "circle-check")
+      } else {
+        Button {
+          decide(.approve)
+        } label: {
+          ChatSettingsActionLabel(title: LocalizedStringKey(primaryTitle), isBusy: isWorking)
         }
-      } else if !loading {
-        Button("Refresh", action: retry).disabled(isWorking)
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+        .disabled(isDisabled)
+        .accessibilityIdentifier("authorization-approve")
       }
+    } else if status == .approved {
+      if kind == .shell {
+        Button("Revoke access", role: .destructive) { decide(.revoke) }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
+          .disabled(isWorking)
+      } else {
+        Button("Done") { showsDetails = false }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+      }
+    } else {
+      Button("Refresh", action: retry)
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
+        .disabled(isWorking)
     }
-    .frame(minHeight: OkouControl.minimumTarget)
   }
 }

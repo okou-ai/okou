@@ -72,6 +72,8 @@ internal sealed interface ForYouCard {
         }
     }
 
+    data class CreditExpiry(override val id: String, val content: CreditExpiryContent) : ForYouCard
+
     data class Automation(override val id: String, val content: AutomationContent) : ForYouCard
 }
 
@@ -96,6 +98,13 @@ internal data class ForYouOption(
 internal data class ForYouDirectionTarget(val threadId: String?, val draft: ComposerDraft)
 
 @Serializable
+internal data class CreditExpiryContent(
+    val daysBeforeExpiry: Int,
+    val creditExpiresAt: String,
+    val remainingCredits: Long,
+)
+
+@Serializable
 internal data class AutomationContent(
     val automationId: String,
     val automationName: String,
@@ -117,9 +126,13 @@ internal fun ForYouCardSnapshot.toForYouCard(): ForYouCard? {
                 item.stringField("customContextVersion"),
             )
         "event" ->
-            if (content.stringField("eventType") == "automation-disabled")
-                ForYouCard.Automation(id, feedJson.decodeFromJsonElement(content))
-            else null
+            when (content.stringField("eventType")) {
+                "automation-disabled" ->
+                    ForYouCard.Automation(id, feedJson.decodeFromJsonElement(content))
+                "purchased-credit-expiry" ->
+                    ForYouCard.CreditExpiry(id, feedJson.decodeFromJsonElement(content))
+                else -> null
+            }
         else -> null
     }
 }

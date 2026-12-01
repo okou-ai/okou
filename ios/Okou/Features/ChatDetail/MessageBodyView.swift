@@ -194,6 +194,37 @@ private struct MessageRenderUnitView: View {
       if let approvals = message.approvals {
         SSHAuthorizationCard(store: approvals.ssh(action), loadsState: message.loadsActions)
       }
+    case .vncAuthorization(let action):
+      if let approvals = message.approvals {
+        VNCAuthorizationCard(store: approvals.vnc(action), loadsState: message.loadsActions)
+      }
+    case .browserSession(let action):
+      if let approvals = message.approvals {
+        BrowserSessionCard(
+          store: approvals.browserSession(action), loadsState: message.loadsActions)
+      }
+    case .browserUserAction(let action):
+      if let approvals = message.approvals {
+        BrowserUserActionCard(
+          store: approvals.browserUserAction(action), loadsState: message.loadsActions)
+      }
+    case .bankingAction(let action):
+      if let approvals = message.approvals {
+        BankingActionCard(store: approvals.banking(action), loadsState: message.loadsActions)
+      }
+    case .walletAction(let action):
+      if let approvals = message.approvals {
+        WalletActionCard(store: approvals.wallet(action), loadsState: message.loadsActions)
+      }
+    case .subscriptionReset(let action):
+      if let approvals = message.approvals {
+        SubscriptionResetCard(
+          store: approvals.subscriptionReset(action), loadsState: message.loadsActions)
+      }
+    case .planUpgrade(let action):
+      if let approvals = message.approvals {
+        PlanUpgradeCard(store: approvals.planUpgrade(action), loadsState: message.loadsActions)
+      }
     case .remoteDeviceApproval(let action):
       if let card = message.approvals?.remoteDevice(action) {
         RemoteDeviceApprovalCard(store: card, loadsState: message.loadsActions)

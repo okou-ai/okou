@@ -140,6 +140,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
+  [FeatureSwitchKey.PurchasedCreditExpiryReminders]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Show For you reminders before purchased Usage Pack credits expire.",
+    enabled: true,
+  },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",
     description: "Show For you in the chat list only when the feed has cards.",
@@ -248,8 +254,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Connect verified custom domains from Customize URL with a subscription.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.FreePlanArtifactPaywall]: {
     maintainer: "ming@okou.ai",

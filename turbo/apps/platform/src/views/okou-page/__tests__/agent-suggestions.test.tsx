@@ -862,6 +862,64 @@ test("agent-suggestions-037 sending a custom budget instruction leaves the next 
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
 });
+test("a repeated tap on an acknowledged credit reminder does not handle the suggestion beneath it", async () => {
+  const next = proposal("Review the shipping estimate");
+  const deadline = new Date(
+    nowDate().getTime() + 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const credit = {
+    id: crypto.randomUUID(),
+    type: "event",
+    sourceType: "platform-event",
+    priority: next.priority + 1,
+    createdAt: next.createdAt,
+    updatedAt: next.updatedAt,
+    expiresAt: deadline,
+    state: { status: "active" },
+    content: {
+      eventType: "purchased-credit-expiry",
+      daysBeforeExpiry: 1,
+      creditExpiresAt: deadline,
+      remainingCredits: 1250,
+    },
+  } as const satisfies PlatformEvent;
+  context.mocks.api(feedContract.list, ({ respond }) => {
+    return respond(200, {
+      items: [next],
+      creditExpiryReminders: [{ position: 0, item: credit }],
+    });
+  });
+  context.mocks.api(feedContract.dismiss, ({ respond }) => {
+    return respond(204);
+  });
+  const feedback: string[] = [];
+  context.mocks.api(feedContract.feedback, ({ params, respond }) => {
+    feedback.push(params.id);
+    return respond(200, { restored: false });
+  });
+  await openDeck();
+  const point = { clientX: 100, clientY: 400 };
+  fireEvent.click(await findFastControl("button", "Got it"), {
+    ...point,
+    detail: 1,
+  });
+  const action = await findFastControl(
+    "button",
+    "Won't do",
+    await activeCard(next),
+  );
+  expect(fireEvent.click(action, { ...point, detail: 2 })).toBeFalsy();
+  expect(action).toBeVisible();
+  expect(feedback).toStrictEqual([]);
+
+  // A keyboard activation on the newly focused control remains available immediately.
+  action.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([next.id]);
+  });
+});
+
 test("agent-suggestions-041 declining a suggestion leaves the disabled automation until its own dismissal", async () => {
   const first = proposal("Reconcile vendor credit", 90),
     label = "Renew vendor archive";
@@ -1107,7 +1165,9 @@ function prefetchReadSummary(firstItem: SuggestionCard | null) {
   bootstrap.type = "application/json";
   bootstrap.dataset.okouApiBootstrap = "";
   bootstrap.dataset.method = feedContract.summary.method;
-  bootstrap.dataset.path = encodeURIComponent(feedContract.summary.path);
+  bootstrap.dataset.path = encodeURIComponent(
+    `${feedContract.summary.path}?creditExpiry=1`,
+  );
   bootstrap.dataset.contentType = "application/json";
   bootstrap.textContent = JSON.stringify({
     unreadCount: 0,

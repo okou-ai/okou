@@ -4109,6 +4109,14 @@
       "viewAutomation": "Visualizza automazione",
       "workspaceFallback": "Area di lavoro originale"
     },
+    "creditExpiry": {
+      "acknowledge": "Capito",
+      "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
+      "expiresAt": "Scadenza",
+      "expiringCredits": "Crediti in scadenza",
+      "lastDay": "I crediti acquistati scadono entro 24 ore",
+      "week": "I crediti acquistati scadono entro 7 giorni"
+    },
     "retry": "Riprova"
   },
   "friendReferrals": {

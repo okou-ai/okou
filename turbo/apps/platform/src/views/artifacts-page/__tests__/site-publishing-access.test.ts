@@ -35,7 +35,19 @@ async function openSite(
 ) {
   const published = artifact({ kind: "hosted-site", title: "Planning board" });
   const last = options.gate ? "previous-board" : "planning-board";
-  const current = "planning-board";
+  let current = "planning-board";
+  let revision = crypto.randomUUID();
+  const domainSettings = () => {
+    return {
+      siteId,
+      defaultUrl: link(current),
+      effectiveUrl: link(current),
+      selectedDomainId: null,
+      revision,
+      allowed: true,
+      domains: [],
+    };
+  };
   const data = hostedSiteArtifactDetail(published, {
     siteId,
     slug: last,
@@ -82,19 +94,27 @@ async function openSite(
         })
       : respond(200, { available: true });
   });
-  context.mocks.api(hostContract.updateSiteUrl, ({ body, respond }) => {
+  context.mocks.api(hostContract.siteDomains, ({ respond }) => {
+    return respond(200, domainSettings());
+  });
+  context.mocks.api(hostContract.selectSiteDomain, ({ body, respond }) => {
     if (options.rejectSave === 409) {
-      return respond(409, { error: { code: "CONFLICT", message: "Conflict" } });
+      return respond(409, {
+        error: {
+          code: "DOMAIN_IN_USE",
+          message: "This website address is already taken",
+        },
+      });
     }
     if (options.rejectSave) {
       throw new Error("Publication service unavailable");
     }
-    return respond(200, {
-      siteId,
-      publicSlug: body.publicSlug,
-      url: link(body.publicSlug),
-      isActive: true,
-    });
+    expect(body.expectedRevision).toBe(revision);
+    expect(body.expectedPublicSlug).toBe(current);
+    expect(body.domainId).toBeNull();
+    current = body.publicSlug ?? current;
+    revision = crypto.randomUUID();
+    return respond(200, domainSettings());
   });
   await setupPage({
     context,
@@ -186,9 +206,7 @@ test("hosted-site-sharing-007 Cancelling a conflicting address change keeps the 
   const clip = context.mocks.browser.clipboardWriteText();
   await screen.findByText("Available");
   click(button("Save"));
-  await screen.findByText(
-    "Could not save. The address may be taken or changed.",
-  );
+  await screen.findByText("This website address is already taken");
   expect(input).toHaveValue("conflicting-title");
   click(button("Cancel"));
   await currentAddressRow();

@@ -1,11 +1,9 @@
-import type {
-  ChatResponseFeedbackRating,
-  ChatResponseFeedbackReason,
-} from "@okouai/api-contracts/contracts/chat-response-feedback";
+import type { ChatResponseFeedbackReason } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { sql } from "drizzle-orm";
 import {
   check,
   index,
+  pgEnum,
   pgTable,
   primaryKey,
   text,
@@ -14,6 +12,11 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { chatThreads } from "./chat-thread";
+
+export const chatResponseFeedbackRating = pgEnum(
+  "chat_response_feedback_rating",
+  ["up", "down"],
+);
 
 export const chatResponseFeedback = pgTable(
   "chat_response_feedback",
@@ -28,7 +31,7 @@ export const chatResponseFeedback = pgTable(
       )
       .notNull(),
     eventId: uuid("event_id").notNull(),
-    rating: text("rating").$type<ChatResponseFeedbackRating>().notNull(),
+    rating: chatResponseFeedbackRating("rating").notNull(),
     reasons: text("reasons")
       .array()
       .$type<ChatResponseFeedbackReason[]>()
@@ -43,10 +46,6 @@ export const chatResponseFeedback = pgTable(
       index("chat_response_feedback_thread_user_idx").on(
         table.threadId,
         table.userId,
-      ),
-      check(
-        "chat_response_feedback_rating_check",
-        sql`${table.rating} IN ('up', 'down')`,
       ),
       check(
         "chat_response_feedback_reasons_check",

@@ -3,7 +3,10 @@ import type {
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { chatResponseFeedback } from "@okouai/db/schema/chat-response-feedback";
+import {
+  chatResponseFeedback,
+  chatResponseFeedbackRating,
+} from "@okouai/db/schema/chat-response-feedback";
 import { command, computed, type Computed } from "ccstate";
 import { and, asc, eq, exists, sql } from "drizzle-orm";
 
@@ -104,9 +107,10 @@ export const upsertChatResponseFeedback$ = command(
             eventId: sql`${args.eventId}::uuid`
               .mapWith(chatResponseFeedback.eventId)
               .as("event_id"),
-            rating: sql`${args.feedback.rating}::text`
-              .mapWith(chatResponseFeedback.rating)
-              .as("rating"),
+            rating:
+              sql`${args.feedback.rating}::${sql.identifier(chatResponseFeedbackRating.enumName)}`
+                .mapWith(chatResponseFeedback.rating)
+                .as("rating"),
             reasons:
               sql`${sql.param(args.feedback.reasons, chatResponseFeedback.reasons)}::text[]`
                 .mapWith(chatResponseFeedback.reasons)

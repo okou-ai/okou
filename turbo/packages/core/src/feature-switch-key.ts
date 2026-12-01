@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   PresentationOutputFormat = "presentationOutputFormat",
   ChatThreadFork = "chatThreadFork",
   ChatResponseFeedback = "chatResponseFeedback",
+  PurchasedCreditExpiryReminders = "purchasedCreditExpiryReminders",
   HideEmptyForYou = "hideEmptyForYou",
   ChatListAllFilter = "chatListAllFilter",
   ProjectArchive = "projectArchive",

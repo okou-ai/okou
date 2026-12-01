@@ -1,12 +1,12 @@
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import { notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
 
-/** A receipt hides the event; it never re-enables or otherwise edits its automation. */
+/** Dismissal only handles the member’s feed item. */
 export const dismissFeedEvent$ = command(
   async (
     { set },
@@ -22,7 +22,7 @@ export const dismissFeedEvent$ = command(
           eq(feedItems.orgId, owner.orgId),
           eq(feedItems.userId, owner.userId),
           eq(feedItems.id, id),
-          eq(feedItems.type, "event"),
+          inArray(feedItems.type, ["event", "purchased-credit-expiry"]),
         ),
       )
       .returning({ id: feedItems.id });

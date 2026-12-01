@@ -4109,6 +4109,14 @@
       "viewAutomation": "Ver automatización",
       "workspaceFallback": "Espacio de trabajo original"
     },
+    "creditExpiry": {
+      "acknowledge": "Entendido",
+      "dismissFailed": "No se pudo descartar el recordatorio. Inténtalo de nuevo.",
+      "expiresAt": "Fecha de vencimiento",
+      "expiringCredits": "Créditos que caducan",
+      "lastDay": "Tus créditos comprados caducan en las próximas 24 horas",
+      "week": "Tus créditos comprados caducan en los próximos 7 días"
+    },
     "retry": "Reintentar"
   },
   "friendReferrals": {

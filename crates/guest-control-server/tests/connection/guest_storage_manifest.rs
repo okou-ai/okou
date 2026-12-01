@@ -111,13 +111,12 @@ fn read_result(stream: &mut impl std::io::Read, seq: u32) -> TestResult {
         guest_contracts::storage_resources::StorageResourceAvailability,
     >(&resources)
     .unwrap()
-    .storage_resource_available
-    .unwrap();
-    let legacy = serde_json::from_slice::<guest_contracts::storage_resources::StorageResourceUsage>(
+    .storage_resource_available;
+    let usage = serde_json::from_slice::<guest_contracts::storage_resources::StorageResourceUsage>(
         &resources,
     );
     if available {
-        assert_eq!(legacy.unwrap().request_seq, seq);
+        assert_eq!(usage.unwrap().request_seq, seq);
         // Resource serialization precedes the response-preparation sample on
         // the real terminal wire, not just in an in-memory timing fixture.
         let json = std::str::from_utf8(&resources).unwrap();
@@ -127,7 +126,7 @@ fn read_result(stream: &mut impl std::io::Read, seq: u32) -> TestResult {
         );
     } else {
         assert!(
-            legacy.is_err(),
+            usage.is_err(),
             "resource-less timing must not fabricate counters"
         );
     }

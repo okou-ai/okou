@@ -190,7 +190,7 @@ internal fun SessionRoot(
                         chatArtifacts = ready?.chatArtifacts,
                         connectors = ready?.connectors,
                         workspaceSearch = ready?.search ?: opened?.search,
-                        forYou = ready?.forYou,
+                        forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
                         workspaceAvatar = {
                             WorkspaceAvatar(
                                 identity.workspaceId,

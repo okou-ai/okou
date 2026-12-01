@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.7](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.6...guest-contracts-v0.34.7) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** remove legacy home instruction cleanup ([#52322](https://github.com/okou-ai/okou/issues/52322)) ([5080f8f](https://github.com/okou-ai/okou/commit/5080f8f56817954b81d3bad3a5615c3dae186b88))
+
 ## [0.34.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.5...guest-contracts-v0.34.6) (2026-12-01)
 
 

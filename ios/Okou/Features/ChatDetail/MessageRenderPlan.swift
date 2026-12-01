@@ -41,6 +41,13 @@ struct MessageRenderPlan: Sendable {
     case mailDraft(String)
     case computerAuthorization(ChatComputerAuthorizationAction)
     case sshAuthorization(ChatSSHAuthorizationAction)
+    case vncAuthorization(ChatVNCAuthorizationAction)
+    case browserSession(ChatBrowserSessionAction)
+    case browserUserAction(ChatBrowserUserActionLink)
+    case bankingAction(ChatBankingAction)
+    case walletAction(ChatWalletAction)
+    case subscriptionReset(ChatSubscriptionResetAction)
+    case planUpgrade(ChatPlanUpgradeAction)
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case artifact(ChatArtifact, label: String, destination: URL?)
     case diagram(code: String, original: AttributedString)
@@ -54,7 +61,9 @@ struct MessageRenderPlan: Sendable {
         // Artifact cards reserve the preview and information sizes before loading metadata.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
-        .computerAuthorization, .sshAuthorization, .remoteDeviceApproval, .diagram:
+        .computerAuthorization, .sshAuthorization, .vncAuthorization, .browserSession,
+        .browserUserAction, .bankingAction, .walletAction, .subscriptionReset, .planUpgrade,
+        .remoteDeviceApproval, .diagram:
         false
       }
     }
@@ -106,6 +115,13 @@ struct MessageRenderPlan: Sendable {
         case .mailDraft(let id): return .mailDraft(id)
         case .computerAuthorization(let action): return .computerAuthorization(action)
         case .sshAuthorization(let action): return .sshAuthorization(action)
+        case .vncAuthorization(let action): return .vncAuthorization(action)
+        case .browserSession(let action): return .browserSession(action)
+        case .browserUserAction(let action): return .browserUserAction(action)
+        case .bankingAction(let action): return .bankingAction(action)
+        case .walletAction(let action): return .walletAction(action)
+        case .subscriptionReset(let action): return .subscriptionReset(action)
+        case .planUpgrade(let action): return .planUpgrade(action)
         case .remoteDeviceApproval(let action): return .remoteDeviceApproval(action)
         }
       }

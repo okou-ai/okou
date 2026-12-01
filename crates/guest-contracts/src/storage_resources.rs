@@ -15,7 +15,7 @@ pub struct StorageControlTiming {
     pub response_prepare_us: Option<u64>,
 }
 
-/// Additive optional timing reader, independent of legacy resource validation.
+/// Optional timing reader, independent of resource validation.
 #[derive(Debug, Default, Deserialize)]
 pub struct StorageControlTimingMetadata {
     /// Missing or invalid optional timing never invalidates core/resource results.
@@ -25,8 +25,8 @@ pub struct StorageControlTimingMetadata {
 /// Distinguishes resource-less terminal timing from a malformed resource record.
 #[derive(Debug, Default, Deserialize)]
 pub struct StorageResourceAvailability {
-    /// Absent on older metadata; false carries no fabricated resource counters.
-    pub storage_resource_available: Option<bool>,
+    /// Whether the summary carries a resource snapshot.
+    pub storage_resource_available: bool,
 }
 
 /// Configured leaf resource limit, distinct from an unavailable reading.

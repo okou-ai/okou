@@ -4109,6 +4109,14 @@
       "viewAutomation": "Ver automação",
       "workspaceFallback": "Espaço de trabalho original"
     },
+    "creditExpiry": {
+      "acknowledge": "Entendi",
+      "dismissFailed": "Não foi possível dispensar o lembrete. Tente novamente.",
+      "expiresAt": "Data de expiração",
+      "expiringCredits": "Créditos a expirar",
+      "lastDay": "Os créditos comprados expiram em até 24 horas",
+      "week": "Os créditos comprados expiram em até 7 dias"
+    },
     "retry": "Tentar novamente"
   },
   "friendReferrals": {

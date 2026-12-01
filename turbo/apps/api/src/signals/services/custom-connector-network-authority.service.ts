@@ -163,7 +163,7 @@ interface NetworkAdmissionArgs {
   readonly orgId: string;
   readonly connectorId: string;
   readonly expected: CustomConnectorNetworkIntent;
-  readonly definitionUpdatedAt?: Date;
+  readonly definitionUpdatedAt: Date;
   readonly generation?: number;
 }
 
@@ -207,15 +207,11 @@ function customConnectorNetworkAdmissionReadQuery(args: NetworkAdmissionArgs) {
         eq(orgCustomConnectors.id, args.connectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
         eq(orgCustomConnectors.enabled, true),
-        args.definitionUpdatedAt === undefined
-          ? undefined
-          : and(
-              gte(orgCustomConnectors.updatedAt, args.definitionUpdatedAt),
-              lt(
-                orgCustomConnectors.updatedAt,
-                new Date(args.definitionUpdatedAt.getTime() + 1),
-              ),
-            ),
+        gte(orgCustomConnectors.updatedAt, args.definitionUpdatedAt),
+        lt(
+          orgCustomConnectors.updatedAt,
+          new Date(args.definitionUpdatedAt.getTime() + 1),
+        ),
       ),
     )
     .limit(1);
