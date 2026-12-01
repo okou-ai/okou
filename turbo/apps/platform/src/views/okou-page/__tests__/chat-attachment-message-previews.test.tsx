@@ -222,6 +222,38 @@ test("chat-attachment-message-previews-015 typed image syntax remains an ordered
   expect(queryAction("link", "Preview slope.png", row!)).toBeNull();
 });
 
+test("A forwarded voice-only message shows its source link and a standalone player", async () => {
+  const recording = attachment("trail-report.wav", "audio/wav");
+  const sourceThreadId = crypto.randomUUID();
+  const sourceRunId = crypto.randomUUID();
+  serveUploaded(context, [recording]);
+  await conversation(context, {
+    chatEvents: [
+      userRow([
+        { type: "voice", clips: [{ fileId: recording.id }] },
+        {
+          type: "chat_thread",
+          threadId: sourceThreadId,
+          runId: sourceRunId,
+          titleSnapshot: "Trail survey",
+        },
+      ]),
+    ],
+  });
+
+  const source = await findAction("link", "Trail survey");
+  expect(source).toHaveAttribute(
+    "href",
+    `/chats/${sourceThreadId}#run-${sourceRunId}`,
+  );
+  const row = source.closest<HTMLElement>('[data-role="user"]')!;
+  const play = await findAction("button", "Play voice message", row);
+  expect(row.querySelector('[data-slot="chat-user-message"]')).toBeNull();
+  expect(
+    play.closest('[data-slot="chat-user-message-attachments"]'),
+  ).toBeNull();
+});
+
 test("A voice note resumes the current recording and advances through its clips in one player", async () => {
   const clips = [
     attachment("trailhead.wav", "audio/wav"),
