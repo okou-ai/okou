@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  billingRedeemContract,
   billingStatusContract,
   billingUsagePackCreditsContract,
 } from "@okouai/api-contracts/contracts/billing";
@@ -12,8 +13,10 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { billingRedeemRoutes } from "../billing-redeem";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
@@ -66,7 +69,9 @@ async function balances(actor: ApiTestUser) {
   };
 }
 
-async function preparePurchase(options: { onboard?: boolean } = {}) {
+async function preparePurchase(
+  options: { onboard?: boolean; deferRunnerRegistration?: boolean } = {},
+) {
   const actor = bdd.user({ orgRole: "org:admin" });
   const orgId = requireOrgId(actor);
   if (options.onboard === false) {
@@ -74,7 +79,9 @@ async function preparePurchase(options: { onboard?: boolean } = {}) {
   } else {
     await bdd.bootstrapLimitedFreeOnboarding(actor);
   }
-  await runs.configureRunnerGroup();
+  if (!options.deferRunnerRegistration) {
+    await runs.configureRunnerGroup();
+  }
   await runs.ensurePersonalSubscriptionModel(actor);
   const owner = publicRunOwner(context, actor, {
     restoreEnvironment: captureConnectorExternalState(context),
@@ -395,6 +402,122 @@ test(
     });
     expect(after.pack.creditGrants).toHaveLength(2);
     await publishInvoice(invoice);
+    await expect(balances(actor)).resolves.toStrictEqual(after);
+  },
+);
+
+test(
+  "usage-pack-subscription-lifecycle-026 retains debt when the earlier campaign credits have expired",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const purchase = await preparePurchase({ deferRunnerRegistration: true });
+    const { actor, invoice } = purchase;
+    const orgId = requireOrgId(actor);
+    const campaignId = `cs_zero100_${randomUUID().replaceAll("-", "")}`;
+    const campaignUrl = `https://checkout.stripe.test/${campaignId}`;
+    mockEnv(
+      "OKOU_ONE_TIME_CAMPAIGN",
+      JSON.stringify({
+        ZERO100: {
+          priceId: "price_debt_campaign",
+          couponId: "coupon_debt_campaign",
+        },
+      }),
+    );
+    context.mocks.stripe.checkout.sessions.create.mockResolvedValueOnce({
+      id: campaignId,
+      url: campaignUrl,
+    });
+    createRouteMocks(context).clerk.session(actor.userId, orgId, "org:admin");
+    const origin = new URL(env("APP_URL")).origin;
+    const checkout = await accept(
+      setupApp({ context, routes: billingRedeemRoutes })(
+        billingRedeemContract,
+      ).create({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { campaign: "ZERO100" },
+        body: {
+          successUrl: `${origin}/billing`,
+          cancelUrl: `${origin}/billing`,
+        },
+      }),
+      [200],
+    );
+    expect(checkout.body).toStrictEqual({
+      status: "ready",
+      checkoutUrl: campaignUrl,
+    });
+    const providerRequest =
+      context.mocks.stripe.checkout.sessions.create.mock.calls.at(-1)?.[0];
+    const { metadata } = object({
+      metadata: object({
+        orgId: string(),
+        purpose: string(),
+        campaignKey: string(),
+      }).passthrough(),
+    }).parse(providerRequest);
+    expect(metadata).toMatchObject({
+      orgId,
+      purpose: "one_time_purchase",
+      campaignKey: "ZERO100",
+    });
+    await expect(balances(actor)).resolves.toMatchObject({ credits: 0 });
+    const completed = {
+      id: `evt_${randomUUID()}`,
+      type: "checkout.session.completed",
+      created: Math.floor(now() / 1000),
+      data: {
+        object: {
+          id: campaignId,
+          mode: "payment",
+          payment_status: "paid",
+          amount_subtotal: 0,
+          amount_total: 0,
+          customer: invoice.data.object.customer,
+          metadata,
+        },
+      },
+    };
+    await publishInvoice(completed, 2);
+    await expect(balances(actor)).resolves.toMatchObject({
+      tier: "limited-free-1",
+      credits: 100_000,
+    });
+
+    const cycleStart = invoice.created + 31 * 86_400;
+    mockNow((cycleStart + 1) * 1000);
+    await runs.configureRunnerGroup();
+    await spend(purchase, 5000, "high");
+    await expect(balances(actor)).resolves.toMatchObject({ credits: -5000 });
+    const subscriptionId =
+      invoice.data.object.parent.subscription_details.subscription;
+    const details = object({
+      items: object({ data: array(object({}).passthrough()) }),
+    })
+      .passthrough()
+      .parse(await purchase.restoreSubscription(subscriptionId));
+    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue({
+      ...details,
+      items: {
+        data: details.items.data.map((item) => {
+          return {
+            ...item,
+            current_period_start: cycleStart,
+            current_period_end: cycleStart + 30 * 86_400,
+          };
+        }),
+      },
+    });
+    const firstPayment = renewal(invoice, cycleStart);
+    await publishInvoice(firstPayment);
+    const after = await balances(actor);
+    expect(after).toMatchObject({
+      tier: "pro",
+      credits: -5000,
+      pack: { hasUsagePack: true, purchasedCredits: 20_000, bonusCredits: 400 },
+    });
+    expect(after.pack.creditGrants).toHaveLength(2);
+    await publishInvoice(firstPayment);
     await expect(balances(actor)).resolves.toStrictEqual(after);
   },
 );

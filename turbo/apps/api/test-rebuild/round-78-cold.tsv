@@ -16,3 +16,4 @@ src/signals/routes/__tests__/codex-admission-public-run.test.ts	chat-events-pi-c
 src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-024	first-source-held	-	-	-	-	-
 src/signals/routes/__tests__/runtime-credit-exhaustion-public-run.test.ts	runtime-credit-balance-001	first-accepted	889.8,877.1,882.4	882.4	889.8	1000	0
 src/signals/routes/__tests__/runtime-credit-exhaustion-public-run.test.ts	runtime-credit-balance-002	first-accepted	879.4,904.4,897.9	897.9	904.4	1000	0
+src/signals/routes/__tests__/usage-pack-debt-public-run.test.ts	usage-pack-subscription-lifecycle-026	first-accepted	786.6,790.1,801.3	790.1	801.3	1000	0
