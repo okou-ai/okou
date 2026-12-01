@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">%1$s foi pausada</string>
     <string name="for_you_automation_recovery">O Okou tentará reativá-la automaticamente.</string>
     <string name="for_you_enable">Reativar</string>
+    <string name="for_you_action_processing">Processando…</string>
     <string name="for_you_dismiss_reminder">Dispensar este lembrete</string>
     <string name="for_you_previous">Cartão anterior</string>
     <string name="for_you_next">Próximo cartão</string>

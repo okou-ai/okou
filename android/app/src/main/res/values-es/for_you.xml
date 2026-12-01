@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">Se ha pausado %1$s</string>
     <string name="for_you_automation_recovery">Okou intentará reactivar la automatización automáticamente.</string>
     <string name="for_you_enable">Reactivar</string>
+    <string name="for_you_action_processing">Procesando…</string>
     <string name="for_you_dismiss_reminder">Descartar este aviso</string>
     <string name="for_you_previous">Tarjeta anterior</string>
     <string name="for_you_next">Tarjeta siguiente</string>

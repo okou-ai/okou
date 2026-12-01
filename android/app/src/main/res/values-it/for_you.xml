@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">%1$s è in pausa</string>
     <string name="for_you_automation_recovery">Okou proverà a riattivarlo automaticamente.</string>
     <string name="for_you_enable">Riattiva</string>
+    <string name="for_you_action_processing">Elaborazione…</string>
     <string name="for_you_dismiss_reminder">Ignora questo promemoria</string>
     <string name="for_you_previous">Scheda precedente</string>
     <string name="for_you_next">Scheda successiva</string>
