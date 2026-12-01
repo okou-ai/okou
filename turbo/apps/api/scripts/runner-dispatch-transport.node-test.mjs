@@ -363,6 +363,11 @@ test(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
+          assert.deepEqual(transport.poolStats(origin), {
+            connected: 0,
+            free: 0,
+            pending: 0,
+          });
           // Capture the Agent that native Fetch actually dispatches through.
           const dispatchObserver = t.mock.method(Agent.prototype, "dispatch");
           try {
@@ -392,6 +397,7 @@ test(
           } finally {
             timerObserver.mock.restore();
           }
+          assert.equal(transport.poolStats(origin).free, 1);
           await send(transport, origin + "/next");
           assert.deepEqual(peer.requestPaths, ["/", "/next"]);
           assert.deepEqual(peer.bodies, [dispatchBody, dispatchBody]);
@@ -426,6 +432,11 @@ test(
           );
           await Promise.race([received.promise, sends]);
           assert.equal(new Set(bodyPorts).size, 5);
+          assert.deepEqual(transport.poolStats(origin), {
+            connected: 5,
+            free: 0,
+            pending: 0,
+          });
           for (const reply of replies) {
             reply();
           }

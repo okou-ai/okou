@@ -35,6 +35,9 @@ const gzipMinBodyBytes = 160 * 1024;
 // Fit typical compressed dispatches in one output chunk to avoid worker resubmissions.
 const gzipOutputChunkBytes = 128 * 1024;
 const gzipAsync = promisify(gzip);
+const dispatchProcessId = singleton(() => {
+  return randomUUID();
+});
 
 export function runnerDispatchEncoding(
   bodyBytes: number,
@@ -182,7 +185,7 @@ export function reserveRunnerDispatch(
     runId,
     origin + path,
     (body, connectionSignal) => {
-      const timing = {
+      const timing: DispatchTransportObservation = {
         origin,
         path,
         sendCount: 0,
@@ -194,6 +197,7 @@ export function reserveRunnerDispatch(
         duplex: "half",
         signal: connectionSignal,
       };
+      timing.poolAtStart = observeDispatchPool(transport, origin);
       return {
         response: dispatchTransport().run(timing, () => {
           return transport.request(origin + path, options);
@@ -249,6 +253,16 @@ interface RunnerDispatchPost {
   readonly resolveFirstPostHandoff: (() => void) | undefined;
 }
 
+function observeDispatchPool(
+  transport: RunnerDispatchTransport | undefined,
+  origin: string,
+) {
+  const snapshot = safeSync(() => {
+    return transport?.poolStats?.(origin);
+  });
+  return "ok" in snapshot ? snapshot.ok : undefined;
+}
+
 function dispatchPoolDimensions(
   transport: RunnerDispatchTransport | undefined,
   origin: string,
@@ -293,6 +307,7 @@ export async function postRunnerDispatch(
     reserved = requestTransport?.take(url, body, deadline, encoding);
     const dispatch = () => {
       const request = requestTransport?.request ?? fetch;
+      transport.poolAtStart = observeDispatchPool(requestTransport, origin);
       return request(url, {
         ...dispatchRequestOptions(serviceToken, encoding),
         body,
@@ -333,6 +348,7 @@ export async function postRunnerDispatch(
     // Telemetry is optional even after the Runner has taken custody.
     safeSync(() => {
       const timings = readRunnerDispatchTiming(response);
+      const poolAtStart = timing.poolAtStart;
       recordSandboxOperation({
         sandboxType: "runner",
         actionType: "api_dispatch_runner_post",
@@ -361,6 +377,13 @@ export async function postRunnerDispatch(
           api_preconnect_used:
             reserved === undefined ? undefined : timing.sendCount === 1,
           ...dispatchPoolDimensions(requestTransport, origin),
+          ...(poolAtStart && {
+            api_dispatch_process_id: dispatchProcessId(),
+            runner_hostname: target.hostname,
+            api_dispatch_pool_connected_at_start: poolAtStart.connected,
+            api_dispatch_pool_free_at_start: poolAtStart.free,
+            api_dispatch_pool_pending_at_start: poolAtStart.pending,
+          }),
           response_headers_ms: responseHeadersMs,
           http_status: response?.status,
           dispatch_outcome:

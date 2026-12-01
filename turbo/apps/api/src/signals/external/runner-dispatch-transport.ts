@@ -5,8 +5,15 @@ export function runnerDispatchPath(runnerId: string, runId: string): string {
   return `/runners/${runnerId}/control/runs/${runId}/dispatch`;
 }
 
+interface RunnerDispatchPoolStats {
+  readonly connected: number;
+  readonly free: number;
+  readonly pending: number;
+}
+
 export interface RunnerDispatchTiming {
   readonly preconnectStartedAt?: number;
+  poolAtStart?: RunnerDispatchPoolStats;
   sendCount: number;
   connection?: "first_use" | "reused";
   sentHeadersAt?: number;
@@ -47,10 +54,7 @@ export type RunnerDispatchEncoding = "identity" | "gzip";
 
 export interface RunnerDispatchTransport {
   readonly request: (url: string, options: RequestInit) => Promise<Response>;
-  readonly poolStats?: (origin: string) => {
-    readonly connected: number;
-    readonly pending: number;
-  };
+  readonly poolStats?: (origin: string) => RunnerDispatchPoolStats;
   readonly reserve: (
     runId: string,
     url: string,
