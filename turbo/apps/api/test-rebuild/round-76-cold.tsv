@@ -28,3 +28,7 @@ src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connector-cata
 src/signals/routes/__tests__/connector-chat-run-authority.test.ts	chat-connector-access-006	first-sweep	663.7,687.1,701.2	687.1	701.2	800	0
 src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connector-check-024	first-sweep	656.5,668.2,631.0	656.5	668.2	800	0
 src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connector-permissions-005	first-sweep	673.8,675.9,738.9	675.9	738.9	800	0
+src/signals/routes/__tests__/run-public-authority.test.ts	org-team.bdd-012	first-sweep	623.0,619.3,626.1	623.0	626.1	800	0
+src/signals/routes/__tests__/run-public-authority.test.ts	cli-auth.bdd-004	first-sweep	631.7,645.4,629.7	631.7	645.4	800	0
+src/signals/routes/__tests__/run-public-authority.test.ts	runners-direct-dispatch-002	first-sweep	598.3,626.8,603.1	603.1	626.8	800	0
+src/signals/routes/__tests__/run-public-authority.test.ts	connector-required-entries-001	first-sweep	637.2,638.5,653.0	638.5	653.0	800	0
