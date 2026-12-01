@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.168](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.167...sandbox-firecracker-v0.53.168) (2026-12-01)
+
+
+### Refactoring
+
+* **firecracker:** share guest connection task ownership ([#52295](https://github.com/okou-ai/okou/issues/52295)) ([220490e](https://github.com/okou-ai/okou/commit/220490e3864f3ca5905d9e72f6f000be1710fa38))
+
 ## [0.53.167](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.166...sandbox-firecracker-v0.53.167) (2026-12-01)
 
 ## [0.53.166](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.53.165...sandbox-firecracker-v0.53.166) (2026-12-01)

@@ -35,7 +35,6 @@ use sandbox::{
 use tokio::io::AsyncRead;
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::AbortOnDropHandle;
 use tracing::{info, warn};
 
 #[cfg(test)]
@@ -55,6 +54,9 @@ use crate::exec_operation_result::{
 };
 use crate::factory::InvariantConfig;
 use crate::firecracker_process::spawn_firecracker;
+use crate::guest_connection::{
+    GuestConnectionTarget, abort_and_join_guest_connection, spawn_guest_connection,
+};
 use crate::guest_dns_failure_diagnostics::{
     GuestDnsFailureDiagnosticContext, capture_guest_dns_failure_diagnostics,
 };
@@ -104,8 +106,6 @@ use state::{
     wait_for_backend_crash, wait_for_process_exit,
 };
 
-/// Timeout for waiting for the guest to connect via vsock after start.
-const VSOCK_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Timeout for graceful shutdown via vsock.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -1523,44 +1523,12 @@ impl FirecrackerSandbox {
         // Submit the vsock listener before launching Firecracker. The task
         // overlaps backend startup; submission is not a listener-bind barrier.
         let vsock_path = self.sock_paths.vsock().display().to_string();
-        let connection_sandbox_id = self.id.clone();
-        let observe_connection = timing.observer.is_some();
+        let target = GuestConnectionTarget::Sandbox {
+            id: self.id.clone(),
+            observe: timing.observer.is_some(),
+        };
         let connection_submitted = Instant::now();
-        #[cfg(any(test, feature = "test-support"))]
-        let connection_scope = guest_control_client::test_support::ConnectionScope::current();
-        // Cancelling startup must also retire its pending listener or handshake.
-        let mut vsock_task = AbortOnDropHandle::new(tokio::spawn(async move {
-            let connection = async move {
-                if observe_connection {
-                    let (result, timing) =
-                        GuestControlClient::wait_for_connection_with_timing_for_sandbox(
-                            &vsock_path,
-                            VSOCK_CONNECT_TIMEOUT,
-                            &connection_sandbox_id,
-                        )
-                        .await;
-                    (result, Some(timing))
-                } else {
-                    (
-                        GuestControlClient::wait_for_connection_for_sandbox(
-                            &vsock_path,
-                            VSOCK_CONNECT_TIMEOUT,
-                            &connection_sandbox_id,
-                        )
-                        .await,
-                        None,
-                    )
-                }
-            };
-            #[cfg(any(test, feature = "test-support"))]
-            let connection = async move {
-                match connection_scope {
-                    Some(scope) => scope.scope(connection).await,
-                    None => connection.await,
-                }
-            };
-            connection.await
-        }));
+        let mut vsock_task = spawn_guest_connection(vsock_path, target);
 
         let launch_result = if self.factory_config.snapshot.is_some() {
             self.launch_from_snapshot(runtime_cancel.clone())
@@ -1579,7 +1547,7 @@ impl FirecrackerSandbox {
             }
             Err(error) => {
                 timing.record(SandboxStartStage::BackendLaunch, backend_started, false);
-                abort_and_join(vsock_task).await;
+                abort_and_join_guest_connection(vsock_task).await;
                 self.runtime.kill_process().await;
                 return Err(error);
             }
@@ -1609,7 +1577,7 @@ impl FirecrackerSandbox {
                         snapshot_started,
                         false,
                     );
-                    abort_and_join(vsock_task).await;
+                    abort_and_join_guest_connection(vsock_task).await;
                     self.runtime.kill_process().await;
                     return Err(error);
                 }
@@ -1665,7 +1633,7 @@ impl FirecrackerSandbox {
             Ok(guest) => guest,
             Err(error) => {
                 if abort_vsock_on_failure {
-                    abort_and_join(vsock_task).await;
+                    abort_and_join_guest_connection(vsock_task).await;
                 }
                 self.runtime.kill_process().await;
                 return Err(error);
@@ -1824,11 +1792,6 @@ impl FirecrackerSandbox {
             self.runtime_cancel.clone(),
         )
     }
-}
-
-async fn abort_and_join<T>(task: AbortOnDropHandle<T>) {
-    task.abort();
-    let _ = task.await;
 }
 
 impl Drop for FirecrackerSandbox {
