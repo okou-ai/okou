@@ -43,3 +43,5 @@ src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publicatio
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-007 (1/2)	first-accepted	890.7,877.4,871.9	877.4	890.7	1000	0
 src/signals/routes/__tests__/runner-memory-publication.test.ts	memory-publication-authorization-007 (2/2)	first-accepted	910.0,898.7,914.4	910.0	914.4	1000	0
 src/signals/routes/__tests__/runner-memory-publication.test.ts	run-reads.bdd-010	first-accepted	914.5,894.9,878.2	894.9	914.5	1000	0
+src/signals/routes/__tests__/runner-content-export.test.ts	user-export-publication-004	first-overlimit-held	1112.2,1028.7,1043.0	1043.0	1112.2	check-failures	3
+src/signals/routes/__tests__/runner-content-export.test.ts	user-export-publication-003	first-accepted	866.7,873.7,864.9	866.7	873.7	1000	0
