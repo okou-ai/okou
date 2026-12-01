@@ -298,13 +298,11 @@ function ProjectActions({
   rowIndex,
   expanded,
   active,
-  titleRevealEnabled,
 }: ProjectRowProps & {
   indicator: ProjectIndicatorState | null;
   rowIndex: number;
   expanded: boolean;
   active: boolean;
-  titleRevealEnabled: boolean;
 }) {
   const { t } = useTranslation();
   // The state glyph stands where the menu dots would, so it keeps the menu
@@ -319,10 +317,7 @@ function ProjectActions({
   return (
     <div
       className={cn(
-        "group/project-actions flex items-center group-hover/project:opacity-100 group-focus-within/project:opacity-100 has-[[data-popup-open]]:opacity-100",
-        titleRevealEnabled
-          ? "pointer-events-none col-start-1 row-start-1 justify-self-end"
-          : "shrink-0",
+        "group/project-actions pointer-events-none col-start-1 row-start-1 flex items-center justify-self-end group-hover/project:opacity-100 group-focus-within/project:opacity-100 has-[[data-popup-open]]:opacity-100",
         !resting && "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0",
         layout === "list" ? "gap-1" : "gap-0.5",
       )}
@@ -373,7 +368,6 @@ function ProjectTrigger({
   expanded,
   active,
   indicator,
-  titleRevealEnabled,
 }: {
   readonly project: Project;
   readonly layout: ProjectRowLayout;
@@ -381,7 +375,6 @@ function ProjectTrigger({
   readonly expanded: boolean;
   readonly active: boolean;
   readonly indicator: ProjectIndicatorState | null;
-  readonly titleRevealEnabled: boolean;
 }) {
   const { t } = useTranslation();
   const toggle = useSet(toggleProjectWithMotion$);
@@ -394,7 +387,7 @@ function ProjectTrigger({
     : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
   return (
     <button
-      {...(titleRevealEnabled ? titleReveal : {})}
+      {...titleReveal}
       type="button"
       data-project-trigger=""
       aria-expanded={expanded}
@@ -410,13 +403,11 @@ function ProjectTrigger({
         detach(toggle(project.id, signal), Reason.DomCallback);
       }}
       className={cn(
-        "group/project-fold flex min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        titleRevealEnabled ? "col-start-1 row-start-1" : "flex-1 pr-2",
+        "group/project-fold col-start-1 row-start-1 flex min-w-0 items-center rounded-lg text-left text-sm text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         layout === "list" ? "h-14 gap-2 text-base leading-5" : "h-8",
-        titleRevealEnabled &&
-          (touch
-            ? "pr-24"
-            : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-focus-within/project:pr-18 group-has-[[data-popup-open]]/project:pr-18"),
+        touch
+          ? "pr-24"
+          : "pr-18 md:[@media(hover:hover)_and_(pointer:fine)]:pr-8 group-hover/project:pr-18 group-focus-within/project:pr-18 group-has-[[data-popup-open]]/project:pr-18",
         active && "font-medium",
       )}
     >
@@ -438,11 +429,7 @@ function ProjectTrigger({
           className="hidden opacity-70 md:group-hover/project:block group-focus-visible/project-fold:block"
         />
       </span>
-      {titleRevealEnabled ? (
-        <HoverScrollTitle title={projectNameParts(project.name).text} />
-      ) : (
-        <span className="truncate">{projectNameParts(project.name).text}</span>
-      )}
+      <HoverScrollTitle title={projectNameParts(project.name).text} />
       {indicator !== null && (
         <span id={stateId}>
           <ChatThreadStateText state={indicator} />
@@ -466,9 +453,6 @@ export function ProjectRow({
   readonly layout: ProjectRowLayout;
 }) {
   const { project, expanded } = row;
-  const titleRevealEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ProjectTitleReveal] ===
-    true;
   // A Project's page makes its row the list's current item.
   const active = useGet(selectedProjectId$) === project.id;
   const state =
@@ -478,8 +462,7 @@ export function ProjectRow({
   return (
     <div
       className={cn(
-        "group/project min-w-0 items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
-        titleRevealEnabled ? "grid grid-cols-[minmax(0,1fr)]" : "flex",
+        "group/project grid min-w-0 grid-cols-[minmax(0,1fr)] items-center rounded-lg motion-safe:transition-colors motion-safe:duration-[180ms]",
         active ? "bg-state-selected" : "hover:bg-state-hover",
       )}
     >
@@ -490,7 +473,6 @@ export function ProjectRow({
         expanded={expanded}
         active={active}
         indicator={indicator}
-        titleRevealEnabled={titleRevealEnabled}
       />
       <ProjectActions
         project={project}
@@ -500,7 +482,6 @@ export function ProjectRow({
         rowIndex={rowIndex}
         expanded={expanded}
         active={active}
-        titleRevealEnabled={titleRevealEnabled}
       />
     </div>
   );
