@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -129,8 +130,10 @@ internal val WorkflowFilledActionFocusInset = 6.dp
 
 @Composable
 internal fun WorkflowScreen(
-    model: WorkflowModel,
-    state: WorkflowState,
+    model: WorkflowModel?,
+    state: WorkflowState?,
+    actionsEnabled: Boolean = true,
+    startupRecovery: (@Composable () -> Unit)? = null,
     route: WorkflowsRoute,
     changeRoute: (WorkflowsRoute) -> Unit,
     query: ChatSearchState,
@@ -154,6 +157,8 @@ internal fun WorkflowScreen(
     onOpenChat: (runId: String, threadId: String) -> Unit,
     directEntry: Boolean = false,
 ) {
+    val pending = remember { WorkflowState(catalogStartedAt = markContentReadStart()) }
+    val state = state ?: pending
     val wide = listWidth != null
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -242,7 +247,7 @@ internal fun WorkflowScreen(
     val draftFocusAction = route.draftReturn?.action
     val canNavigate = editing == null && !state.writing
     fun exitEditor() {
-        val current = model.state.value
+        val current = model?.state?.value ?: return
         if (current.writing || current.editing !== editing) return
         if (editing?.draft?.changed == true) discard = true else model.edit(null)
     }
@@ -266,7 +271,7 @@ internal fun WorkflowScreen(
             onDismiss = { discard = false },
             onConfirm = {
                 discard = false
-                if (model.state.value.editing === editing) model.edit(null)
+                if (model?.state?.value?.editing === editing) model.edit(null)
             },
         ) {
             Text(
@@ -302,6 +307,8 @@ internal fun WorkflowScreen(
                         !handoffPending && draftFocusAction == WorkflowDraftAction.Create,
                     onCreateFocusRestored = onDraftFocusRestored,
                     canNavigate = canNavigate && !handoffPending,
+                    canCreate = actionsEnabled && model != null,
+                    startupRecovery = startupRecovery,
                     keepCreateFocus =
                         canNavigate &&
                             handoffPending &&
@@ -336,7 +343,7 @@ internal fun WorkflowScreen(
                     )
                 when {
                     route.id == null -> WorkflowPlaceholder(R.string.workflow_select)
-                    detail == null ->
+                    detail == null || model == null ->
                         key(route.id) {
                             WorkflowPendingDetail(
                                 wide,
@@ -391,6 +398,7 @@ internal fun WorkflowScreen(
                             connectionReturn = connectionReturn,
                             onConnectionFocusRestored = onConnectionFocusRestored,
                             handoffPending = handoffPending,
+                            actionsEnabled = actionsEnabled,
                             useError = useError,
                             onUse = { focused -> onUse(detail, focused) },
                             restoreUseFocus =
@@ -488,6 +496,8 @@ private fun WorkflowDirectory(
     announced: PaneReadAnnouncements,
     modifier: Modifier,
     canNavigate: Boolean,
+    canCreate: Boolean,
+    startupRecovery: (@Composable () -> Unit)?,
     keepCreateFocus: Boolean,
     createError: Int?,
     onBack: () -> Unit,
@@ -585,7 +595,8 @@ private fun WorkflowDirectory(
             backFocus = backFocus,
         ) {
             val enabled =
-                (canNavigate || keepCreateFocus) &&
+                canCreate &&
+                    (canNavigate || keepCreateFocus) &&
                     state.catalogFailure != WorkflowReadFailure.Unavailable
             val actionFocus =
                 rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
@@ -631,6 +642,8 @@ private fun WorkflowDirectory(
                         WorkflowReadFailureContent(
                             Modifier.fillMaxSize().padding(horizontal = 16.dp),
                         )
+                    catalog == null && startupRecovery != null ->
+                        Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                     catalog == null -> {
                         if (rememberContentReadSkeleton(state.catalogStartedAt)) {
                             WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
@@ -882,6 +895,7 @@ private fun WorkflowDetailPane(
     connectionReturn: WorkflowConnectorVisit?,
     onConnectionFocusRestored: () -> Unit,
     handoffPending: Boolean,
+    actionsEnabled: Boolean,
     useError: Int?,
     onUse: (Boolean) -> Unit,
     restoreUseFocus: Boolean,
@@ -907,7 +921,7 @@ private fun WorkflowDetailPane(
             // Compose the tabs even when a restored list starts below them.
             listHeight == 0 || listHeight - tabsHeight >= minimumBodyHeight.roundToPx()
         }
-    val editEnabled = !state.writing && !handoffPending
+    val editEnabled = actionsEnabled && !state.writing && !handoffPending
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             tab == WorkflowTab.Automations && detail.automations.any { it.source.connector != null }
@@ -1023,7 +1037,7 @@ private fun WorkflowDetailPane(
                             WorkflowRuleRow(
                                 rule = rule,
                                 state = state,
-                                actionsEnabled = !handoffPending,
+                                actionsEnabled = actionsEnabled && !handoffPending,
                                 timezone = timezone,
                                 onEdit = onEdit,
                                 restoreEditorFocus =
@@ -1108,7 +1122,10 @@ private fun WorkflowDetailPane(
         WorkflowUseBar(
             wide = wide,
             enabled =
-                detail.shadowedBy == null && (!handoffPending || keepUseFocus) && !state.writing,
+                actionsEnabled &&
+                    detail.shadowedBy == null &&
+                    (!handoffPending || keepUseFocus) &&
+                    !state.writing,
             pending = keepUseFocus,
             notice = if (detail.shadowedBy != null) R.string.workflow_shadowed else useError,
             onUse = onUse,

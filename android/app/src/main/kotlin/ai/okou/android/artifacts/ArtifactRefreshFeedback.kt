@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun rememberArtifactRefreshFeedback(
-    model: ArtifactCatalogModel,
+    model: ArtifactCatalogModel?,
     query: ArtifactQuery,
     state: ArtifactCatalogState?,
 ): SnackbarHostState {

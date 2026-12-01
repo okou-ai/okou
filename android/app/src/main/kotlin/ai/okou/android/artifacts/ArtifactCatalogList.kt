@@ -116,7 +116,7 @@ private data class ArtifactCatalogListState(
 
 @Composable
 internal fun ArtifactCatalogList(
-    model: ArtifactCatalogModel,
+    model: ArtifactCatalogModel?,
     state: ArtifactCatalogState,
     refreshSnackbar: SnackbarHostState,
     input: TextFieldState,
@@ -128,6 +128,7 @@ internal fun ArtifactCatalogList(
     onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val filter = query.filter
     val returnRequest = returnFocus.pending
@@ -180,7 +181,7 @@ internal fun ArtifactCatalogList(
                 val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
                 last >= 0 && last >= layout.totalItemsCount - 5
             }
-                .collect { if (it) model.loadNext() }
+                .collect { if (it) model?.loadNext() }
         }
     }
     Column(
@@ -237,6 +238,10 @@ internal fun ArtifactCatalogList(
             )
             return@Column
         }
+        if (page == null && startupRecovery != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
+            return@Column
+        }
         val showSkeleton = rememberArtifactCatalogSkeleton(current)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
@@ -285,10 +290,10 @@ internal fun ArtifactCatalogList(
                                                 !it.hasFocus &&
                                                     returnRequest.refreshFocusKey == item.id
                                             ) {
-                                                val latest = model.state.value
+                                                val latest = model?.state?.value
                                                 // A removed row still needs a focus handoff.
                                                 if (
-                                                    latest.query == query &&
+                                                    latest?.query == query &&
                                                         latest.page?.items?.any { row ->
                                                             row.id == item.id
                                                         } == true
@@ -311,7 +316,7 @@ internal fun ArtifactCatalogList(
                                     showDay = day == ArtifactDay.Search,
                                 ),
                             selected = item.id == selectedId,
-                            thumbnail = model::thumbnail,
+                            thumbnail = { model?.thumbnail(it) },
                             modifier = focusModifier,
                         ) {
                             val visit =

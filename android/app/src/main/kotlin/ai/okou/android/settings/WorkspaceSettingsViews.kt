@@ -14,6 +14,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.markContentReadStart
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentReadSkeleton
@@ -45,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -105,7 +107,7 @@ internal fun WorkspaceSettingsProgress(
 @Composable
 internal fun WorkspaceSettingsFeedback(
     model: WorkspaceSettingsModel,
-    preferences: MemberPreferencesModel,
+    preferences: MemberPreferencesModel?,
     snackbar: SnackbarHostState,
     destination: SettingsDestination,
 ) {
@@ -197,7 +199,7 @@ internal fun WorkspaceSettingsFeedback(
                         }
                     }
                 },
-                memberPreferenceSaveError(preferences, snackbar),
+                preferences?.let { memberPreferenceSaveError(it, snackbar) },
             ),
     )
 }
@@ -234,13 +236,31 @@ internal fun settingsRefreshError(
 internal fun WorkspaceSettingsDataPage(
     destination: SettingsDestination,
     workspace: String,
-    model: WorkspaceSettingsModel,
+    model: WorkspaceSettingsModel?,
     viewportHeight: Dp,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
 ) {
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val modelState = model?.uiState?.collectAsStateWithLifecycle()
+    val pending = remember {
+        val startedAt = markContentReadStart()
+        WorkspaceSettingsState(
+            accounts = SettingsRead(initialReadStartedAt = startedAt),
+            usagePack = SettingsRead(initialReadStartedAt = startedAt),
+        )
+    }
+    val current = modelState?.value ?: pending
+    val state =
+        if (startupReadFailed) {
+            current.copy(
+                accounts = current.accounts.copy(unavailable = true),
+                usagePack = current.usagePack.copy(unavailable = true),
+                workspaceCredits = current.workspaceCredits.copy(unavailable = true),
+            )
+        } else current
     when (destination) {
         SettingsDestination.ModelAccounts ->
-            ModelAccounts(workspace, state, viewportHeight, model::activate)
+            ModelAccounts(workspace, state, viewportHeight, { model?.activate(it) }, actionsEnabled)
         SettingsDestination.CreditBalance -> CreditBalance(workspace, state)
         else -> Unit
     }
@@ -361,6 +381,7 @@ internal fun ModelAccounts(
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
     activateAccount: (String) -> Unit,
+    actionsEnabled: Boolean = true,
 ) {
     val accounts = state.accounts.value
     if (accounts?.isEmpty() == true) {
@@ -409,6 +430,7 @@ internal fun ModelAccounts(
                                     index + 1,
                                     switch == account.id,
                                     switch != null,
+                                    actionsEnabled,
                                     activateAccount,
                                 )
                             }
@@ -428,6 +450,7 @@ private fun ModelAccountRow(
     index: Int,
     switching: Boolean,
     groupSwitching: Boolean,
+    actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
 ) {
     val name =
@@ -449,7 +472,7 @@ private fun ModelAccountRow(
         Modifier.fillMaxWidth()
             .semantics { if (groupSwitching) disabled() }
             .settingsRowClickable(
-                enabled = !account.needsReconnect,
+                enabled = actionsEnabled && !account.needsReconnect,
                 onClick = { if (!groupSwitching) activateAccount(account.id) },
             )
             .heightIn(min = 56.dp)

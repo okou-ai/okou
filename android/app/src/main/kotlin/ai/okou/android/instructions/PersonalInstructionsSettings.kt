@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.ReadFailureIllustration
 import ai.okou.android.SettingsSheet
 import ai.okou.android.canAdoptConfirmedForm
+import ai.okou.android.markContentReadStart
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentReadSkeleton
@@ -119,30 +120,37 @@ private class InstructionsInput(val field: TextFieldState) {
 
 @Composable
 internal fun PersonalInstructionsSettings(
-    model: PersonalInstructionsModel,
+    model: PersonalInstructionsModel?,
     dismiss: () -> Unit,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
 ) {
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val modelState = model?.uiState?.collectAsStateWithLifecycle()
+    val pending = remember {
+        PersonalInstructionsState(initialReadStartedAt = markContentReadStart())
+    }
+    val state = modelState?.value ?: pending
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var opened by rememberSettingsFlag()
-    DisposableEffect(model, lifecycle) {
-        val read = model.uiState.value.read
-        val restoring = opened && read == InstructionsRead.Ready
-        model.open(restoring)
-        opened = true
-        var firstResume = true
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                if (!firstResume) model.refreshFromForeground()
-                firstResume = false
+    if (model != null)
+        DisposableEffect(model, lifecycle) {
+            val read = model.uiState.value.read
+            val restoring = opened && read == InstructionsRead.Ready
+            model.open(restoring)
+            opened = true
+            var firstResume = true
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    if (!firstResume) model.refreshFromForeground()
+                    firstResume = false
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                model.closePanel()
             }
         }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            model.closePanel()
-        }
-    }
     var closeAfterSave by rememberSettingsFlag()
     var discardRevision by remember(model) { mutableStateOf<Long?>(null) }
     var editorFocused by rememberSettingsFlag()
@@ -164,7 +172,8 @@ internal fun PersonalInstructionsSettings(
     }
     val editing =
         if (
-            state.read != InstructionsRead.Unavailable &&
+            model != null &&
+                state.read != InstructionsRead.Unavailable &&
                 (state.saved != null || state.draft != null)
         ) {
             val field = rememberJournalTextField(state.content)
@@ -201,11 +210,11 @@ internal fun PersonalInstructionsSettings(
             )
         }
     fun acceptNativeInput() {
-        editing?.synchronize(model) { closeAfterSave = false }
+        if (model != null) editing?.synchronize(model) { closeAfterSave = false }
     }
     fun confirmDismiss(): Boolean {
         acceptNativeInput()
-        val current = model.uiState.value
+        val current = model?.uiState?.value ?: return true
         if (current.saveInProgress) return false
         if (current.draft != null) {
             if (discardRevision == null) discardRevision = current.draftRevision
@@ -221,8 +230,8 @@ internal fun PersonalInstructionsSettings(
     }
     fun save() {
         acceptNativeInput()
-        val current = model.uiState.value
-        if (!current.canSave) return
+        val current = model?.uiState?.value ?: return
+        if (!actionsEnabled || !current.canSave) return
         closeAfterSave = true
         model.save()
     }
@@ -235,7 +244,7 @@ internal fun PersonalInstructionsSettings(
         fullScreenInShortWindow = true,
         actionSpacing = OkouFormLayout.GroupGap,
         snackbar = snackbar,
-        actions = { InstructionsActions(state, ::requestDismiss, ::save) },
+        actions = { InstructionsActions(state, ::requestDismiss, ::save, actionsEnabled) },
     ) {
         Column(
             Modifier.fillMaxWidth().testTag("personal_instructions"),
@@ -304,7 +313,7 @@ internal fun PersonalInstructionsSettings(
             val loading =
                 editing == null &&
                     state.phase in setOf(InstructionsPhase.Idle, InstructionsPhase.Loading)
-            if (loading) {
+            if (loading && !startupReadFailed) {
                 val showSkeleton = rememberContentReadSkeleton(state.initialReadStartedAt)
                 val label = stringResource(R.string.instructions_loading)
                 Column {
@@ -324,7 +333,10 @@ internal fun PersonalInstructionsSettings(
                     Spacer(Modifier.height(supportHeight))
                 }
             }
-            if (editing == null && state.phase == InstructionsPhase.Failed) {
+            if (
+                editing == null &&
+                    (state.phase == InstructionsPhase.Failed || loading && startupReadFailed)
+            ) {
                 InstructionsReadFailure(
                     Modifier.fillMaxWidth().height(editorMinHeight + supportHeight),
                 )
@@ -346,7 +358,7 @@ internal fun PersonalInstructionsSettings(
             confirm = stringResource(R.string.instructions_discard),
             onConfirm = {
                 discardRevision = null
-                if (model.discardEdits(revision)) {
+                if (model?.discardEdits(revision) == true) {
                     closeAfterSave = false
                     dismiss()
                 }
@@ -401,6 +413,7 @@ private fun InstructionsActions(
     state: PersonalInstructionsState,
     cancel: () -> Unit,
     save: () -> Unit,
+    actionsEnabled: Boolean,
 ) {
     val saving = state.phase == InstructionsPhase.Saving
     val saveLabel = stringResource(R.string.instructions_save)
@@ -411,7 +424,7 @@ private fun InstructionsActions(
         cancel = cancel,
         confirm = save,
         cancelEnabled = !state.saveInProgress,
-        confirmEnabled = state.canSave,
+        confirmEnabled = actionsEnabled && state.canSave,
         confirmLayoutLabels = listOf(saveLabel, savingLabel),
     )
 }

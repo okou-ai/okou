@@ -9,6 +9,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.markContentReadStart
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.preferences.TimezoneScheduleFeedback
@@ -57,26 +58,33 @@ import kotlinx.coroutines.flow.map
 @Composable
 internal fun ProactiveSettingsPage(
     workspace: String,
-    model: ProactiveSettingsModel,
-    preferences: MemberPreferencesModel,
+    model: ProactiveSettingsModel?,
+    preferences: MemberPreferencesModel?,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
     val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     DisposableEffect(model, active) {
-        model.visible(active)
-        onDispose { model.visible(false) }
+        model?.visible(active)
+        onDispose { model?.visible(false) }
     }
     LaunchedEffect(preferences, model) {
+        val preferences = preferences ?: return@LaunchedEffect
         preferences.uiState
             .map { it.timezoneConfirmation }
             .distinctUntilChanged()
             .drop(1)
-            .collect { model.refresh() }
+            .collect { model?.refresh() }
     }
 
-    val morning by model.morningBrief.state.collectAsStateWithLifecycle()
-    val suggestions by model.suggestions.state.collectAsStateWithLifecycle()
+    val pending = remember { ProactiveSettingState(initialReadStartedAt = markContentReadStart()) }
+    val morningRead = model?.morningBrief?.state?.collectAsStateWithLifecycle()?.value ?: pending
+    val suggestionsRead = model?.suggestions?.state?.collectAsStateWithLifecycle()?.value ?: pending
+    val morning = if (startupReadFailed) morningRead.copy(readFailed = true) else morningRead
+    val suggestions =
+        if (startupReadFailed) suggestionsRead.copy(readFailed = true) else suggestionsRead
     val morningNeedsTimezone = morning.confirmed?.needsTimezone == true
     val needsTimezone = morningNeedsTimezone || suggestions.confirmed?.needsTimezone == true
     val relatedFocus = remember { FocusRequester() }
@@ -91,8 +99,8 @@ internal fun ProactiveSettingsPage(
     }
     val showSuggestions =
         !suggestions.hidden && (suggestions.confirmed != null || suggestions.loading)
-    val morningFocusable = morning.canChoose && !morningNeedsTimezone
-    val suggestionsFocusable = showSuggestions && suggestions.canChoose
+    val morningFocusable = actionsEnabled && morning.canChoose && !morningNeedsTimezone
+    val suggestionsFocusable = actionsEnabled && showSuggestions && suggestions.canChoose
     val focusTarget =
         when {
             timezoneSetting == ProactiveSetting.Suggestions && suggestionsFocusable ->
@@ -103,9 +111,9 @@ internal fun ProactiveSettingsPage(
         }
     fun focusFor(setting: ProactiveSetting) =
         if (focusTarget == setting) Modifier.focusRequester(relatedFocus) else Modifier
-    val current by preferences.uiState.collectAsStateWithLifecycle()
-    val canSelect = needsTimezone && current.pending?.timezoneToWrite == null
-    val select: (String) -> Unit = { preferences.selectTimezone(it, missingOnServer = true) }
+    val current = preferences?.uiState?.collectAsStateWithLifecycle()?.value
+    val canSelect = actionsEnabled && needsTimezone && current?.pending?.timezoneToWrite == null
+    val select: (String) -> Unit = { preferences?.selectTimezone(it, missingOnServer = true) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ProactiveDetail(stringResource(R.string.settings_proactive_scope, workspace))
         SettingsGroup {
@@ -116,7 +124,7 @@ internal fun ProactiveSettingsPage(
             else
                 MorningBriefRow(
                     morning,
-                    model.morningBrief::choose,
+                    model?.morningBrief?.takeIf { actionsEnabled }?.let { it::choose },
                     focusFor(ProactiveSetting.MorningBrief),
                 )
             if (showSuggestions) {
@@ -128,19 +136,19 @@ internal fun ProactiveSettingsPage(
                 else {
                     SuggestionsRow(
                         suggestions,
-                        model.suggestions::choose,
+                        model?.suggestions?.takeIf { actionsEnabled }?.let { it::choose },
                         focusFor(ProactiveSetting.Suggestions),
                     )
                 }
             }
             if (needsTimezone) HorizontalDivider()
             TimezonePicker(
-                current.timezone.takeIf { needsTimezone },
+                current?.timezone.takeIf { needsTimezone },
                 select.takeIf { canSelect },
                 visible = needsTimezone,
                 fallbackFocus = relatedFocus.takeIf { focusTarget != null },
             )
-            if (needsTimezone || current.timezoneScheduleUpdatePending) {
+            if (current != null && (needsTimezone || current.timezoneScheduleUpdatePending)) {
                 TimezoneScheduleFeedback(
                     current,
                     Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
@@ -159,7 +167,7 @@ private val ProactiveSettingState.loading: Boolean
 @Composable
 private fun MorningBriefRow(
     state: ProactiveSettingState,
-    select: (Boolean) -> Unit,
+    select: ((Boolean) -> Unit)?,
     modifier: Modifier,
 ) {
     SettingsSwitchRow(
@@ -176,7 +184,7 @@ private fun MorningBriefRow(
 @Composable
 private fun SuggestionsRow(
     state: ProactiveSettingState,
-    select: (Boolean) -> Unit,
+    select: ((Boolean) -> Unit)?,
     modifier: Modifier,
 ) {
     val title = stringResource(R.string.settings_suggestions)
@@ -196,20 +204,20 @@ private fun SuggestionsRow(
                     SettingsChoiceRow(
                         stringResource(R.string.settings_suggestions_enable_both),
                         selected = partial == null && state.enabled == true,
-                        enabled = state.canChoose,
+                        enabled = select != null && state.canChoose,
                         onClick = {
                             dismiss()
-                            select(true)
+                            select?.invoke(true)
                         },
                         modifier = Modifier.focusRequester(first),
                     )
                     SettingsChoiceRow(
                         stringResource(R.string.settings_suggestions_disable_both),
                         selected = partial == null && state.enabled == false,
-                        enabled = state.canChoose,
+                        enabled = select != null && state.canChoose,
                         onClick = {
                             dismiss()
-                            select(false)
+                            select?.invoke(false)
                         },
                     )
                 }
@@ -223,7 +231,7 @@ private fun SuggestionsRow(
                 leading = { SettingsIcon(R.drawable.ic_lightbulb) },
                 modifier = modifier.then(triggerModifier),
                 value = stringResource(R.string.settings_suggestions_partial),
-                enabled = state.canChoose,
+                enabled = select != null && state.canChoose,
                 onClick = open,
             )
         } else {

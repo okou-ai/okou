@@ -412,7 +412,7 @@ private fun SearchResults(
             else -> workspacePreparation
         }
     val workflowRead =
-        (workspacePreparation ?: workflowResults.takeIf { onOpenWorkflow != null }).takeIf {
+        (workflowResults.takeIf { onOpenWorkflow != null } ?: workspacePreparation).takeIf {
             keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows)
         }
     val artifactResults =
@@ -420,7 +420,7 @@ private fun SearchResults(
             remoteActive && onOpenArtifact != null
         }
     val artifactRead =
-        (workspacePreparation ?: artifactResults).takeIf {
+        (artifactResults ?: workspacePreparation).takeIf {
             keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Artifacts)
         }
     val reads = listOf(messageRead, workflowRead, artifactRead)
@@ -578,12 +578,8 @@ private fun SearchResults(
     val activeReadStart =
         listOfNotNull(
                 currentRemote?.messagesReadStartedAt.takeIf { messageRead.isReading },
-                currentRemote?.artifactsReadStartedAt.takeIf {
-                    workspacePreparation == null && artifactRead.isReading
-                },
-                workflowReadStartedAt.takeIf {
-                    workspacePreparation == null && workflowRead.isReading
-                },
+                currentRemote?.artifactsReadStartedAt.takeIf { artifactRead.isReading },
+                workflowReadStartedAt.takeIf { workflowRead.isReading },
                 currentRemote?.artifactPageStartedAt.takeIf { waitingForArtifactPage },
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )

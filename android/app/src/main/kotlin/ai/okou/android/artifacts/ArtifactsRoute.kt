@@ -4,6 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
+import ai.okou.android.markContentReadStart
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactPageState
@@ -63,14 +64,19 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ArtifactsRoute(
-    model: ArtifactCatalogModel,
+    model: ArtifactCatalogModel?,
     threads: List<ConfirmedChat>,
     listWidth: Int?,
     onClose: () -> Unit,
     onSource: (ConfirmedChat) -> Unit,
     searchArtifactId: String? = null,
+    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
+    val modelState = model?.state?.collectAsStateWithLifecycle()
+    val pending = remember {
+        ArtifactCatalogState(initialReadRound = ArtifactCatalogReadRound(markContentReadStart()))
+    }
+    val state = modelState?.value ?: pending
     val position = rememberLazyListState()
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -78,9 +84,9 @@ internal fun ArtifactsRoute(
     val input = rememberTextFieldState()
     val page = rememberArtifactPageState()
     val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
-    val saveLauncher = rememberArtifactSaveLauncher(model, page)
+    val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
-    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
+    val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
     fun catalogQuery(filter: ArtifactFilter, previousKeyword: String) =
         ArtifactQuery(filter, input.committedSearchText()?.trim() ?: previousKeyword)
@@ -93,18 +99,18 @@ internal fun ArtifactsRoute(
             state.takeIf { searchArtifactId == null },
         )
     LifecycleStartEffect(model, searchArtifactId) {
-        model.setActive(
+        model?.setActive(
             true,
-            catalogQuery(page.filter, model.state.value.query.keyword),
+            catalogQuery(page.filter, state.query.keyword),
             showCatalog = searchArtifactId == null,
         )
-        onStopOrDispose { model.setActive(false) }
+        onStopOrDispose { model?.setActive(false) }
     }
     LaunchedEffect(model, selectedId, gallery) {
-        if (gallery == null) model.select(selectedId)
+        if (gallery == null) model?.select(selectedId)
     }
     LaunchedEffect(model, input, searchArtifactId) {
-        if (searchArtifactId != null) return@LaunchedEffect
+        if (model == null || searchArtifactId != null) return@LaunchedEffect
         snapshotFlow { input.committedSearchText()?.trim() }
             .filterNotNull()
             .collect { keyword ->
@@ -145,8 +151,8 @@ internal fun ArtifactsRoute(
             page.selectedId = null
             page.selectedRowIndex = null
             page.restoreSourceArtifactId = null
-            model.showArtifactVisit(null)
-            model.select(null)
+            model?.showArtifactVisit(null)
+            model?.select(null)
         }
     }
 
@@ -156,7 +162,7 @@ internal fun ArtifactsRoute(
         if (wide || selectedId == null) {
             ArtifactCatalogList(
                 model,
-                state,
+                state.takeIf { model != null } ?: pending.copy(query = visibleQuery),
                 refreshSnackbar,
                 input,
                 visibleQuery,
@@ -165,13 +171,14 @@ internal fun ArtifactsRoute(
                         page.filter = next
                         returnFocus.cancel()
                         position.requestScrollToItem(0)
-                        model.query(
-                            catalogQuery(next, model.state.value.query.keyword),
+                        model?.query(
+                            catalogQuery(next, state.query.keyword),
                             debounce = false,
                         )
                     }
                 },
                 position = position,
+                startupRecovery = startupRecovery,
                 selectedId = selectedId,
                 returnFocus = returnFocus,
                 onSelect = { item, visit ->
@@ -182,10 +189,10 @@ internal fun ArtifactsRoute(
                             ?.index
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
-                    model.showArtifactVisit(visit)
+                    model?.showArtifactVisit(visit)
                     page.selectedId = item.id
                     page.restoreSourceArtifactId = null
-                    model.select(item.id, item)
+                    model?.select(item.id, item)
                 },
                 onClose = {
                     focus.clearFocus()
@@ -198,7 +205,7 @@ internal fun ArtifactsRoute(
             )
         }
         if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (selectedId != null) {
+        if (selectedId != null && model != null && saveLauncher != null) {
             Column(Modifier.weight(1f)) {
                 val backLabel =
                     if (searchArtifactId == null) R.string.artifact_return_list

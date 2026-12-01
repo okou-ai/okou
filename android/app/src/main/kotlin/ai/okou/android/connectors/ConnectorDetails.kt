@@ -93,6 +93,7 @@ internal fun ConnectorDetails(
     preview: ConnectorEntry?,
     wide: Boolean,
     announcements: PaneReadAnnouncements,
+    actionsEnabled: Boolean = true,
     initialAccountId: String? = null,
     onCloseInitialAccount: () -> Unit = {},
 ) {
@@ -142,7 +143,7 @@ internal fun ConnectorDetails(
     val disconnectImpact = state.impact?.takeIf { it.accountId == accountId }
     val action = state.action?.takeIf { it.target.slug == state.slug }
     val busy = action?.busy == true
-    val canModify = state.canChangeAccounts
+    val canModify = actionsEnabled && state.canChangeAccounts
     val color = MaterialTheme.colorScheme
     val unnamedAccount = stringResource(R.string.connector_account)
 

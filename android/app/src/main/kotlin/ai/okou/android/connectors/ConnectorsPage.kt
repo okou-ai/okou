@@ -12,6 +12,7 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.hasPendingSearchText
+import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -113,13 +114,18 @@ import java.util.Locale
 
 @Composable
 internal fun ConnectorsPage(
-    model: ConnectorModel,
+    model: ConnectorModel?,
     listWidth: Int?,
+    actionsEnabled: Boolean = true,
+    startupRecovery: (@Composable () -> Unit)? = null,
     initialSlug: String? = null,
     initialAccountId: String? = null,
     close: () -> Unit,
 ) {
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val modelState = model?.uiState?.collectAsStateWithLifecycle()
+    val pending = remember { ConnectorUiState() }
+    val state = modelState?.value ?: pending
+    val pendingStartedAt = remember { markContentReadStart() }
     val route = rememberConnectorDirectory(initialSlug)
     val discoverPosition = rememberLazyListState()
     val connectedPosition = rememberLazyListState()
@@ -156,23 +162,23 @@ internal fun ConnectorsPage(
     val directoryVisible = wide || selected == null
 
     DisposableEffect(model) {
-        model.setOpen(true)
-        onDispose { model.setOpen(false) }
+        model?.setOpen(true)
+        onDispose { model?.setOpen(false) }
     }
     LifecycleStartEffect(model) {
-        model.resume()
-        onStopOrDispose { model.pause() }
+        model?.resume()
+        onStopOrDispose { model?.pause() }
     }
-    LaunchedEffect(model, selected) { model.select(selected) }
-    LaunchedEffect(model, filter) { model.setFilter(filter) }
+    LaunchedEffect(model, selected) { model?.select(selected) }
+    LaunchedEffect(model, filter) { model?.setFilter(filter) }
     LaunchedEffect(model, route.connected, directoryVisible) {
-        if (directoryVisible) model.enterDirectoryTab(route.connected)
+        if (directoryVisible) model?.enterDirectoryTab(route.connected)
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.resume() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
 
     fun closePage() {
         // A navigation exit ends the selection. Activity recreation keeps the same route.
-        model.select(null)
+        model?.select(null)
         close()
     }
 
@@ -219,13 +225,15 @@ internal fun ConnectorsPage(
                 returnFocus = returnFocus,
                 onBack = ::back,
                 editQuery = ::setQuery,
+                pendingStartedAt = pendingStartedAt.takeIf { model == null },
+                startupRecovery = startupRecovery,
                 setCategory = ::setCategory,
                 open = { entry ->
                     returnFocus.cancel()
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
                     route.slug = entry.slug
-                    model.select(entry.slug, entry)
+                    model?.select(entry.slug, entry)
                 },
                 modifier =
                     (if (listWidth == null) Modifier.weight(1f) else Modifier.width(listWidth.dp))
@@ -233,7 +241,7 @@ internal fun ConnectorsPage(
             )
         }
         if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (selected != null) {
+        if (selected != null && model != null) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 if (!wide) ConnectorTopBar(stringResource(R.string.connector_title), ::back)
                 val matchingState = state.takeIf { it.slug == selected }
@@ -266,6 +274,7 @@ internal fun ConnectorsPage(
                         entry ?: matchingState?.selectedPreview,
                         wide,
                         detailAnnouncements,
+                        actionsEnabled = actionsEnabled,
                         initialAccountId = initialAccountId.takeIf { selected == initialSlug },
                         onCloseInitialAccount = ::closePage,
                     )
@@ -326,6 +335,8 @@ private fun ConnectorDirectory(
     returnFocus: DirectoryReturnFocus,
     onBack: () -> Unit,
     editQuery: (TextFieldValue) -> Unit,
+    pendingStartedAt: kotlin.time.TimeMark?,
+    startupRecovery: (@Composable () -> Unit)?,
     setCategory: (String?) -> Unit,
     open: (ConnectorEntry) -> Unit,
     modifier: Modifier = Modifier,
@@ -415,7 +426,8 @@ private fun ConnectorDirectory(
                     .takeIf { it.size == 2 }
                     ?.minByOrNull { it.elapsedNow() }
         }
-    val showSkeleton = key(route.connected, filter) { rememberContentReadSkeleton(startedAt) }
+    val showSkeleton =
+        key(route.connected, filter) { rememberContentReadSkeleton(startedAt ?: pendingStartedAt) }
     val notices =
         when {
             entries == null || failure == ConnectorReadFailure.Unavailable -> emptyList()
@@ -470,6 +482,8 @@ private fun ConnectorDirectory(
                     if (entries.isNullOrEmpty()) {
                         item {
                             when {
+                                entries == null && startupRecovery != null ->
+                                    Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                                 entries == null ->
                                     if (showSkeleton) ConnectorDirectorySkeleton(recommended)
                                 query.isNotEmpty() ->

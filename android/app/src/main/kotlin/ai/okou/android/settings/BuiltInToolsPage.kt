@@ -11,6 +11,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,14 +44,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 internal fun BuiltInToolsPage(
     workspace: String,
-    model: BuiltInToolsSettings,
+    model: BuiltInToolsSettings?,
     snackbar: SnackbarHostState,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
+    val modelState = model?.state?.collectAsStateWithLifecycle()
+    val pending = remember {
+        BuiltInToolsState(catalog = SettingsRead(initialReadStartedAt = markContentReadStart()))
+    }
+    val state = modelState?.value ?: pending
     LifecycleResumeEffect(model) {
-        model.show()
-        onPauseOrDispose { model.hidePage() }
+        model?.show()
+        onPauseOrDispose { model?.hidePage() }
     }
     Text(
         stringResource(R.string.settings_tool_scope, workspace),
@@ -64,6 +72,7 @@ internal fun BuiltInToolsPage(
                 R.drawable.ic_search,
                 state,
                 model,
+                actionsEnabled,
             )
         }
     }
@@ -71,7 +80,7 @@ internal fun BuiltInToolsPage(
         val families = state.catalog.value
         val locale = LocalConfiguration.current.locales[0].toLanguageTag()
         if (families == null) {
-            if (state.catalog.initialFailure) SettingsReadError()
+            if (startupReadFailed || state.catalog.initialFailure) SettingsReadError()
             else
                 SettingsPlaceholder(
                     stringResource(R.string.settings_data_tools),
@@ -90,6 +99,7 @@ internal fun BuiltInToolsPage(
                                     familyIcon(family.id),
                                     state,
                                     model,
+                                    actionsEnabled,
                                 )
                             }
                         }
@@ -113,12 +123,13 @@ internal fun BuiltInToolsPage(
                 R.drawable.ic_image,
                 state,
                 model,
+                actionsEnabled,
             )
             HorizontalDivider()
-            ImageModelPicker(state, model, snackbar, onFeedbackInOverlay)
+            ImageModelPicker(state, model, snackbar, onFeedbackInOverlay, actionsEnabled)
         }
     }
-    if (state.preferencesUnavailable && state.disabled == null)
+    if ((startupReadFailed || state.preferencesUnavailable) && state.disabled == null)
         ToolStatus(stringResource(R.string.settings_tools_unavailable))
 }
 
@@ -138,13 +149,15 @@ private fun ToolSwitch(
     title: String,
     icon: Int,
     state: BuiltInToolsState,
-    model: BuiltInToolsSettings,
+    model: BuiltInToolsSettings?,
+    actionsEnabled: Boolean,
 ) {
     SettingsSwitchRow(
         title,
         leading = { SettingsIcon(icon) },
         checked = state.enabled(id),
-        onCheckedChange = { model.toggle(id, it) },
+        onCheckedChange =
+            if (actionsEnabled && state.enabled(id) != null) ({ model?.toggle(id, it) }) else null,
     )
     if (id in state.savingTools) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
@@ -152,15 +165,20 @@ private fun ToolSwitch(
 @Composable
 private fun ImageModelPicker(
     state: BuiltInToolsState,
-    model: BuiltInToolsSettings,
+    model: BuiltInToolsSettings?,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
+    actionsEnabled: Boolean,
 ) {
     val title = stringResource(R.string.settings_tool_image_model)
     val selectedModel = state.displayedImage
     val selected = imageToolOptions.firstOrNull { it.id == selectedModel }
     val imageEnabled = state.enabled(imageGenerationTool) == true
-    val enabled = selectedModel != null && imageEnabled && imageGenerationTool !in state.savingTools
+    val enabled =
+        actionsEnabled &&
+            selectedModel != null &&
+            imageEnabled &&
+            imageGenerationTool !in state.savingTools
     Box {
         // Turning off the tool ends the picker. The next enable starts from the row.
         key(imageEnabled) {
@@ -197,7 +215,7 @@ private fun ImageModelPicker(
                         enabled = true,
                         onClick = {
                             dismiss()
-                            model.chooseImage(option.id)
+                            model?.chooseImage(option.id)
                         },
                         modifier = position,
                         trailing = { foreground ->

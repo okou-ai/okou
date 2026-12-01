@@ -10,6 +10,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.markContentReadStart
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.padding
@@ -34,15 +35,21 @@ import androidx.lifecycle.compose.currentStateAsState
 @Composable
 internal fun EmailSubscriptionSetting(
     model: EmailSubscriptionSettings?,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
     openAccount: () -> Unit,
 ) {
     val title = stringResource(R.string.settings_email_updates)
     SettingsTrigger(
-        enabled = model != null,
         content = { dismiss ->
-            if (model != null) {
-                EmailSubscriptionSheet(title, model, dismiss, openAccount)
-            }
+            EmailSubscriptionSheet(
+                title,
+                model,
+                dismiss,
+                openAccount,
+                actionsEnabled,
+                startupReadFailed,
+            )
         },
     ) { modifier, open ->
         SettingsRow(
@@ -50,7 +57,6 @@ internal fun EmailSubscriptionSetting(
             leading = { SettingsIcon(R.drawable.ic_mail) },
             modifier = modifier,
             onClick = open,
-            enabled = model != null,
         )
     }
 }
@@ -58,35 +64,41 @@ internal fun EmailSubscriptionSetting(
 @Composable
 private fun EmailSubscriptionSheet(
     title: String,
-    model: EmailSubscriptionSettings,
+    model: EmailSubscriptionSettings?,
     dismiss: () -> Unit,
     openAccount: () -> Unit,
+    actionsEnabled: Boolean,
+    startupReadFailed: Boolean,
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val state by model.state.collectAsStateWithLifecycle()
+    val modelState = model?.state?.collectAsStateWithLifecycle()
+    val state = modelState?.value ?: remember { EmailSubscriptionState() }
+    val pendingStartedAt = remember { markContentReadStart() }
     val snackbar = remember(model) { SnackbarHostState() }
     PaneFeedback(
         listOf(
-            settingsRefreshError(
-                snackbar,
-                state.read.refreshFailure,
-                R.string.settings_email_refresh_failed,
-                model::dismissRefreshFailure,
-            ),
+            model?.let {
+                settingsRefreshError(
+                    snackbar,
+                    state.read.refreshFailure,
+                    R.string.settings_email_refresh_failed,
+                    model::dismissRefreshFailure,
+                )
+            },
         ),
     )
     fun close() {
-        model.setPanelOpen(false)
+        model?.setPanelOpen(false)
         dismiss()
     }
     DisposableEffect(model) {
-        model.setPanelOpen(true)
-        onDispose { model.setPanelOpen(false) }
+        model?.setPanelOpen(true)
+        onDispose { model?.setPanelOpen(false) }
     }
     DisposableEffect(model, active) {
-        model.visible(active)
-        onDispose { model.visible(false) }
+        model?.visible(active)
+        onDispose { model?.visible(false) }
     }
     SettingsSheet(
         title = title,
@@ -102,11 +114,16 @@ private fun EmailSubscriptionSheet(
         SettingsDetailStatus(stringResource(R.string.settings_email_scope), indentation)
         val confirmed = state.read.value
         when {
-            state.read.initialFailure -> SettingsReadError(ContentIllustrationLayout.Panel)
+            confirmed == null && (startupReadFailed || state.read.initialFailure) ->
+                SettingsReadError(ContentIllustrationLayout.Panel)
             confirmed == null -> {
                 SettingsPlaceholder(
                     stringResource(R.string.settings_email_refreshing),
-                    visible = rememberContentReadSkeleton(state.read.initialReadStartedAt),
+                    visible =
+                        rememberContentReadSkeleton(
+                            if (model == null) pendingStartedAt
+                            else state.read.initialReadStartedAt,
+                        ),
                 ) {
                     EmailSubscriptionSwitch(checked = null, email = "", onCheckedChange = null)
                 }
@@ -116,7 +133,9 @@ private fun EmailSubscriptionSheet(
                     EmailSubscriptionSwitch(
                         checked = state.checked,
                         email = confirmed.email,
-                        onCheckedChange = if (state.canChange) model::subscribe else null,
+                        onCheckedChange =
+                            if (actionsEnabled && state.canChange) model?.let { it::subscribe }
+                            else null,
                     )
                 }
             }
