@@ -347,12 +347,17 @@ internal fun WorkflowScreen(
                             WorkflowPendingDetail(
                                 wide,
                                 state.detailFailure,
-                                rememberContentReadSkeleton(
-                                    state.detailReadStart
-                                        ?.takeIf { it.workflowId == route.id }
-                                        ?.startedAt,
-                                ),
-                                detailFeedback,
+                                showSkeleton =
+                                    startupRecovery == null &&
+                                        state.detailFailure == null &&
+                                        rememberContentReadSkeleton(
+                                            state.detailReadStart
+                                                ?.takeIf { it.workflowId == route.id }
+                                                ?.startedAt,
+                                            waitingForWorkspace = model == null,
+                                        ),
+                                startupRecovery = startupRecovery.takeUnless { wide },
+                                feedback = detailFeedback,
                             )
                         }
                     editing != null ->
@@ -1142,6 +1147,7 @@ private fun WorkflowPendingDetail(
     wide: Boolean,
     failure: WorkflowReadFailure?,
     showSkeleton: Boolean,
+    startupRecovery: (@Composable () -> Unit)?,
     feedback: @Composable () -> Unit,
 ) {
     val listPadding = workflowDetailPadding(wide)
@@ -1151,7 +1157,11 @@ private fun WorkflowPendingDetail(
         body = {
             when (failure) {
                 null -> {
-                    if (showSkeleton) {
+                    if (startupRecovery != null) {
+                        Box(Modifier.padding(horizontal = workflowPaneHorizontalInset(wide))) {
+                            startupRecovery()
+                        }
+                    } else if (showSkeleton) {
                         WorkflowDetailSkeleton(Modifier.padding(listPadding))
                     }
                 }

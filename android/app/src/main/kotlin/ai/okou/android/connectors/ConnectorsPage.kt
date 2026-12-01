@@ -239,7 +239,7 @@ internal fun ConnectorsPage(
             )
         }
         if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (selected != null && model != null) {
+        if (selected != null) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 if (!wide) ConnectorTopBar(stringResource(R.string.connector_title), ::back)
                 val matchingState = state.takeIf { it.slug == selected }
@@ -273,6 +273,7 @@ internal fun ConnectorsPage(
                         wide,
                         detailAnnouncements,
                         actionsEnabled = actionsEnabled,
+                        startupRecovery = startupRecovery,
                         initialAccountId = initialAccountId.takeIf { selected == initialSlug },
                         onCloseInitialAccount = ::closePage,
                     )
