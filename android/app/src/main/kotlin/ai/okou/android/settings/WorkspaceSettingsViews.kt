@@ -18,12 +18,12 @@ import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsDetailsStacked
+import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
 import android.icu.util.Calendar
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -449,9 +448,8 @@ private fun ModelAccountRow(
     Row(
         Modifier.fillMaxWidth()
             .semantics { if (groupSwitching) disabled() }
-            .clickable(
+            .settingsRowClickable(
                 enabled = !account.needsReconnect,
-                role = Role.Button,
                 onClick = { if (!groupSwitching) activateAccount(account.id) },
             )
             .heightIn(min = 56.dp)

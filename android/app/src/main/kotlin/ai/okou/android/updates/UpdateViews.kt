@@ -312,13 +312,7 @@ internal fun AppUpdateSettings(
         SettingsRow(
             stringResource(R.string.updates_title),
             leading = { SettingsIcon(R.drawable.ic_update) },
-            modifier =
-                Modifier.focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .updateFocusOutline(
-                        RoundedCornerShape(12.dp),
-                        MaterialTheme.colorScheme.onSurface,
-                    ),
+            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
             value = status?.let { stringResource(it) },
             valueMaxLines = 1,
             reserveValueSpace = true,
