@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert result.returncode == 7, result.stderr
     assert result.stdout.splitlines() == [
         'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug', ':app:assembleDebug', '--no-daemon',
-        '--exclude-task', ':app:testDebugUnitTest',
+        '--exclude-task', ':app:testDebugUnitTest', '--stacktrace',
     ], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True)
     assert local.splitlines() == ['spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
