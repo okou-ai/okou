@@ -1358,78 +1358,144 @@ test("agent-suggestions-012 a suggested dispatch goes into the running conversat
   expect(composer).not.toHaveTextContent("Draft Schedule a dispatch");
 });
 
-test.each([
-  { status: 503, code: "SERVICE_UNAVAILABLE" },
-  { status: 409, code: "CONFLICT" },
-] as const)(
-  "agent-suggestions-013 a preset send returning $status can retry the same input and chat identity",
-  async ({ status, code }) => {
-    const item = proposal("Confirm the Baltic crossing");
-    const file = {
-      id: crypto.randomUUID(),
-      url: "https://files.example.test/manifest.txt",
-      filename: "manifest.txt",
-      contentType: "text/plain",
-      size: 24,
-    };
-    const part = {
-      type: "file" as const,
-      fileId: file.id,
-      filenameSnapshot: file.filename,
-      contentType: file.contentType,
-    };
-    const option = item.content.options[0]!;
-    option.draft.draftAttachments = [file];
-    option.draft.draftUserMessage!.parts.push(part);
-    feed([item]);
-    const requests: unknown[] = [];
-    createChatRunFixtures(context).installRunChat({
-      onThreadCreate: () => {
-        throw new Error(
-          "A preset must send its first input to create the chat",
-        );
-      },
+test("agent-suggestions-013 an uncertain preset send can retry the same input and chat identity", async () => {
+  const item = proposal("Confirm the Baltic crossing");
+  const file = {
+    id: crypto.randomUUID(),
+    url: "https://files.example.test/manifest.txt",
+    filename: "manifest.txt",
+    contentType: "text/plain",
+    size: 24,
+  };
+  const part = {
+    type: "file" as const,
+    fileId: file.id,
+    filenameSnapshot: file.filename,
+    contentType: file.contentType,
+  };
+  const option = item.content.options[0]!;
+  option.draft.draftAttachments = [file];
+  option.draft.draftUserMessage!.parts.push(part);
+  feed([item]);
+  const requests: unknown[] = [];
+  createChatRunFixtures(context).installRunChat({
+    onThreadCreate: () => {
+      throw new Error("A preset must send its first input to create the chat");
+    },
+  });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    if (
+      !body.clientThreadId ||
+      !("suggestionPreset" in body && body.suggestionPreset)
+    ) {
+      throw new Error("Expected a guarded new-chat input");
+    }
+    requests.push(body);
+    if (requests.length === 1) {
+      return respond(503, {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Input delivery failed",
+        },
+      });
+    }
+    return respond(201, { threadId: body.clientThreadId });
+  });
+  await openDeck();
+  click(
+    await findFastControl(
+      "button",
+      "Prepare Confirm the Baltic crossing",
+      await activeCard(item),
+    ),
+  );
+  const retry = await findFastControl("button", "Try again");
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "File removed" },
     });
+  });
+  click(retry);
+  await screen.findByText("Sent to a new chat");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toMatchObject({
+    userMessage: { parts: expect.arrayContaining([part]) },
+  });
+  expect(requests[1]).toStrictEqual(requests[0]);
+  expect(location.pathname).toBe("/for-you");
+});
+
+test.each([
+  { card: "the same card", revised: false },
+  { card: "a revised card", revised: true },
+])(
+  "A rejected preset lets $card send with fresh identities",
+  async ({ revised }) => {
+    const item = proposal("Review the agenda");
+    const next = revised
+      ? { ...proposal(item.content.title), id: item.id }
+      : item;
+    const option = next.content.options[0]!;
+    if (revised) {
+      option.label = "Review the revised agenda";
+      option.draft.draftUserMessage!.parts = [
+        { type: "text", text: "Draft the revised agenda" },
+      ];
+    }
+    const items = [item];
+    feed(items);
+    createChatRunFixtures(context).installRunChat();
+    const attempts: {
+      threadId: string;
+      eventId: string;
+      prompt: string;
+    }[] = [];
     context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
       if (
         !body.clientThreadId ||
+        !body.clientEventId ||
         !("suggestionPreset" in body && body.suggestionPreset)
       ) {
         throw new Error("Expected a guarded new-chat input");
       }
-      requests.push(body);
-      if (requests.length === 1) {
-        return respond(status, {
+      attempts.push({
+        threadId: body.clientThreadId,
+        eventId: body.clientEventId,
+        prompt: body.prompt,
+      });
+      if (attempts.length === 1) {
+        items[0] = next;
+        return respond(409, {
           error: {
-            code,
-            message: "Input delivery failed",
+            code: "CONFLICT",
+            message: "First input identity is already in use",
           },
         });
       }
       return respond(201, { threadId: body.clientThreadId });
     });
+
     await openDeck();
     click(
       await findFastControl(
         "button",
-        "Prepare Confirm the Baltic crossing",
+        "Prepare Review the agenda",
         await activeCard(item),
       ),
     );
-    const retry = await findFastControl("button", "Try again");
-    context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
-      return respond(404, {
-        error: { code: "NOT_FOUND", message: "File removed" },
-      });
-    });
-    click(retry);
+    await screen.findByText("First input identity is already in use");
+    click(
+      await findFastControl("button", option.label, await activeCard(next)),
+    );
     await screen.findByText("Sent to a new chat");
-    expect(requests).toHaveLength(2);
-    expect(requests[0]).toMatchObject({
-      userMessage: { parts: expect.arrayContaining([part]) },
-    });
-    expect(requests[1]).toStrictEqual(requests[0]);
-    expect(location.pathname).toBe("/for-you");
+    expect(attempts).toHaveLength(2);
+    const [rejected, accepted] = attempts;
+    expect(rejected?.prompt).toBe("Draft Review the agenda");
+    expect(accepted?.prompt).toBe(
+      revised ? "Draft the revised agenda" : "Draft Review the agenda",
+    );
+    expect(accepted?.threadId).not.toBe(rejected?.threadId);
+    expect(accepted?.eventId).not.toBe(rejected?.eventId);
   },
 );
 

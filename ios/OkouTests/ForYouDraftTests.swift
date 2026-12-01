@@ -9,7 +9,7 @@ import XCTest
 
 @MainActor
 final class ForYouDraftTests: XCTestCase {
-  func testChoosingASourcedOptionPreservesTheForwardedRunWhenTheDraftSyncsAndSends() async throws {
+  func testChoosingARevisedTargetPreservesTheForwardedRunWhenTheDraftSyncsAndSends() async throws {
     let threadID = AttachmentFlowFixture.threadID
     let cardID = "74000000-0000-4000-8000-000000000003"
     let source = MessageJSON.object([
@@ -22,9 +22,11 @@ final class ForYouDraftTests: XCTestCase {
     let suggestion = ComposerDraft(document: ChatDraftDocument(parts: [recommendation, source]))
     let suggestionJSON = try JSONEncoder().encodeString(suggestion)
     let consumed = Mutex<MessageJSON?>(nil)
-    let fixture = makeFixture(cardID: cardID, suggestionJSON: suggestionJSON) { receipt in
-      consumed.withLock { $0 = receipt }
-    }
+    let offeredThreadID = Mutex(ChatLinkFixture.sourceID)
+    let fixture = makeFixture(
+      cardID: cardID, suggestionJSON: suggestionJSON,
+      offeredThreadID: { offeredThreadID.withLock { $0 } },
+      didConsume: { receipt in consumed.withLock { $0 = receipt } })
 
     let original = destinationDraft()
     let target = ChatDraftTarget.thread(threadID)
@@ -44,11 +46,23 @@ final class ForYouDraftTests: XCTestCase {
     }
     store.setPhase(.active)
     await store.forYou.beginVisit()
+    let stale = try XCTUnwrap(store.forYou.current)
+    guard case .suggestion(let originalOffer) = stale.content else {
+      return XCTFail("Expected the original option")
+    }
+    let staleOption = try XCTUnwrap(originalOffer.options.first)
+    let openedStaleTarget = await store.forYou.choose(stale, option: staleOption)
+    XCTAssertFalse(openedStaleTarget)
+    XCTAssertNil(consumed.withLock { $0 })
+
+    offeredThreadID.withLock { $0 = threadID }
+    await store.forYou.load()
     let card = try XCTUnwrap(store.forYou.current)
     guard case .suggestion(let offered) = card.content else {
       return XCTFail("Expected the preset option")
     }
     let option = try XCTUnwrap(offered.options.first)
+    XCTAssertEqual(option.threadId, threadID)
     let opened = await store.forYou.choose(card, option: option)
     XCTAssertTrue(opened)
     XCTAssertNil(store.forYou.current)
@@ -189,7 +203,8 @@ final class ForYouDraftTests: XCTestCase {
   }
 
   private func makeFixture(
-    cardID: String, suggestionJSON: String, didConsume: @escaping @Sendable (MessageJSON) -> Void
+    cardID: String, suggestionJSON: String, offeredThreadID: @escaping @Sendable () -> String,
+    didConsume: @escaping @Sendable (MessageJSON) -> Void
   ) -> AttachmentFlowFixture {
     let threadID = AttachmentFlowFixture.threadID
     return AttachmentFlowFixture(
@@ -217,7 +232,7 @@ final class ForYouDraftTests: XCTestCase {
               "selectedOptionId":\(isConsume ? #""summarize""# : "null"),"feedbacks":[]},
             "content":{"title":"Report ready","rationale":"There is a new report",
               "options":[{"id":"summarize","label":"Summarize","description":"Read the report",
-                "threadId":"\(threadID)","draft":\(suggestionJSON)}],
+                "threadId":"\(offeredThreadID())","draft":\(suggestionJSON)}],
               "customOption":{"id":"custom","threadId":null,"draft":{"draftUserMessage":{"version":1,"parts":[
                 {"type":"feedback","quote":"There is a new report","note":[]}]},"draftAttachments":null}}}}
           """

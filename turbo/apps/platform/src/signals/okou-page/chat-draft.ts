@@ -679,7 +679,7 @@ export interface PendingThreadIdentity {
 export interface DraftSignals {
   suggestionDirection$: Computed<SuggestionDirection | undefined>;
   reserveThreadIdentity$: Command<PendingThreadIdentity, [string]>;
-  confirmThreadIdentity$: Command<void, [string]>;
+  releaseThreadIdentity$: Command<void, [string]>;
   hasLocalInput$: Computed<boolean>;
   input$: Computed<string>;
   hasInput$: Computed<boolean>;
@@ -1404,12 +1404,12 @@ function createDraftThreadIdentitySignals() {
     set(pendingIdentity$, identity);
     return identity;
   });
-  const confirmThreadIdentity$ = command(({ get, set }, threadId: string) => {
+  const releaseThreadIdentity$ = command(({ get, set }, threadId: string) => {
     if (get(pendingIdentity$)?.threadId === threadId) {
       set(pendingIdentity$, null);
     }
   });
-  return { reserveThreadIdentity$, confirmThreadIdentity$ };
+  return { reserveThreadIdentity$, releaseThreadIdentity$ };
 }
 
 function createDraftVoiceClipSignals() {

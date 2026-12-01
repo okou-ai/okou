@@ -92,6 +92,7 @@ interface SendNewThreadMessageRequest {
   suggestionPreset?: {
     readonly selection: SuggestionPresetSelection;
     readonly onUnavailable: () => Promise<void>;
+    readonly onRejected: () => void;
     readonly onPrepared: (prepared: PreparedNewThreadMessage) => void;
     readonly prepared?: PreparedNewThreadMessage;
   };
@@ -908,17 +909,20 @@ const sendNewThreadMessage$ = command(
             }),
       };
       suggestionPreset.onPrepared(captured);
-      const accepted = await sendChatEvent(
-        createClient,
-        body,
-        signal,
-        direction,
-      );
+      const result = await sendChatEvent(createClient, body, signal, direction);
       signal.throwIfAborted();
-      if (!accepted) {
-        await suggestionPreset.onUnavailable();
-        signal.throwIfAborted();
-        return null;
+      if (result.status !== 201) {
+        set(draft.releaseThreadIdentity$, threadId);
+        if (
+          result.status === 409 &&
+          result.body.error.code === "SUGGESTION_PRESET_UNAVAILABLE"
+        ) {
+          await suggestionPreset.onUnavailable();
+          signal.throwIfAborted();
+          return null;
+        }
+        suggestionPreset.onRejected();
+        return await accept(Promise.resolve(result), [201], signal);
       }
     } else if (customDirection) {
       // A failed or unknown delivery can replay the same custom quote and IDs.
@@ -952,7 +956,7 @@ const sendNewThreadMessage$ = command(
           : (createResult ?? createNewThreadRecord(creation, signal)),
       ]);
       signal.throwIfAborted();
-      set(draft.confirmThreadIdentity$, threadId);
+      set(draft.releaseThreadIdentity$, threadId);
       if (!customDirection && !suggestionPreset) {
         await sendChatEvent(createClient, sendBody, signal, direction);
       }

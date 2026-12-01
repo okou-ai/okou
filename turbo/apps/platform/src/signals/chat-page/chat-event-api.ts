@@ -12,22 +12,19 @@ export async function sendChatEvent(
   body: ChatEventSendBody,
   signal: AbortSignal,
   direction?: SuggestionDirection,
-): Promise<boolean> {
+) {
   const result = await accept(
     createClient(chatEventsContract).send({
       body,
       fetchOptions: { signal },
     }),
-    "suggestionPreset" in body && body.suggestionPreset ? [201, 409] : [201],
+    "suggestionPreset" in body && body.suggestionPreset
+      ? [201, 400, 403, 404, 409, 422]
+      : [201],
     signal,
   );
-  if (result.status === 409) {
-    if (result.body.error.code === "SUGGESTION_PRESET_UNAVAILABLE") {
-      return false;
-    }
-    return accept(Promise.resolve(result), [201], signal);
-  }
   if (
+    result.status === 201 &&
     direction &&
     "userMessage" in body &&
     body.userMessage &&
@@ -44,5 +41,5 @@ export async function sendChatEvent(
       body.clientEventId,
     );
   }
-  return true;
+  return result;
 }

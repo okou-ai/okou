@@ -12,7 +12,7 @@ import { i18n } from "../../i18n/index.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
-import { resetSignal } from "../utils.ts";
+import { detach, Reason, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   createInPlaceThreadComposerSignals,
@@ -28,6 +28,7 @@ import {
   linkAgentSuggestionThread$,
   closeSettledSuggestion$,
   refreshAfterUnavailableSuggestion$,
+  reloadSuggestionSession$,
   restoreAgentSuggestion$,
   settleAgentSuggestion$,
 } from "./agent-suggestion-session.ts";
@@ -298,8 +299,9 @@ const sendAgentSuggestionOption$ = command(
     { get, set },
     entry: AgentSuggestionEntry,
     attempt: SuggestionPresetAttempt,
-    signal: AbortSignal,
+    pageSignal: AbortSignal,
   ): Promise<void> => {
+    const signal = get(rootSignal$);
     const { option, direction, prepared } = attempt;
     const preparedMessage = option.draft.draftUserMessage;
     if (!preparedMessage) {
@@ -341,7 +343,20 @@ const sendAgentSuggestionOption$ = command(
           onUnavailable: async () => {
             set(entry.unavailable$, true);
             set(closeSettledSuggestion$, entry);
-            await set(refreshAfterUnavailableSuggestion$, entry, signal);
+            if (!pageSignal.aborted) {
+              await set(refreshAfterUnavailableSuggestion$, entry, pageSignal);
+            }
+          },
+          onRejected: () => {
+            set(entry.presetRetry$, null);
+            set(restoreAgentSuggestion$, entry);
+            if (!pageSignal.aborted) {
+              detach(
+                set(reloadSuggestionSession$, pageSignal),
+                Reason.Daemon,
+                "Refresh For you after a rejected preset",
+              );
+            }
           },
           onPrepared: (prepared) => {
             set(entry.presetRetry$, { ...attempt, prepared });
@@ -369,17 +384,13 @@ const sendAgentSuggestionOption$ = command(
 
 const sendSuggestionPreset$ = command(
   (
-    { get, set },
+    { set },
     entry: AgentSuggestionEntry,
     attempt: SuggestionPresetAttempt,
+    pageSignal: AbortSignal,
   ) => {
     set(entry.presetRetry$, attempt);
-    const sending = set(
-      sendAgentSuggestionOption$,
-      entry,
-      attempt,
-      get(rootSignal$),
-    );
+    const sending = set(sendAgentSuggestionOption$, entry, attempt, pageSignal);
     set(entry.sending$, sending);
     return sending;
   },
@@ -394,7 +405,7 @@ export const retrySuggestionPreset$ = command(
     pageSignal.throwIfAborted();
     const attempt = get(entry.presetRetry$);
     if (attempt) {
-      await set(sendSuggestionPreset$, entry, attempt);
+      await set(sendSuggestionPreset$, entry, attempt, pageSignal);
     }
   },
 );
@@ -473,7 +484,12 @@ export const startAgentSuggestion$ = command(
         { type: "sent", threadId: null },
         pageSignal,
       );
-      await set(sendSuggestionPreset$, entry, { option, direction });
+      await set(
+        sendSuggestionPreset$,
+        entry,
+        { option, direction },
+        pageSignal,
+      );
       return;
     }
     set(entry.hidden$, true);

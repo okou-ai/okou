@@ -148,6 +148,10 @@ final class ForYouStore {
       let attempt = try beginSelection(card, optionID: option.id, preset: preset)
       switch attempt.preset {
       case .existingChat(let id, let draft):
+        defer {
+          // A failed handoff leaves the next selection free to use a refreshed option.
+          if selections[card.id]?.prepared == false { selections[card.id] = nil }
+        }
         guard let workspace,
           await workspace.openChatLink(.thread(id: id, runID: nil)),
           let composer = workspace.conversation(for: id)?.composer
