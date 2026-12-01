@@ -254,7 +254,7 @@ async fn assert_reused_decoded_delivery() {
         manifest.storages[0].archive_url.as_deref(),
         Some(archive_url.as_str())
     );
-    assert_no_telemetry_action(&telemetry, "storage_cache_fresh_delivery_single_request");
+    assert_no_telemetry_action(&telemetry, "storage_cache_fresh_delivery_admitted");
     assert_telemetry_action(&telemetry, "storage_cache_decoded", true, None);
 }
 
