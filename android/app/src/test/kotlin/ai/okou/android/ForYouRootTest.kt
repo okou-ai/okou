@@ -234,6 +234,24 @@ class ForYouRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w260dp-h800dp")
+    fun pausedAutomationActionsKeepTheirGapWhenWrapped() {
+        openFeed()
+        val next = compose.onNodeWithContentDescription(label(R.string.for_you_next))
+        next.performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        next.performClick()
+        awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
+
+        val enable = compose.onNodeWithText(label(R.string.for_you_enable)).assertIsDisplayed()
+        val dismiss =
+            compose.onNodeWithText(label(R.string.for_you_dismiss_reminder)).assertIsDisplayed()
+        val enableBounds = enable.fetchSemanticsNode().touchBoundsInRoot
+        val dismissBounds = dismiss.fetchSemanticsNode().touchBoundsInRoot
+        assertEquals(with(compose.density) { 8.dp.toPx() }, dismissBounds.top - enableBounds.bottom)
+    }
+
+    @Test
     fun reopeningForYouUsesThePendingReadDeadline() {
         application.releaseSummary.countDown()
         val fixture = feed
