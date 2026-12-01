@@ -57,7 +57,7 @@
     <string name="workflow_mail_field_body">正文</string>
     <string name="workflow_mail_field_cc">抄送</string>
     <string name="workflow_mail_field_from">寄件者</string>
-    <string name="workflow_mail_field_subject">主題</string>
+    <string name="workflow_mail_field_subject">主旨</string>
     <string name="workflow_mail_field_to">收件者</string>
     <string name="workflow_mail_match_contains">%1$s包含%2$s</string>
     <string name="workflow_mail_match_contains_any">%1$s包含%2$s中的任一項</string>
