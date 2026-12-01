@@ -548,11 +548,20 @@ await test("workers, Pandoc, and whiteboard assets stay on the app origin while 
   for (const filename of [
     "assets/whiteboard-editor-AbCd1234.js",
     "assets/whiteboard-editor-AbCd1234.css",
+    "assets/vendor-2-AbCd1234.js",
+    "assets/rolldown-runtime-AbCd1234.js",
   ]) {
     assert.deepEqual(renderBuiltUrl(filename, context), {
       runtime: `location.origin + "/okou-app/${filename}"`,
     });
   }
+  assert.deepEqual(
+    renderBuiltUrl("assets/Assistant-Regular-AbCd1234.woff2", {
+      ...context,
+      hostType: "css",
+    }),
+    { relative: true },
+  );
   for (const filename of [
     "assets/NotoSansCJKsc-Regular-AbCd1234.otf",
     "assets/index-AbCd1234.js",
@@ -1279,6 +1288,18 @@ async function assertWhiteboardAssets(
   assert.ok(
     entry.code.includes(`location.origin + "/okou-app/${whiteboard.fileName}"`),
   );
+  for (const dependency of outputs.filter((item) => {
+    return (
+      item.type === "chunk" &&
+      /^assets\/(?:vendor|rolldown-runtime)-[^/]+\.js$/u.test(item.fileName)
+    );
+  })) {
+    assert.ok(
+      entry.code.includes(
+        `location.origin + "/okou-app/${dependency.fileName}"`,
+      ),
+    );
+  }
   assert.ok(whiteboard.moduleIds);
   assert.ok(
     whiteboard.moduleIds.some((id) => {

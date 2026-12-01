@@ -64,11 +64,21 @@ export default defineConfig(({ command }) => ({
   experimental: {
     renderBuiltUrl(filename, { hostType, type }) {
       if (
+        hostType === "css" &&
+        /^assets\/Assistant-(?:Regular|Medium|SemiBold|Bold)-[^/]+\.woff2$/u.test(
+          filename,
+        )
+      ) {
+        return { relative: true };
+      }
+      if (
         hostType === "js" &&
         type === "asset" &&
         (MESSAGE_PDF_WORKER_FILE_PATTERN.test(filename) ||
           /^assets\/pandoc-[^/]+\.wasm$/u.test(filename) ||
-          /^assets\/whiteboard-editor-[^/]+\.(?:js|css)$/u.test(filename))
+          /^assets\/(?:whiteboard-editor-[^/]+\.(?:js|css)|(?:vendor|rolldown-runtime)-[^/]+\.js)$/u.test(
+            filename,
+          ))
       ) {
         const assetPath = sameOriginAssetPath(filename, APP_ASSET_BASE);
         return { runtime: `location.origin + ${JSON.stringify(assetPath)}` };
