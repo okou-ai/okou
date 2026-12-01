@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">Keep editing</string>
     <string name="workflow_rules_load_failed">Could not load workflow trigger rules.</string>
     <string name="workflow_mail_from_contains">Sender contains %1$s</string>
+    <string name="workflow_mail_field_body">Body</string>
+    <string name="workflow_mail_field_cc">Cc</string>
+    <string name="workflow_mail_field_from">Sender</string>
+    <string name="workflow_mail_field_subject">Subject</string>
+    <string name="workflow_mail_field_to">Recipient</string>
+    <string name="workflow_mail_match_contains">%1$s contains %2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s contains any of %2$s</string>
+    <string name="workflow_mail_match_excludes">%1$s does not contain %2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s does not contain any of %2$s</string>
+    <string name="workflow_mail_thread_id">Thread ID is %1$s</string>
     <string name="workflow_mail_labeled">Gmail label applied</string>
     <string name="workflow_mail_received">Gmail message received</string>
     <string name="workflow_mail_subject_contains">Gmail message · Subject contains %1$s</string>

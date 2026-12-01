@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">編集を続ける</string>
     <string name="workflow_rules_load_failed">トリガールールを読み込めませんでした。</string>
     <string name="workflow_mail_from_contains">送信者に %1$s を含む</string>
+    <string name="workflow_mail_field_body">本文</string>
+    <string name="workflow_mail_field_cc">Cc</string>
+    <string name="workflow_mail_field_from">送信者</string>
+    <string name="workflow_mail_field_subject">件名</string>
+    <string name="workflow_mail_field_to">宛先</string>
+    <string name="workflow_mail_match_contains">%1$s には %2$s が含まれます</string>
+    <string name="workflow_mail_match_contains_any">%1$s には %2$s のいずれかが含まれます</string>
+    <string name="workflow_mail_match_excludes">%1$s には %2$s が含まれません</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s に %2$s のいずれも含まれません</string>
+    <string name="workflow_mail_thread_id">スレッド ID は %1$s です</string>
     <string name="workflow_mail_labeled">Gmail のラベルを適用</string>
     <string name="workflow_mail_received">Gmail のメールを受信</string>
     <string name="workflow_mail_subject_contains">Gmail のメール · 件名に %1$s を含む</string>

@@ -1970,7 +1970,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     fun returningWithAConnectedAccountKeepsFocusOnTheSameRule() = withHardwareKeyboard {
         app.fixture.gmailEnabled.set(true)
-        app.fixture.gmailSenderContains = "release@example.test"
+        app.fixture.setGmailSenderContains("release@example.test")
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         val condition = compose.onNodeWithText("Sender contains release@example.test")
@@ -2009,7 +2009,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     fun disconnectedGmailRuleKeepsItsSenderConditionWhenPaused() {
         app.fixture.gmailEnabled.set(true)
-        app.fixture.gmailSenderContains = "release@example.test"
+        app.fixture.setGmailSenderContains("release@example.test")
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
 

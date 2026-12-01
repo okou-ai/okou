@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">Weiter bearbeiten</string>
     <string name="workflow_rules_load_failed">Auslöseregeln konnten nicht geladen werden.</string>
     <string name="workflow_mail_from_contains">Absender enthält %1$s</string>
+    <string name="workflow_mail_field_body">Nachrichtentext</string>
+    <string name="workflow_mail_field_cc">Cc</string>
+    <string name="workflow_mail_field_from">Absender</string>
+    <string name="workflow_mail_field_subject">Betreff</string>
+    <string name="workflow_mail_field_to">Empfänger</string>
+    <string name="workflow_mail_match_contains">%1$s enthält %2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s enthält eines von %2$s</string>
+    <string name="workflow_mail_match_excludes">%1$s enthält nicht %2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s enthält nichts von %2$s</string>
+    <string name="workflow_mail_thread_id">Thread-ID ist %1$s</string>
     <string name="workflow_mail_labeled">Gmail-Label hinzugefügt</string>
     <string name="workflow_mail_received">Gmail-Nachricht empfangen</string>
     <string name="workflow_mail_subject_contains">Gmail-Nachricht · Betreff enthält %1$s</string>

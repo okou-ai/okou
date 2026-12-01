@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">계속 편집</string>
     <string name="workflow_rules_load_failed">트리거 규칙을 불러올 수 없습니다.</string>
     <string name="workflow_mail_from_contains">보낸 사람이 %1$s 포함</string>
+    <string name="workflow_mail_field_body">본문</string>
+    <string name="workflow_mail_field_cc">참조</string>
+    <string name="workflow_mail_field_from">보낸 사람</string>
+    <string name="workflow_mail_field_subject">제목</string>
+    <string name="workflow_mail_field_to">받는 사람</string>
+    <string name="workflow_mail_match_contains">%1$s에 %2$s 포함</string>
+    <string name="workflow_mail_match_contains_any">%1$s에 %2$s 중 하나 포함</string>
+    <string name="workflow_mail_match_excludes">%1$s에 %2$s 포함하지 않음</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s에 %2$s 중 어느 것도 포함하지 않음</string>
+    <string name="workflow_mail_thread_id">스레드 ID는 %1$s입니다</string>
     <string name="workflow_mail_labeled">Gmail 라벨 적용됨</string>
     <string name="workflow_mail_received">Gmail 메일 수신</string>
     <string name="workflow_mail_subject_contains">Gmail 메일 · 제목에 %1$s 포함</string>

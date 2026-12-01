@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">繼續編輯</string>
     <string name="workflow_rules_load_failed">暫時無法載入觸發規則。</string>
     <string name="workflow_mail_from_contains">寄件者包含%1$s</string>
+    <string name="workflow_mail_field_body">正文</string>
+    <string name="workflow_mail_field_cc">抄送</string>
+    <string name="workflow_mail_field_from">寄件者</string>
+    <string name="workflow_mail_field_subject">主題</string>
+    <string name="workflow_mail_field_to">收件者</string>
+    <string name="workflow_mail_match_contains">%1$s包含%2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s包含%2$s中的任一項</string>
+    <string name="workflow_mail_match_excludes">%1$s不包含%2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s不包含%2$s中的任何一項</string>
+    <string name="workflow_mail_thread_id">會話 ID 為%1$s</string>
     <string name="workflow_mail_labeled">郵件加上標籤</string>
     <string name="workflow_mail_received">收到郵件</string>
     <string name="workflow_mail_subject_contains">收到郵件 · 主旨包含%1$s</string>
