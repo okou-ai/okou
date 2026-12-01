@@ -2209,8 +2209,9 @@ internal fun OkouApp(
                                     workspacePreparation =
                                         when {
                                             workspaceReady -> null
-                                            startupRecovery == null -> SearchRead.Loading
-                                            else -> SearchRead.Failed
+                                            startupRecovery != null && chats == null ->
+                                                SearchRead.Failed
+                                            else -> SearchRead.Loading
                                         },
                                     recentlyOpened = recents.orEmpty(),
                                     onOpenMessage = ::openSearchMessage,

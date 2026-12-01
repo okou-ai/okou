@@ -1,17 +1,22 @@
 package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
+import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.settings.ConfirmedSetting
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,10 +26,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
+import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,10 +41,32 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class UnverifiedColdStartEntryApplication : PendingWorkspaceApplication() {
     override val seedChats = false
+}
+
+class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() {
+    val artifactSearchStarted = CompletableDeferred<Unit>()
+
+    override fun createWorkspaceSession(
+        identity: WorkspaceIdentity,
+        tokens: WorkspaceTokenProvider,
+    ): WorkspaceSession {
+        val session = super.createWorkspaceSession(identity, tokens)
+        return object : WorkspaceSession by session {
+            override suspend fun searchArtifacts(
+                keyword: String,
+                cursor: String?,
+            ): SearchArtifactPage {
+                artifactSearchStarted.complete(Unit)
+                tokens.token()
+                return session.searchArtifacts(keyword, cursor)
+            }
+        }
+    }
 }
 
 class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication() {
@@ -196,6 +227,36 @@ class ColdStartEntryRootTest {
         val failure = app.getString(R.string.chat_list_first_load_failed)
         compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
         compose.onNodeWithText(failure).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = ScopedSearchColdStartEntryApplication::class)
+    fun searchShowsReadFailureWhenAccessCheckStops() {
+        val searchApp = app as ScopedSearchColdStartEntryApplication
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose
+            .onNodeWithTag("search_type_Artifacts")
+            .performScrollTo()
+            .performClick()
+            .assertIsSelected()
+        val query = compose.onNodeWithTag("chat_search_query")
+        query.performTextReplacement("quarterly")
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
+        compose.runOnIdle {
+            app.authorizationResponse.completeExceptionally(
+                ApiFailure.Http(400, "BAD_REQUEST", null, null),
+            )
+        }
+        val failure = app.getString(R.string.chat_list_first_load_failed)
+        compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
+        compose.onNodeWithText(failure).assertIsDisplayed()
+        compose
+            .onNodeWithContentDescription(app.getString(R.string.chat_search_loading))
+            .assertDoesNotExist()
+        query.assertTextContains("quarterly")
     }
 
     private fun finishWorkspace() {
