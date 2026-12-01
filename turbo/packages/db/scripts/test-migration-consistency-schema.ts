@@ -62,8 +62,7 @@ import {
 } from "./test-official-workflow-identity-retirement";
 import { validateOfficialWorkflowStorageRetirement } from "./test-official-workflow-storage-retirement";
 import { validateWorkflowPublicationContraction } from "./test-workflow-publication-contraction";
-import { validateStaffWorkflowAttachmentDeletion } from "./test-staff-workflow-attachment-deletion";
-import { validateInactiveWorkflowAttachmentDeletion } from "./test-inactive-workflow-attachment-deletion";
+import { validateWorkflowAttachmentDeletion } from "./test-workflow-attachment-deletion";
 import {
   validateCustomConnectorSkillCutover,
   validateCustomConnectorSkillPublicationViewRetirement,
@@ -1409,7 +1408,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "484cfe3bbe028d16ee5162a6de83c974",
+    bodyHash: "2530a2a667e83b99d7f16dcba6c25864",
   },
   {
     schemaName: "public",
@@ -3007,8 +3006,7 @@ async function main(): Promise<void> {
     await validateOfficialWorkflowStorageRetirement(dbUrl1);
     await validateOfficialWorkflowCatalogArchive(dbUrl1);
     await validateWorkflowPublicationContraction(dbUrl1);
-    await validateStaffWorkflowAttachmentDeletion(dbUrl1);
-    await validateInactiveWorkflowAttachmentDeletion(dbUrl1);
+    await validateWorkflowAttachmentDeletion(dbUrl1);
     await validateConnectorSkillBundleSchema(dbUrl1);
     await validateChatConnectorAccessSchema(dbUrl1);
     await validateWorkspaceWorkflowIdentity(dbUrl1);
@@ -3067,7 +3065,7 @@ async function main(): Promise<void> {
     await validateConnectorSkillBundleSchema(dbUrl2);
     await validateChatConnectorAccessSchema(dbUrl2);
     await validatePermanentWorkflowNameScopes(dbUrl2);
-    await validateInactiveWorkflowAttachmentDeletion(dbUrl2);
+    await validateWorkflowAttachmentDeletion(dbUrl2);
     await validateOfficialAutomationBindingSchema(dbUrl2);
     await validateConnectorAutomaticOAuthConstraints(dbUrl2);
     await validatePermanentFilesAndArtifactAccess(dbUrl2);

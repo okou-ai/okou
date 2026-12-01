@@ -37,7 +37,7 @@
 //! normal runner producer supplies an identifier for writeback mounts, but that producer behavior
 //! is not an input requirement of this decoder.
 
-use std::{collections::HashSet, path::Path};
+use std::collections::HashSet;
 
 use api_contracts::generated::constants::runners::paths::{
     CANONICAL_CLAUDE_MEMORY_MOUNT_PATH, CANONICAL_CODEX_MEMORY_MOUNT_PATH,
@@ -62,15 +62,6 @@ pub const fn member_memory_mount(framework: CliFramework) -> &'static str {
         CliFramework::Codex => CANONICAL_CODEX_MEMORY_MOUNT_PATH,
         CliFramework::Pi => CANONICAL_PI_MEMORY_MOUNT_PATH,
     }
-}
-
-/// Whether the legacy Workflow document normalizer must inspect this mount.
-pub fn needs_workflow_document(storage_name: &str, mount: &str) -> bool {
-    storage_name == WORKFLOW_STORAGE_NAME
-        && Path::new(mount)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_none_or(|name| name.contains("--wf-") || name.ends_with("--instruction"))
 }
 
 mod readiness;

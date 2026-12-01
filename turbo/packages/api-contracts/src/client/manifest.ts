@@ -749,10 +749,6 @@ export const clientDescriptorManifest = [
     contracts: ["sshCredentialsContract"],
   },
   {
-    module: "staff-legacy-workflow-bundle-backfill",
-    contracts: ["staffLegacyWorkflowBundleBackfillContract"],
-  },
-  {
     module: "tailscale",
     contracts: ["tailscaleContract"],
   },

@@ -4068,6 +4068,13 @@
       "when": 1796026160234,
       "tag": "1659_legacy_workflow_bundle_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 1660,
+      "version": "7",
+      "when": 1796056438511,
+      "tag": "1660_retire_legacy_workflow_attachment_ownership",
+      "breakpoints": true
     }
   ]
 }

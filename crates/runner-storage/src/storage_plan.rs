@@ -630,7 +630,6 @@ impl StoragePlan {
     }
 
     /// The existing Instructions check can observe this root without another RPC.
-    /// Pending Workflow document normalization still needs the Storage helper.
     pub fn needs_only_memory_root_check(&self, mount: &str) -> bool {
         matches!(
             self.artifacts.as_slice(),
@@ -638,9 +637,6 @@ impl StoragePlan {
                 && artifact.vas_storage_name == wire::MEMORY_STORAGE_NAME
                 && matches!(artifact.action, ArtifactAction::ReuseOrRepair { .. })
         ) && !self.has_storage_work()
-            && !self.storages.iter().any(|entry| {
-                wire::needs_workflow_document(&entry.vas_storage_name, &entry.mount_path)
-            })
     }
 
     fn has_storage_work(&self) -> bool {

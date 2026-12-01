@@ -679,8 +679,6 @@ import { sshConnectionsContract as OriginalSshConnectionsContract } from "../con
 import { sshConnectionsContract } from "./ssh-connections";
 import { sshCredentialsContract as OriginalSshCredentialsContract } from "../contracts/ssh-credentials";
 import { sshCredentialsContract } from "./ssh-credentials";
-import { staffLegacyWorkflowBundleBackfillContract as OriginalStaffLegacyWorkflowBundleBackfillContract } from "../contracts/staff-legacy-workflow-bundle-backfill";
-import { staffLegacyWorkflowBundleBackfillContract } from "./staff-legacy-workflow-bundle-backfill";
 import { tailscaleContract as OriginalTailscaleContract } from "../contracts/tailscale";
 import { tailscaleContract } from "./tailscale";
 import { teamsBotContract as OriginalTeamsBotContract } from "../contracts/teams-bot";
@@ -1310,10 +1308,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [sshAuthorizationContract, OriginalSshAuthorizationContract],
   [sshConnectionsContract, OriginalSshConnectionsContract],
   [sshCredentialsContract, OriginalSshCredentialsContract],
-  [
-    staffLegacyWorkflowBundleBackfillContract,
-    OriginalStaffLegacyWorkflowBundleBackfillContract,
-  ],
   [tailscaleContract, OriginalTailscaleContract],
   [teamsBotContract, OriginalTeamsBotContract],
   [teamsBrowserConnectContract, OriginalTeamsBrowserConnectContract],

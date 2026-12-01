@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { isMigratedWorkflowAttachment } from "@okouai/core/single-agent-migration";
 import { command } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { object as zObject, uuid as zUuid, string as zString } from "zod";
@@ -18,12 +17,7 @@ import {
   transitionBackgroundJob$,
 } from "./background-job-command.service";
 
-export const WORKFLOW_ATTACHMENT_CLEANUP_KIND = "workflow-attachment-cleanup";
-export const BACKFILL_ATTACHMENT_CLEANUP_KIND =
-  "legacy-workflow-bundle-backfill-attachment-cleanup";
-export type WorkflowAttachmentCleanupKind =
-  | typeof WORKFLOW_ATTACHMENT_CLEANUP_KIND
-  | typeof BACKFILL_ATTACHMENT_CLEANUP_KIND;
+const WORKFLOW_ATTACHMENT_CLEANUP_KIND = "workflow-attachment-cleanup";
 const MAX_CLEANUP_FAILURES = 5;
 
 const cleanupInputSchema = zObject({
@@ -53,12 +47,11 @@ export function workflowAttachmentCleanupValues(input: {
   readonly workflowId: string;
   readonly objectKey: string;
   readonly uploadId?: string;
-  readonly cleanupKind?: WorkflowAttachmentCleanupKind;
 }) {
   assertWorkflowAttachmentOwner(input.orgId, input.workflowId, input.objectKey);
   return {
     id: randomUUID(),
-    kind: input.cleanupKind ?? WORKFLOW_ATTACHMENT_CLEANUP_KIND,
+    kind: WORKFLOW_ATTACHMENT_CLEANUP_KIND,
     handlerVersion: 1,
     orgId: input.orgId,
     userId: input.userId,
@@ -83,13 +76,6 @@ export function retireWorkflowAttachmentSql(
   if (attachments?.kind !== "bundle") {
     return sql`SELECT NULL WHERE false`;
   }
-  // Updating a copy must leave the source Workflow's upload intact.
-  // https://github.com/okou-ai/okou/issues/46783
-  if (
-    isMigratedWorkflowAttachment({ ...owner, objectKey: attachments.objectKey })
-  ) {
-    return sql`SELECT NULL WHERE false`;
-  }
   const job = workflowAttachmentCleanupValues({
     ...owner,
     objectKey: attachments.objectKey,
@@ -108,12 +94,11 @@ export function retireWorkflowAttachmentSql(
 export function consumeWorkflowAttachmentCandidateSql(
   jobId: string | null,
   publicationCondition?: SQL,
-  kind: WorkflowAttachmentCleanupKind = WORKFLOW_ATTACHMENT_CLEANUP_KIND,
 ): SQL {
   return jobId === null
     ? sql`SELECT true AS consumed`
     : sql`DELETE FROM ${backgroundJobs}
-        WHERE ${and(eq(backgroundJobs.id, jobId), eq(backgroundJobs.kind, kind), eq(backgroundJobs.handlerVersion, 1), eq(backgroundJobs.status, "pending"), eq(backgroundJobs.failureCount, 0), eq(backgroundJobs.checkpoint, {}), publicationCondition)}
+        WHERE ${and(eq(backgroundJobs.id, jobId), eq(backgroundJobs.kind, WORKFLOW_ATTACHMENT_CLEANUP_KIND), eq(backgroundJobs.handlerVersion, 1), eq(backgroundJobs.status, "pending"), eq(backgroundJobs.failureCount, 0), eq(backgroundJobs.checkpoint, {}), publicationCondition)}
         RETURNING *`;
 }
 
@@ -182,11 +167,7 @@ const attachmentIsRetained$ = command(
  * descriptor. References survive cancellation, timeout and active-slot release.
  */
 export const cleanupWorkflowAttachments$ = command(
-  async (
-    { get, set },
-    kind: WorkflowAttachmentCleanupKind,
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     // An outgoing Stage 1 writer can still reuse a previously captured package.
     // Queue targets now; delete only after verified writer drain and rollback exclusion.
@@ -197,7 +178,7 @@ export const cleanupWorkflowAttachments$ = command(
     for (let index = 0; index < 8; index += 1) {
       const job = await set(
         claimBackgroundJob$,
-        { kind, handlerVersion: 1 },
+        { kind: WORKFLOW_ATTACHMENT_CLEANUP_KIND, handlerVersion: 1 },
         signal,
       );
       if (!job) {
