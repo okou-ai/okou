@@ -237,6 +237,28 @@ describe("runner execution context contract", () => {
     ]);
   });
 
+  it("requires an archive URL and positive size for nonempty Memory", () => {
+    const context = executionContextSchema.parse(
+      loadRunnerExecutionContextFixture(),
+    );
+    const { startupInputs } = context;
+    for (const overrides of [
+      { archiveUrl: undefined },
+      { archiveSize: undefined },
+      { archiveSize: 0 },
+    ]) {
+      expect(
+        executionContextSchema.safeParse({
+          ...context,
+          startupInputs: {
+            ...startupInputs,
+            memory: { ...startupInputs.memory, ...overrides },
+          },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
   it("accepts the shared execution context fixture", () => {
     const context = executionContextSchema.parse(
       loadRunnerExecutionContextFixture(),

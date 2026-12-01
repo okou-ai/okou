@@ -113,6 +113,7 @@ fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
         "duplicate",
         "memory-archive",
         "memory-size",
+        "memory-zero-size",
     ] {
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         match kind {
@@ -157,6 +158,9 @@ fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
                     .as_object_mut()
                     .unwrap()
                     .remove("archiveSize");
+            }
+            "memory-zero-size" => {
+                body["startupInputs"]["memory"]["archiveSize"] = serde_json::json!(0);
             }
             "duplicate" => {
                 let duplicate = body["startupInputs"]["contentBundles"]["skills"][0].clone();
