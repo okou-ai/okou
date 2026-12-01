@@ -383,6 +383,57 @@ class ConnectorSheetLayoutTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun directAuthorizationKeepsTheFormThroughAccountConfirmation() {
+        ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
+            withConnectors(fixture) {
+                val service = "Manual setup sample"
+                val connect = "Connect account"
+                compose.onNodeWithTag("connector-search").performTextReplacement("Manual setup")
+                compose.waitUntilAtLeastOneExists(hasText(service), 10_000)
+                compose.onNodeWithText(service).performClick()
+                compose.waitUntilAtLeastOneExists(hasText(connect), 10_000)
+                compose.onNodeWithText(connect).performClick()
+                compose.waitUntilAtLeastOneExists(hasTestTag("connector-input"), 10_000)
+                val field = compose.onAllNodesWithTag("connector-input")[0]
+                val inSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+                val submit = compose.onNode(hasText(connect) and inSheet)
+                submit.assertIsNotEnabled()
+                field.performTextReplacement("Example workspace")
+                val bounds = submit.getUnclippedBoundsInRoot()
+                val fieldBounds = field.getUnclippedBoundsInRoot()
+                val grant = CountDownLatch(1)
+                val account = CountDownLatch(1)
+                fixture.manualReplyGate = grant
+                fixture.manualAccountReplyGate = account
+                try {
+                    submit.assertIsEnabled().performClick()
+                    val checking = compose.onNodeWithText("Checking…")
+                    compose.waitUntilAtLeastOneExists(hasText("Checking…"), 10_000)
+                    checking.assertIsNotEnabled()
+                    assertEquals(bounds, checking.getUnclippedBoundsInRoot())
+                    assertEquals(fieldBounds, field.getUnclippedBoundsInRoot())
+                    grant.countDown()
+                    compose.waitUntil(10_000) {
+                        compose.runOnIdle { fixture.manualAccountReadStarted.count == 0L }
+                    }
+                    checking.assertIsNotEnabled()
+                    assertEquals(bounds, checking.getUnclippedBoundsInRoot())
+                    assertEquals(fieldBounds, field.getUnclippedBoundsInRoot())
+                    field.assertTextContains("Example workspace")
+                } finally {
+                    grant.countDown()
+                    account.countDown()
+                }
+                compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
+                compose.waitUntilAtLeastOneExists(hasText("Example workspace"), 10_000)
+                assertEquals(1, fixture.manualRequests.get())
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun externalCodeKeepsTheFieldAndActionsThroughValidationAndReceiptReadback() {
         ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
             withConnectors(fixture) {

@@ -45,6 +45,7 @@ private const val EXTERNAL_START_PATH =
     "/api/connectors/$CONNECTOR_EXTERNAL_EXAMPLE/external-code/sessions"
 private const val EXTERNAL_COMPLETE_PATH = "$EXTERNAL_START_PATH/$CONNECTOR_OAUTH_ATTEMPT/complete"
 private const val MANUAL_GRANT_PATH = "/api/connectors/$CONNECTOR_MANUAL_EXAMPLE/manual-grant"
+private const val MANUAL_ACCOUNT = "10000000-0000-4000-8000-000000000005"
 
 internal data class FixtureConnectorIcon(
     val asset: String,
@@ -131,6 +132,8 @@ internal class ConnectorApiFixture(
     @Volatile var loseManualReply = false
     val manualReplyStarted = CountDownLatch(1)
     @Volatile var manualReplyGate: CountDownLatch? = null
+    val manualAccountReadStarted = CountDownLatch(1)
+    @Volatile var manualAccountReplyGate: CountDownLatch? = null
     val renameRequests = AtomicInteger()
     val disconnectRequests = AtomicInteger()
     val manualRequests = AtomicInteger()
@@ -291,6 +294,10 @@ internal class ConnectorApiFixture(
                             "/api/connector-accounts/$CONNECTOR_CALENDAR_SECONDARY" -> {
                                 calendarReadbackStarted.countDown()
                                 calendarReadbackReplyGate?.await()
+                            }
+                            "/api/connector-accounts/$MANUAL_ACCOUNT" -> {
+                                manualAccountReadStarted.countDown()
+                                manualAccountReplyGate?.await()
                             }
                         }
                     }
@@ -756,7 +763,7 @@ internal class ConnectorApiFixture(
                 )
                     return rejected(400)
                 manualRequests.incrementAndGet()
-                val id = "10000000-0000-4000-8000-000000000005"
+                val id = MANUAL_ACCOUNT
                 accounts[id] =
                     FixtureAccount(
                         CONNECTOR_MANUAL_EXAMPLE,
@@ -878,6 +885,7 @@ internal class ConnectorApiFixture(
         oauthCompletionReplyGate?.countDown()
         calendarReadbackReplyGate?.countDown()
         manualReplyGate?.countDown()
+        manualAccountReplyGate?.countDown()
         renameReplyGate?.countDown()
         defaultReplyGate?.countDown()
         chatOverrideReplyGate?.countDown()
