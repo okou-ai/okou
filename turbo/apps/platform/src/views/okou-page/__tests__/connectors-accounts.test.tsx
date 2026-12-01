@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockNow } from "../../../lib/time.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -119,24 +118,24 @@ function githubAccounts(members: Record<string, boolean>) {
       return a.record;
     });
   });
-  const defaults = () => {
+  const policies = () => {
     return accounts.map(({ record, enabled }) => {
       return {
         connectionId: record.id,
-        displayName: record.displayName,
-        isDefault: record.isDefault,
-        defaultEnabled: enabled,
+        allowed: enabled,
+        enabled,
+        expiresAt: null,
       };
     });
   };
   context.mocks.api(
-    chatConnectorAccessContract.accountDefaults,
+    chatConnectorAccessContract.accountPolicies,
     ({ respond }) => {
-      return respond(200, defaults());
+      return respond(200, policies());
     },
   );
   context.mocks.api(
-    chatConnectorAccessContract.updateAccountDefault,
+    chatConnectorAccessContract.updateAccountPolicy,
     ({ params, body, respond }) => {
       const row = accounts.find((a) => {
         return a.record.id === params.connectionId;
@@ -144,12 +143,12 @@ function githubAccounts(members: Record<string, boolean>) {
       if (!row) {
         throw new Error("Unknown GitHub connection");
       }
-      row.enabled = body.enabled;
+      row.enabled = body.policy !== "deny";
       return respond(200, {
         connectionId: row.record.id,
-        displayName: row.record.displayName,
-        isDefault: row.record.isDefault,
-        defaultEnabled: row.enabled,
+        allowed: row.enabled,
+        enabled: row.enabled,
+        expiresAt: null,
       });
     },
   );
@@ -202,46 +201,13 @@ async function disconnectDialog(label: string) {
   );
   return screen.findByRole("dialog", { name: "Disconnect " + label + "?" });
 }
-test("connectors-accounts-001 disabling the saved default leaves the other GitHub account available", async () => {
-  githubAccounts({ Work: true, Personal: true });
-  const manager = await manageAccounts();
-  const work = await within(manager).findByRole("switch", {
-    name: "Enable Work by default",
-    checked: true,
-  });
-  expect(
-    within(manager).getByRole("switch", { name: "Enable Personal by default" }),
-  ).toBeChecked();
-  click(work);
-  await within(manager).findByRole("switch", {
-    name: "Enable Work by default",
-    checked: false,
-  });
-  expect(
-    within(manager).getByRole("switch", { name: "Enable Personal by default" }),
-  ).toBeChecked();
-  expect(
-    within(manager).getByText(
-      "Choose which GitHub accounts Okou can use across your chats. You can change access in each chat.",
-    ),
-  ).toBeInTheDocument();
-});
-test("connectors-accounts-003 enabling Personal persists after Work is removed", async () => {
+test("connectors-accounts-003 allowing Personal persists after Work is removed", async () => {
   githubAccounts({ Work: true, Personal: false });
   const manager = await manageAccounts();
-  await within(manager).findByRole("switch", {
-    name: "Enable Work by default",
-    checked: true,
-  });
-  const personal = within(manager).getByRole("switch", {
-    name: "Enable Personal by default",
-  });
-  expect(personal).not.toBeChecked();
-  click(personal);
-  await within(manager).findByRole("switch", {
-    name: "Enable Personal by default",
-    checked: true,
-  });
+  await findFastControl("button", "Work access, Allow, Always", manager);
+  click(await findFastControl("button", "Personal access, Deny", manager));
+  click(within(await screen.findByRole("menu")).getByText("Allow always"));
+  await findFastControl("button", "Personal access, Allow, Always", manager);
   const confirmation = await disconnectDialog("Work");
   click(getAction("button", "Disconnect account", confirmation));
   await waitFor(() => {
@@ -249,11 +215,9 @@ test("connectors-accounts-003 enabling Personal persists after Work is removed",
       within(manager).queryByRole("group", { name: "Work", hidden: true }),
     ).toBeNull();
   });
-  await within(manager).findByRole("switch", {
-    name: "Enable Personal by default",
-    checked: true,
-  });
-  expect(within(manager).queryByText("Work")).toBeNull();
+  await expect(
+    findFastControl("button", "Personal access, Allow, Always", manager),
+  ).resolves.toBeEnabled();
 });
 test("connectors-accounts-018 retrying the last account deletion preserves the impact explanation until success", async () => {
   const deletion = githubAccounts({ octocat: true });
@@ -437,7 +401,6 @@ test("Manage member-wide access and renew an expired account for one hour", asyn
     context,
     path: "/connectors",
     locale: "en-US",
-    featureSwitches: { [FeatureSwitchKey.MemberConnectorAccountAccess]: true },
   });
   click(
     await waitFor(() => {
@@ -452,7 +415,6 @@ test("Manage member-wide access and renew an expired account for one hour", asyn
       "Choose which GitHub accounts Okou can use across your chats.",
     ),
   ).toBeInTheDocument();
-  expect(within(manager).queryByRole("switch")).toBeNull();
   click(
     await findFastControl("button", "Personal access, Deny, Expired", manager),
   );

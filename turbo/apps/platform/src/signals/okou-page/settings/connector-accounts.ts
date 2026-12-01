@@ -1,7 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { memberConnectorAccountAccess$ } from "../../external/feature-switch.ts";
 
 import { onRef, resetSignal } from "../../utils.ts";
 import { reloadUserConnectedConnectors$ } from "../connector-overview.ts";
@@ -175,16 +174,6 @@ function accountAccessRequests(
         { showErrorToast: false },
       );
     },
-    readDefaults: (client: ApiClientFactory) => {
-      return accept(
-        client(chatConnectorAccessContract).accountDefaults({
-          query: target,
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-    },
   };
 }
 
@@ -193,19 +182,9 @@ export function createConnectorAccountAccessSettingsSignals(
 ) {
   const request$ = state<ReturnType<typeof accountAccessRequests> | null>(null);
   const resetOwner$ = resetSignal();
-  const resetSave$ = resetSignal();
-  const defaults$ = computed(async (get) => {
-    const request = get(request$);
-    if (!request || (await get(memberConnectorAccountAccess$))) {
-      return null;
-    }
-    await get(settingsConnectorAccounts.accounts$);
-    const result = await request.readDefaults(get(apiClient$));
-    return result.body;
-  });
   const policies$ = computed(async (get) => {
     const request = get(request$);
-    if (!request || !(await get(memberConnectorAccountAccess$))) {
+    if (!request) {
       return null;
     }
     get(
@@ -220,31 +199,8 @@ export function createConnectorAccountAccessSettingsSignals(
   });
   const close$ = command(({ set }) => {
     set(resetOwner$);
-    set(resetSave$);
     set(request$, null);
   });
-  const update$ = command(
-    async (
-      { get, set },
-      connectionId: string,
-      defaultEnabled: boolean,
-      parentSignal: AbortSignal,
-    ) => {
-      const signal = set(resetSave$, parentSignal);
-      await accept(
-        get(apiClient$)(chatConnectorAccessContract).updateAccountDefault({
-          params: { connectionId },
-          body: { target, enabled: defaultEnabled },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      set(settingsConnectorAccounts.reload$, parentSignal);
-      set(invalidateConnectorAccountProjection$, target);
-      set(reloadUserConnectedConnectors$);
-    },
-  );
   const updatePolicy$ = command(
     async (
       { get, set },
@@ -269,7 +225,7 @@ export function createConnectorAccountAccessSettingsSignals(
       set(invalidateConnectorAccountProjection$, target);
     },
   );
-  return { defaults$, policies$, open$, close$, update$, updatePolicy$ };
+  return { policies$, open$, close$, updatePolicy$ };
 }
 
 const invalidateConnectorAccounts$ = command(({ set }, signal: AbortSignal) => {

@@ -22,7 +22,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -33,7 +32,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -392,38 +390,28 @@ class ConnectorAccountFlowTest {
         }
 
     @Test
-    fun theDefaultSwitchAndAccountRowKeepTheirConfirmedStateUntilTheReply() =
-        withCalendar { fixture, _ ->
-            compose.onNodeWithText("工作日历").performClick()
-            val toggleLabel = "Enable by default"
-            val toggle = compose.onNodeWithText(toggleLabel)
-            val account =
-                hasAnyAncestor(hasTestTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY"))
-            val release = CountDownLatch(1)
-            fixture.defaultReplyGate = release
-            try {
-                toggle.assertHeightIsAtLeast(56.dp).assertIsOn().performClick()
-                compose.waitUntil(10_000) { fixture.defaultReplyStarted.count == 0L }
-                toggle.assertIsOn().assertIsNotEnabled()
-                compose
-                    .onNode(
-                        hasText("Connected · Enabled by default") and account,
-                        useUnmergedTree = true,
-                    )
-                    .assertExists()
-            } finally {
-                release.countDown()
-            }
-            compose.waitUntilAtLeastOneExists(hasText(toggleLabel) and isOff(), 10_000)
-            compose.onNode(hasText("Connected") and account, useUnmergedTree = true).assertExists()
+    fun memberPolicyKeepsItsConfirmedValueUntilTheReply() = withCalendar { fixture, _ ->
+        compose.onNodeWithText("工作日历").performClick()
+        val policy = compose.onNodeWithContentDescription("Access for 工作日历, Allow Always")
+        val release = CountDownLatch(1)
+        fixture.policyWriteReplyGate = release
+        try {
+            policy.performClick()
+            compose.onNodeWithText("Deny").performClick()
+            compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
+            policy.assertIsNotEnabled()
+        } finally {
+            release.countDown()
         }
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Access for 工作日历, Deny"), 10_000)
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun accountPanelUsesTheSharedWideWidth() = withCalendar { _, _ ->
         compose.onNodeWithText("工作日历").performClick()
         compose.onNodeWithTag("connector-sheet").assertIsDisplayed().assertWidthIsEqualTo(460.dp)
-        compose.onNodeWithText("Enable by default").assertIsOn()
+        compose.onNodeWithContentDescription("Access for 工作日历, Allow Always").assertIsDisplayed()
     }
 
     @Test
@@ -498,10 +486,10 @@ class ConnectorAccountFlowTest {
                     releaseReceipt.countDown()
                     releaseAccount.countDown()
                 }
-                awaitText("Enable by default")
+                awaitText("Rename")
                 compose.onNode(hasText("协作日历") and onSheet).assertIsDisplayed()
                 compose.onNode(hasText("team@example.com") and onSheet).assertIsDisplayed()
-                compose.onNodeWithText("Enable by default").assertIsFocused().assert(isOff())
+                compose.onNode(hasText("Rename") and onSheet).assertIsFocused()
                 compose.onNodeWithText("Permission update required").assertDoesNotExist()
             }
         } finally {

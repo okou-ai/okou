@@ -4,8 +4,6 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.connectors.ChatConnectorOverride
-import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.settings.DefaultModelOptions
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -26,7 +24,6 @@ class ChatComposerModel(
     recovery: AssistantRecoveryModel? = null,
     history: ConversationHistoryModel? = recovery?.history,
     chatList: ChatListModel? = null,
-    connectors: ConnectorService? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val attachmentPickerKey =
@@ -53,7 +50,6 @@ class ChatComposerModel(
             recovery,
             history,
             chatList,
-            connectors,
             workflowCatalog,
         )
     private val owner = store.attach(identity, connection)
@@ -137,9 +133,6 @@ class ChatComposerModel(
     internal fun retryAttachment(key: String) = owner.retryAttachment(connection, key)
 
     internal fun attachmentFile(key: String) = owner.attachmentFile(key)
-
-    internal fun editConnectorOverride(target: ComposerTarget, choice: ChatConnectorOverride?) =
-        owner.editConnectorOverride(connection, target, choice)
 
     fun send(target: ComposerTarget) = owner.send(connection, target)
 

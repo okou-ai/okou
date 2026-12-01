@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">沒有列出可要求的權限。</string>
     <string name="connector_account_connected">已連接</string>
     <string name="connector_account_unknown">已儲存的帳號</string>
-    <string name="connector_default_status">已連接 · 預設啟用</string>
-    <string name="connector_default_enabled">預設啟用</string>
     <string name="connector_needs_auth">需要重新授權</string>
     <string name="connector_needs_permissions">需要更新權限</string>
     <string name="connector_needs_attention">有帳號需要處理</string>
@@ -106,14 +104,11 @@
     <string name="chat_options_title">聊天選項</string>
     <string name="chat_options_settings">對話設定</string>
     <string name="chat_options_model">模型</string>
-    <string name="chat_connector_scope">用於目前對話。初始採用工作區預設啟用的帳號。</string>
     <string name="chat_connector_manage">管理連接器</string>
-    <string name="chat_connector_restore_defaults">恢復所有連接器預設</string>
     <string name="chat_connector_policy_remaining">剩餘 %1$s</string>
     <string name="chat_connector_policies_failed">暫時無法載入存取政策。</string>
     <string name="chat_connector_saving">正在儲存連接器選擇…</string>
     <string name="chat_connector_save_failed">暫時無法儲存連接器選擇。</string>
-    <string name="chat_connector_first_send_failed">無法套用連接器選擇。請在「聊天選項」中檢查後重試這則訊息。</string>
     <string name="connector_device_denied">服務提供者已拒絕授權。</string>
     <string name="connector_device_expired">裝置碼已過期，請重新發起授權。</string>
     <string name="connector_device_failed">暫時無法完成裝置授權。</string>

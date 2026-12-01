@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">Nessuna autorizzazione richiedibile indicata.</string>
     <string name="connector_account_connected">Connesso</string>
     <string name="connector_account_unknown">Account salvato</string>
-    <string name="connector_default_status">Connesso · Attivo per impostazione predefinita</string>
-    <string name="connector_default_enabled">Attiva per impostazione predefinita</string>
     <string name="connector_needs_auth">È necessario autorizzare di nuovo</string>
     <string name="connector_needs_permissions">È necessario aggiornare le autorizzazioni</string>
     <string name="connector_needs_attention">Alcuni account richiedono attenzione</string>
@@ -114,14 +112,11 @@
     <string name="chat_options_title">Opzioni della chat</string>
     <string name="chat_options_settings">Impostazioni della conversazione</string>
     <string name="chat_options_model">Modello</string>
-    <string name="chat_connector_scope">Si applica a questa chat. All’inizio si usano gli account predefiniti dello spazio di lavoro.</string>
     <string name="chat_connector_manage">Gestisci connettori</string>
-    <string name="chat_connector_restore_defaults">Ripristina le impostazioni predefinite di tutti i connettori</string>
     <string name="chat_connector_policy_remaining">Tempo rimanente: %1$s</string>
     <string name="chat_connector_policies_failed">Impossibile caricare i criteri di accesso.</string>
     <string name="chat_connector_saving">Salvataggio della scelta del connettore…</string>
     <string name="chat_connector_save_failed">Impossibile salvare la scelta del connettore.</string>
-    <string name="chat_connector_first_send_failed">Impossibile applicare le scelte dei connettori. Controllale nelle opzioni della chat, poi riprova a inviare questo messaggio.</string>
     <string name="connector_device_denied">Il fornitore ha negato l’autorizzazione.</string>
     <string name="connector_device_expired">Il codice dispositivo è scaduto. Avvia di nuovo l’autorizzazione.</string>
     <string name="connector_device_failed">Impossibile completare l’autorizzazione del dispositivo.</string>

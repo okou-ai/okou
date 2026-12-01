@@ -50,12 +50,12 @@ async function addAccount(actor: ReturnType<typeof bdd.user>, name: string) {
     { intent: "add", displayName: name },
   );
 }
-async function setDefaultEnabled(connectionId: string, enabled: boolean) {
+async function setPolicy(connectionId: string, enabled: boolean) {
   return await accept(
-    client().updateAccountDefault({
+    client().updateAccountPolicy({
       headers,
       params: { connectionId },
-      body: { target, enabled },
+      body: { target, policy: enabled ? "allow-always" : "deny" },
     }),
     [200],
   );
@@ -94,10 +94,10 @@ describe("Chat connector account configuration", () => {
       [200],
     );
     await accept(
-      client().setThreadOverride({
+      client().updateAccountPolicy({
         headers,
-        params: { ...params, connectionId: a.id },
-        body: { target, enabled: false },
+        params: { connectionId: a.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -124,7 +124,7 @@ describe("Chat connector account configuration", () => {
         externalEmail: null,
         isDefault: true,
         defaultEnabled: true,
-        overrideEnabled: false,
+        overrideEnabled: null,
         enabled: false,
       },
       {
@@ -193,9 +193,9 @@ describe("Chat connector account configuration", () => {
         return entry.target.kind === "builtin";
       }),
     ).toMatchObject({
-      currentConnectionId: a.id,
+      currentConnectionId: b.id,
       accounts: [
-        expect.objectContaining({ enabled: true, overrideEnabled: null }),
+        expect.objectContaining({ enabled: false, overrideEnabled: null }),
         expect.objectContaining({ enabled: true, overrideEnabled: null }),
       ],
     });
@@ -215,10 +215,10 @@ describe("Chat connector account configuration", () => {
     );
     expect(grown.body).toHaveLength(3);
     await accept(
-      client().setThreadOverride({
+      client().updateAccountPolicy({
         headers,
-        params: { ...params, connectionId: b.id },
-        body: { target, enabled: false },
+        params: { connectionId: b.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -308,178 +308,6 @@ describe("Chat connector account configuration", () => {
     ).toBeNull();
   });
 
-  it("starts accounts enabled, replaces defaults and promotes only enabled siblings on deletion", async () => {
-    const owner = await ownerWithThread();
-    const a = await addAccount(owner.actor, "A");
-    const b = await addAccount(owner.actor, "B");
-    expect(
-      (
-        await accept(
-          client().accountDefaults({ headers, query: target }),
-          [200],
-        )
-      ).body,
-    ).toStrictEqual([
-      {
-        connectionId: a.id,
-        displayName: "A",
-        defaultEnabled: true,
-        isDefault: true,
-      },
-      {
-        connectionId: b.id,
-        displayName: "B",
-        defaultEnabled: true,
-        isDefault: false,
-      },
-    ]);
-    await setDefaultEnabled(a.id, false);
-    expect(
-      (
-        await accept(
-          accounts().connection({
-            headers,
-            params: { connectionId: b.id },
-            query: target,
-          }),
-          [200],
-        )
-      ).body.isDefault,
-    ).toBeTruthy();
-    await accept(
-      accounts().setDefault({
-        headers,
-        params: { connectionId: a.id },
-        body: { target },
-      }),
-      [404],
-    );
-    await setDefaultEnabled(b.id, false);
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBeNull();
-    expect((await setDefaultEnabled(a.id, true)).body.isDefault).toBeTruthy();
-    const deleted = await accept(
-      accounts().delete({
-        headers,
-        params: { connectionId: a.id },
-        body: { target },
-      }),
-      [200],
-    );
-    expect(deleted.body.promotedDefaultConnectionId).toBeNull();
-    expect(
-      (
-        await accept(
-          client().accountDefaults({ headers, query: target }),
-          [200],
-        )
-      ).body,
-    ).toStrictEqual([
-      {
-        connectionId: b.id,
-        displayName: "B",
-        defaultEnabled: false,
-        isDefault: false,
-      },
-    ]);
-    const c = await addAccount(owner.actor, "C");
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBe(c.id);
-    await setDefaultEnabled(b.id, true);
-    const promoted = await accept(
-      accounts().delete({
-        headers,
-        params: { connectionId: c.id },
-        body: { target },
-      }),
-      [200],
-    );
-    expect(promoted.body.promotedDefaultConnectionId).toBe(b.id);
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBe(b.id);
-  });
-
-  it("inherits live defaults, isolates Chat overrides and retains valid replacement selections", async () => {
-    const owner = await ownerWithThread();
-    const second = await chat.createThread(owner.actor, {});
-    const a = await addAccount(owner.actor, "A");
-    const b = await addAccount(owner.actor, "B");
-    const params = { threadId: owner.threadId };
-    await accept(
-      client().setThreadCurrent({
-        headers,
-        params,
-        body: { target, connectionId: b.id },
-      }),
-      [200],
-    );
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBe(b.id);
-    expect((await threadAccess(second.id)).currentConnectionId).toBe(a.id);
-    await setDefaultEnabled(b.id, false);
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBe(a.id);
-    await setDefaultEnabled(b.id, true);
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBe(a.id);
-    const denied = await accept(
-      client().setThreadOverride({
-        headers,
-        params: { ...params, connectionId: a.id },
-        body: { target, enabled: false },
-      }),
-      [200],
-    );
-    expect(denied.body.currentConnectionId).toBe(b.id);
-    expect(denied.body.accounts[0]).toMatchObject({
-      overrideEnabled: false,
-      enabled: false,
-    });
-    expect((await threadAccess(second.id)).currentConnectionId).toBe(a.id);
-    await accept(
-      client().setThreadCurrent({
-        headers,
-        params,
-        body: { target, connectionId: a.id },
-      }),
-      [400],
-    );
-    await setDefaultEnabled(a.id, false);
-    await accept(
-      client().setThreadOverride({
-        headers,
-        params: { ...params, connectionId: a.id },
-        body: { target, enabled: true },
-      }),
-      [200],
-    );
-    await accept(
-      client().setThreadCurrent({
-        headers,
-        params,
-        body: { target, connectionId: a.id },
-      }),
-      [200],
-    );
-    await setDefaultEnabled(b.id, false);
-    expect((await threadAccess(owner.threadId)).currentConnectionId).toBe(a.id);
-    await expect(threadAccess(second.id)).resolves.toMatchObject({
-      currentConnectionId: null,
-      available: false,
-    });
-    const inherited = await accept(
-      client().setThreadOverride({
-        headers,
-        params: { ...params, connectionId: a.id },
-        body: { target, enabled: null },
-      }),
-      [200],
-    );
-    expect(inherited.body).toMatchObject({
-      currentConnectionId: null,
-      available: false,
-    });
-    expect(inherited.body.accounts[0]).toMatchObject({
-      overrideEnabled: null,
-      defaultEnabled: false,
-      enabled: false,
-    });
-  });
-
   it("rejects foreign accounts, Chats and mismatched targets", async () => {
     const owner = await ownerWithThread();
     const a = await addAccount(owner.actor, "Owner");
@@ -511,29 +339,21 @@ describe("Chat connector account configuration", () => {
     );
     for (const connectionId of [foreign.id, otherOrg.id, randomUUID()]) {
       await accept(
-        client().updateAccountDefault({
+        client().updateAccountPolicy({
           headers,
           params: { connectionId },
-          body: { target, enabled: false },
-        }),
-        [404],
-      );
-      await accept(
-        client().setThreadOverride({
-          headers,
-          params: { threadId: owner.threadId, connectionId },
-          body: { target, enabled: true },
+          body: { target, policy: "deny" },
         }),
         [404],
       );
     }
     await accept(
-      client().updateAccountDefault({
+      client().updateAccountPolicy({
         headers,
         params: { connectionId: a.id },
         body: {
           target: { kind: "builtin", connectorSlug: "slack" },
-          enabled: false,
+          policy: "deny",
         },
       }),
       [404],
@@ -552,13 +372,13 @@ describe("Chat connector account configuration", () => {
   it("does not let an agent with a real Run credential self-enable an account", async () => {
     const owner = await ownerWithThread();
     const a = await addAccount(owner.actor, "Denied");
-    await setDefaultEnabled(a.id, false);
+    await setPolicy(a.id, false);
     const token = await tokenFor(owner.actor);
     const rejected = await accept(
-      client().setThreadOverride({
+      client().updateAccountPolicy({
         headers: { authorization: `Bearer ${token}` },
-        params: { threadId: owner.threadId, connectionId: a.id },
-        body: { target, enabled: true },
+        params: { connectionId: a.id },
+        body: { target, policy: "allow-always" },
       }),
       [403],
     );

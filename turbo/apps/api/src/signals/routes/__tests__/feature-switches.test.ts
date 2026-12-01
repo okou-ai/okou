@@ -387,6 +387,7 @@ describe("/api/feature-switches", () => {
               [FeatureSwitchKey.RealAgentInPreview]: false,
               unregisteredFeature: true,
               batchConnectorPermissions: false,
+              memberConnectorAccountAccess: false,
             },
           },
         }),
@@ -400,11 +401,13 @@ describe("/api/feature-switches", () => {
       expect(updated.body.effectiveSwitches).toMatchObject({
         ...expected,
         batchConnectorPermissions: true,
+        memberConnectorAccountAccess: true,
       });
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
           ...Object.values(FeatureSwitchKey),
           "batchConnectorPermissions",
+          "memberConnectorAccountAccess",
         ].sort(),
       );
       const current = await accept(client().get({ headers }), [200]);

@@ -7,10 +7,8 @@ import XCTest
 final class ChatConnectorAccessTests: XCTestCase {
   private typealias FixtureData = ConnectorHTTPFixtures
 
-  func testMemberPolicyUsesEffectiveEligibilityAndKeepsLegacyDefaults() async throws {
-    var state = ConnectorAccessHTTPFixture.State()
-    state.memberAccess = true
-    let fixture = makeFixture(state)
+  func testMemberPolicyUsesEffectiveEligibility() async throws {
+    let fixture = makeFixture()
     let service = ChatComposerAccess(client: fixture.http.client)
     let target = ChatConnectorTarget.builtin("slack")
     try await service.setAccountPolicy(
@@ -22,68 +20,29 @@ final class ChatConnectorAccessTests: XCTestCase {
     try await service.setAccountPolicy(
       target: target, connectionID: FixtureData.accountID, policy: .deny)
     let access = try await service.connectorAccess(
-      target: target, threadID: nil, memberAccess: true)
+      target: target, threadID: nil)
     XCTAssertEqual(access.currentConnectionId, FixtureData.siblingID)
-    let legacy = try await service.connectorAccess(target: target, threadID: nil)
-    XCTAssertEqual(legacy.currentConnectionId, FixtureData.accountID)
   }
 
-  func testChatOverridesCurrentAndInheritancePersistWithoutChangingOtherChatsOrDefaults()
-    async throws
-  {
+  func testEligibilityChangesPreserveTheSavedChatAccount() async throws {
     let fixture = makeFixture()
     let service = ChatComposerAccess(client: fixture.http.client)
     let target = ChatConnectorTarget.builtin("slack")
-    try await service.setConnectorAccess(
-      target: target, connectionID: FixtureData.siblingID, threadID: FixtureData.threadID,
-      enabled: true)
+    try await service.setAccountPolicy(
+      target: target, connectionID: FixtureData.siblingID, policy: .allowAlways)
     try await service.setCurrentAccount(
       target: target, connectionID: FixtureData.siblingID, threadID: FixtureData.threadID)
-    let reopened = ChatComposerAccess(client: fixture.http.client)
-    let selected = try await reopened.connectorAccess(
-      target: target, threadID: FixtureData.threadID)
-    let other = try await reopened.connectorAccess(target: target, threadID: FixtureData.attemptID)
-    let defaults = try await reopened.accountDefaults(target: target)
-    XCTAssertEqual(selected.currentConnectionId, FixtureData.siblingID)
+    let other = try await service.connectorAccess(target: target, threadID: FixtureData.attemptID)
     XCTAssertEqual(other.currentConnectionId, FixtureData.accountID)
-    XCTAssertFalse(try XCTUnwrap(defaults.first { $0.id == FixtureData.siblingID }).defaultEnabled)
 
-    try await service.setConnectorAccess(
-      target: target, connectionID: FixtureData.siblingID, threadID: FixtureData.threadID,
-      enabled: nil)
-    let inherited = try await reopened.connectorAccess(
-      target: target, threadID: FixtureData.threadID)
-    XCTAssertEqual(inherited.currentConnectionId, FixtureData.accountID)
-    XCTAssertNil(inherited.accounts.first { $0.id == FixtureData.siblingID }?.overrideEnabled)
-    let request = try XCTUnwrap(
-      fixture.state.withLock {
-        $0.requests.last {
-          $0.httpMethod == "PUT"
-            && $0.url!.path.hasSuffix("/connector-access/\(FixtureData.siblingID)")
-        }
-      })
-    let body = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-    XCTAssertTrue(body["enabled"] is NSNull)
-  }
-
-  func testAllDisabledDefaultsHaveNoDefaultAndEnablingFirstAccountEstablishesOne() async throws {
-    let fixture = makeFixture()
-    let service = ChatComposerAccess(client: fixture.http.client)
-    let target = ChatConnectorTarget.builtin("slack")
-    try await service.setDefaultEnabled(
-      target: target, connectionID: FixtureData.accountID, enabled: false)
-    let disabled = try await service.accountDefaults(target: target)
-    XCTAssertFalse(disabled.contains { $0.defaultEnabled || $0.isDefault })
-    try await service.setDefaultEnabled(
-      target: target, connectionID: FixtureData.siblingID, enabled: true)
-    let first = try await service.accountDefaults(target: target)
-    XCTAssertEqual(first.first { $0.isDefault }?.id, FixtureData.siblingID)
-    try await service.setDefaultEnabled(
-      target: target, connectionID: FixtureData.accountID, enabled: true)
-    try await service.setDefaultAccount(target: target, connectionID: FixtureData.accountID)
-    let selected = try await service.accountDefaults(target: target)
-    XCTAssertEqual(selected.first { $0.isDefault }?.id, FixtureData.accountID)
+    try await service.setAccountPolicy(
+      target: target, connectionID: FixtureData.siblingID, policy: .deny)
+    let denied = try await service.connectorAccess(target: target, threadID: FixtureData.threadID)
+    XCTAssertEqual(denied.currentConnectionId, FixtureData.accountID)
+    try await service.setAccountPolicy(
+      target: target, connectionID: FixtureData.siblingID, policy: .allowAlways)
+    let restored = try await service.connectorAccess(target: target, threadID: FixtureData.threadID)
+    XCTAssertEqual(restored.currentConnectionId, FixtureData.siblingID)
   }
 
   func testMemberPermissionsWorkWithAllAccountsOffAndPreserveOtherRulesAcrossChatsAndAccounts()
@@ -111,9 +70,8 @@ final class ChatConnectorAccessTests: XCTestCase {
       target: .builtin("slack"), threadID: FixtureData.threadID)
     XCTAssertFalse(off.available)
     XCTAssertNil(off.currentConnectionId)
-    try await service.setConnectorAccess(
-      target: .builtin("slack"), connectionID: FixtureData.siblingID,
-      threadID: FixtureData.threadID, enabled: true)
+    try await service.setAccountPolicy(
+      target: .builtin("slack"), connectionID: FixtureData.siblingID, policy: .allowAlways)
     try await service.setCurrentAccount(
       target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: FixtureData.threadID
     )
@@ -148,12 +106,13 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertEqual(grants.first?["expiresIn"], "24h")
   }
 
-  func testExactAccountApprovalAllowsOnlyThatChatAndKeepsGlobalDefaults() async throws {
+  func testMemberApprovalAllowsTheAccountAcrossChatsAndOnlySwitchesTheRequestingChat() async throws
+  {
     let fixture = makeFixture()
     let client = fixture.http.client
     let action = try XCTUnwrap(
       ChatConnectorAction.parse(
-        "/connectors/accounts/\(FixtureData.siblingID)/select?kind=builtin&connectorSlug=slack&threadId=\(FixtureData.threadID)&callbackPrompt=Continue",
+        "/connectors/accounts/\(FixtureData.siblingID)/member-approval?kind=builtin&connectorSlug=slack&threadId=\(FixtureData.threadID)&callbackPrompt=Continue",
         webURL: URL(string: "https://app.okou.ai")!,
         threadID: FixtureData.threadID))
     let service = ChatConnectorService(client: client)
@@ -168,9 +127,10 @@ final class ChatConnectorAccessTests: XCTestCase {
     let other = try await settings.connectorAccess(
       target: .builtin("slack"), threadID: FixtureData.attemptID)
     XCTAssertEqual(other.currentConnectionId, FixtureData.accountID)
-    let defaults = try await settings.accountDefaults(target: .builtin("slack"))
-    XCTAssertFalse(try XCTUnwrap(defaults.first { $0.id == FixtureData.siblingID }).defaultEnabled)
-    XCTAssertEqual(defaults.first { $0.isDefault }?.id, FixtureData.accountID)
+    let policies = try await settings.accountPolicies(target: .builtin("slack"))
+    let approved = try XCTUnwrap(policies.first { $0.connectionId == FixtureData.siblingID })
+    XCTAssertTrue(approved.enabled)
+    XCTAssertNotNil(approved.expiresAt)
   }
 
   func testBuiltinAndCustomConnectionsMakeAccountsAvailableToChatsByDefault() async throws {
@@ -194,42 +154,10 @@ final class ChatConnectorAccessTests: XCTestCase {
       let readback = try await service.status(action.confirming(accountID: accountID))
       let completed = try XCTUnwrap(readback)
       XCTAssertTrue(completed.connected)
-      let defaults = try await ChatComposerAccess(client: fixture.http.client).accountDefaults(
+      let policies = try await ChatComposerAccess(client: fixture.http.client).accountPolicies(
         target: completed.target)
-      XCTAssertTrue(try XCTUnwrap(defaults.first).defaultEnabled)
+      XCTAssertTrue(try XCTUnwrap(policies.first).enabled)
     }
-  }
-
-  func testNewChatInitializesOverridesThenCurrentBeforeSendingFirstEvent() async throws {
-    let fixture = makeFixture()
-    let client = fixture.http.client
-    let commands = ChatCommands(client: client, sync: ChatSync(client: client))
-    let thread = try await commands.createThread(
-      modelSelection: ChatModelSelection(), composerOptions: options())
-    _ = try await commands.send(thread: thread, text: "Use my selected account")
-    let access = try await ChatComposerAccess(client: client).connectorAccess(
-      target: .builtin("slack"), threadID: thread.id)
-    XCTAssertEqual(access.currentConnectionId, FixtureData.siblingID)
-    let requests = fixture.state.withLock { $0.requests }
-    let enabled = try XCTUnwrap(
-      requests.firstIndex { $0.httpMethod == "PUT" && $0.url!.path.contains("/connector-access/") })
-    let current = try XCTUnwrap(
-      requests.firstIndex { $0.url!.path.hasSuffix("/connector-current") })
-    let sent = try XCTUnwrap(requests.firstIndex { $0.url!.path == "/api/chat/events" })
-    XCTAssertLessThan(enabled, current)
-    XCTAssertLessThan(current, sent)
-  }
-
-  private func options() -> ChatComposerOptions {
-    var value = ChatComposerOptions()
-    value.initialConnectorAccessOverrides = [
-      ChatConnectorAccessOverride(
-        target: .builtin("slack"), connectionId: FixtureData.siblingID, enabled: true)
-    ]
-    value.connectorSelections = [
-      ChatConnectorSelection(target: .builtin("slack"), connectionId: FixtureData.siblingID)
-    ]
-    return value
   }
 
   private func makeFixture(_ state: ConnectorAccessHTTPFixture.State = .init())

@@ -119,8 +119,9 @@ private struct ComposerConnectorAccountsContent: View {
           isLoading: status == .loading || connectorStatus.isRefreshing
         ) { await resources.retry() }
       case .hasData(let value):
-        if resources.managesDefaults {
-          ComposerConnectorDefaults(store: store, resources: resources, page: value, busy: busy)
+        if resources.managesAccounts {
+          ComposerConnectorAccountManagement(
+            store: store, resources: resources, page: value, busy: busy)
         } else {
           ComposerChatConnectorAccounts(
             store: store, resources: resources, page: value, busy: busy, search: search,
@@ -134,7 +135,7 @@ private struct ComposerConnectorAccountsContent: View {
             },
             openManagement: {
               accountDestination?.close()
-              accountDestination = store.openAccounts(resources.connector, managesDefaults: true)
+              accountDestination = store.openAccounts(resources.connector, managesAccounts: true)
             })
         }
       }
@@ -151,7 +152,7 @@ private struct ComposerConnectorAccountsContent: View {
     }
     .okouGroupedBackground()
     .navigationTitle(
-      resources.managesDefaults
+      resources.managesAccounts
         ? Text("Manage accounts") : Text(verbatim: resources.connector.label)
     )
     .navigationBarTitleDisplayMode(.inline)

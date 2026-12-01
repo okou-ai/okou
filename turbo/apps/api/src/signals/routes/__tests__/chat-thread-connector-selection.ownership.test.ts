@@ -150,16 +150,8 @@ describe("chat-thread connector account ownership", () => {
         code: "BAD_REQUEST",
         message: "Account is not allowed or available in this chat",
       });
-      await accept(
-        access.setThreadOverride({
-          headers,
-          params: { ...threadParams, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled: true },
-        }),
-        [404],
-      );
       const retained = await accept(selections.get({ headers, params }), [200]);
-      expect(retained.body).toStrictEqual(initial.body);
+      expect(retained.body.selections).toStrictEqual(initial.body.selections);
     }
 
     for (const actor of [
@@ -192,52 +184,31 @@ describe("chat-thread connector account ownership", () => {
         [404],
       );
       expect(deniedUpdate.body).toStrictEqual(missingUpdate.body);
-
-      const deniedOverride = await accept(
-        access.setThreadOverride({
-          headers,
-          params: { ...threadParams, connectionId: builtin.id },
-          body: { target: builtinTarget, enabled: false },
-        }),
-        [404],
-      );
-      const missingOverride = await accept(
-        access.setThreadOverride({
-          headers,
-          params: { threadId: randomUUID(), connectionId: builtin.id },
-          body: { target: builtinTarget, enabled: false },
-        }),
-        [404],
-      );
-      expect(deniedOverride.body).toStrictEqual(missingOverride.body);
-      expect(deniedOverride.body).toStrictEqual(missingUpdate.body);
     }
     mocks.clerk.session(owner.userId, owner.orgId, owner.orgRole);
     const retained = await accept(selections.get({ headers, params }), [200]);
-    expect(retained.body).toStrictEqual(initial.body);
+    expect(retained.body.selections).toStrictEqual(initial.body.selections);
 
     for (const selection of requested) {
-      const disabled = await accept(
-        access.setThreadOverride({
+      await accept(
+        access.updateAccountPolicy({
           headers,
-          params: { ...threadParams, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled: false },
+          params: { connectionId: selection.connectionId },
+          body: { target: selection.target, policy: "deny" },
         }),
         [200],
       );
-      expect(disabled.body.currentConnectionId).toBeNull();
-      const withoutSelection = await accept(
-        selections.get({ headers, params }),
+      const denied = await accept(
+        access.getThread({
+          headers,
+          params: threadParams,
+          query: selection.target,
+        }),
         [200],
       );
-      expect(withoutSelection.body).toStrictEqual({
-        selections: initial.body.selections.filter((item) => {
-          return item.connectionId !== selection.connectionId;
-        }),
-        selectedConnections: accountResponses.filter((account) => {
-          return account.id !== selection.connectionId;
-        }),
-      });
+      expect(denied.body.currentConnectionId).toBeNull();
+      const retained = await accept(selections.get({ headers, params }), [200]);
+      expect(retained.body.selections).toStrictEqual(initial.body.selections);
       await accept(
         access.setThreadCurrent({
           headers,
@@ -247,17 +218,21 @@ describe("chat-thread connector account ownership", () => {
         [400],
       );
       await accept(
-        access.setThreadOverride({
+        access.updateAccountPolicy({
           headers,
-          params: { ...threadParams, connectionId: selection.connectionId },
-          body: { target: selection.target, enabled: null },
+          params: { connectionId: selection.connectionId },
+          body: { target: selection.target, policy: "allow-always" },
         }),
         [200],
       );
       const restored = await accept(selections.get({ headers, params }), [200]);
-      expect(restored.body).toStrictEqual(initial.body);
+      expect(restored.body.selections).toStrictEqual(initial.body.selections);
     }
 
+    const beforeRename = await accept(
+      selections.get({ headers, params }),
+      [200],
+    );
     const renamed = await accept(
       accounts.rename({
         headers,
@@ -269,9 +244,11 @@ describe("chat-thread connector account ownership", () => {
     const refreshed = await accept(selections.get({ headers, params }), [200]);
     expect(refreshed.body).toStrictEqual({
       selections: initial.body.selections,
-      selectedConnections: accountResponses.map((account) => {
-        return account.id === builtin.id ? renamed.body : account;
-      }),
+      selectedConnections: beforeRename.body.selectedConnections.map(
+        (account) => {
+          return account.id === builtin.id ? renamed.body : account;
+        },
+      ),
     });
 
     const deleted = await accept(
@@ -286,9 +263,11 @@ describe("chat-thread connector account ownership", () => {
     const remaining = await accept(selections.get({ headers, params }), [200]);
     expect(remaining.body).toStrictEqual({
       selections: [{ connectionId: custom.connectionId, target: customTarget }],
-      selectedConnections: accountResponses.filter((account) => {
-        return account.id === custom.connectionId;
-      }),
+      selectedConnections: refreshed.body.selectedConnections.filter(
+        (account) => {
+          return account.id === custom.connectionId;
+        },
+      ),
     });
 
     await connectors.deleteCustomConnector(owner, definition.id);

@@ -15,8 +15,8 @@ extension ChatComposerAccess {
   }
 
   /// Fetch the visible rows and their saved account identities together.
-  public func managedConnectorOverview(memberAccess: Bool) async throws -> [ChatComposerConnector] {
-    try await connectors(memberAccess: memberAccess).filter { $0.target.kind == "builtin" }
+  public func managedConnectorOverview() async throws -> [ChatComposerConnector] {
+    try await connectors().filter { $0.target.kind == "builtin" }
   }
 
   /// Inspect every saved account, including accounts disabled by default.

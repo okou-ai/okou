@@ -2,18 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatConnectorAccess
-import ai.okou.android.api.generated.ChatConnectorAccessAccountsItem
-import ai.okou.android.api.generated.ChatConnectorAccessTargetVariant1
-import ai.okou.android.api.generated.ChatConnectorOverrideRequest
-import ai.okou.android.api.generated.ChatConnectorOverrideRequestTargetVariant1
-import ai.okou.android.api.generated.ChatConnectorOverrideRequestTargetVariant1Kind
 import ai.okou.android.api.generated.ConnectorAccountConnectionStatus
-import ai.okou.android.api.generated.ConnectorAccountDefaultRequest
-import ai.okou.android.api.generated.ConnectorAccountDefaultRequestTargetVariant1
-import ai.okou.android.api.generated.ConnectorAccountDefaultRequestTargetVariant1Kind
-import ai.okou.android.api.generated.ConnectorAccountDefaultsQueryVariant1
-import ai.okou.android.api.generated.ConnectorAccountDefaultsQueryVariant1Kind
 import ai.okou.android.api.generated.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountImpactQueryVariant1Kind
 import ai.okou.android.api.generated.ConnectorAccountInspectionRequest
@@ -95,7 +84,6 @@ import ai.okou.android.api.generated.ConnectorOpenIdStartRequestAccountVariant2I
 import ai.okou.android.api.generated.ConnectorOverviewItem
 import ai.okou.android.api.generated.ConnectorOverviewItemTargetVariant1
 import ai.okou.android.api.generated.connectorAccount
-import ai.okou.android.api.generated.connectorAccountDefaults
 import ai.okou.android.api.generated.connectorAccountImpact
 import ai.okou.android.api.generated.connectorAccountPolicies
 import ai.okou.android.api.generated.connectorAccounts
@@ -103,8 +91,6 @@ import ai.okou.android.api.generated.connectorOauthCompletion
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -136,7 +122,6 @@ internal data class ConnectorSavedAccount(
     val displayName: String?,
     val identity: String?,
     val status: ConnectorAccountStatus,
-    val defaultEnabled: Boolean?,
     val policy: ConnectorMemberPolicy? = null,
 )
 
@@ -206,9 +191,6 @@ internal sealed interface ConnectorDeviceResult {
 }
 
 class ConnectorService(private val api: ApiClient) {
-    internal suspend fun memberAccessEnabled(): Boolean =
-        api.featureSwitches().effectiveSwitches["memberConnectorAccountAccess"] == true
-
     internal suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = api.read { connectorDiscovery(it, keyword, category) }
         return ConnectorBrowse(
@@ -237,7 +219,6 @@ class ConnectorService(private val api: ApiClient) {
                                     account.externalId,
                                 ),
                                 ConnectorAccountStatus.Unknown,
-                                account.defaultEnabled,
                             )
                         },
                     )
@@ -253,42 +234,10 @@ class ConnectorService(private val api: ApiClient) {
                     ChatConnectorSummary(entry.directoryEntry(target.connectorSlug), entry.accounts)
             }
 
-    internal suspend fun chatAccounts(
-        summary: ChatConnectorSummary,
-        cachedMemberAccess: Boolean? = null,
-    ): ChatConnectorAccounts = coroutineScope {
-        val memberAccess = async { cachedMemberAccess ?: memberAccessEnabled() }
-        val byId = summary.accounts.associateBy { it.connectionId }
-        val accounts = accounts(summary.entry.slug, byId.mapValues { it.value.defaultEnabled })
-        val usePolicy = memberAccess.await()
-        ChatConnectorAccounts(
-            accounts.mapNotNull { account ->
-                byId[account.id]?.let { ChatConnectorAccount(account, it.overrideEnabled) }
-            },
-            usePolicy,
-        )
+    internal suspend fun chatAccounts(summary: ChatConnectorSummary): List<ConnectorSavedAccount> {
+        val ids = summary.accounts.mapTo(mutableSetOf()) { it.connectionId }
+        return accounts(summary.entry.slug, emptyMap()).filter { it.id in ids }
     }
-
-    internal suspend fun setChatOverride(
-        threadId: String,
-        choice: ChatConnectorOverride,
-    ): List<ChatConnectorAccessAccountsItem> =
-        api.write {
-                chatConnectorOverride(
-                    it,
-                    threadId,
-                    choice.connectionId,
-                    ChatConnectorOverrideRequest(
-                        ChatConnectorOverrideRequestTargetVariant1(
-                            ChatConnectorOverrideRequestTargetVariant1Kind.BUILTIN,
-                            choice.slug,
-                        ),
-                        choice.enabled,
-                    ),
-                )
-            }
-            .accountsFor(choice.slug)
-            .also { if (!it.confirms(choice)) throw ApiFailure.IncompatibleResponse() }
 
     internal suspend fun inspect(
         connected: Map<String, ConnectedService>,
@@ -366,28 +315,12 @@ class ConnectorService(private val api: ApiClient) {
         return result.permissions.map { ConnectorPermission(it.name, it.description) }
     }
 
-    internal suspend fun accounts(slug: String): List<ConnectorSavedAccount> {
-        if (memberAccessEnabled()) {
-            return accounts(slug, emptyMap(), accountPolicies(slug))
-        }
-        val defaults =
-            api.read {
-                    connectorAccountDefaults(
-                        it,
-                        ConnectorAccountDefaultsQueryVariant1(
-                            ConnectorAccountDefaultsQueryVariant1Kind.BUILTIN,
-                            slug,
-                        ),
-                    )
-                }
-                .associate { it.connectionId to it.defaultEnabled }
-        return accounts(slug, defaults)
-    }
+    internal suspend fun accounts(slug: String): List<ConnectorSavedAccount> =
+        accounts(slug, accountPolicies(slug))
 
     private suspend fun accounts(
         slug: String,
-        defaults: Map<String, Boolean>,
-        policies: Map<String, ConnectorMemberPolicy> = emptyMap(),
+        policies: Map<String, ConnectorMemberPolicy>,
     ): List<ConnectorSavedAccount> {
         return buildList {
             var cursor: String? = null
@@ -424,7 +357,6 @@ class ConnectorService(private val api: ApiClient) {
                                         .RECONNECT_REQUIRED,
                                 account.scopeMismatch == true,
                             ),
-                            defaults[account.id],
                             policy = policies[account.id],
                         ),
                     )
@@ -522,24 +454,6 @@ class ConnectorService(private val api: ApiClient) {
             throw ApiFailure.IncompatibleResponse()
         }
         return result.displayName
-    }
-
-    internal suspend fun setDefaultEnabled(slug: String, id: String, enabled: Boolean): Boolean {
-        val result = api.write {
-            connectorAccountDefaultUpdate(
-                it,
-                id,
-                ConnectorAccountDefaultRequest(
-                    ConnectorAccountDefaultRequestTargetVariant1(
-                        ConnectorAccountDefaultRequestTargetVariant1Kind.BUILTIN,
-                        slug,
-                    ),
-                    enabled,
-                ),
-            )
-        }
-        if (result.connectionId != id) throw ApiFailure.IncompatibleResponse()
-        return result.defaultEnabled
     }
 
     internal suspend fun disconnect(slug: String, id: String) {
@@ -788,15 +702,6 @@ class ConnectorService(private val api: ApiClient) {
             .connectionId
 }
 
-private fun ChatConnectorAccess.accountsFor(slug: String): List<ChatConnectorAccessAccountsItem> {
-    if (
-        (target as? ChatConnectorAccessTargetVariant1)?.connectorSlug != slug ||
-            accounts.distinctBy { it.connectionId }.size != accounts.size
-    )
-        throw ApiFailure.IncompatibleResponse()
-    return accounts
-}
-
 private fun memberPolicy(
     allowed: Boolean,
     enabled: Boolean,
@@ -807,9 +712,6 @@ private fun memberPolicy(
     } catch (_: IllegalArgumentException) {
         throw ApiFailure.IncompatibleResponse()
     }
-
-private fun List<ChatConnectorAccessAccountsItem>.confirms(choice: ChatConnectorOverride) =
-    firstOrNull { it.connectionId == choice.connectionId }?.overrideEnabled == choice.enabled
 
 private fun ConnectorOverviewItem.directoryEntry(slug: String) =
     ConnectorEntry(

@@ -1,4 +1,3 @@
-import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync, randomUUID, sign as signData } from "node:crypto";
 
@@ -1463,20 +1462,17 @@ describe("Google Forms Pub/Sub webhook", () => {
   });
 
   it("rebinds Forms to an allowed surviving account after deleting the selected account", async () => {
-    const { actor, firstConnector, secondConnector, second, formsApi } =
+    const { actor, firstConnector, secondConnector, second, secondWatchId } =
       await setupGoogleFormsMultiAccountAutomations();
     const target = { kind: "builtin", connectorSlug: "google-forms" } as const;
     const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
     );
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: {
-          threadId: second.chatThreadId,
-          connectionId: firstConnector.id,
-        },
-        body: { target, enabled: false },
+        params: { connectionId: firstConnector.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -1539,16 +1535,12 @@ describe("Google Forms Pub/Sub webhook", () => {
     expect(automation.body).toMatchObject({
       eventConfig: { connectorId: secondConnector.id },
     });
-    const watchId = formsApi.watchIds.at(-1);
-    if (!watchId) {
-      throw new Error("Expected an allowed-account replacement watch");
-    }
     const push = await postWebhook(
-      formsPushBody("pubsub-allowed-replacement-after-deletion", watchId),
+      formsPushBody("pubsub-allowed-replacement-after-deletion", secondWatchId),
     );
     expect(push).toMatchObject({
       status: 200,
-      body: { watchStates: 1, dispatched: 1 },
+      body: { watchStates: 1, dispatched: 2 },
     });
     await flushWaitUntilForTest();
     const events = await workflows.readThreadEvents(second.chatThreadId);
@@ -1559,7 +1551,7 @@ describe("Google Forms Pub/Sub webhook", () => {
     ).toHaveLength(1);
   });
 
-  it("does not restore a denied Forms default after deletion or change another Chat's listener", async () => {
+  it("does not restore a member-denied Forms account in either Chat after deletion", async () => {
     const {
       actor,
       first,
@@ -1573,13 +1565,10 @@ describe("Google Forms Pub/Sub webhook", () => {
       chatConnectorAccessContract,
     );
     await accept(
-      access.setThreadOverride({
+      access.updateAccountPolicy({
         headers: authHeaders(),
-        params: {
-          threadId: second.chatThreadId,
-          connectionId: firstConnector.id,
-        },
-        body: { target, enabled: false },
+        params: { connectionId: firstConnector.id },
+        body: { target, policy: "deny" },
       }),
       [200],
     );
@@ -1608,13 +1597,13 @@ describe("Google Forms Pub/Sub webhook", () => {
       }),
       [200],
     );
-    expect(other.body.currentConnectionId).toBe(firstConnector.id);
+    expect(other.body.currentConnectionId).toBeNull();
     const firstPush = await postWebhook(
-      formsPushBody("pubsub-surviving-chat-after-deletion", firstWatchId),
+      formsPushBody("pubsub-denied-chat-after-deletion", firstWatchId),
     );
     expect(firstPush).toMatchObject({
       status: 200,
-      body: { watchStates: 1, dispatched: 1 },
+      body: { watchStates: 0, dispatched: 0 },
     });
     await flushWaitUntilForTest();
     const secondEvents = await workflows.readThreadEvents(second.chatThreadId);
@@ -1789,7 +1778,6 @@ describe("Google Forms Pub/Sub webhook", () => {
 
   it("rebinds watches after switching the Chat account and changing the default account", async () => {
     const {
-      actor,
       first,
       second,
       firstConnector,
@@ -1798,16 +1786,16 @@ describe("Google Forms Pub/Sub webhook", () => {
       formsApi,
     } = await setupGoogleFormsMultiAccountAutomations();
 
-    const accountAccess = createChatConnectorAccessApi(context);
-    const selection = {
-      target: { kind: "builtin", connectorSlug: "google-forms" },
-      connectionId: secondConnector.id,
-    } as const;
-    await accountAccess.setThreadOverride(
-      actor,
-      second.chatThreadId,
-      selection,
-      false,
+    await accept(
+      chatThreadConnectorSelectionsClient().update({
+        headers: authHeaders(),
+        params: { id: second.chatThreadId },
+        body: {
+          target: { kind: "builtin", connectorSlug: "google-forms" },
+          connectionId: firstConnector.id,
+        },
+      }),
+      [200],
     );
     const cleared = await accept(
       automationsClient().get({

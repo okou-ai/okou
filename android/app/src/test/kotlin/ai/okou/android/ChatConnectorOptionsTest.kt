@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
 import android.os.Looper
@@ -14,9 +13,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -30,7 +26,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -42,7 +37,6 @@ import androidx.lifecycle.viewModelScope
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
@@ -89,7 +83,7 @@ class ChatConnectorOptionsTest {
     private val app
         get() = compose.activity.application as ChatConnectorRootApplication
 
-    private val primaryTag = "chat-connector-selection-$CONNECTOR_CALENDAR_PRIMARY"
+    private val primaryPolicy = "Access for 工作日历, Allow Always"
     private val repairTag = "chat-connector-repair-$CONNECTOR_CALENDAR_SECONDARY"
     private val calendarTag = "chat-connector-service-$CONNECTOR_CALENDAR"
 
@@ -97,7 +91,6 @@ class ChatConnectorOptionsTest {
     fun close() {
         val application = app
         application.connectors.overviewReplyGate?.countDown()
-        application.connectors.chatOverrideReplyGate?.countDown()
         try {
             val jobs = compose.runOnIdle {
                 ViewModelProvider(compose.activity)[SessionModel::class.java]
@@ -125,97 +118,6 @@ class ChatConnectorOptionsTest {
                 }
             }
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun existingChatShowsThePendingChoiceAndPublishesTheReceipt() {
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        openPicker()
-        val account = compose.onNodeWithTag(primaryTag)
-        val frame = compose.onNodeWithTag("connector-sheet").getUnclippedBoundsInRoot()
-        val row = account.getUnclippedBoundsInRoot()
-        assertEquals(460.dp, frame.right - frame.left)
-        assertTrue(row.bottom - row.top >= 72.dp)
-        val pending = CountDownLatch(1)
-        app.connectors.chatOverrideReplyGate = pending
-        try {
-            account.assertIsOn().performClick()
-            compose.waitUntil(10_000) { app.connectors.chatOverrideRequests.size == 1 }
-            account.assertIsOff().assertIsNotEnabled()
-        } finally {
-            pending.countDown()
-        }
-        waitTag("chat-connector-reset")
-        account.assertIsOff()
-        assertEquals(
-            FixtureChatOverride(
-                CHAT_PERSONAL,
-                CONNECTOR_CALENDAR,
-                CONNECTOR_CALENDAR_PRIMARY,
-                false,
-            ),
-            app.connectors.chatOverrideRequests.single(),
-        )
-        assertEquals(null, app.connectors.chatOverride(CHAT_IN_PROJECT, CONNECTOR_CALENDAR_PRIMARY))
-
-        app.connectors.rejectChatOverride = 403
-        account.performClick()
-        waitText("Could not save the connector choice.")
-        account.assertIsOff()
-        val failure =
-            compose
-                .onNodeWithText("Could not save the connector choice.")
-                .getUnclippedBoundsInRoot()
-        assertEquals(8.dp, failure.top - account.getUnclippedBoundsInRoot().bottom)
-
-        app.connectors.rejectChatOverride = null
-        compose.onNodeWithTag("chat-connector-reset").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("chat-connector-reset").fetchSemanticsNodes().isEmpty()
-        }
-        account.assertIsOn()
-        assertEquals(null, app.connectors.chatOverride(CHAT_PERSONAL, CONNECTOR_CALENDAR_PRIMARY))
-    }
-
-    @Test
-    fun existingChatRestoresSendAndUsesLaterNormalSyncAfterALostChoiceReceipt() {
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        waitForComposer()
-        val draft = compose.onNodeWithTag("message_input")
-        draft.performTextReplacement("Read my calendar")
-        val send = compose.onNodeWithContentDescription("Send").assertIsEnabled()
-        openPicker()
-        val account = compose.onNodeWithTag(primaryTag)
-        val reply = CountDownLatch(1)
-        app.connectors.loseChatOverrideReply = true
-        app.connectors.chatOverrideReplyGate = reply
-        try {
-            account.assertIsOn().performClick()
-            waitText("Saving connector choice…")
-            account.assertIsOff().assertIsNotEnabled()
-            compose.waitUntil(10_000) { app.connectors.chatOverrideRequests.size == 1 }
-            assertTrue(
-                compose.runOnIdle { connectorOptions().blocksSend(ComposerTarget(CHAT_PERSONAL)) },
-            )
-            assertTrue(app.chats.inputs.isEmpty())
-        } finally {
-            reply.countDown()
-        }
-        waitText("Could not save the connector choice.")
-        account.assertIsOn().assertIsEnabled()
-        closeOptions()
-        send.assertIsEnabled()
-        draft.assertTextContains("Read my calendar")
-
-        openPicker()
-        waitTag("chat-connector-reset")
-        account.assertIsOff().assertIsEnabled()
-        assertTrue(app.connectors.chatOverrideReads.isEmpty())
-        assertEquals(1, app.connectors.chatOverrideRequests.size)
-        assertTrue(app.chats.inputs.isEmpty())
     }
 
     @Test
@@ -375,7 +277,7 @@ class ChatConnectorOptionsTest {
             }
             compose.onNodeWithTag("chat-connector-service-slack").assertIsDisplayed()
             compose.onNodeWithTag(calendarTag).performClick()
-            waitTag(primaryTag)
+            waitPolicy(primaryPolicy)
             app.connectors.removeAccount(CONNECTOR_SLACK_ACCOUNT)
         } finally {
             warmReply.countDown()
@@ -385,7 +287,7 @@ class ChatConnectorOptionsTest {
                 overview,
                 overview,
                 "/api/connector-accounts/connections" to CONNECTOR_CALENDAR,
-                "/api/feature-switches" to null,
+                "/api/connector-account-access/policies" to CONNECTOR_CALENDAR,
             )
         assertEquals(expected.toSet(), app.connectors.chatConnectorReads.toSet())
         assertEquals(expected.size, app.connectors.chatConnectorReads.size)
@@ -399,11 +301,11 @@ class ChatConnectorOptionsTest {
                 .isEmpty()
         }
         compose.onNodeWithTag(calendarTag).assertIsFocused().performClick()
-        waitTag(primaryTag)
+        waitPolicy(primaryPolicy)
         assertEquals(expected.size, app.connectors.chatConnectorReads.size)
 
         compose.runOnIdle { ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(10)) }
-        compose.onNodeWithTag(primaryTag).assertIsDisplayed()
+        compose.onNodeWithContentDescription(primaryPolicy).assertIsDisplayed()
         inSheet(hasContentDescription("Back")).performClick()
         waitTag(calendarTag)
         compose.onNodeWithTag(calendarTag).performClick()
@@ -411,12 +313,11 @@ class ChatConnectorOptionsTest {
         compose.waitUntil(10_000) {
             app.connectors.chatConnectorReads.count { it == accounts } == 2
         }
-        waitTag(primaryTag)
+        waitPolicy(primaryPolicy)
     }
 
     @Test
     fun aPolicyReadFailureLeavesTheSelectedServiceAndRepairVisible() {
-        app.connectors.memberAccess = true
         app.connectors.denyPolicyReads = true
         openNewChat()
         openOverview()
@@ -443,8 +344,6 @@ class ChatConnectorOptionsTest {
         input.performTextReplacement("Review the release calendar")
         input.performTextInputSelection(TextRange(11))
         openPicker()
-        compose.onNodeWithTag(primaryTag).assertIsOn().performClick()
-        compose.onNodeWithTag(primaryTag).assertIsOff()
         compose.onNodeWithTag(repairTag).performClick()
         waitText("Update permissions")
         inSheet(hasText("team@example.com")).assertExists()
@@ -455,122 +354,19 @@ class ChatConnectorOptionsTest {
             TextRange(11),
             input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
-        assertTrue(app.connectors.chatOverrideRequests.isEmpty())
         assertTrue(app.chats.inputs.isEmpty())
     }
 
     @Test
-    fun firstSendSkipsDraftOverridesAfterMemberAccessIsEnabled() {
-        openNewChat()
-        compose.onNodeWithTag("message_input").performTextReplacement("Read the calendar")
-        openPicker()
-        compose.onNodeWithTag(primaryTag).assertIsOn().performClick()
-        closeOptions()
-
-        app.connectors.memberAccess = true
-        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) { app.chats.inputs.size == 1 }
-        assertEquals(1, app.chats.created.size)
-        assertTrue(app.connectors.chatOverrideRequests.isEmpty())
-    }
-
-    @Test
-    fun failedFirstSendSetupCanBeRevisedBeforeRetryingTheSameInput() {
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input")
-        input.performTextReplacement("Summarize the release schedule")
-        openPicker()
-        compose.onNodeWithTag(primaryTag).performClick()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                composer().uiState.value.persistence == ComposerPersistence.Durable
-            }
-        }
-        compose.activityRule.scenario.recreate()
-        waitTag(primaryTag)
-        compose.onNodeWithTag(primaryTag).assertIsOff()
-        closeOptions()
-
-        app.connectors.rejectChatOverride = 503
-        compose.onNodeWithContentDescription("Send").performClick()
-        waitText(
-            "Could not apply the connector choices. Review them in Chat options, then retry this message.",
-        )
-        val pending = compose.runOnIdle {
-            checkNotNull(composer().uiState.value.entry(ComposerTarget()).pending)
-        }
-        assertTrue(app.chats.inputs.isEmpty())
-        assertEquals(
-            pending.threadId,
-            app.chats.created.single().getValue("clientThreadId").jsonPrimitive.content,
-        )
-        assertEquals(false, app.connectors.chatOverrideRequests.single().enabled)
-        assertTrue(app.connectors.chatOverrideReads.isEmpty())
-
-        app.connectors.rejectChatOverride = null
-        openPicker()
-        compose.onNodeWithTag("chat-connector-reset").performClick()
-        compose.onNodeWithTag(primaryTag).assertIsOn()
-        closeOptions()
-        compose
-            .onNodeWithText("Retry this same message")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .performClick()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { app.chats.inputs.containsKey(pending.eventId) }
-        }
-        assertEquals(1, app.chats.created.size)
-        assertEquals(1, app.chats.inputs.size)
-        assertEquals(pending.threadId, app.connectors.chatOverrideRequests.last().threadId)
-        assertEquals(null, app.connectors.chatOverrideRequests.last().enabled)
-        assertEquals(
-            "Summarize the release schedule",
-            app.chats.inputs.getValue(pending.eventId).getValue("prompt").jsonPrimitive.content,
-        )
-    }
-
-    @Test
-    fun rejectedChatCreationRestoresTheDraftConnectorChoices() {
-        openNewChat()
-        val message = "Summarize the saved calendar"
-        val field = compose.onNodeWithTag("message_input")
-        field.performTextReplacement(message)
-        openPicker()
-        compose.onNodeWithTag(primaryTag).assertIsOn().performClick()
-        closeOptions()
-
-        app.chats.rejectCreate = true
-        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-        val restore = "Restore retained draft"
-        waitText(restore)
-        assertTrue(app.chats.created.isEmpty())
-        assertTrue(app.connectors.chatOverrideRequests.isEmpty())
-        compose.onNodeWithText(restore).performScrollTo().performClick()
-        field.assertTextContains(message)
-        openPicker()
-        compose.onNodeWithTag(primaryTag).assertIsOff()
-        closeOptions()
-
-        app.chats.rejectCreate = false
-        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) { app.chats.inputs.size == 1 }
-        assertEquals(false, app.connectors.chatOverrideRequests.single().enabled)
-        assertEquals(
-            message,
-            app.chats.inputs.values.single().getValue("prompt").jsonPrimitive.content,
-        )
-    }
-
-    @Test
-    fun projectSendConfirmsTheAccountAndRecoversTheOriginalInputWithoutRewriting() {
+    fun projectSendUsesMemberPolicyAndRecoversTheOriginalInputWithoutRewriting() {
         openNewChat()
         val message = "Summarize the Project calendar"
         val field = compose.onNodeWithTag("message_input")
         field.performTextReplacement(message)
         openPicker()
-        compose.onNodeWithTag(primaryTag).assertIsOn().performClick()
+        compose.onNodeWithContentDescription(primaryPolicy).performClick()
+        compose.onNodeWithText("Deny").performClick()
+        waitPolicy("Access for 工作日历, Deny")
         closeOptions()
         compose.onNodeWithContentDescription("Back").performClick()
 
@@ -580,38 +376,18 @@ class ChatConnectorOptionsTest {
         waitForComposer()
         field.assertTextContains(message)
         openPicker()
-        compose.onNodeWithTag(primaryTag).assertIsOff()
+        waitPolicy("Access for 工作日历, Deny")
         closeOptions()
 
         val application = app
-        val observedAtSend = AtomicReference<Boolean?>()
-        application.chats.beforeSendReturn = {
-            val thread =
-                application.chats.created.single().getValue("clientThreadId").jsonPrimitive.content
-            observedAtSend.set(
-                application.connectors.chatOverride(thread, CONNECTOR_CALENDAR_PRIMARY),
-            )
-        }
-        val reply = CountDownLatch(1)
-        application.connectors.chatOverrideReplyGate = reply
         application.chats.disconnectSend = true
         application.chats.inputDisposition = "queued"
-        try {
-            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { application.connectors.chatOverrideRequests.size == 1 }
-            }
-            assertTrue(application.chats.inputs.isEmpty())
-        } finally {
-            reply.countDown()
-        }
-
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
-            compose.runOnIdle { application.chats.inputs.size == 1 && observedAtSend.get() != null }
+            compose.runOnIdle { application.chats.inputs.size == 1 }
         }
         val chat = app.chats.created.single()
         assertEquals(CHAT_PROJECT, chat.getValue("projectId").jsonPrimitive.content)
-        assertEquals(false, observedAtSend.get())
         val thread = chat.getValue("clientThreadId").jsonPrimitive.content
         val event = application.chats.inputs.keys.single()
         compose.waitUntil(10_000) {
@@ -627,8 +403,6 @@ class ChatConnectorOptionsTest {
                 it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat/events"
             },
         )
-        assertEquals(thread, app.connectors.chatOverrideRequests.single().threadId)
-        assertTrue(app.connectors.chatOverrideReads.isEmpty())
     }
 
     private fun composer() =
@@ -661,7 +435,7 @@ class ChatConnectorOptionsTest {
     private fun openPicker() {
         openOverview()
         compose.onNodeWithTag(calendarTag).performClick()
-        waitTag(primaryTag)
+        waitPolicy(primaryPolicy)
     }
 
     private fun openOverview(waitForRows: Boolean = true) {
@@ -676,8 +450,7 @@ class ChatConnectorOptionsTest {
 
     private fun backToComposer() {
         inSheet(hasContentDescription("Back")).performClick()
-        waitTag(primaryTag)
-        compose.onNodeWithTag(primaryTag).assertIsOff()
+        waitPolicy(primaryPolicy)
         closeOptions()
     }
 
@@ -705,6 +478,9 @@ class ChatConnectorOptionsTest {
 
     private fun inSheet(matcher: SemanticsMatcher) =
         compose.onNode(matcher and hasAnyAncestor(hasTestTag("connector-sheet")))
+
+    private fun waitPolicy(label: String) =
+        compose.waitUntilAtLeastOneExists(hasContentDescription(label), 10_000)
 
     private fun waitTag(tag: String) =
         compose.waitUntil(10_000) {

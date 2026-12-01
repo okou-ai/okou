@@ -72,14 +72,14 @@ struct ComposerConnectorDetail: View {
             if reconnectIDs.count == 1, let id = reconnectIDs.first {
               store.connect(target: current.target, accountID: id)
             } else {
-              accountDestination = store.openAccounts(current, managesDefaults: true)
+              accountDestination = store.openAccounts(current, managesAccounts: true)
             }
           }.disabled(!(connectorStatus ?? store.status).canSend)
         }.frame(minHeight: OkouControl.listRow)
         Divider()
       }
       Button {
-        accountDestination = store.openAccounts(current, managesDefaults: true)
+        accountDestination = store.openAccounts(current, managesAccounts: true)
       } label: {
         HStack {
           OkouRowLabel("Manage accounts", okouSymbol: "users")

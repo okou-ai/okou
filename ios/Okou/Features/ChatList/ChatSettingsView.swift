@@ -231,9 +231,6 @@ struct ChatSettingsView: View {
     connectors = ComposerConnectorStore(
       service: models.connectorAccess, authorizationService: models.connectorAuthorization,
       webURL: store.webURL, graph: models.stateStore, includesRemote: false,
-      memberAccessEnabled: { [weak models] in
-        models?.lastKnownFeatureSwitches?.usesMemberConnectorAccess == true
-      },
       didFail: { [weak models] in models?.report($0) })
   }
 

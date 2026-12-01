@@ -6,22 +6,18 @@ import type {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/schema/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
-import { chatThreadConnectorAccessOverrides } from "@okouai/db/schema/chat-thread-connector-access";
-import { and, asc, eq, not } from "drizzle-orm";
-import { boolean, object, string, uuid } from "zod";
+import { and, asc, eq } from "drizzle-orm";
+import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
-import { isConnectorAccountDefaultConflict } from "./connector-account-lifecycle.service";
 import {
-  accountDefaultEnabledSql,
   approveMemberConnectorAccountSql,
   connectorAccessSelectionTarget,
   connectorAccessThreadOwner,
-  repairChatConnectorSelectionsSql,
   saveChatConnectorCurrentSql,
   type ChatConnectorAccessOwner,
 } from "./chat-connector-access-sql";
@@ -31,9 +27,8 @@ import {
 } from "./connector-access-owner";
 import { synchronizeChatConnectorAutomationAccounts$ } from "./chat-connector-automation-accounts.service";
 import {
-  connectorAccountAllowedSql,
+  memberConnectorAccountAllowedSql,
   memberConnectorAccountAllowed,
-  memberConnectorAccountAccessEnabledSql,
 } from "./member-connector-account-access";
 
 function accountColumns() {
@@ -82,20 +77,9 @@ export function chatConnectorAccess(
       db
         .select({
           ...accountColumns(),
-          overrideEnabled: chatThreadConnectorAccessOverrides.enabled,
-          enabled: connectorAccountAllowedSql(owner),
+          enabled: memberConnectorAccountAllowedSql(),
         })
         .from(connectors)
-        .leftJoin(
-          chatThreadConnectorAccessOverrides,
-          and(
-            eq(chatThreadConnectorAccessOverrides.connectorId, connectors.id),
-            eq(
-              chatThreadConnectorAccessOverrides.chatThreadId,
-              owner.chatThreadId,
-            ),
-          ),
-        )
         .where(connectorAccessAccountOwner(owner))
         .orderBy(asc(connectors.createdAt), asc(connectors.id)),
       db
@@ -122,19 +106,14 @@ export function chatConnectorAccess(
       allowed[0];
     return {
       target: owner.target,
-      accounts,
+      accounts: accounts.map((account) => {
+        return { ...account, overrideEnabled: null };
+      }),
       currentConnectionId: current?.connectionId ?? null,
       available: allowed.length > 0,
     };
   });
 }
-
-const accountDefaultRow = object({
-  id: uuid(),
-  display_name: string().nullable(),
-  default_enabled_for_chats: boolean(),
-  is_default: boolean(),
-});
 
 function policyColumns() {
   return {
@@ -170,12 +149,7 @@ export function connectorAccountPolicies(
     const rows = await get(db$)
       .select(policyColumns())
       .from(connectors)
-      .where(
-        and(
-          connectorAccessAccountOwner(owner),
-          memberConnectorAccountAccessEnabledSql(owner),
-        ),
-      )
+      .where(connectorAccessAccountOwner(owner))
       .orderBy(asc(connectors.createdAt), asc(connectors.id));
     const at = nowDate();
     return rows.map((row) => {
@@ -214,7 +188,6 @@ export const updateConnectorAccountPolicy$ = command(
         and(
           connectorAccessAccountOwner(owner),
           eq(connectors.id, connectionId),
-          memberConnectorAccountAccessEnabledSql(owner),
         ),
       )
       .returning(policyColumns());
@@ -224,112 +197,6 @@ export const updateConnectorAccountPolicy$ = command(
     }
     await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
     return accountPolicy(row, at);
-  },
-);
-
-export const updateConnectorAccountDefaultEnabled$ = command(
-  async (
-    { set },
-    owner: ConnectorAccessOwner,
-    connectionId: string,
-    enabled: boolean,
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const result = await settle(
-      (async () => {
-        return parseRawRows(
-          accountDefaultRow,
-          await db.execute(
-            accountDefaultEnabledSql(owner, connectionId, enabled),
-          ),
-        );
-      })(),
-    );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (isConnectorAccountDefaultConflict(result.error)) {
-        return "conflict" as const;
-      }
-      throw result.error;
-    }
-    const [row] = result.value;
-    if (!row) {
-      return null;
-    }
-    await db.execute(repairChatConnectorSelectionsSql(owner));
-    signal.throwIfAborted();
-    await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
-    return {
-      connectionId: row.id,
-      displayName: row.display_name,
-      defaultEnabled: row.default_enabled_for_chats,
-      isDefault: row.is_default,
-    };
-  },
-);
-
-export const setChatConnectorAccessOverride$ = command(
-  async (
-    { set },
-    owner: ChatConnectorAccessOwner,
-    connectionId: string,
-    enabled: boolean | null,
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const [owned] = await db
-      .select({ id: connectors.id })
-      .from(chatThreads)
-
-      .innerJoin(connectors, connectorAccessAccountOwner(owner))
-      .where(
-        and(
-          connectorAccessThreadOwner(owner),
-          eq(connectors.id, connectionId),
-          not(memberConnectorAccountAccessEnabledSql(owner)),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!owned) {
-      return false;
-    }
-    if (enabled === null) {
-      await db
-        .delete(chatThreadConnectorAccessOverrides)
-        .where(
-          and(
-            eq(
-              chatThreadConnectorAccessOverrides.chatThreadId,
-              owner.chatThreadId,
-            ),
-            eq(chatThreadConnectorAccessOverrides.connectorId, connectionId),
-          ),
-        );
-    } else {
-      await db
-        .insert(chatThreadConnectorAccessOverrides)
-        .values({
-          chatThreadId: owner.chatThreadId,
-          connectorId: connectionId,
-          enabled,
-        })
-        .onConflictDoUpdate({
-          target: [
-            chatThreadConnectorAccessOverrides.chatThreadId,
-            chatThreadConnectorAccessOverrides.connectorId,
-          ],
-          set: { enabled },
-        });
-    }
-    signal.throwIfAborted();
-    await db.execute(
-      repairChatConnectorSelectionsSql(owner, owner.chatThreadId),
-    );
-    signal.throwIfAborted();
-    await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
-    return true;
   },
 );
 

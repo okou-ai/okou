@@ -1,12 +1,6 @@
 import type { FormEvent, ReactNode } from "react";
 
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-  type Loadable,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet, type Loadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { EllipsisVertical, Search } from "lucide-react";
@@ -33,7 +27,6 @@ import {
 } from "@okouai/ui";
 
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
-import { memberConnectorAccountAccess$ } from "../../../../signals/external/feature-switch.ts";
 import {
   CONNECTOR_ACCOUNT_SEARCH_THRESHOLD,
   type ConnectorAccountList,
@@ -63,7 +56,6 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { AccountPolicyControl } from "./connector-account-policy-control.tsx";
 import { useConnectorAccountLabel } from "./use-connector-account-label.ts";
 import { MercuryDisclosure } from "./mercury-disclosure.tsx";
-import { LoadingSwitch } from "../../../components/loading-switch.tsx";
 
 interface ConnectorAccountManagerDialogProps {
   readonly target: ConnectorAccountTarget;
@@ -340,23 +332,18 @@ function AccountsCard({
   target,
   onReconnect,
   onReviewScopes,
-  memberAccess,
   accessSettings,
 }: {
   readonly loadable: Loadable<ConnectorAccountList>;
   readonly target: ConnectorAccountTarget;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
   readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
-  readonly memberAccess: boolean | undefined;
   readonly accessSettings: ReturnType<
     typeof createConnectorAccountAccessSettingsSignals
   >;
 }) {
   const { t } = useTranslation();
-  const defaultsLoadable = useLastLoadable(accessSettings.defaults$);
   const policiesLoadable = useLastLoadable(accessSettings.policies$);
-  const defaults =
-    defaultsLoadable.state === "hasData" ? defaultsLoadable.data : null;
   const policies =
     policiesLoadable.state === "hasData" ? policiesLoadable.data : null;
   const renameDraft = useGet(connectorAccountRenameDraft$);
@@ -380,28 +367,13 @@ function AccountsCard({
           onReconnect={onReconnect}
           onReviewScopes={onReviewScopes}
           enableControl={
-            memberAccess ? (
-              <AccountPolicyControl
-                account={account}
-                policy={policies?.find((entry) => {
-                  return entry.connectionId === account.id;
-                })}
-                updatePolicy$={accessSettings.updatePolicy$}
-              />
-            ) : memberAccess === false ? (
-              <AccountEnabledToggle
-                account={account}
-                enabled={
-                  defaults?.some((entry) => {
-                    return (
-                      entry.connectionId === account.id && entry.defaultEnabled
-                    );
-                  }) ?? false
-                }
-                loading={defaults === null}
-                signals={accessSettings}
-              />
-            ) : null
+            <AccountPolicyControl
+              account={account}
+              policy={policies?.find((entry) => {
+                return entry.connectionId === account.id;
+              })}
+              updatePolicy$={accessSettings.updatePolicy$}
+            />
           }
         />
       </div>
@@ -410,7 +382,7 @@ function AccountsCard({
   return (
     <>
       {messageKey ? <AccountsMessage messageKey={messageKey} /> : null}
-      {memberAccess && policiesLoadable.state === "hasError" && (
+      {policiesLoadable.state === "hasError" && (
         <p role="alert" className="pb-2 text-sm text-destructive">
           {t(($) => {
             return $.connectorChatAccess.memberPolicyLoadFailed;
@@ -423,43 +395,6 @@ function AccountsCard({
         </div>
       ) : null}
     </>
-  );
-}
-
-function AccountEnabledToggle({
-  account,
-  enabled,
-  loading,
-  signals,
-}: {
-  readonly account: ConnectorAccountConnection;
-  readonly enabled: boolean;
-  readonly loading: boolean;
-  readonly signals: ReturnType<
-    typeof createConnectorAccountAccessSettingsSignals
-  >;
-}) {
-  const [saving, update] = useLoadableSet(signals.update$);
-  const signal = useGet(pageSignal$);
-  const label = useConnectorAccountLabel()(account);
-  const { t } = useTranslation();
-  return (
-    <LoadingSwitch
-      checked={enabled}
-      disabled={loading}
-      loading={saving.state === "loading"}
-      ariaLabel={t(
-        ($) => {
-          return $.connectorChatAccess.enableByDefault;
-        },
-        {
-          account: label,
-        },
-      )}
-      onCheckedChange={(value) => {
-        detach(update(account.id, value, signal), Reason.DomCallback);
-      }}
-    />
   );
 }
 
@@ -707,10 +642,7 @@ function connectorAccountNextCursor(
 function ConnectorAccountManagerHeader({
   connectorLabel,
   icon,
-  memberAccess,
-}: Pick<ConnectorAccountManagerDialogProps, "connectorLabel" | "icon"> & {
-  readonly memberAccess: boolean | undefined;
-}) {
+}: Pick<ConnectorAccountManagerDialogProps, "connectorLabel" | "icon">) {
   const { t } = useTranslation();
 
   return (
@@ -731,9 +663,7 @@ function ConnectorAccountManagerHeader({
           <DialogDescription>
             {t(
               ($) => {
-                return memberAccess === false
-                  ? $.connectorChatAccess.settingsDescription
-                  : $.connectorChatAccess.memberSettingsDescription;
+                return $.connectorChatAccess.memberSettingsDescription;
               },
               { connector: connectorLabel },
             )}
@@ -773,7 +703,6 @@ function LoadedConnectorAccountManagerDialog({
 }) {
   const { t } = useTranslation();
 
-  const memberAccess = useLastResolved(memberConnectorAccountAccess$);
   const accountsLoadable = useLastLoadable(settingsConnectorAccounts.accounts$);
   const search = useGet(settingsConnectorAccounts.search$);
   const [loadMoreLoadable, loadMore] = useLoadableSet(
@@ -807,7 +736,6 @@ function LoadedConnectorAccountManagerDialog({
         <ConnectorAccountManagerHeader
           connectorLabel={connectorLabel}
           icon={icon}
-          memberAccess={memberAccess}
         />
         {showSearch ? (
           <div className="shrink-0">
@@ -816,7 +744,6 @@ function LoadedConnectorAccountManagerDialog({
         ) : null}
         <div className="min-h-0 overflow-y-auto">
           <AccountsCard
-            memberAccess={memberAccess}
             accessSettings={accessSettings}
             loadable={accountsLoadable}
             target={target}

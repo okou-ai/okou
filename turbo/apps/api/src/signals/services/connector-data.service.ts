@@ -1165,8 +1165,7 @@ const deleteBuiltinConnectorLocalState$ = command(
     const revocations = deletionPreparedRevocations(args);
     const payload = JSON.stringify({
       ...args.request,
-      // The deployed deletion function selects Chat account repair from this field.
-      chatAccountAccess: true,
+      memberAccountPolicy: true,
       projections,
       revocations: revocations.map(({ preparation, read }) => {
         return {

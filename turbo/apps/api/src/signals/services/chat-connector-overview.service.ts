@@ -10,12 +10,11 @@ import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connec
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/schema/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
-import { chatThreadConnectorAccessOverrides } from "@okouai/db/schema/chat-thread-connector-access";
 import { and, asc, eq, sql } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import { connectorAccessAccountOwner } from "./connector-access-owner";
-import { connectorAccountAllowedSql } from "./member-connector-account-access";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 interface OverviewOwner {
   readonly orgId: string;
@@ -39,23 +38,10 @@ function overviewAccountRows(owner$: Computed<OverviewOwner>) {
         externalEmail: connectors.externalEmail,
         isDefault: connectors.isDefault,
         defaultEnabled: connectors.defaultEnabledForChats,
-        overrideEnabled: chatThreadConnectorAccessOverrides.enabled,
-        enabled: connectorAccountAllowedSql(owner),
+        enabled: memberConnectorAccountAllowedSql(),
         selectedId: chatThreadConnectorSelections.connectorId,
       })
       .from(connectors)
-      .leftJoin(
-        chatThreadConnectorAccessOverrides,
-        owner.threadId
-          ? and(
-              eq(chatThreadConnectorAccessOverrides.connectorId, connectors.id),
-              eq(
-                chatThreadConnectorAccessOverrides.chatThreadId,
-                owner.threadId,
-              ),
-            )
-          : sql`false`,
-      )
       .leftJoin(
         chatThreadConnectorSelections,
         owner.threadId
@@ -133,6 +119,7 @@ export function chatConnectorOverview(
         const group = groups.get(key) ?? { accounts: [], selectedId: null };
         group.accounts.push({
           ...row,
+          overrideEnabled: null,
           authMethod: connectorAuthMethodIdSchema.parse(row.authMethod),
         });
         if (selectedId !== null) {

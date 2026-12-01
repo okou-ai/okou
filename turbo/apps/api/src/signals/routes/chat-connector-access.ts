@@ -12,9 +12,7 @@ import {
   chatConnectorAccess,
   connectorAccountAccessDefaults,
   connectorAccountPolicies,
-  setChatConnectorAccessOverride$,
   setChatConnectorCurrent$,
-  updateConnectorAccountDefaultEnabled$,
   updateConnectorAccountPolicy$,
 } from "../services/chat-connector-access.service";
 
@@ -83,34 +81,6 @@ const defaultsHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body };
 });
-const updateDefaultHandler$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const body = await get(
-      bodyResultOf(chatConnectorAccessContract.updateAccountDefault),
-    );
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const { connectionId } = get(
-      pathParamsOf(chatConnectorAccessContract.updateAccountDefault),
-    );
-    const result = await set(
-      updateConnectorAccountDefaultEnabled$,
-      { ...get(owner$), target: body.data.target },
-      connectionId,
-      body.data.enabled,
-      signal,
-    );
-    return result === "conflict"
-      ? badRequestMessage("Another default change won; please save again")
-      : result
-        ? { status: 200 as const, body: result }
-        : missing;
-  },
-);
-
 const threadScope$ = computed((get) => {
   return {
     ...get(owner$),
@@ -125,54 +95,6 @@ const threadHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(threadAccess$);
   signal.throwIfAborted();
   return body ? { status: 200 as const, body } : missing;
-});
-
-const overrideScope$ = computed(async (get) => {
-  const body = await get(
-    bodyResultOf(chatConnectorAccessContract.setThreadOverride),
-  );
-  return body.ok
-    ? {
-        ...get(owner$),
-        chatThreadId: get(
-          pathParamsOf(chatConnectorAccessContract.setThreadOverride),
-        ).threadId,
-        target: body.data.target,
-      }
-    : null;
-});
-const overrideAccess$ = chatConnectorAccess(overrideScope$);
-const overrideHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  const body = await get(
-    bodyResultOf(chatConnectorAccessContract.setThreadOverride),
-  );
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const { connectionId, threadId } = get(
-    pathParamsOf(chatConnectorAccessContract.setThreadOverride),
-  );
-  const owner = {
-    ...get(owner$),
-    chatThreadId: threadId,
-    target: body.data.target,
-  };
-  if (
-    !(await set(
-      setChatConnectorAccessOverride$,
-      owner,
-      connectionId,
-      body.data.enabled,
-      signal,
-    ))
-  ) {
-    return missing;
-  }
-  const response = await get(overrideAccess$);
-  signal.throwIfAborted();
-  return response ? { status: 200 as const, body: response } : missing;
 });
 
 const currentScope$ = computed(async (get) => {
@@ -222,6 +144,13 @@ const currentHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
     : badRequestMessage("Account is not allowed or available in this chat");
 });
 
+// Installed clients may still send these requests. A Chat-scoped write must
+// never change a member policy. Remove these responses with the old clients (#50170).
+const retiredAccessWrite$ = command(({ set }) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  return missing;
+});
+
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   {
     route: chatConnectorAccessContract.accountPolicies,
@@ -237,7 +166,7 @@ export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   },
   {
     route: chatConnectorAccessContract.updateAccountDefault,
-    handler: authRoute(ownerAuth, updateDefaultHandler$),
+    handler: authRoute(ownerAuth, retiredAccessWrite$),
   },
   {
     route: chatConnectorAccessContract.getThread,
@@ -245,7 +174,7 @@ export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   },
   {
     route: chatConnectorAccessContract.setThreadOverride,
-    handler: authRoute(ownerAuth, overrideHandler$),
+    handler: authRoute(ownerAuth, retiredAccessWrite$),
   },
   {
     route: chatConnectorAccessContract.setThreadCurrent,

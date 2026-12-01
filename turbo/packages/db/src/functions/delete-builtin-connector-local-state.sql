@@ -1,7 +1,6 @@
 -- okou:non-transactional
 -- One finite local deletion; provider revocation remains after commit.
--- Serving/rollback APIs can omit chatAccountAccess from the existing deletion payload.
--- Retire legacy mode in #44632 after GA and old callers drain; schema cleanup follows in #44633.
+-- Serving and rollback APIs may omit memberAccountPolicy during rollout (#50170).
 CREATE OR REPLACE FUNCTION public.delete_builtin_connector_local_state(
   p_input jsonb,
   p_clock timestamp without time zone
@@ -13,6 +12,9 @@ DECLARE
   member text := p_input->>'userId';
   slug text := p_input->>'connectorSlug';
   chat_account_access boolean := coalesce((p_input->>'chatAccountAccess')::boolean, false);
+  member_account_policy boolean := coalesce((p_input->>'memberAccountPolicy')::boolean, false);
+  eligibility_at timestamp without time zone :=
+    coalesce(p_clock, statement_timestamp() AT TIME ZONE 'UTC');
   source_id uuid := (p_input->>'sourceId')::uuid;
   resolved_id uuid;
   was_default boolean;
@@ -56,16 +58,20 @@ BEGIN
     END IF;
   END IF;
 
-  IF chat_account_access THEN
+  IF member_account_policy OR chat_account_access THEN
     -- Replaced and cleared selections are disjoint; both count as resolved.
     WITH affected AS MATERIALIZED (
       SELECT selection.chat_thread_id, (
         SELECT account.id FROM public.connectors AS account
         LEFT JOIN public.chat_thread_connector_access_overrides AS access
-          ON access.chat_thread_id = selection.chat_thread_id AND access.connector_id = account.id
+          ON NOT member_account_policy AND access.chat_thread_id = selection.chat_thread_id
+            AND access.connector_id = account.id
         WHERE account.org_id = organization AND account.user_id = member
           AND account.connector_slug = slug AND account.id <> resolved_id
-          AND coalesce(access.enabled, account.default_enabled_for_chats)
+          AND CASE WHEN member_account_policy THEN
+            coalesce(account.chat_access_allowed, account.default_enabled_for_chats)
+              AND (account.chat_access_expires_at IS NULL OR account.chat_access_expires_at > eligibility_at)
+          ELSE coalesce(access.enabled, account.default_enabled_for_chats) END
           AND EXISTS (
             SELECT 1 FROM public.chat_threads AS thread
             WHERE thread.id = selection.chat_thread_id AND thread.user_id = member AND thread.org_id = organization
@@ -107,16 +113,21 @@ BEGIN
           OR (slug = 'google-meet' AND event_type = 'google-meet-transcript-generated')
           OR (slug = 'notion' AND event_type IN ('notion-child-page-created',
             'notion-database-item-created', 'notion-page-content-updated'))) LOOP
-      IF chat_account_access THEN
+      IF member_account_policy OR chat_account_access THEN
         SELECT account.id INTO chosen FROM public.connectors AS account
         LEFT JOIN public.workflow_user_automation_threads AS thread
           ON thread.org_id = organization AND thread.user_id = member AND thread.workflow_id = automation.workflow_id
         LEFT JOIN public.chat_thread_connector_selections AS selection
           ON selection.chat_thread_id = thread.chat_thread_id AND selection.connector_slug = slug
         LEFT JOIN public.chat_thread_connector_access_overrides AS access
-          ON access.chat_thread_id = thread.chat_thread_id AND access.connector_id = account.id
+          ON NOT member_account_policy AND access.chat_thread_id = thread.chat_thread_id
+            AND access.connector_id = account.id
         WHERE account.org_id = organization AND account.user_id = member AND account.connector_slug = slug
-          AND account.id <> resolved_id AND coalesce(access.enabled, account.default_enabled_for_chats)
+          AND account.id <> resolved_id
+          AND CASE WHEN member_account_policy THEN
+            coalesce(account.chat_access_allowed, account.default_enabled_for_chats)
+              AND (account.chat_access_expires_at IS NULL OR account.chat_access_expires_at > eligibility_at)
+          ELSE coalesce(access.enabled, account.default_enabled_for_chats) END
         ORDER BY (account.id = selection.connector_id) DESC NULLS LAST,
           account.is_default DESC, account.created_at, account.id LIMIT 1;
       ELSE
@@ -199,12 +210,17 @@ BEGIN
           THEN jsonb_set(target.event_config, '{connectorId}', to_jsonb(desired.connector_id::text))
           ELSE target.event_config END
       FROM (
-        SELECT a.id, CASE WHEN chat_account_access THEN (
+        SELECT a.id, CASE WHEN member_account_policy OR chat_account_access THEN (
           SELECT account.id FROM public.connectors AS account
           LEFT JOIN public.chat_thread_connector_access_overrides AS access
-            ON access.chat_thread_id = t.chat_thread_id AND access.connector_id = account.id
+            ON NOT member_account_policy AND access.chat_thread_id = t.chat_thread_id
+              AND access.connector_id = account.id
           WHERE account.org_id = organization AND account.user_id = member AND account.connector_slug = slug
-            AND account.id <> resolved_id AND coalesce(access.enabled, account.default_enabled_for_chats)
+            AND account.id <> resolved_id
+            AND CASE WHEN member_account_policy THEN
+              coalesce(account.chat_access_allowed, account.default_enabled_for_chats)
+                AND (account.chat_access_expires_at IS NULL OR account.chat_access_expires_at > eligibility_at)
+            ELSE coalesce(access.enabled, account.default_enabled_for_chats) END
           ORDER BY (account.id = s.connector_id) DESC NULLS LAST,
             account.is_default DESC, account.created_at, account.id LIMIT 1
         ) ELSE CASE WHEN s.connector_slug IS NOT NULL THEN s.connector_id ELSE c.id END END AS connector_id

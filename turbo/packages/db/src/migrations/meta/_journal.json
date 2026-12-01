@@ -4089,6 +4089,13 @@
       "when": 1796097629861,
       "tag": "1662_purchased_credit_expiry_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 1663,
+      "version": "7",
+      "when": 1796119955319,
+      "tag": "1663_member_policy_connector_deletion",
+      "breakpoints": true
     }
   ]
 }

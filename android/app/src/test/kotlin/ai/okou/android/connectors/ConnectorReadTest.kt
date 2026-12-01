@@ -40,7 +40,6 @@ class ConnectorReadTest {
     @Test
     fun aMemberPolicyReceiptSurvivesComposerChangesAndKeepsSiblingExpiry() = runBlocking {
         ConnectorApiFixture().use { fixture ->
-            fixture.memberAccess = true
             val clock = TestTimeSource()
             val owner = SupervisorJob(coroutineContext.job)
             val options =
@@ -133,7 +132,6 @@ class ConnectorReadTest {
     @Test
     fun aPolicyReadRestartsWhenTheNextComposerFindsANewAccount() = runBlocking {
         ConnectorApiFixture().use { fixture ->
-            fixture.memberAccess = true
             fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
             val owner = SupervisorJob(coroutineContext.job)
             val options =
@@ -174,9 +172,8 @@ class ConnectorReadTest {
     }
 
     @Test
-    fun aFailedPolicyWriteKeepsTheConfirmedValueAndDisablingMemberAccessClearsIt() = runBlocking {
+    fun aFailedPolicyWriteKeepsTheConfirmedValueAcrossComposers() = runBlocking {
         ConnectorApiFixture().use { fixture ->
-            fixture.memberAccess = true
             val owner = SupervisorJob(coroutineContext.job)
             val options =
                 ChatConnectorOptions(
@@ -203,18 +200,10 @@ class ConnectorReadTest {
                 }
                 assertEquals(original, options.state.value.details[CONNECTOR_CALENDAR]?.policies)
 
-                fixture.memberAccess = false
                 options.openCalendar(chat)
-                val disabled = options.awaitCalendar { it.accounts.data != null }
-                assertEquals(false, disabled.accounts.data?.memberAccess)
-                assertNull(disabled.policies.data)
-                assertEquals(1, fixture.chatConnectorReads.count { it == policyRead })
-
-                fixture.memberAccess = true
-                options.openCalendar(draft)
                 val restored = options.awaitCalendar { it.policies.confirmedAt != null }
                 assertEquals(original.data, restored.policies.data)
-                assertEquals(2, fixture.chatConnectorReads.count { it == policyRead })
+                assertEquals(1, fixture.chatConnectorReads.count { it == policyRead })
             } finally {
                 owner.cancelAndJoin()
             }
@@ -275,7 +264,6 @@ class ConnectorReadTest {
     @Test
     fun openingAServiceChecksAccountAndPolicyExpiryIndependently() = runBlocking {
         ConnectorApiFixture().use { fixture ->
-            fixture.memberAccess = true
             val clock = TestTimeSource()
             val owner = SupervisorJob(coroutineContext.job)
             val options =

@@ -24,7 +24,6 @@ class ConnectorServiceTest {
     fun memberPolicyUsesTheSameAccountAcrossSettingsAndComposer() = runBlocking {
         ConnectorApiFixture().use { fixture ->
             val service = fixture.service
-            fixture.memberAccess = true
             val saved =
                 service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
@@ -38,22 +37,14 @@ class ConnectorServiceTest {
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
             val summary = service.chatOverview(null).single { it.entry.slug == CONNECTOR_CALENDAR }
             val chatAccounts = service.chatAccounts(summary)
-            assertTrue(chatAccounts.memberAccess)
             assertEquals(
                 setOf(CONNECTOR_CALENDAR_PRIMARY, CONNECTOR_CALENDAR_SECONDARY),
-                chatAccounts.accounts.map { it.account.id }.toSet(),
+                chatAccounts.map { it.id }.toSet(),
             )
             assertEquals(
                 saved,
                 service.accountPolicies(CONNECTOR_CALENDAR)[CONNECTOR_CALENDAR_SECONDARY],
             )
-            assertTrue(fixture.chatOverrideRequests.isEmpty())
-
-            fixture.memberAccess = false
-            val legacy =
-                service.accounts(CONNECTOR_CALENDAR).first { it.id == CONNECTOR_CALENDAR_SECONDARY }
-            assertNull(legacy.policy)
-            assertEquals(false, legacy.defaultEnabled)
         }
     }
 
@@ -110,9 +101,15 @@ class ConnectorServiceTest {
                 ConnectorAccountStatus.UpdatePermissions,
                 before.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.status,
             )
-            assertTrue(before.first { it.id == CONNECTOR_CALENDAR_PRIMARY }.defaultEnabled == true)
+            assertTrue(before.first { it.id == CONNECTOR_CALENDAR_PRIMARY }.policy?.enabled == true)
             assertFalse(
-                service.setDefaultEnabled(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY, false),
+                service
+                    .setAccountPolicy(
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    .enabled,
             )
             assertEquals(
                 "Renamed",

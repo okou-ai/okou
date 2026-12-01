@@ -25,8 +25,6 @@
     <string name="connector_no_permissions">Tidak ada izin yang dapat diminta dalam daftar.</string>
     <string name="connector_account_connected">Terhubung</string>
     <string name="connector_account_unknown">Akun tersimpan</string>
-    <string name="connector_default_status">Terhubung · Diaktifkan secara default</string>
-    <string name="connector_default_enabled">Aktifkan secara default</string>
     <string name="connector_needs_auth">Perlu otorisasi ulang</string>
     <string name="connector_needs_permissions">Izin perlu diperbarui</string>
     <string name="connector_needs_attention">Ada akun yang perlu ditangani</string>
@@ -106,14 +104,11 @@
     <string name="chat_options_title">Opsi chat</string>
     <string name="chat_options_settings">Setelan percakapan</string>
     <string name="chat_options_model">Model</string>
-    <string name="chat_connector_scope">Berlaku untuk chat ini. Pada awalnya akun mengikuti setelan default ruang kerja.</string>
     <string name="chat_connector_manage">Kelola konektor</string>
-    <string name="chat_connector_restore_defaults">Pulihkan setelan default semua konektor</string>
     <string name="chat_connector_policy_remaining">Tersisa %1$s</string>
     <string name="chat_connector_policies_failed">Kebijakan akses tidak dapat dimuat.</string>
     <string name="chat_connector_saving">Menyimpan pilihan konektor…</string>
     <string name="chat_connector_save_failed">Pilihan konektor tidak dapat disimpan.</string>
-    <string name="chat_connector_first_send_failed">Pilihan konektor tidak dapat diterapkan. Periksa di Opsi chat, lalu coba kirim ulang pesan ini.</string>
     <string name="connector_device_denied">Penyedia menolak otorisasi.</string>
     <string name="connector_device_expired">Kode perangkat telah kedaluwarsa. Mulai otorisasi lagi.</string>
     <string name="connector_device_failed">Otorisasi perangkat tidak dapat diselesaikan.</string>

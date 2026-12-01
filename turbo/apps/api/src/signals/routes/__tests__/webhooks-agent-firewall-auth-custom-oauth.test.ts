@@ -703,21 +703,11 @@ test("run network admission uses current bindings and rotation independently of 
       target: { kind: "custom" as const, customConnectorId: connector.id },
       connectionId: custom.account.id,
     };
-    await access.setThreadOverride(
-      custom.actor,
-      custom.threadId,
-      accountSelection,
-      false,
-    );
+    await access.setPolicy(custom.actor, accountSelection, false);
     expect(
       (await custom.request(custom.account.id, false, true, intent)).status,
     ).toBe(403);
-    await access.setThreadOverride(
-      custom.actor,
-      custom.threadId,
-      accountSelection,
-      true,
-    );
+    await access.setPolicy(custom.actor, accountSelection, true);
     const noAuthConnector = await custom.connectors.createCustomConnector(
       custom.actor,
       {
