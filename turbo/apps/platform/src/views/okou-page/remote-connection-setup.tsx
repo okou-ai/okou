@@ -3,11 +3,13 @@ import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, Laptop, Monitor, Terminal } from "lucide-react";
-import { Button } from "@okouai/ui";
+import { Button, DialogBody } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   chooseRemoteProtocol$,
+  choosePairedConnectionKind$,
+  pairedConnectionKind$,
   closeRemoteComputerUseSetup$,
   leaveRemoteSetup$,
   openRemoteLogin$,
@@ -31,6 +33,7 @@ import {
 } from "./remote-editor-frame.tsx";
 import { RemoteComputerNetwork } from "./remote-computer-setup.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
+import { RemotePairedConnectionSetup } from "./remote-paired-connection-setup.tsx";
 import { PhoneUseDeviceSetup } from "./phone-use-connector-menu.tsx";
 import {
   remoteDeviceDirectory$,
@@ -39,12 +42,49 @@ import {
 } from "../../signals/remote-devices.ts";
 import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
-import { AddEmptyRemoteDeviceDialog } from "./remote-device-directory.tsx";
 
-function ComputerUseChoice() {
+function ComputerUseChoice({ attaching }: { readonly attaching: boolean }) {
   const { t } = useTranslation();
   const params = useGet(searchParams$);
   const closeComputerUse = useSet(closeRemoteComputerUseSetup$);
+  const select = useSet(choosePairedConnectionKind$);
+  const className = cn(
+    buttonVariants({ variant: "outline" }),
+    "h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left",
+  );
+  const content = (
+    <>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+        <Laptop size={18} aria-hidden />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-1.5">
+        <span className="text-sm font-medium">
+          {t(($) => {
+            return $.remoteControlSetup.computerUse;
+          })}
+        </span>
+        <span className="text-xs font-normal leading-relaxed text-muted-foreground">
+          {t(($) => {
+            return $.remoteControlSetup.computerUseDescription;
+          })}
+        </span>
+      </span>
+      <ArrowRight size={16} className="shrink-0" aria-hidden />
+    </>
+  );
+  if (attaching) {
+    return (
+      <Button
+        variant="outline"
+        className={className}
+        onClick={() => {
+          return select("desktop");
+        }}
+      >
+        {content}
+      </Button>
+    );
+  }
   return (
     <>
       <Link
@@ -56,27 +96,9 @@ function ComputerUseChoice() {
             computerUseStep: "install",
           }),
         }}
-        className={cn(
-          buttonVariants({ variant: "outline" }),
-          "h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left",
-        )}
+        className={className}
       >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
-          <Laptop size={18} aria-hidden />
-        </span>
-        <span className="grid min-w-0 flex-1 gap-1.5">
-          <span className="text-sm font-medium">
-            {t(($) => {
-              return $.remoteControlSetup.computerUse;
-            })}
-          </span>
-          <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-            {t(($) => {
-              return $.remoteControlSetup.computerUseDescription;
-            })}
-          </span>
-        </span>
-        <ArrowRight size={16} className="shrink-0" aria-hidden />
+        {content}
       </Link>
       {params.get("setup") === "computer-use" && (
         <ComputerUseDownloadDialog
@@ -104,6 +126,8 @@ function ProtocolChoice({
 }) {
   const { t } = useTranslation();
   const choose = useSet(chooseRemoteProtocol$);
+  const leave = useSet(leaveRemoteSetup$);
+  const selectPaired = useSet(choosePairedConnectionKind$);
   const [opening, open] = useLoadableSet(openRemoteLogin$);
   const signal = useGet(pageSignal$);
   const options = [
@@ -131,44 +155,67 @@ function ProtocolChoice({
     },
   ];
   return (
-    <div className="grid gap-2">
-      {!setup.sourceNetwork && !attaching && <ComputerUseChoice />}
-      {deviceMode && !setup.sourceNetwork && !attaching && (
-        <PhoneUseDeviceSetup />
-      )}
-      {options.map((option) => {
-        return (
-          <Button
-            key={option.value}
-            variant="outline"
-            disabled={opening.state === "loading"}
-            className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
-            onClick={() => {
-              choose(option.value);
-              detach(open(signal), Reason.DomCallback);
-            }}
-          >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
-              {option.icon}
-            </span>
-            <span className="grid min-w-0 flex-1 gap-1.5">
-              <span className="text-sm font-medium">{option.label}</span>
-              <span className="text-xs font-normal leading-relaxed text-muted-foreground">
-                {option.description}
-              </span>
-            </span>
-            <ArrowRight size={16} className="shrink-0" aria-hidden />
-          </Button>
-        );
-      })}
-      {opening.state === "hasError" && (
-        <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.remoteControlSetup.failedLoad;
+    <>
+      <DialogBody>
+        <div className="grid gap-2">
+          {!setup.sourceNetwork && <ComputerUseChoice attaching={attaching} />}
+          {deviceMode && !setup.sourceNetwork && (
+            <PhoneUseDeviceSetup
+              onSelect={
+                attaching
+                  ? () => {
+                      return selectPaired("ios");
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {options.map((option) => {
+            return (
+              <Button
+                key={option.value}
+                variant="outline"
+                disabled={opening.state === "loading"}
+                className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
+                onClick={() => {
+                  choose(option.value);
+                  detach(open(signal), Reason.DomCallback);
+                }}
+              >
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+                  {option.icon}
+                </span>
+                <span className="grid min-w-0 flex-1 gap-1.5">
+                  <span className="text-sm font-medium">{option.label}</span>
+                  <span className="text-xs font-normal leading-relaxed text-muted-foreground">
+                    {option.description}
+                  </span>
+                </span>
+                <ArrowRight size={16} className="shrink-0" aria-hidden />
+              </Button>
+            );
           })}
-        </p>
-      )}
-    </div>
+          {opening.state === "hasError" && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(($) => {
+                return $.remoteControlSetup.failedLoad;
+              })}
+            </p>
+          )}
+        </div>
+      </DialogBody>
+      <RemoteDialogFooter>
+        {attaching || setup.fromComputer || setup.sourceNetwork ? (
+          <RemoteSetupNavigation />
+        ) : (
+          <Button variant="outline" onClick={leave}>
+            {t(($) => {
+              return $.remoteDevices.cancel;
+            })}
+          </Button>
+        )}
+      </RemoteDialogFooter>
+    </>
   );
 }
 
@@ -190,30 +237,6 @@ function AttachConnectionTitle({ deviceId }: { readonly deviceId: string }) {
       });
 }
 
-function SetupEntry({
-  setup,
-  deviceMode,
-  deviceId,
-}: {
-  readonly setup: RemoteSetup;
-  readonly deviceMode: boolean;
-  readonly deviceId: string | undefined;
-}) {
-  return (
-    <div className="grid gap-3">
-      <ProtocolChoice
-        setup={setup}
-        deviceMode={deviceMode}
-        attaching={deviceId !== undefined}
-      />
-      {deviceMode && !deviceId && (
-        <div className="flex justify-end">
-          <AddEmptyRemoteDeviceDialog />
-        </div>
-      )}
-    </div>
-  );
-}
 function RemoteSetupForms({
   setup,
   entry,
@@ -348,7 +371,9 @@ function SetupTitle({
     });
   }
   return t(($) => {
-    return deviceMode ? $.remoteDevices.add : $.remoteControlSetup.entryTitle;
+    return deviceMode
+      ? $.remoteDevices.addConnection
+      : $.remoteControlSetup.entryTitle;
   });
 }
 
@@ -358,12 +383,16 @@ export function RemoteConnectionSetup() {
   const leave = useSet(leaveRemoteSetup$);
   const enabled = useLastResolved(remoteDevicesEnabled$);
   const selected = useGet(selectedRemoteDeviceId$);
+  const pairKind = useGet(pairedConnectionKind$);
   if (!setup) {
     return null;
   }
   const deviceMode =
     enabled === true && !setup.sourceNetwork && !setup.fromComputer;
   const deviceId = deviceMode ? selected : undefined;
+  if (deviceId && pairKind) {
+    return <RemotePairedConnectionSetup kind={pairKind} deviceId={deviceId} />;
+  }
   const title = (
     <SetupTitle setup={setup} deviceId={deviceId} deviceMode={deviceMode} />
   );
@@ -372,24 +401,11 @@ export function RemoteConnectionSetup() {
       ? {
           title,
           content: (
-            <>
-              <SetupEntry
-                setup={setup}
-                deviceMode={deviceMode}
-                deviceId={deviceId}
-              />
-              <RemoteDialogFooter>
-                {deviceId || setup.fromComputer || setup.sourceNetwork ? (
-                  <RemoteSetupNavigation />
-                ) : (
-                  <Button variant="outline" onClick={leave}>
-                    {t(($) => {
-                      return $.remoteDevices.cancel;
-                    })}
-                  </Button>
-                )}
-              </RemoteDialogFooter>
-            </>
+            <ProtocolChoice
+              setup={setup}
+              deviceMode={deviceMode}
+              attaching={deviceId !== undefined}
+            />
           ),
         }
       : undefined;

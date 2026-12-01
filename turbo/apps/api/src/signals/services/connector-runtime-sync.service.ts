@@ -1,5 +1,3 @@
-import { featureSwitchContextFromRows } from "./feature-switch-scope";
-
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import { connectorAuthMethodRuntimeMetadata } from "@okouai/connectors/connector-auth-method";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
@@ -352,11 +350,6 @@ const loadCustomSnapshot$ = command(
         );
       }
     }
-    const featureSwitchContext = featureSwitchContextFromRows(
-      args.scope.orgId,
-      args.scope.userId,
-      sections.featureRows,
-    );
     // Preserve the original clock point: after capture, immediately inside the
     // existing credential materializer, before strict definition normalization.
     const runtimeRows =
@@ -383,7 +376,6 @@ const loadCustomSnapshot$ = command(
     );
     return {
       connectorCatalogSelection,
-      featureSwitchContext,
       customTargets,
       accountResolutions,
       memberRules: args.memberRules,
@@ -396,9 +388,6 @@ async function resolveCustomTarget(args: {
   readonly snapshot: {
     readonly connectorCatalogSelection: ReturnType<
       typeof connectorCatalogSlugRuntimeFromRows
-    >;
-    readonly featureSwitchContext: ReturnType<
-      typeof featureSwitchContextFromRows
     >;
     readonly customTargets: ReadonlyMap<
       string,
@@ -448,7 +437,6 @@ async function resolveCustomTarget(args: {
 
   const context = buildCustomConnectorRuntimeContext({
     rows: [custom],
-    featureSwitchContext: args.snapshot.featureSwitchContext,
     permissionBundlesByConnectorId: new Map([
       [target.customConnectorId, permissionBundle],
     ]),

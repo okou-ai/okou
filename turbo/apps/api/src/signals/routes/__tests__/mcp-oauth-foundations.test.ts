@@ -11,6 +11,7 @@ import { mcpOAuthClientMetadataRoutes } from "../mcp-oauth-client-metadata";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
+  mockOAuthProviderDns,
 } from "./helpers/api-bdd-connectors";
 
 const context = testContext();
@@ -359,6 +360,7 @@ describe("MCP OAuth foundations", () => {
       challengeHeader:
         'Bearer resource_metadata="https://oauth.example.com/redirect/0", scope="read write"',
     });
+    mockOAuthProviderDns(context, ["https://oauth.example.com"]);
     const fetchedSteps: number[] = [];
     server.use(
       http.get("https://oauth.example.com/redirect/:step", ({ params }) => {
@@ -412,6 +414,7 @@ describe("MCP OAuth foundations", () => {
       userInfoEndpoint: "https://oauth.example.com/redirect",
       identity: { subject: "redirect-user" },
     });
+    mockOAuthProviderDns(context, ["https://metadata.example.com"]);
     const userInfoAuthorizations: (string | null)[] = [];
     server.use(
       http.get("https://oauth.example.com/redirect", ({ request }) => {

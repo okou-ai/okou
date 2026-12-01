@@ -3,8 +3,7 @@ import { searchParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import {
   IconButton,
-  Dialog,
-  DialogContent,
+  DialogStep,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -19,6 +18,8 @@ import { CircleHelp } from "lucide-react";
 export interface RemoteSetupEntry {
   readonly title: ReactNode;
   readonly content: ReactNode;
+  readonly aside?: ReactNode;
+  readonly onClose?: () => void;
 }
 
 export function RemoteEditorFrame({
@@ -41,34 +42,36 @@ export function RemoteEditorFrame({
   readonly children: ReactNode;
 }) {
   return (
-    <Dialog
-      open
+    <DialogStep
+      maxWidth={wide ? "2xl" : "lg"}
+      scrollable={!formLayout}
+      contentClassName="flex flex-col"
       onOpenChange={(open, details) => {
         if (!open) {
           if (busy) {
             details.cancel();
           } else {
-            onClose();
+            (entry?.onClose ?? onClose)();
           }
         }
       }}
     >
-      <DialogContent
-        maxWidth={wide ? "2xl" : "lg"}
-        scrollable={!formLayout || Boolean(entry)}
-        hideWhenNestedOpen
-        contentClassName="flex flex-col"
-      >
-        <DialogHeader className="shrink-0 pr-7">
+      <DialogHeader className="shrink-0 pr-7">
+        {entry?.aside ? (
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle>{entry.title}</DialogTitle>
+            {entry.aside}
+          </div>
+        ) : (
           <DialogTitle>{entry?.title ?? title}</DialogTitle>
-          {!entry && description && (
-            <DialogDescription>{description}</DialogDescription>
-          )}
-        </DialogHeader>
-        {entry?.content}
-        {children}
-      </DialogContent>
-    </Dialog>
+        )}
+        {!entry && description && (
+          <DialogDescription>{description}</DialogDescription>
+        )}
+      </DialogHeader>
+      {entry?.content}
+      {children}
+    </DialogStep>
   );
 }
 

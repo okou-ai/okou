@@ -28,6 +28,7 @@ import { vncConnections$, vncDialog$ } from "../../signals/vnc.ts";
 import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
+import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { RemoteResourceMove } from "./remote-device-connection-actions.tsx";
 import { SshHostCard, SshDialog } from "./ssh-management.tsx";
@@ -92,7 +93,6 @@ function useRemoteResourceState() {
   const tailscale = useLastLoadable(tailscaleConfigs$);
   const access = useLastLoadable(cloudflareAccessConfigs$);
   const admin = useLoadable(isOrgAdmin$);
-  const { sshEdit, vncEdit } = useRemoteResourceEditing();
   const data =
     resource?.kind === "ssh"
       ? ssh
@@ -101,7 +101,7 @@ function useRemoteResourceState() {
         : resource?.kind === "tailscale"
           ? tailscale
           : access;
-  return { resource, sshEdit, vncEdit, data, admin };
+  return { resource, data, admin };
 }
 
 function RemoteResourceLoadError() {
@@ -125,11 +125,11 @@ function RemoteResourceLoadError() {
 function RemoteResourceDetails() {
   const records = useRemoteResourceRecords();
   const { t } = useTranslation();
-  const { resource, sshEdit, vncEdit, data, admin } = useRemoteResourceState();
+  const { resource, data, admin } = useRemoteResourceState();
   if (!resource) {
     return null;
   }
-  if (data.state !== "hasData" && !sshEdit && !vncEdit) {
+  if (data.state !== "hasData") {
     if (data.state === "hasError") {
       return <RemoteResourceLoadError />;
     }
@@ -147,8 +147,8 @@ function RemoteResourceDetails() {
   const canManageOrg = admin.state === "hasData" && admin.data;
   return (
     <>
-      {sshHost && !sshEdit && <SshHostCard connection={sshHost} />}
-      {vncHost && !vncEdit && <VncHostCard connection={vncHost} />}
+      {sshHost && <SshHostCard connection={sshHost} />}
+      {vncHost && <VncHostCard connection={vncHost} />}
       {ts && (
         <TailscaleSection
           scope={ts.scope}
@@ -163,7 +163,7 @@ function RemoteResourceDetails() {
           canManage={cf.scope === "personal" || canManageOrg}
         />
       )}
-      {!sshHost && !vncHost && !ts && !cf && !sshEdit && !vncEdit && (
+      {!sshHost && !vncHost && !ts && !cf && (
         <p role="status">
           {t(($) => {
             return $.remoteControlSetup.resourceUnavailable;
@@ -175,35 +175,29 @@ function RemoteResourceDetails() {
 }
 
 function RemoteResourceContent() {
-  const { sshEdit, vncEdit } = useRemoteResourceEditing();
   return (
     <>
       <RemoteResourceDetails />
-      <SshDialog inline={sshEdit} />
-      <VncDialog inline={vncEdit} />
+      <SshDialog />
+      <VncDialog />
       <TailscaleDialog />
       <CloudflareAccessDialog />
       <CloudflareAccessDeletionDialog />
     </>
   );
 }
-export function RemoteResourcePage() {
+function RemoteResourceSummary() {
   const returnToNetwork = useGet(searchParams$).has("returnNetwork");
-  const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
-  const mountRemote = useSet(mountRemoteControlPanel$);
-  const mountAction = useSet(mountDeviceConnectionAction$);
   const { t } = useTranslation();
   const resource = useGet(remoteResource$);
   const close = useSet(closeRemoteResource$);
-  const sessionKey = useGet(authenticatedSessionKey$);
-  if (!sessionKey || !resource) {
+  if (!resource) {
     return null;
   }
   const network =
     resource.kind === "tailscale" || resource.kind === "cloudflare";
   return (
     <RemoteEditorFrame
-      key={`${sessionKey}:${resource.kind}:${resource.id}`}
       title={t(($) => {
         return network
           ? $.remoteControlSetup.networkSettings
@@ -211,13 +205,8 @@ export function RemoteResourcePage() {
       })}
       onClose={close}
     >
-      <div ref={devicesEnabled && !network ? mountRemote : undefined}>
-        <RemoteResourceContent />
-      </div>
-      <div
-        ref={mountAction}
-        className="flex flex-wrap items-center justify-between gap-2"
-      >
+      <RemoteResourceContent />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button size="sm" variant="quiet" onClick={close}>
           <ArrowLeft size={14} aria-hidden />
           {t(($) => {
@@ -231,6 +220,42 @@ export function RemoteResourcePage() {
         )}
       </div>
     </RemoteEditorFrame>
+  );
+}
+
+export function RemoteResourcePage() {
+  const resource = useGet(remoteResource$);
+  const sessionKey = useGet(authenticatedSessionKey$);
+  const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
+  const mountRemote = useSet(mountRemoteControlPanel$);
+  const mountAction = useSet(mountDeviceConnectionAction$);
+  const { sshEdit, vncEdit } = useRemoteResourceEditing();
+  if (!sessionKey || !resource) {
+    return null;
+  }
+  const { kind, id } = resource;
+  if (kind === "desktop" || kind === "ios") {
+    return devicesEnabled ? (
+      <SelectedRemoteDevice connection={{ kind, id }} />
+    ) : null;
+  }
+  const connection = kind === "ssh" || kind === "vnc";
+  return (
+    <div
+      className="contents"
+      key={`${sessionKey}:${kind}:${id}`}
+      ref={devicesEnabled && connection ? mountRemote : undefined}
+    >
+      <div className="contents" ref={mountAction}>
+        {kind === "ssh" && sshEdit ? (
+          <SshDialog inline />
+        ) : kind === "vnc" && vncEdit ? (
+          <VncDialog inline />
+        ) : (
+          <RemoteResourceSummary />
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -2,8 +2,6 @@ import { command } from "ccstate";
 import { int, iso, object, uuid } from "zod";
 import { and, eq, gte, lt } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cloudflareAccessCredentialsSchema } from "@okouai/api-contracts/validators/cloudflare-access-credentials";
 import type {
   CustomConnectorNetworkAdmission,
@@ -14,24 +12,14 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorCloudflareBindings } from "@okouai/db/schema/org-custom-connector-cloudflare-binding";
 import { writeDb$ } from "../external/db";
 import { decryptStoredSecretValue } from "./crypto.utils";
-import { userFeatureSwitchContext } from "./feature-switches.service";
 import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
-import {
-  createMcpOAuthSafeFetch,
-  mcpOAuthSafeFetch,
-} from "./mcp-oauth-safe-fetch.service";
+import { createMcpOAuthSafeFetch } from "./mcp-oauth-safe-fetch.service";
 import { parseCustomMcpEndpoint } from "./custom-mcp-endpoint";
 import { CustomConnectorNetworkError } from "./custom-connector-network-error";
 import {
   renderCustomConnectorRuntimePrefix,
   type CustomConnectorRow,
 } from "./custom-connector.service";
-
-export interface CustomConnectorNetworkIdentity {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly connectorId: string;
-}
 
 /** Nonsecret, server-owned OAuth setup authority. Never contains the service token. */
 export interface CustomConnectorNetworkSnapshot {
@@ -48,15 +36,14 @@ export const customConnectorNetworkSnapshotSchema = object({
 
 interface NetworkFetchSetup {
   readonly connector: CustomConnectorRow;
-  readonly userId: string;
   /** null is a legacy/unbound setup; undefined starts a new setup. */
   readonly setupSnapshot?: CustomConnectorNetworkSnapshot | null;
 }
 
-function validateNetworkFetchSetup(args: NetworkFetchSetup, enabled: boolean) {
+function validateNetworkFetchSetup(args: NetworkFetchSetup) {
   const { connector, setupSnapshot } = args;
   const binding = connector.networkBinding;
-  if (binding && (!enabled || binding.status !== "available")) {
+  if (binding && binding.status !== "available") {
     throw new CustomConnectorNetworkError("unavailable");
   }
   if (setupSnapshot === null && binding) {
@@ -101,21 +88,11 @@ function customConnectorSetupFirewall(connector: CustomConnectorRow) {
 }
 
 export const prepareCustomConnectorNetworkFetch$ = command(
-  async ({ get, set }, args: NetworkFetchSetup, signal: AbortSignal) => {
+  async ({ set }, args: NetworkFetchSetup, signal: AbortSignal) => {
     const { connector } = args;
-    const feature = await get(
-      userFeatureSwitchContext(connector.orgId, args.userId),
-    );
     signal.throwIfAborted();
-    const enabled = isFeatureEnabled(
-      FeatureSwitchKey.CustomConnectorCloudflareAccess,
-      feature,
-    );
     const binding = connector.networkBinding;
-    validateNetworkFetchSetup(args, enabled);
-    if (!enabled && !binding) {
-      return { fetch: mcpOAuthSafeFetch, snapshot: undefined };
-    }
+    validateNetworkFetchSetup(args);
     const [config] = binding
       ? await set(writeDb$)
           .select({ generation: cloudflareAccessConfigs.generation })
@@ -162,7 +139,6 @@ export const prepareCustomConnectorNetworkFetch$ = command(
           resolveCustomConnectorNetworkAdmission$,
           {
             orgId: connector.orgId,
-            userId: args.userId,
             connectorId: connector.id,
             expected: intent,
             definitionUpdatedAt: connector.updatedAt,
@@ -183,7 +159,9 @@ export const prepareCustomConnectorNetworkFetch$ = command(
   },
 );
 
-interface NetworkAdmissionArgs extends CustomConnectorNetworkIdentity {
+interface NetworkAdmissionArgs {
+  readonly orgId: string;
+  readonly connectorId: string;
   readonly expected: CustomConnectorNetworkIntent;
   readonly definitionUpdatedAt?: Date;
   readonly generation?: number;
@@ -246,7 +224,7 @@ function customConnectorNetworkAdmissionReadQuery(args: NetworkAdmissionArgs) {
 /** Current storage is the network credential owner, never an application cache. */
 export const resolveCustomConnectorNetworkAdmission$ = command(
   async (
-    { get, set },
+    { set },
     args: NetworkAdmissionArgs,
     signal: AbortSignal,
   ): Promise<CustomConnectorNetworkAdmission> => {
@@ -282,21 +260,9 @@ export const resolveCustomConnectorNetworkAdmission$ = command(
     if (args.generation !== undefined && args.generation !== row.generation) {
       throw new CustomConnectorNetworkError("changed");
     }
-    const feature = await get(
-      userFeatureSwitchContext(args.orgId, args.userId),
-    );
-    signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.CustomConnectorCloudflareAccess,
-        feature,
-      )
-    ) {
-      throw new CustomConnectorNetworkError("unavailable");
-    }
     const [clientId, clientSecret] = await Promise.all([
-      decryptStoredSecretValue(row.clientId, feature),
-      decryptStoredSecretValue(row.clientSecret, feature),
+      decryptStoredSecretValue(row.clientId),
+      decryptStoredSecretValue(row.clientSecret),
     ]);
     signal.throwIfAborted();
     const credentials = cloudflareAccessCredentialsSchema.parse({

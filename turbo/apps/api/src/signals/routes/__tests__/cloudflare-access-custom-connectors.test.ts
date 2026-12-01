@@ -6,14 +6,12 @@ import {
   customConnectorProposalContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { customConnectorsRoutes } from "../custom-connectors";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -25,15 +23,11 @@ function workspaceAdmin() {
     orgId: `org_${randomUUID()}`,
     orgRole: "org:admin" as const,
   };
-  const signIn = () => {
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-  };
-  signIn();
-  return { actor, signIn };
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
 }
 
 function clients() {
@@ -85,7 +79,7 @@ function httpDefinition(displayName: string) {
 }
 
 describe("custom connector Cloudflare Access bindings", () => {
-  it("cloudflare-access-custom-connectors-005 rejects a new Cloudflare binding while the feature is disabled", async () => {
+  it("pf-306 rejects an unavailable organization gateway without dropping the requested binding", async () => {
     workspaceAdmin();
     const api = clients();
     const networkBinding = {
@@ -94,12 +88,15 @@ describe("custom connector Cloudflare Access bindings", () => {
     };
     const definition = httpDefinition("Partner API");
 
-    await accept(
+    const rejected = await accept(
       api.connectors.create({
         headers,
         body: { ...definition, networkBinding },
       }),
       [400],
+    );
+    expect(rejected.body.error.message).toContain(
+      "available organization configuration",
     );
     await accept(
       api.proposals.save({
@@ -217,11 +214,7 @@ describe("custom connector Cloudflare Access bindings", () => {
   });
 
   it("cloudflare-access-custom-connectors-001 keeps a bound HTTP connector blocking its configuration until the binding is cleared", async () => {
-    const { actor, signIn } = workspaceAdmin();
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    });
-    signIn();
+    workspaceAdmin();
     const api = clients();
     const config = await createOrganizationConfig(api.configs);
     const binding = { type: "cloudflare_access" as const, configId: config.id };
@@ -302,10 +295,6 @@ describe("custom connector Cloudflare Access bindings", () => {
     expect(blockedDelete.body.error.message).toContain("custom connectors");
     expect(blockedConvert.body.error.message).toContain("custom connectors");
 
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: false,
-    });
-    signIn();
     const cleared = await accept(
       api.connector.update({
         headers,

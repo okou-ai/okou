@@ -10,11 +10,7 @@ import {
   type NetworkPolicy,
   extractSecretNamesFromApis,
 } from "@okouai/connectors/firewall-types";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import { safeSync } from "../utils";
 import type { ConnectorRuntimeLookup } from "./connector-catalog-runtime.service";
 import type { CustomConnectorCredentialAccess } from "./custom-connector-credential-access.service";
@@ -219,7 +215,6 @@ export function resolveCustomConnectorBaseUrlVars(
 
 export interface BuildCustomConnectorRuntimeContextArgs {
   readonly rows: CustomConnectorRuntimeDataRows;
-  readonly featureSwitchContext: FeatureSwitchContext;
   readonly memberPermissionPolicies: FirewallPolicies | null;
   readonly permissionBundlesByConnectorId: ReadonlyMap<
     string,
@@ -334,12 +329,8 @@ function buildCustomConnectorRuntimeRow(args: {
   readonly row: CustomConnectorRuntimeDataRows[number];
   readonly context: BuildCustomConnectorRuntimeContextArgs;
 }): BuiltCustomConnectorRuntimeRow {
-  const networkEnabled = isFeatureEnabled(
-    FeatureSwitchKey.CustomConnectorCloudflareAccess,
-    args.context.featureSwitchContext,
-  );
   const binding = args.row.connector.networkBinding;
-  if (binding && (!networkEnabled || binding.status !== "available")) {
+  if (binding && binding.status !== "available") {
     return unavailableCustomConnectorRuntimeRow();
   }
   const baseUrlVars = resolveCustomConnectorBaseUrlVars(args.row);
@@ -373,15 +364,15 @@ function buildCustomConnectorRuntimeRow(args: {
     }
     return unavailableCustomConnectorRuntimeRow();
   }
-  const networkIntent = customConnectorRuntimeNetworkIntent(
-    networkEnabled,
-    binding,
-  );
+  const networkIntent: CustomConnectorNetworkIntent = binding
+    ? {
+        kind: "cloudflare_access",
+        configId: binding.configId,
+        generation: binding.generation,
+      }
+    : { kind: "direct" };
   const apis = apisResult.ok.map((api) => {
-    return {
-      ...api,
-      ...(networkIntent ? { networkIntent } : {}),
-    };
+    return { ...api, networkIntent };
   });
   if (apis.length === 0) {
     return unavailableCustomConnectorRuntimeRow();
@@ -414,22 +405,6 @@ function buildCustomConnectorRuntimeRow(args: {
       permissionBundle,
     }),
   };
-}
-
-function customConnectorRuntimeNetworkIntent(
-  enabled: boolean,
-  binding: CustomConnectorExecutionDefinition["networkBinding"],
-) {
-  if (!enabled) {
-    return undefined;
-  }
-  return binding?.status === "available"
-    ? {
-        kind: "cloudflare_access" as const,
-        configId: binding.configId,
-        generation: binding.generation,
-      }
-    : { kind: "direct" as const };
 }
 
 export function orderedCustomConnectorRuntimeRows(

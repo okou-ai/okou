@@ -7,43 +7,34 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useLoadable, useSet } from "ccstate-react";
 import { AlertTriangle, ChevronRight, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  customConnectorCloudflareChoices$,
-  customConnectorCloudflareEnabled$,
-} from "../../../../signals/okou-page/settings/custom-connector-network.ts";
+import { customConnectorCloudflareChoices$ } from "../../../../signals/okou-page/settings/custom-connector-network.ts";
 import { invalidateCloudflareAccess$ } from "../../../../signals/cloudflare-access.ts";
 import { Link } from "../../../router/link.tsx";
 
 type NetworkSelection =
   | { readonly state: "available"; readonly name: string }
   | {
-      readonly state:
-        "none" | "removed" | "off" | "loading" | "error" | "unavailable";
+      readonly state: "none" | "removed" | "loading" | "error" | "unavailable";
     };
 
 function networkSelection({
   configId,
   saved,
-  enabled,
   loading,
   loadFailed,
   name,
 }: {
   readonly configId: string;
   readonly saved: boolean;
-  readonly enabled: boolean;
   readonly loading: boolean;
   readonly loadFailed: boolean;
   readonly name: string | undefined;
 }): NetworkSelection {
   if (!configId) {
     return { state: saved ? "removed" : "none" };
-  }
-  if (!enabled) {
-    return { state: "off" };
   }
   if (loading) {
     return { state: "loading" };
@@ -68,9 +59,6 @@ function ConnectorNetworkSummary({
   const messages = {
     removed: t(($) => {
       return $.cloudflareAccess.connectorRemoval;
-    }),
-    off: t(($) => {
-      return $.cloudflareAccess.connectorOff;
     }),
     loading: t(($) => {
       return $.cloudflareAccess.loading;
@@ -113,7 +101,7 @@ function ConnectorNetworkSummary({
   );
 }
 
-function ConnectorNetworkLabel({ enabled }: { readonly enabled: boolean }) {
+function ConnectorNetworkLabel() {
   const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -125,32 +113,28 @@ function ConnectorNetworkLabel({ enabled }: { readonly enabled: boolean }) {
           return $.cloudflareAccess.configuration;
         })}
       </label>
-      {enabled && (
-        <Link
-          pathname="/connectors"
-          options={{
-            searchParams: new URLSearchParams({ scope: "private-network" }),
-          }}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground underline hover:text-foreground"
-        >
-          {t(($) => {
-            return $.cloudflareAccess.manage;
-          })}
-          <ExternalLink size={12} aria-hidden />
-        </Link>
-      )}
+      <Link
+        pathname="/connectors"
+        options={{
+          searchParams: new URLSearchParams({ scope: "private-network" }),
+        }}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground underline hover:text-foreground"
+      >
+        {t(($) => {
+          return $.cloudflareAccess.manage;
+        })}
+        <ExternalLink size={12} aria-hidden />
+      </Link>
     </div>
   );
 }
 
 function ConnectorNetworkDescription({
-  enabled,
   unavailable,
   loadFailed,
 }: {
-  readonly enabled: boolean;
   readonly unavailable: boolean;
   readonly loadFailed: boolean;
 }) {
@@ -163,14 +147,12 @@ function ConnectorNetworkDescription({
         className="text-sm text-muted-foreground"
       >
         {t(($) => {
-          return !enabled
-            ? $.cloudflareAccess.connectorDisabled
-            : unavailable
-              ? $.cloudflareAccess.connectorUnavailable
-              : $.cloudflareAccess.connectorHint;
+          return unavailable
+            ? $.cloudflareAccess.connectorUnavailable
+            : $.cloudflareAccess.connectorHint;
         })}
       </p>
-      {enabled && loadFailed && (
+      {loadFailed && (
         <p role="alert" className="text-sm text-muted-foreground">
           {t(($) => {
             return $.cloudflareAccess.loadFailed;
@@ -256,12 +238,8 @@ export function CustomConnectorNetworkField({
   readonly disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const enabled = useLastResolved(customConnectorCloudflareEnabled$) ?? false;
   const choices = useLoadable(customConnectorCloudflareChoices$);
   const saved = connector?.networkBinding;
-  if (!enabled && !saved) {
-    return null;
-  }
   const configs = choices.state === "hasData" ? choices.data : null;
   const loading = choices.state === "loading";
   const loadFailed =
@@ -270,7 +248,6 @@ export function CustomConnectorNetworkField({
   const selection = networkSelection({
     configId,
     saved: saved !== undefined,
-    enabled,
     loading,
     loadFailed,
     name: configs?.find((config) => {
@@ -327,18 +304,17 @@ export function CustomConnectorNetworkField({
         <ConnectorNetworkSummary selection={selection} />
       </summary>
       <div className="mt-2 grid gap-2">
-        <ConnectorNetworkLabel enabled={enabled} />
+        <ConnectorNetworkLabel />
         <ConnectorNetworkSelect
           items={items}
           configId={configId}
           onChange={onChange}
           disabled={disabled}
           retryOnOpen={loadFailed}
-          loading={enabled && loading}
+          loading={loading}
           loadingLabel={missingLabel}
         />
         <ConnectorNetworkDescription
-          enabled={enabled}
           unavailable={selection.state === "unavailable"}
           loadFailed={loadFailed}
         />

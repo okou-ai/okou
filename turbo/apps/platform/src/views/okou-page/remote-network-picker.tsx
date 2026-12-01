@@ -3,7 +3,7 @@ import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Button, DialogFooter } from "@okouai/ui";
+import { Button, DialogBody, DialogFooter } from "@okouai/ui";
 import {
   setRemoteNetworkPicker$,
   chooseRemoteNetworkProvider$,
@@ -94,7 +94,7 @@ export function NetworkProviderPicker() {
         setOpen(false);
       }}
     >
-      {choices}
+      <DialogBody>{choices}</DialogBody>
       <DialogFooter>
         <Button
           variant="outline"

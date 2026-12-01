@@ -2,7 +2,6 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -29,16 +28,14 @@ interface AccessSetup {
   readonly accessSecret: string;
 }
 
-/** An organization admin with the Access feature and one organization configuration. */
+/** An organization admin with one Access configuration. */
 async function accessWorkspace(): Promise<AccessSetup> {
   context.mocks.dns.resolve4.mockResolvedValue(["93.184.216.34"]);
   context.mocks.dns.resolve6.mockRejectedValue(
     Object.assign(new Error("no AAAA record"), { code: "ENODATA" }),
   );
   const admin = bdd.user();
-  await connectors.updateFeatureSwitches(admin, {
-    [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-  });
+
   const accessClientId = `access-client-${randomUUID()}`;
   const accessSecret = `access-secret-${randomUUID()}`;
   createRouteMocks(context).clerk.session(

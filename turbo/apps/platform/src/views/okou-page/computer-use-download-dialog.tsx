@@ -127,6 +127,25 @@ export function ComputerUseDownloadDialog({
   onOpenChange: (open: boolean) => void;
   downloadUrl: string;
 }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        maxWidth={560}
+        height={440}
+        scrollable={false}
+        contentClassName="flex flex-col gap-0 p-0"
+      >
+        <ComputerUseGuideContent downloadUrl={downloadUrl} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ComputerUseGuideContent({
+  downloadUrl,
+}: {
+  readonly downloadUrl: string;
+}) {
   const { t } = useTranslation();
   const productName = useGet(computerUseProductName$);
   const step = useGet(computerUseSetupStep$);
@@ -167,73 +186,66 @@ export function ComputerUseDownloadDialog({
   }[step];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        maxWidth={560}
-        height={440}
-        scrollable={false}
-        contentClassName="flex flex-col gap-0 p-0"
-      >
-        <DialogHeader className="shrink-0 gap-4 px-6 pt-6 pb-5 text-left">
-          <div className="flex items-center justify-between gap-4 pr-10">
-            <DialogTitle className="min-w-0 text-xl leading-7">
-              {copy.title}
-            </DialogTitle>
-            <span
-              aria-live="polite"
-              className="shrink-0 text-sm leading-7 tabular-nums text-muted-foreground"
-            >
-              {copy.number} / 3
-            </span>
-          </div>
-          <SetupProgress currentStep={copy.number} />
-        </DialogHeader>
-        <DialogBody className="grid auto-rows-min content-start gap-4 px-6 pb-6">
-          <DialogDescription className="min-h-12 leading-6">
-            {copy.description}
-          </DialogDescription>
-          {step === "chat" ? (
-            <ChatSetupVisual />
-          ) : (
-            <DesktopSetupVisual step={step} downloadUrl={downloadUrl} />
-          )}
-        </DialogBody>
-        <div className="flex shrink-0 items-center justify-end gap-3 border-t border-divider px-6 py-4">
-          {step !== "install" && (
-            <Button
-              variant="quiet"
-              className="mr-auto"
-              onClick={() => {
-                return setStep(step === "chat" ? "permissions" : "install");
-              }}
-            >
-              <ArrowLeft size={16} aria-hidden />
-              {t(($) => {
-                return $.chat.computerUse.setupSteps.previous;
-              })}
-            </Button>
-          )}
-          {step === "chat" ? (
-            <DialogClose render={<Button className="min-w-28" />}>
-              {t(($) => {
-                return $.chat.computerUse.setupSteps.done;
-              })}
-            </DialogClose>
-          ) : (
-            <Button
-              className="min-w-28"
-              onClick={() => {
-                return setStep(step === "install" ? "permissions" : "chat");
-              }}
-            >
-              {t(($) => {
-                return $.remoteControlSetup.next;
-              })}
-              <ArrowRight size={16} aria-hidden />
-            </Button>
-          )}
+    <>
+      <DialogHeader className="shrink-0 gap-4 px-6 pt-6 pb-5 text-left">
+        <div className="flex items-center justify-between gap-4 pr-10">
+          <DialogTitle className="min-w-0 text-xl leading-7">
+            {copy.title}
+          </DialogTitle>
+          <span
+            aria-live="polite"
+            className="shrink-0 text-sm leading-7 tabular-nums text-muted-foreground"
+          >
+            {copy.number} / 3
+          </span>
         </div>
-      </DialogContent>
-    </Dialog>
+        <SetupProgress currentStep={copy.number} />
+      </DialogHeader>
+      <DialogBody className="grid auto-rows-min content-start gap-4 px-6 pb-6">
+        <DialogDescription className="min-h-12 leading-6">
+          {copy.description}
+        </DialogDescription>
+        {step === "chat" ? (
+          <ChatSetupVisual />
+        ) : (
+          <DesktopSetupVisual step={step} downloadUrl={downloadUrl} />
+        )}
+      </DialogBody>
+      <div className="flex shrink-0 items-center justify-end gap-3 border-t border-divider px-6 py-4">
+        {step !== "install" && (
+          <Button
+            variant="quiet"
+            className="mr-auto"
+            onClick={() => {
+              return setStep(step === "chat" ? "permissions" : "install");
+            }}
+          >
+            <ArrowLeft size={16} aria-hidden />
+            {t(($) => {
+              return $.chat.computerUse.setupSteps.previous;
+            })}
+          </Button>
+        )}
+        {step === "chat" ? (
+          <DialogClose render={<Button className="min-w-28" />}>
+            {t(($) => {
+              return $.chat.computerUse.setupSteps.done;
+            })}
+          </DialogClose>
+        ) : (
+          <Button
+            className="min-w-28"
+            onClick={() => {
+              return setStep(step === "install" ? "permissions" : "chat");
+            }}
+          >
+            {t(($) => {
+              return $.remoteControlSetup.next;
+            })}
+            <ArrowRight size={16} aria-hidden />
+          </Button>
+        )}
+      </div>
+    </>
   );
 }

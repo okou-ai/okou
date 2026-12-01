@@ -28,6 +28,9 @@ const escape = () => {
 async function add(provider: "tailscale" | "cloudflare") {
   mockRemoteInventory(context);
   await setupPage({ context, path: base + "&network=add" });
+  const picker = await screen.findByRole("dialog", {
+    name: "Add a private network",
+  });
   await press(provider === "tailscale" ? /Tailscale/ : /Cloudflare/);
   const first = await screen.findByRole("dialog", {
     name:
@@ -35,6 +38,7 @@ async function add(provider: "tailscale" | "cloudflare") {
         ? "Download Tailscale"
         : "Create a Service Token",
   });
+  expect(first).toBe(picker);
   await press("Enter existing credentials", first);
   await screen.findByLabelText("Network name");
 }
@@ -69,9 +73,11 @@ test("remote-control-guided-setup-111 The three Cloudflare steps and dashboard l
   await press("Continue", dialog);
   await within(dialog).findByText("Enter connection credentials");
   await press("Return to form", dialog);
-  await waitFor(() => {
-    return expect(dialog).not.toBeInTheDocument();
-  });
+  await expect(
+    within(dialog).findByRole("heading", {
+      name: "Add a Cloudflare Access network",
+    }),
+  ).resolves.toBeInTheDocument();
   expect(field("Network name")).toHaveValue("Service network");
   expect(secret).toHaveValue("local-cf-secret");
   const wrapper = secret.parentElement!;
@@ -109,17 +115,16 @@ test("remote-control-guided-setup-112 The Tailscale guide copies the drafted tag
     within(guide).findByText(/Definitions.*Tags/),
   ).resolves.toBeVisible();
   await escape();
-  if (guide.isConnected) {
-    await escape();
-  }
   expect(field("Client Secret")).toHaveValue("local-ts-secret");
   guide = await reopen();
   await within(guide).findByText("3 / 4");
   await press("Continue", guide);
   await press("Return to form", guide);
-  await waitFor(() => {
-    return expect(guide).not.toBeInTheDocument();
-  });
+  await expect(
+    within(guide).findByRole("heading", {
+      name: "Add a Tailscale network",
+    }),
+  ).resolves.toBeInTheDocument();
   expect(field("Network name")).toHaveValue("Design network");
   expect(field("Allowed tags")).toHaveValue(tags);
   expect(field("Client Secret")).toHaveValue("local-ts-secret");

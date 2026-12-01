@@ -5565,10 +5565,6 @@ describe("connectors BDD Run flows", () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
 
-      await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-      });
-
       const accessConfigId = randomUUID();
       const createdAccess = await accept(
         runCloudflareAccessApi.create({
@@ -6041,46 +6037,6 @@ describe("connectors BDD Run flows", () => {
           "CF-Access-Client-Secret": "cf-client-secret-v2",
         },
       });
-
-      await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.CustomConnectorCloudflareAccess]: false,
-      });
-
-      const run2 = await envSetup.startRun(
-        "Verify bound connectors omitted after disabling Cloudflare Access",
-      );
-      const run2CustomIds = (run2.execution.connectorRuntimeTargets ?? [])
-        .filter((target) => {
-          return target.kind === "custom";
-        })
-        .map((target) => {
-          return target.customConnectorId;
-        });
-      expect(run2CustomIds).not.toContain(boundHttp.id);
-      expect(run2CustomIds).not.toContain(boundMcp.id);
-      expect(run2CustomIds).toContain(unboundHttp.id);
-      expect(run2CustomIds).toContain(unboundMcp.id);
-
-      const run2InlineIds = (run2.execution.firewalls ?? [])
-        .filter((entry) => {
-          return entry.kind === "inline";
-        })
-        .map((entry) => {
-          return entry.customConnectorId;
-        });
-      expect(run2InlineIds).not.toContain(boundHttp.id);
-      expect(run2InlineIds).not.toContain(boundMcp.id);
-
-      const run2UnboundHttpTarget = firstInlineCustomFirewallApi(
-        run2.execution.firewalls,
-        unboundHttp.id,
-      );
-      const run2UnboundMcpTarget = firstInlineCustomFirewallApi(
-        run2.execution.firewalls,
-        unboundMcp.id,
-      );
-      expect(run2UnboundHttpTarget.api.networkIntent).toBeUndefined();
-      expect(run2UnboundMcpTarget.api.networkIntent).toBeUndefined();
     },
   );
 });

@@ -264,6 +264,87 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
 );
 DialogContent.displayName = "DialogContent";
 
+type DialogOpenChange = NonNullable<DialogPrimitive.Root.Props["onOpenChange"]>;
+const DialogFlowContext =
+  React.createContext<React.RefObject<DialogOpenChange | null> | null>(null);
+
+/** A routed flow keeps one focus trap, popup and backdrop while its step changes. */
+function DialogFlow({
+  children,
+  ...bounds
+}: Pick<
+  DialogContentProps,
+  "children" | "maxWidth" | "height" | "finalFocus"
+>) {
+  const handler = React.useRef<DialogOpenChange | null>(null);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open, details) => {
+        return handler.current?.(open, details);
+      }}
+    >
+      <DialogContent
+        {...bounds}
+        hideWhenNestedOpen
+        scrollable={false}
+        contentClassName="flex flex-col gap-0 p-0"
+      >
+        <DialogFlowContext.Provider value={handler}>
+          {children}
+        </DialogFlowContext.Provider>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The active step owns dismissal, including its existing pending-save guard. */
+function DialogStep({
+  onOpenChange,
+  children,
+  contentClassName,
+  scrollable = true,
+  ...standalone
+}: Pick<
+  DialogContentProps,
+  "children" | "contentClassName" | "scrollable" | "maxWidth" | "finalFocus"
+> & {
+  readonly onOpenChange: DialogOpenChange;
+}) {
+  const flow = React.useContext(DialogFlowContext);
+  React.useImperativeHandle(flow, () => {
+    return onOpenChange;
+  }, [onOpenChange]);
+  if (!flow) {
+    return (
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent
+          {...standalone}
+          hideWhenNestedOpen
+          scrollable={scrollable}
+          contentClassName={contentClassName}
+        >
+          {children}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return (
+    <DialogFlowContext.Provider value={null}>
+      <DialogBody
+        scrollable={scrollable}
+        className={cn(
+          "grid gap-4 p-6",
+          contentClassName,
+          !scrollable && "overflow-hidden",
+        )}
+      >
+        {children}
+      </DialogBody>
+    </DialogFlowContext.Provider>
+  );
+}
+
 interface DialogBodyProps extends React.ComponentProps<"div"> {
   /** Disable when a child owns scrolling, such as a plan grid below a header. */
   scrollable?: boolean;
@@ -342,6 +423,8 @@ function DialogDescription({
 
 export {
   useDialogActionsRef,
+  DialogFlow,
+  DialogStep,
   Dialog,
   DialogClose,
   DialogTrigger,

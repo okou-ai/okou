@@ -1,4 +1,3 @@
-import { RemoteCredentialProtocol } from "./remote-credential-protocol.tsx";
 import {
   RemoteSetupCaption,
   RemoteSetupNavigation,
@@ -140,7 +139,7 @@ function useDialogCopy(kind: VncDialogState["kind"] | undefined) {
   }
 }
 
-function VncSaveNotice({ step }: { readonly step?: RemoteVncStep }) {
+export function VncSaveNotice({ step }: { readonly step?: RemoteVncStep }) {
   const { t } = useTranslation();
   const uncertain = useGet(vncSaveUncertain$);
   const message = useGet(vncSaveMessage$);
@@ -731,7 +730,9 @@ function VncForm({
         noValidate={inlineCreate}
         aria-busy={saving}
         hidden={Boolean(entry)}
-        className={entry ? "hidden" : "flex min-h-0 min-w-0 flex-col gap-4"}
+        className={
+          entry ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+        }
         onChange={clearSaveMessage}
         onInvalidCapture={(event) => {
           if (inlineCreate && event.target instanceof HTMLElement) {
@@ -754,12 +755,6 @@ function VncForm({
         }}
       >
         <DialogBody className="-m-1 grid gap-4 p-1">
-          {dialog.kind === "create-credential" && (
-            <RemoteCredentialProtocol
-              protocol="vnc"
-              disabled={fieldsDisabled}
-            />
-          )}
           {fieldsDisabled ? disabledFields : enabledFields}
           {!saving && (
             <VncSaveNotice step={inlineCreate ? setup?.vncStep : undefined} />
