@@ -1976,15 +1976,12 @@
       "modelForThisChat": "Model untuk chat ini",
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormatSetup": {
-        "htmlDescription": "Simpan sebagai default dan kirim",
         "htmlLabel": "Slide web",
         "openSettings": "Buka Pengaturan",
-        "pptxDescription": "Simpan sebagai default dan kirim",
         "pptxLabel": "PowerPoint",
         "savedDefault": "Format presentasi default disimpan.",
         "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
         "saving": "Menyimpan…",
-        "settingsHint": "Disimpan untuk Anda di ruang kerja ini. Ubah di Pengaturan → Chat.",
         "title": "Pilih format presentasi default Anda"
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",

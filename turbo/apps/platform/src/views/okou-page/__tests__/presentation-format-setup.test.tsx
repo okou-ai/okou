@@ -171,7 +171,7 @@ test.each(["html", "pptx"] as const)(
   },
 );
 
-test("Escape and Cancel leave the original draft and attachments ready at Send without saving", async () => {
+test("Escape and an outside press leave the original draft and attachments ready at Send without saving", async () => {
   const preferences = mockPreferences();
   const capture = createTemplateGalleryHelpers(context).mockTemplateChat();
   const file = new File(["Source"], "brief.txt", { type: "text/plain" });
@@ -202,7 +202,12 @@ test("Escape and Cancel leave the original draft and attachments ready at Send w
   expect(editor).toHaveTextContent("Keep the original briefing");
   expect(screen.getByLabelText("Remove brief.txt")).toBeEnabled();
   const reopened = await openSetup();
-  click(control("menuitem", "Cancel", reopened));
+  expect(
+    queryAllByRoleFast("menuitem", reopened).map((item) => {
+      return item.textContent?.trim();
+    }),
+  ).toStrictEqual(["Web slides", "PowerPoint"]);
+  await userEvent.click(document.body);
   await waitFor(() => {
     return expect(
       screen.queryByRole("menu", { name: menuTitle }),
