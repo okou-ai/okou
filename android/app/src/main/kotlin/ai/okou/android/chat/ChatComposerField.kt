@@ -157,6 +157,7 @@ internal fun ChatComposerField(
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
     newChatProject: String? = null,
     sendDestination: ComposerDestination? = null,
+    compactVerticalPadding: Boolean = false,
     editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
@@ -181,6 +182,7 @@ internal fun ChatComposerField(
     val horizontalInset = composerHorizontalInset(window)
     val bottomInset =
         when {
+            compactVerticalPadding -> 0.dp
             shortWindow -> 8.dp
             wide -> ChatPaneBottomInset
             else -> 14.dp
@@ -207,7 +209,12 @@ internal fun ChatComposerField(
             lineHeight = 26.sp,
         )
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
-    val textPadding = if (shortWindow) 8.dp else 11.dp
+    val textPadding =
+        when {
+            compactVerticalPadding -> 2.dp
+            shortWindow -> 8.dp
+            else -> 11.dp
+        }
     val minimumTextHeight = maxOf(48.dp, lineHeight + textPadding * 2)
     val maximumTextHeight =
         if (shortWindow) minimumTextHeight
@@ -401,7 +408,12 @@ internal fun ChatComposerField(
     }
     val cardOutline = 1.dp
     // The normal outline is drawn inside the measured card, along with the inner padding.
-    val cardVerticalPadding = if (wide) cardOutline + 3.dp else 5.dp
+    val cardVerticalPadding =
+        when {
+            compactVerticalPadding -> 0.dp
+            wide -> cardOutline + 3.dp
+            else -> 5.dp
+        }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()

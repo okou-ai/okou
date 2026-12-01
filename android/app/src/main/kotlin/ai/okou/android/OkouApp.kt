@@ -78,6 +78,7 @@ import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorsPage
+import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.preferences.MemberPreferencesModel
@@ -483,12 +484,6 @@ internal fun OkouApp(
             !showArtifacts &&
             !showWorkflows &&
             !showingConnectors
-    // Give the direction editor the toolbar's space while typing in a short window.
-    val compactForYouEditor =
-        forYouVisible &&
-            isShortWindowHeight(window.height) &&
-            WindowInsets.isImeVisible &&
-            forYouState?.value?.direction != null
     DisposableEffect(forYou, forYouVisible) {
         forYou?.visible(forYouVisible, forYouPositions.lastId)
         onDispose { if (forYouVisible) forYou?.visible(false) }
@@ -1742,6 +1737,19 @@ internal fun OkouApp(
                         else 0.dp
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
+    val compactForYouEditor =
+        if (forYouVisible && forYouState?.value?.direction != null && WindowInsets.isImeVisible) {
+            val density = LocalDensity.current
+            val safe = WindowInsets.safeDrawing
+            remember(window.height, appBarHeight, density, safe) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        val insets = safe.getTop(density) + safe.getBottom(density)
+                        val paneHeight = window.height.dp - with(density) { insets.toDp() }
+                        paneHeight - appBarHeight < ForYouDirectionMinHeight
+                    }
+                }
+                .value
+        } else false
     val stopPlacement = remember(controlThreadId) { ConversationStopPlacement() }
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = controlThreadId != null && navigation.chatResourcesId == null

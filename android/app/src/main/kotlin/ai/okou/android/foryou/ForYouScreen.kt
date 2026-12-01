@@ -12,9 +12,11 @@ import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.currentWindowSizeDp
@@ -84,6 +86,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 
+internal val ForYouDirectionMinHeight = 144.dp
+
 @Composable
 internal fun ForYouScreen(
     model: ForYouModel,
@@ -122,7 +126,8 @@ internal fun ForYouScreen(
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
     ForYouFeedbackMessage(model, snackbar, cardNotice)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val editorHeight = (maxHeight * .65f).coerceIn(minOf(144.dp, maxHeight), maxHeight)
+        val editorHeight =
+            (maxHeight * .65f).coerceIn(minOf(ForYouDirectionMinHeight, maxHeight), maxHeight)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (card == null) {
@@ -468,6 +473,9 @@ private fun ForYouDirectionEditor(
             direction.chat.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.chat_untitled)
     val closeSize = 48.dp
+    val closeHeight =
+        if (compact) maxOf(32.dp, composerDestinationHeadroom() - ChatComposerTopInset)
+        else closeSize
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth()
@@ -478,8 +486,7 @@ private fun ForYouDirectionEditor(
             IconButton(
                 onClick = { model.closeDirection(direction.cardId) },
                 enabled = !state.busy,
-                modifier =
-                    Modifier.size(width = closeSize, height = if (compact) 32.dp else closeSize),
+                modifier = Modifier.size(width = closeSize, height = closeHeight),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
@@ -506,6 +513,7 @@ private fun ForYouDirectionEditor(
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
             submitInPlace = { model.act(direction.cardId, ForYouAction.SendDirection(it)) },
+            compactVerticalPadding = compact,
             sendDestination =
                 ComposerDestination(
                     destinationName,
