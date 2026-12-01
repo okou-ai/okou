@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -365,6 +366,33 @@ class ConnectorSheetLayoutTest {
                 submit.assertIsEnabled().performClick()
                 compose.waitUntilAtLeastOneExists(hasText(CONNECTOR_EXAMPLE_DEVICE_CODE), 10_000)
                 assertEquals(1, fixture.deviceStartRequests.get())
+
+                fixture.devicePollStatus = "denied"
+                submit.assertIsEnabled().performClick()
+                val denial = "The provider denied authorization."
+                compose.waitUntilAtLeastOneExists(hasText(denial), 10_000)
+                val footer = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
+                compose.onAllNodes(hasText(denial)).assertCountEquals(1)
+                compose
+                    .onNode(hasText(denial) and footer)
+                    .assertIsDisplayed()
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.LiveRegion,
+                            LiveRegionMode.Polite,
+                        ),
+                    )
+                compose.onNodeWithText(CONNECTOR_EXAMPLE_DEVICE_CODE).assertDoesNotExist()
+                compose
+                    .onNode(hasText("Continue to provider") and footer)
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                    .performClick()
+                compose.waitUntilAtLeastOneExists(hasText(CONNECTOR_EXAMPLE_DEVICE_CODE), 10_000)
+                compose.onNodeWithText(denial).assertDoesNotExist()
+                assertEquals(2, fixture.deviceStartRequests.get())
+                checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+
                 val touchBounds = submit.fetchSemanticsNode().touchBoundsInRoot
                 assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
                 val code = compose.onNodeWithText(CONNECTOR_EXAMPLE_DEVICE_CODE)
@@ -400,7 +428,7 @@ class ConnectorSheetLayoutTest {
                 }
                 compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
                 compose.waitUntilAtLeastOneExists(hasText("Device account"), 10_000)
-                assertEquals(1, fixture.devicePollRequests.get())
+                assertEquals(2, fixture.devicePollRequests.get())
             }
         }
     }

@@ -65,10 +65,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -315,76 +317,88 @@ internal fun ConnectorAuthorizationSheet(
         compactForm = true,
         feedback = readFeedback,
         actions = {
-            OkouFormActions(
-                cancelLabel = stringResource(R.string.settings_cancel),
-                confirmLabel = submitLabel?.let { stringResource(it) },
-                cancel = cancel,
-                confirm = {
-                    when (step) {
-                        is ConnectorAuthorization.Browser ->
-                            if (browserOpened) model.checkAuthorization() else continueInBrowser()
-                        is ConnectorAuthorization.Device -> continueInBrowser()
-                        is ConnectorAuthorization.External ->
-                            if (awaitingExternalReceipt) model.checkExternalAuthorization()
-                            else model.completeExternal(code.text.toString())
-                        is ConnectorAuthorization.DeviceVerification,
-                        is ConnectorAuthorization.Receipt -> model.checkAuthorization()
-                        null ->
-                            if (method != null) {
-                                val values = options + fields.mapValues { it.value.text.toString() }
-                                model.startAuthorization(
-                                    account?.id,
-                                    method.id,
-                                    values.filterValues { it.isNotBlank() },
-                                )
-                            }
-                    }
-                },
-                confirmEnabled = canSubmit,
-                modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
-                cancelEnabled = canDismiss,
-                confirmLayoutLabels =
-                    when {
-                        showMethodForm && (directSubmission || methodReceipt) ->
-                            listOfNotNull(
-                                methodSubmitLabel?.let { stringResource(it) },
-                                stringResource(R.string.connector_checking_code),
-                                stringResource(R.string.connector_verify_authorization),
-                            )
-                        externalCodeSessionId != null ->
-                            listOf(
-                                stringResource(R.string.connector_submit_code),
-                                stringResource(R.string.connector_checking_code),
-                                stringResource(R.string.connector_verify_authorization),
-                            )
-                        deviceCode != null ->
-                            listOf(
-                                stringResource(R.string.connector_continue_provider),
-                                stringResource(R.string.connector_waiting_authorization),
-                                stringResource(R.string.connector_checking_code),
-                                stringResource(R.string.connector_verify_authorization),
-                            )
-                        browserVerification ||
-                            step is ConnectorAuthorization.Receipt ||
-                            step is ConnectorAuthorization.DeviceVerification ->
-                            listOf(
-                                stringResource(R.string.connector_checking_code),
-                                stringResource(R.string.connector_verify_authorization),
-                            )
-                        else -> emptyList()
+            Column(
+                Modifier.padding(top = OkouFormLayout.ActionGap)
+                    .testTag("connector-authorization-actions"),
+                verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
+            ) {
+                if (externalCodeSessionId == null && !checkingAuthorization && action != null) {
+                    val problem = action.problem
+                    if (action.busy) ConnectorActionFeedback(action)
+                    else if (problem != null) ConnectorAuthorizationFeedback(problem)
+                }
+                OkouFormActions(
+                    cancelLabel = stringResource(R.string.settings_cancel),
+                    confirmLabel = submitLabel?.let { stringResource(it) },
+                    cancel = cancel,
+                    confirm = {
+                        when (step) {
+                            is ConnectorAuthorization.Browser ->
+                                if (browserOpened) model.checkAuthorization()
+                                else continueInBrowser()
+                            is ConnectorAuthorization.Device -> continueInBrowser()
+                            is ConnectorAuthorization.External ->
+                                if (awaitingExternalReceipt) model.checkExternalAuthorization()
+                                else model.completeExternal(code.text.toString())
+                            is ConnectorAuthorization.DeviceVerification,
+                            is ConnectorAuthorization.Receipt -> model.checkAuthorization()
+                            null ->
+                                if (method != null) {
+                                    val values =
+                                        options + fields.mapValues { it.value.text.toString() }
+                                    model.startAuthorization(
+                                        account?.id,
+                                        method.id,
+                                        values.filterValues { it.isNotBlank() },
+                                    )
+                                }
+                        }
                     },
-                keepConfirmFocusWhilePending = checkingAuthorization || waitingForDevice,
-                useMaterialButtonDefaults = true,
-                secondaryAction = {
-                    if (browserVerification || browserReceipt)
-                        ConnectorButton(
-                            stringResource(R.string.connector_open_provider),
-                            continueInBrowser,
-                            treatment = ConnectorButtonTreatment.Outline,
-                            enabled = canContinue,
-                        )
-                },
-            )
+                    confirmEnabled = canSubmit,
+                    cancelEnabled = canDismiss,
+                    confirmLayoutLabels =
+                        when {
+                            showMethodForm && (directSubmission || methodReceipt) ->
+                                listOfNotNull(
+                                    methodSubmitLabel?.let { stringResource(it) },
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            externalCodeSessionId != null ->
+                                listOf(
+                                    stringResource(R.string.connector_submit_code),
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            deviceCode != null ->
+                                listOf(
+                                    stringResource(R.string.connector_continue_provider),
+                                    stringResource(R.string.connector_waiting_authorization),
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            browserVerification ||
+                                step is ConnectorAuthorization.Receipt ||
+                                step is ConnectorAuthorization.DeviceVerification ->
+                                listOf(
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            else -> emptyList()
+                        },
+                    keepConfirmFocusWhilePending = checkingAuthorization || waitingForDevice,
+                    useMaterialButtonDefaults = true,
+                    secondaryAction = {
+                        if (browserVerification || browserReceipt)
+                            ConnectorButton(
+                                stringResource(R.string.connector_open_provider),
+                                continueInBrowser,
+                                treatment = ConnectorButtonTreatment.Outline,
+                                enabled = canContinue,
+                            )
+                    },
+                )
+            }
         },
     ) {
         ConnectorAuthorizationAccount(accountLabel)
@@ -455,8 +469,31 @@ internal fun ConnectorAuthorizationSheet(
             is ConnectorAuthorization.Device,
             is ConnectorAuthorization.DeviceVerification -> Unit
         }
-        if (externalCodeSessionId == null && !checkingAuthorization) ConnectorActionFeedback(action)
     }
+}
+
+@Composable
+private fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
+    val colors = MaterialTheme.colorScheme
+    val color =
+        when (problem) {
+            ConnectorProblem.Failed,
+            ConnectorProblem.Network,
+            ConnectorProblem.BrowserUnavailable,
+            ConnectorProblem.DeviceAuthorizationDenied,
+            ConnectorProblem.DeviceCodeExpired,
+            ConnectorProblem.DeviceAuthorizationFailed -> colors.error
+            ConnectorProblem.AuthorizationIncomplete,
+            ConnectorProblem.AuthorizationUnconfirmed,
+            ConnectorProblem.VerificationPending,
+            ConnectorProblem.VerificationNetwork -> colors.onSurfaceVariant
+        }
+    Text(
+        stringResource(connectorActionProblemMessage(problem)),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = color,
+        style = connectorFeedbackType(),
+    )
 }
 
 @Composable
