@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::time::Duration;
 
+mod agent_output;
 #[cfg(target_os = "linux")]
 mod setup_failure;
 

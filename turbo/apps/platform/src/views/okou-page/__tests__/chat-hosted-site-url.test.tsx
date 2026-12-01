@@ -1,5 +1,4 @@
 import { now } from "../../../lib/time.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   hostedDomainSettingsSchema,
   hostedDomainSetupSchema,
@@ -54,7 +53,6 @@ const address = (slug: string) => {
 const deployment = address("dpl-8a4d4487-18c0-44cd-a09d-206056d499b0");
 const siteId = "be311386-caaa-4bfb-a74a-7d694c27c41e";
 async function publishedReport(
-  customDomains = false,
   setup?: zInfer<typeof hostedDomainSetupSchema>,
   publication?: () => { readonly title: string; readonly slug: string },
 ) {
@@ -166,9 +164,6 @@ async function publishedReport(
   await setupPage({
     context,
     path: "/chats/" + NAVIGATION_ARTIFACT_THREAD_ID,
-    featureSwitches: {
-      [FeatureSwitchKey.HostedSiteCustomDomains]: customDomains,
-    },
     host: "app.okou.ai",
   });
   click(await findNamedLink("Read the launch report"));
@@ -255,7 +250,7 @@ test("Closing a website cancels its pending domain read and reopening starts a f
       domains: [],
     });
   });
-  const preview = await publishedReport(true);
+  const preview = await publishedReport();
   await openHostedSiteShare(preview);
   click(await findNamedButton("Customize URL"));
   await began.promise;
@@ -294,7 +289,7 @@ test("Opening a website from chat Resources initializes its sharing settings", a
 
 test("A publication notification updates sharing in the chat catalog preview", async () => {
   let publication = { title, slug: original };
-  const preview = await publishedReport(false, undefined, () => {
+  const preview = await publishedReport(undefined, () => {
     return publication;
   });
   click(getNamedButton("Close artifact", preview));
@@ -409,7 +404,7 @@ test("custom domain verification stays manual and saves directly from the verifi
     return respond(200, settings);
   });
   const clipboard = context.mocks.browser.clipboardWriteText();
-  const preview = await publishedReport(true);
+  const preview = await publishedReport();
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
   await within(menu).findByLabelText("Website URL");
@@ -502,7 +497,7 @@ test("pending domains are managed as full hostnames and cannot replace the shari
     settings = { ...settings, domains: [] };
     return respond(200, settings);
   });
-  const preview = await publishedReport(true);
+  const preview = await publishedReport();
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
   click(
@@ -567,7 +562,7 @@ test("a workspace without an active subscription cannot select an existing verif
       ],
     });
   });
-  const preview = await publishedReport(true);
+  const preview = await publishedReport();
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
   click(
@@ -708,7 +703,7 @@ test("the timeline separates DNS actions from automatic progress and applies the
     return respond(200, settings);
   });
   const clipboard = context.mocks.browser.clipboardWriteText();
-  const preview = await publishedReport(true);
+  const preview = await publishedReport();
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
   click(
@@ -953,7 +948,7 @@ test("DNS lookup errors retain the records and retry action until background ver
     return respond(200, settings);
   });
   const clipboard = context.mocks.browser.clipboardWriteText();
-  const preview = await publishedReport(true, {
+  const preview = await publishedReport({
     providerName: "Cloudflare",
     controlPanelUrl: "https://dash.cloudflare.com/",
     automaticUrl: "https://dash.cloudflare.com/domain-connect?sig=fixture",
@@ -1068,7 +1063,7 @@ test("reopening catches up without a verification POST, and an expired attempt c
     };
     return respond(200, settings);
   });
-  const preview = await publishedReport(true);
+  const preview = await publishedReport();
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
   click(
@@ -1182,7 +1177,7 @@ test.each(["list", "timeline"] as const)(
     context.mocks.api(hostContract.siteDomains, async ({ respond }) => {
       return respond(200, await read());
     });
-    const preview = await publishedReport(true);
+    const preview = await publishedReport();
     const menu = await openHostedSiteShare(preview);
     click(getNamedButton("Customize URL", menu));
     const tab = await waitFor(() => {
@@ -1274,7 +1269,7 @@ test.each(["Cloudflare", "Vercel"] as const)(
         ? "https://dash.cloudflare.com"
         : "https://vercel.com";
     const automaticUrl = `${origin}/domain-connect/v2/domainTemplates/providers/okou.ai/services/hosted-site/apply?domain=customer-example.net&sig=test`;
-    const preview = await publishedReport(true, {
+    const preview = await publishedReport({
       providerName: provider,
       controlPanelUrl: origin,
       automaticUrl,

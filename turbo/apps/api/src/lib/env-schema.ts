@@ -216,6 +216,8 @@ function billingAndMessagingEnvSchema() {
     ABLY_API_KEY: string().min(1),
     GOOGLE_OAUTH_CLIENT_ID: string().min(1).optional(),
     GOOGLE_OAUTH_CLIENT_SECRET: string().min(1).optional(),
+    GOOGLE_PICKER_APP_ID: string().min(1).optional(),
+    GOOGLE_PICKER_API_KEY: string().min(1).optional(),
     DB_POOL_MAX: coerce.number().int().min(1).default(10),
     DB_POOL_IDLE_TIMEOUT_MS: coerce.number().int().min(0).default(5000),
     DB_POOL_CONNECT_TIMEOUT_MS: coerce.number().int().min(0).optional(),

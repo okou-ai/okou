@@ -770,7 +770,7 @@ CI 46608321931 found the older CIMD reauthorization fixture did not model public
 
 #52323 landed during closeout. The upstream audit records the ordered WAV and FLAC MCP upload, send and playback behavior as pf-308. The merge preserves independent pf-094 coverage for WAV.
 
-### Round 79 public API journeys (in progress: 23 / 50 committed)
+### Round 79 public API journeys (in progress: 26 / 50 committed)
 
 Round 79 resumed from PR #50894 head `179ed887` with a deduplicated candidate table (`round-79-candidates.tsv`, 72 unique IDs across existing revisits, slow-setup Run cases, and reserves) targeting 50 distinct canonical IDs of effective improvements (both new rewrites and truly resolved old revisits). Pure probes, held/over-budget items, unchanged re-runs, and split rows are excluded from the count; `vnc-authorization-003` assertions and timing evidence remain untouched.
 
@@ -790,3 +790,7 @@ Accepted Round 79 execution rows by tier: 3 ordinary non-Run (no timeout, ≤200
 Stripe normal retest queue recorded 0 retests this run and remains at 129 pending execution rows across 9 files (67 at their original 400 ms tier).
 
 Main was synchronized at `08a73c76`. Upstream `#52321` rolled out member-wide connector account access unconditionally (retiring `MemberConnectorAccountAccess`, `updateAccountDefault`, `setThreadOverride`, and per-chat `approve`); rewritten connector/mail/webhook test suites were adapted to `updateAccountPolicy` / `approveMember` and `approvalScope: "member"`. Upstream `#52369` retired the storage prepare `force` flag (updated in `runner-memory-publication.test.ts`). Newly added upstream behaviors (`#52247` purchased credit expiry feed, `#52348` release 1 run events / integration heartbeat, `#52334` PPTX delivery actions, `#52368` voice chat titles) are registered in `upstream-changes.tsv` and `post-freeze-selection.tsv` (`pf-309` through `pf-316`). The API production source diff against `08a73c76` is empty.
+
+R79 continuation resolved three more independent IDs: `browser-reuse-009` (800 ms), `webhooks-github-workflow-003` (1000 ms), and `internal-callbacks-discord-025` (1000 ms). The private attachment send fixture now configures its Runner group, resolving the shard 8 error. The fixture repair is outside the 50-ID count. The two-window Browser probe hit 1000 ms; the Discord admission failure after provider removal exceeded 1000 ms and saw a provider access failure. Those IDs remain on the candidate list with failure evidence in `round-79-cold.tsv`.
+
+Synchronized main through `1ddf4cae`. #52494 removes retired connector eligibility storage. #52495 retires rollout settings and limits the Antigravity add switch to creating new sign-ins. The merge carries those defaults into the applicable API tests while preserving the rewritten public cases. The picker and affected Antigravity/CLI outcomes are recorded as pf-317 through pf-324.

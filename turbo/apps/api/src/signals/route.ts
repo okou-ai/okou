@@ -125,6 +125,7 @@ import { marketingRewardSettlementRoutes } from "./routes/marketing-reward-settl
 import { marketingRewardNotificationRoutes } from "./routes/marketing-reward-notification";
 import { friendReferralRoutes } from "./routes/friend-referrals";
 import { githubOauthRoutes } from "./routes/github-oauth";
+import { googleDrivePickerRoutes } from "./routes/google-drive-picker";
 import { healthRoutes } from "./routes/health";
 import { hostRoutes } from "./routes/host";
 import { imageIoGenerateRoutes } from "./routes/image-io-generate";
@@ -442,6 +443,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...orgMembershipRequestsRoutes,
   ...orgReadRoutes,
   ...orgOpenrouterPresetRoutes,
+  ...googleDrivePickerRoutes,
   ...pushSubscriptionsRoutes,
   ...iosPushRegistrationsRoutes,
   ...iosNotificationsRoutes,

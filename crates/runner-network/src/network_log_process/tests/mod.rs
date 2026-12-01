@@ -11,6 +11,7 @@ use crate::network_log_drain::{
 };
 use crate::network_log_manager::{NetworkLogManager, NetworkLogSession};
 use runner_host::process::read_process_stat;
+use runner_host::test_fixtures::child_reaping::{assert_child_reaped, observe_child_reap};
 use runner_types::ids::RunId;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore};
@@ -165,10 +166,7 @@ async fn finish_child_cleanup(process: &mut NetworkLogProcess) {
         _ => panic!("cleanup must own physical child retirement"),
     };
     wait_finished(&cleanup).await;
-    assert_ne!(
-        read_process_stat(pid).await.map(|stat| stat.starttime),
-        Some(starttime)
-    );
+    assert_child_reaped("network log", pid, starttime).await;
 }
 
 #[tokio::test]
@@ -265,11 +263,11 @@ async fn drop_reaps_owned_child() {
     drop(process);
 
     tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            let observed_starttime = read_process_stat(pid).await.map(|stat| stat.starttime);
-            if observed_starttime != Some(starttime) {
-                break;
-            }
+        while !observe_child_reap(pid, starttime)
+            .await
+            .expect("read dropped network-log child reaping state")
+            .is_reaped()
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })

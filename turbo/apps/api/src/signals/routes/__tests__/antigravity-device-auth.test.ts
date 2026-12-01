@@ -177,6 +177,11 @@ describe("Antigravity Google sign-in", () => {
     expect(state).toBeTruthy();
     expect(challenge).toBeTruthy();
 
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.GeminiAntigravity]: false,
+    });
+    await accept(api.start({ headers, body: { mode: "add" } }), [404]);
+
     const pasted = `  ${redirectAddress({ state: state ?? "", code: "auth-code-1" })}  `;
     const completed = await accept(
       api.complete({

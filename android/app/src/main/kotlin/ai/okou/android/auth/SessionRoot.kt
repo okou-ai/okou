@@ -22,10 +22,12 @@ import ai.okou.android.entryTopPadding
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.EmailSubscriptionSetting
 import ai.okou.android.settings.ProactiveSettingsPage
+import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
@@ -110,6 +112,7 @@ internal fun SessionRoot(
         val ready = state.ready
         val opened = state.opening as? OpeningWorkspace.Authorized
         val cached = state.opening as? OpeningWorkspace.Cached
+        val entries = state.ready?.entries ?: state.opening.entryModels()
         val identity = ready?.identity ?: state.opening?.identity
         val workspace = state.memberships.firstOrNull { it.id == identity?.workspaceId }
         val switchWorkspace: (String) -> Unit = { id ->
@@ -147,8 +150,8 @@ internal fun SessionRoot(
                             ?: cached?.draftComposer
                             ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer,
                         ready?.controls,
-                        workflows = ready?.workflows,
-                        workflowReadAnnouncements = ready?.workflowReadAnnouncements,
+                        workflows = entries?.workflows,
+                        workflowReadAnnouncements = entries?.workflowReadAnnouncements,
                         workflowTimezone =
                             ready
                                 ?.preferences
@@ -163,7 +166,12 @@ internal fun SessionRoot(
                                 ?: opened?.projectExpansion
                                 ?: cached?.projectExpansion,
                         cachedStartupChats = cached?.chats,
-                        namePresentation = ready?.namePresentation ?: opened?.namePresentation,
+                        namePresentation =
+                            ready?.namePresentation
+                                ?: opened?.namePresentation
+                                ?: cached?.namePresentation
+                                ?: (state.opening as? OpeningWorkspace.CheckingAccess)
+                                    ?.namePresentation,
                         settingsContent = { destination, viewport, open, close ->
                             WorkspaceSettingsContent(
                                 destination,
@@ -182,14 +190,15 @@ internal fun SessionRoot(
                             )
                         },
                         settingsProgress = { destination ->
-                            if (ready != null)
-                                WorkspaceSettingsProgress(destination, ready.settings)
+                            (ready?.settings ?: entries?.settings)?.let {
+                                WorkspaceSettingsProgress(destination, it)
+                            }
                         },
                         recovery = ready?.recovery,
-                        artifacts = ready?.artifacts,
-                        chatArtifacts = ready?.chatArtifacts,
-                        connectors = ready?.connectors,
-                        workspaceSearch = ready?.search ?: opened?.search,
+                        artifacts = entries?.artifacts,
+                        chatArtifacts = entries?.chatArtifacts,
+                        connectors = entries?.connectors,
+                        workspaceSearch = entries?.search,
                         forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
                         workspaceAvatar = {
                             WorkspaceAvatar(
@@ -311,10 +320,19 @@ private fun WorkspaceSettingsContent(
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
     val ready = state.ready
-    if (ready != null) {
-        val tools = ready.settings.builtInTools
+    val entries = state.ready?.entries ?: state.opening.entryModels()
+    val settings = entries?.settings
+    val workspaceName =
+        ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
+    val actionsEnabled = ready != null
+    val startupReadFailed =
+        state.stage == SessionStage.Unavailable &&
+            !state.working &&
+            state.opening !is OpeningWorkspace.Authorized
+    if (settings != null) {
+        val tools = settings.builtInTools
         DisposableEffect(tools) { onDispose { tools?.leaveSettings() } }
-        WorkspaceSettingsFeedback(ready.settings, ready.preferences, snackbar, destination)
+        WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
     var focused by remember { mutableStateOf<SettingsDestination?>(null) }
@@ -336,30 +354,41 @@ private fun WorkspaceSettingsContent(
     when (destination) {
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance -> {
-            if (ready == null) WorkspaceSettingsPreparation(state)
+            if (settings == null && !state.working) WorkspaceSettingsPreparation(state)
             else
                 WorkspaceSettingsDataPage(
                     destination,
-                    ready.organization.name,
-                    ready.settings,
+                    workspaceName,
+                    settings,
                     viewportHeight,
+                    actionsEnabled,
+                    startupReadFailed,
                 )
         }
         SettingsDestination.Account ->
             AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)
         SettingsDestination.BuiltInTools -> {
-            val tools = ready?.settings?.builtInTools
-            if (ready != null && tools != null) {
-                BuiltInToolsPage(ready.organization.name, tools, snackbar, onFeedbackInOverlay)
+            val tools = settings?.builtInTools
+            if (tools != null || settings == null && state.working) {
+                BuiltInToolsPage(
+                    workspaceName,
+                    tools,
+                    snackbar,
+                    actionsEnabled = actionsEnabled,
+                    startupReadFailed = startupReadFailed,
+                    onFeedbackInOverlay = onFeedbackInOverlay,
+                )
             } else WorkspaceSettingsPreparation(state)
         }
         SettingsDestination.ProactiveServices -> {
-            val proactive = ready?.settings?.proactive
-            if (ready != null && proactive != null) {
+            val proactive = settings?.proactive
+            if (proactive != null || settings == null && state.working) {
                 ProactiveSettingsPage(
-                    ready.organization.name,
+                    workspaceName,
                     proactive,
-                    ready.preferences,
+                    ready?.preferences,
+                    actionsEnabled,
+                    startupReadFailed,
                 )
             } else WorkspaceSettingsPreparation(state)
         }
@@ -383,7 +412,6 @@ private fun WorkspaceSettingsContent(
                             leading = { SettingsIcon(R.drawable.ic_paid) },
                             modifier = focusFor(SettingsDestination.CreditBalance),
                             onClick = { openPage(SettingsDestination.CreditBalance) },
-                            enabled = ready != null,
                         )
                     }
                 },
@@ -399,7 +427,6 @@ private fun WorkspaceSettingsContent(
                         leading = { SettingsIcon(R.drawable.ic_account_circle) },
                         modifier = focusFor(SettingsDestination.ModelAccounts),
                         onClick = { openPage(SettingsDestination.ModelAccounts) },
-                        enabled = ready != null,
                     )
                 },
                 tools = {
@@ -414,7 +441,7 @@ private fun WorkspaceSettingsContent(
                             supportingText = stringResource(R.string.settings_cloud_browser_detail),
                             onCheckedChange = preferenceModel?.let { it::setCloudBrowser },
                         )
-                        if (ready?.settings?.builtInTools != null) {
+                        if (settings == null || settings.builtInTools != null) {
                             HorizontalDivider()
                             SettingsRow(
                                 stringResource(R.string.settings_built_in_tools),
@@ -426,10 +453,10 @@ private fun WorkspaceSettingsContent(
                     }
                 },
                 myOkou = {
-                    InstructionsSetting(instructionsOpen, ready != null) {
+                    InstructionsSetting(instructionsOpen, true) {
                         open(SettingsDestination.Instructions)
                     }
-                    if (ready?.settings?.proactive != null) {
+                    if (settings == null || settings.proactive != null) {
                         HorizontalDivider()
                         SettingsRow(
                             stringResource(R.string.settings_proactive_services),
@@ -450,7 +477,9 @@ private fun WorkspaceSettingsContent(
                             )
                             HorizontalDivider()
                             EmailSubscriptionSetting(
-                                ready?.settings?.emailSubscription,
+                                settings?.emailSubscription,
+                                actionsEnabled = actionsEnabled,
+                                startupReadFailed = startupReadFailed,
                             ) {
                                 openPage(SettingsDestination.Account)
                             }
@@ -458,8 +487,13 @@ private fun WorkspaceSettingsContent(
                     }
                 },
             )
-            if (instructionsOpen && ready != null) {
-                PersonalInstructionsSettings(ready.instructions, close)
+            if (instructionsOpen) {
+                PersonalInstructionsSettings(
+                    entries?.instructions,
+                    close,
+                    actionsEnabled = actionsEnabled,
+                    startupReadFailed = startupReadFailed,
+                )
             }
         }
     }
@@ -475,6 +509,13 @@ private fun workspacePreparationMessage(state: SessionUiState): Int? =
 
 @Composable
 private fun WorkspaceSettingsPreparation(state: SessionUiState) {
+    if (state.stage != SessionStage.Unavailable) {
+        SettingsPlaceholder(
+            stringResource(R.string.auth_preparing_workspace),
+            visible = rememberPreparationSkeleton(state.working),
+        )
+        return
+    }
     val message =
         workspacePreparationMessage(state)
             ?: R.string.auth_unavailable.takeIf { state.stage == SessionStage.Unavailable }
@@ -523,7 +564,7 @@ private fun WorkspaceSettings(
     chooseWorkspace: (String) -> Unit,
     creditRow: @Composable () -> Unit,
 ) {
-    val enabled = state.ready != null
+    val enabled = !state.signingOut
     val label = stringResource(R.string.auth_workspace)
     val message = workspacePreparationMessage(state)
     val subtitle =
@@ -536,6 +577,7 @@ private fun WorkspaceSettings(
                     workspaceId,
                     state.memberships,
                     state.workspaceSwitch,
+                    state.ready != null,
                     chooseWorkspace,
                     dismiss,
                 )
@@ -642,7 +684,7 @@ private fun WorkspaceAvatar(
     onRestored: () -> Unit,
 ) {
     val size = workspaceSearchControlHeight()
-    val enabled = state.ready != null
+    val enabled = !state.signingOut
     val label = stringResource(R.string.auth_switch_workspace)
     val destinationFocus = remember { FocusRequester() }
     SettingsTrigger(
@@ -652,6 +694,7 @@ private fun WorkspaceAvatar(
                 workspaceId,
                 state.memberships,
                 state.workspaceSwitch,
+                state.ready != null,
                 chooseWorkspace,
                 dismiss,
             )
@@ -685,6 +728,7 @@ private fun WorkspaceChooser(
     currentId: String,
     memberships: List<WorkspaceMembership>,
     workspaceSwitch: WorkspaceSwitch?,
+    canSwitch: Boolean,
     chooseWorkspace: (String) -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -712,7 +756,7 @@ private fun WorkspaceChooser(
                     SettingsChoiceRow(
                         workspace.name,
                         selected = current,
-                        enabled = !pending,
+                        enabled = !pending && (current || canSwitch),
                         onClick = {
                             if (current) dismiss()
                             else {

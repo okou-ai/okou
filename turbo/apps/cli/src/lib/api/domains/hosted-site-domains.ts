@@ -4,11 +4,6 @@ import {
   hostedDomainSettingsSchema,
   type hostedDomainSchema,
 } from "@okouai/api-contracts/contracts/hosted-site-domains";
-import {
-  featureSwitchesContract,
-  featureSwitchesResponseSchema,
-} from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { infer as zInfer } from "zod";
 import {
   ApiRequestError,
@@ -20,22 +15,6 @@ export type HostedSiteDomainSettings = zInfer<
   typeof hostedDomainSettingsSchema
 >;
 export type HostedSiteDomain = zInfer<typeof hostedDomainSchema>;
-
-export async function assertHostedSiteCustomDomains(): Promise<void> {
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const response = await client.get({ fetchOptions: { cache: "no-store" } });
-  if (response.status !== 200) {
-    handleError(response, "Could not check custom domain availability");
-  }
-  const { effectiveSwitches } = featureSwitchesResponseSchema.parse(
-    response.body,
-  );
-  if (effectiveSwitches[FeatureSwitchKey.HostedSiteCustomDomains] !== true) {
-    throw new Error(
-      "Custom domains are not enabled for this account and workspace. No domain settings were changed.",
-    );
-  }
-}
 
 function readSettingsResponse(
   response: { readonly status: number; readonly body: unknown },

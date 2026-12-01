@@ -7,6 +7,7 @@
 )]
 
 pub mod blocking_worker;
+pub mod child_reaping;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod file_events;
 pub mod ignored_child;

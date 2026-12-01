@@ -144,7 +144,9 @@ describe("member-owned Antigravity login", () => {
     assignWorkers([]);
 
     clerkAs(member);
-    await accept(api.get({ headers: memberHeaders }), [404]);
+    expect(
+      (await accept(api.get({ headers: memberHeaders }), [200])).body,
+    ).toStrictEqual({ status: "unassigned" });
     await accept(api.start({ headers: memberHeaders, body: {} }), [404]);
 
     await optIn(member);

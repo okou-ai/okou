@@ -371,6 +371,12 @@ runs:
         add_doppler_config TELEGRAM_OFFICIAL_BOT_USERNAME
         add_doppler_config TELEGRAM_OFFICIAL_WEBHOOK_SECRET
         if [[ "$INPUT_APP" == "api" ]]; then
+          for google_picker_key in GOOGLE_PICKER_APP_ID GOOGLE_PICKER_API_KEY; do
+            google_picker_value="$(doppler_secret "$google_picker_key")"
+            if [[ -n "$google_picker_value" ]]; then
+              add_env "$google_picker_key" "$google_picker_value"
+            fi
+          done
           add_doppler_config ATOM_WORKFLOW_EVENTS_ORIGIN
           add_doppler_config ATOM_WORKFLOW_EVENTS_SECRET
           add_doppler_config BILLING_FEEDBACK_WEBHOOK_SECRET

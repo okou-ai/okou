@@ -32,13 +32,21 @@ internal fun rememberPreparationSkeleton(
         preparationScope,
     )
 
+/** Keep the deadline across model attachment when called inside a destination's initial read. */
 @Composable
-internal fun rememberContentReadSkeleton(startedAt: TimeMark?): Boolean =
-    rememberContentReadFeedbackAfter(
-        ContentReadFeedbackDelayMillis.takeIf { startedAt != null },
-        readScope = startedAt,
-        startedAt = startedAt,
+internal fun rememberContentReadSkeleton(
+    startedAt: TimeMark?,
+    waitingForWorkspace: Boolean = false,
+    readScope: Any? = startedAt,
+): Boolean {
+    val workspaceStart = remember { if (waitingForWorkspace) markContentReadStart() else null }
+    val readStart = workspaceStart ?: startedAt
+    return rememberContentReadFeedbackAfter(
+        ContentReadFeedbackDelayMillis.takeIf { readStart != null },
+        readScope = workspaceStart ?: readScope,
+        startedAt = readStart,
     )
+}
 
 /**
  * A null delay ends the round. A new start changes the pending deadline within the current scope

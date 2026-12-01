@@ -10,7 +10,6 @@ import { promisify } from "node:util";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { HOSTED_DOMAIN_PROBE_HEADER } from "@okouai/api-contracts/contracts/hosted-site-domains";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -25,7 +24,6 @@ import { hostedSiteAccessRoutes } from "../hosted-site-access";
 import { hostedSiteDomainRoutes } from "../hosted-site-domains";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -95,18 +93,6 @@ async function upgrade(owner: ApiTestUser) {
     subscriptionId: generatedStripeSubscriptionId(),
     currentPeriodEnd: new Date(now() + 30 * 86_400_000),
   });
-}
-
-async function enableCustomDomains(owner: ApiTestUser) {
-  await updateFeatureSwitchesForUser(
-    context,
-    {
-      userId: owner.userId,
-      orgId: owner.orgId ?? "",
-      orgRole: owner.orgRole,
-    },
-    { [FeatureSwitchKey.HostedSiteCustomDomains]: true },
-  );
 }
 
 async function publishPublicSite(owner: ApiTestUser) {
@@ -250,7 +236,7 @@ function installProvider(
   };
 }
 
-/** A Pro owner with custom domains enabled and a published public site. */
+/** A Pro owner with a published public site. */
 async function paidOwnerWithSite() {
   mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_TARGET", TARGET);
   mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_ZONE_ID", ZONE_ID);
@@ -259,10 +245,7 @@ async function paidOwnerWithSite() {
   const owner = await member();
   // Publication reads the plan entitlement, so the paid upgrade lands first.
   await upgrade(owner);
-  const [site] = await Promise.all([
-    publishPublicSite(owner),
-    enableCustomDomains(owner),
-  ]);
+  const site = await publishPublicSite(owner);
   return { owner, site };
 }
 
@@ -337,10 +320,9 @@ function domainOf<T extends { readonly id: string }>(
 }
 
 describe("hosted site custom domains", () => {
-  it("hosted-site-domains-004 refuses custom domains for a free workspace with the rollout enabled", async () => {
+  it("hosted-site-domains-004 refuses custom domains for a free workspace", async () => {
     mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_TARGET", TARGET);
     const owner = await member();
-    await enableCustomDomains(owner);
     const site = await publishPublicSite(owner);
 
     const added = await domainsApi().addSiteDomain({
@@ -648,7 +630,6 @@ describe("hosted site custom domains", () => {
     const [, site] = await Promise.all([
       upgrade(owner),
       publishPublicSite(owner),
-      enableCustomDomains(owner),
     ]);
     const dns = installDns();
     const provider = installProvider();

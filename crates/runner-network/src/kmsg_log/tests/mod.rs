@@ -9,6 +9,7 @@ mod lifecycle {
     use std::time::Duration;
 
     use runner_host::process::read_process_stat;
+    use runner_host::test_fixtures::child_reaping::{assert_child_reaped, observe_child_reap};
     use tokio::task::AbortHandle;
     use tokio::time::timeout;
 
@@ -31,20 +32,13 @@ mod lifecycle {
         (handle, stderr, pid, starttime)
     }
 
-    async fn assert_child_reaped(pid: u32, starttime: u64) {
-        assert_ne!(
-            read_process_stat(pid).await.map(|stat| stat.starttime),
-            Some(starttime),
-            "Kmsg child must be physically reaped"
-        );
-    }
-
     async fn wait_for_retirement(stderr: &AbortHandle, pid: u32, starttime: u64) {
         timeout(CLEANUP_TIMEOUT, async {
             while !stderr.is_finished()
-                || read_process_stat(pid)
+                || !observe_child_reap(pid, starttime)
                     .await
-                    .is_some_and(|stat| stat.starttime == starttime)
+                    .expect("read Kmsg child reaping state")
+                    .is_reaped()
             {
                 tokio::task::yield_now().await;
             }
@@ -63,7 +57,7 @@ mod lifecycle {
             .unwrap();
 
         assert!(stderr.is_finished(), "stop must join diagnostic retirement");
-        assert_child_reaped(pid, starttime).await;
+        assert_child_reaped("Kmsg", pid, starttime).await;
     }
 
     #[tokio::test]
@@ -113,7 +107,7 @@ mod lifecycle {
             stderr.is_finished(),
             "required errors must not skip diagnostics"
         );
-        assert_child_reaped(pid, starttime).await;
+        assert_child_reaped("Kmsg", pid, starttime).await;
     }
 
     #[tokio::test]

@@ -1,17 +1,9 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { settleIncludingAbort } from "../../utils";
-import {
-  createChatEventsFixture,
-  requireOrgId,
-} from "./helpers/chat-events-fixture";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 
@@ -19,12 +11,11 @@ describe("custom-domain CLI guidance in the dispatched system prompt", () => {
   const context = testContext();
 
   it(
-    "chat-events-custom-domains-prompt-002 includes custom-domain instructions only when the feature is enabled: true",
+    "chat-events-custom-domains-prompt-002 includes custom-domain instructions in the system prompt",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const actor = fixture.bdd.user();
-      const orgId = requireOrgId(actor);
       let accepted = captureConnectorExternalState(context);
       let previous: (() => void) | undefined;
       let restoreSetupWebhook: (() => void) | undefined;
@@ -38,9 +29,6 @@ describe("custom-domain CLI guidance in the dispatched system prompt", () => {
           previous ??= captureConnectorExternalState(context);
           accepted();
           restoreSetupWebhook?.();
-        },
-        afterRuns: () => {
-          return deleteFeatureSwitchesForUser(context, { ...actor, orgId });
         },
       });
       function runOwned<T>(operation: () => Promise<T>) {
@@ -71,13 +59,6 @@ describe("custom-domain CLI guidance in the dispatched system prompt", () => {
             },
           });
         }),
-        runOwned(() => {
-          return updateFeatureSwitchesForUser(
-            context,
-            { userId: actor.userId, orgId, orgRole: actor.orgRole },
-            { [FeatureSwitchKey.HostedSiteCustomDomains]: true },
-          );
-        }),
       ]);
       restoreSetupWebhook = undefined;
 
@@ -96,7 +77,7 @@ describe("custom-domain CLI guidance in the dispatched system prompt", () => {
 
       expect(prompt).toContain("okou host domain --help");
       expect(prompt).toContain(
-        "custom-domain feature switch and paid-subscription requirement",
+        "same paid-subscription requirement as Customize URL in the App",
       );
       expect(prompt).toContain("okou host domain add <site> <hostname>");
       expect(prompt).toContain("okou host domain verify <site> <hostname>");

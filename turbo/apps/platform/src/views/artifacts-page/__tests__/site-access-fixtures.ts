@@ -2,7 +2,6 @@ import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within } from "@testing-library/react";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -153,9 +152,6 @@ export async function openSharing(
     context,
     path: "/artifacts",
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.FreePlanArtifactPaywall]: options.free ?? false,
-    },
   });
   click(await findArtifactAction("Studio notes"));
   const shareLabel = "Share artifact";

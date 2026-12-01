@@ -71,20 +71,17 @@ export const loadUserFeatureSwitchContext$ = command(
   },
 );
 
-export const isAntigravityEnabledForMember$ = command(
+export const canAddAntigravitySubscription$ = command(
   async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
     return (
       isStaffOrg(orgId) &&
-      isAntigravityEnabled(
+      isFeatureEnabled(
+        FeatureSwitchKey.GeminiAntigravity,
         await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
       )
     );
   },
 );
-
-export function isAntigravityEnabled(context: FeatureSwitchContext): boolean {
-  return isFeatureEnabled(FeatureSwitchKey.GeminiAntigravity, context);
-}
 
 export function userFeatureSwitchContext(
   orgId: string,

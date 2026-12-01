@@ -3,7 +3,6 @@ import {
   artifactReferencesContract,
 } from "@okouai/api-contracts/contracts/artifact-references";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -91,9 +90,6 @@ async function openExportMenu(
     context,
     path: `/chats/${ATTACHMENT_THREAD_ID}`,
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.FreePlanArtifactPaywall]: true,
-    },
   });
   click(await findNamedLink("Report"));
   const preview = await screen.findByTestId("artifact-sidebar");

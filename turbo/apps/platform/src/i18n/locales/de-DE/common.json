@@ -1651,6 +1651,16 @@
     "attachments": {
       "attach": "Anhängen",
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
+      "googleDrivePicker": {
+        "action": "Google Drive (Demo)",
+        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
+        "description": "Probiere die offizielle Dateiauswahl von Google aus. Diese Demo zeigt nur deine Auswahl an; sie importiert keine Dateien in deinen Chat.",
+        "open": "Google Drive-Dateiauswahl öffnen",
+        "retry": "Erneut versuchen",
+        "selected": "Ausgewählte Dateien",
+        "setupError": "Google Picker ist nicht konfiguriert oder konnte nicht geladen werden. Prüfe den Google Cloud-Client, den API-Schlüssel, die Projektnummer und die zulässigen Ursprünge.",
+        "title": "Demo der Google Drive-Dateiauswahl"
+      },
       "imageUnavailable": "[Bild nicht verfügbar: {{filename}}]",
       "loadingFile": "{{filename}} wird geladen",
       "pastedText": "Eingefügter Text",
@@ -2579,9 +2589,7 @@
     "sharing": {
       "accessNote": "Nur du kannst den Zugriff ändern.",
       "cancel": "Abbrechen",
-      "close": "Schließen",
       "copyFailed": "Der Link konnte nicht kopiert werden",
-      "create": "Teilen",
       "createFailed": "Die geteilte Unterhaltung konnte nicht erstellt werden.",
       "createLink": "Link erstellen",
       "deselectAll": "Auswahl aufheben",
@@ -2594,16 +2602,13 @@
       "messageShareFailed": "Der geteilte Link konnte nicht erstellt werden.",
       "organizationDescription": "Nur Personen in deiner Organisation",
       "selectAll": "Alle auswählen",
-      "selectedCount_one": "{{count}} ausgewählt",
-      "selectedCount_other": "{{count}} ausgewählt",
       "selectedOfTotal_one": "{{count}} von {{total}} ausgewählt",
       "selectedOfTotal_other": "{{count}} von {{total}} ausgewählt",
       "selectGroup": "Nachrichtengruppe auswählen",
       "selectPrompt": "Wähle die Nachrichten aus, die du teilen möchtest",
       "shareLink": "Link zur geteilten Unterhaltung",
       "start": "Nachrichten teilen",
-      "tooLarge": "Wähle weniger Nachrichten zum Teilen aus",
-      "visibilityDescription": "Wähle, wer diese Unterhaltung sehen kann. Nur du kannst den Zugriff ändern."
+      "tooLarge": "Wähle weniger Nachrichten zum Teilen aus"
     },
     "shortcuts": {
       "number": "Nummer"
@@ -7410,7 +7415,6 @@
       "instructions": "Anweisungen",
       "manual": "Manuell",
       "private": "Privat",
-      "public": "Öffentlich",
       "settings": "Einstellungen",
       "workflow": "Workflow",
       "workflows": "Workflows"
@@ -7497,21 +7501,15 @@
     "list": {
       "actionRequired": "Aktion erforderlich",
       "all": "Alle",
-      "automated": "Automatisiert",
       "automations": "Automatisierungen",
       "clearFilters": "Filter löschen",
       "clearSearch": "Suche löschen",
       "createdBy": "Erstellt von",
       "createInChat": "Im Chat erstellen",
-      "description": "Eine wiederverwendbare SOP für eine Aufgabe. Schreiben Sie eines von Grund auf oder destillieren Sie es aus Ihrer täglichen Arbeit und führen Sie es dann aus, bearbeiten oder automatisieren Sie es.",
       "directoryDescription": "Wiederverwendbare SOPs zum Ausführen und Automatisieren. Anderswo heißen sie Skills.",
       "empty": {
         "all": "Erstellen Sie einen Workflow aus dem Chat oder speichern Sie einen aus einer nützlichen Ausführung.",
-        "automated": "Wenn Sie einem Workflow eine Automatisierung hinzufügen, wird sie hier angezeigt.",
-        "private": "Noch keine privaten Workflows.",
-        "public": "Noch keine öffentlichen Workflows.",
-        "search": "Versuche einen anderen Suchbegriff oder ändere den Filter.",
-        "without": "Jeder Workflow läuft hier nach einem Zeitplan oder Ereignis."
+        "search": "Versuche einen anderen Suchbegriff oder ändere den Filter."
       },
       "filter": "Workflows filtern",
       "filters": "Filter",
@@ -7522,13 +7520,6 @@
       "ownerLoading": "Autor wird geladen…",
       "ownerUnavailable": "Autor nicht verfügbar",
       "search": "Workflows suchen…",
-      "section": {
-        "event": "Über Automatisierung",
-        "later": "Später",
-        "manual": "Manuell",
-        "today": "Läuft heute",
-        "week": "Diese Woche"
-      },
       "sort": {
         "alphabetical": "Alphabetisch",
         "created": "Zuletzt erstellt",
@@ -7648,8 +7639,6 @@
     "feishuConnected": "Feishu hat erfolgreich eine Verbindung hergestellt",
     "github": {
       "adminInstall": "Bitten Sie einen Organisationsadministrator, die GitHub-App zu installieren",
-      "description": "Workflow-Automatisierungen durch GitHub-Ereignisse auslösen",
-      "install": "GitHub-App installieren",
       "title": "GitHub"
     },
     "header": {
@@ -7658,7 +7647,6 @@
     },
     "slack": {
       "adminInstall": "Bitten Sie Ihren Administrator, die Slack-Integration zu installieren",
-      "description": "Teamkommunikation und Zusammenarbeit",
       "install": "Auf Slack installieren",
       "permissionsUpdated": "Slack-Berechtigungen wurden aktualisiert",
       "title": "Slack",
@@ -7666,8 +7654,6 @@
       "uninstallTitle": "Slack-Integration deinstallieren?"
     },
     "teams": {
-      "connectAccount": "Verbinden Sie Ihr Microsoft-Konto, um die Einrichtung abzuschließen",
-      "description": "Teamkommunikation und Zusammenarbeit",
       "disconnect": "Trennen Sie die Verbindung zu Microsoft Teams",
       "install": "In Teams installieren",
       "moreOptions": "Weitere Microsoft Teams-Optionen",
@@ -7678,7 +7664,6 @@
       "uninstallTitle": "Microsoft Teams-Integration deinstallieren?"
     },
     "telegram": {
-      "description": "Telegram mit Okou verbinden.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7687,7 +7672,6 @@
       "connect": "Verbinden",
       "connected": "Verbunden",
       "creating": "QR-Code wird erstellt…",
-      "description": "Chatte in WeChat mit Okou.",
       "disconnect": "Trennen",
       "expired": "Dieser QR-Code ist abgelaufen. Erstelle einen neuen.",
       "failed": "Die Verbindung zu WeChat ist fehlgeschlagen.",

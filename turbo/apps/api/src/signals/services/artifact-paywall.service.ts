@@ -1,41 +1,17 @@
 import { command } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { paidPlanRequired } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 
 const FREE_PLAN_KEY = "limited-free-1";
 
-/**
- * Whether the owning workspace is on the free plan with the artifact paywall
- * rolled out. A member's Lab override may opt into the paywall for testing but
- * never opts out of it: feature switches are not an authorization boundary.
- */
+/** Whether the owning workspace is on the free plan. */
 export const artifactPaywallApplies$ = command(
   async (
     { set },
-    owner: { readonly orgId: string; readonly userId: string },
+    owner: { readonly orgId: string },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const key = FeatureSwitchKey.FreePlanArtifactPaywall;
-    const rolledOut = isFeatureEnabled(key, {
-      orgId: owner.orgId,
-      userId: owner.userId,
-    });
-    if (!rolledOut) {
-      const { overrides } = await set(
-        loadUserFeatureSwitchContext$,
-        owner.orgId,
-        owner.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (overrides[key] !== true) {
-        return false;
-      }
-    }
     const capabilities = await set(
       loadOrgPlanCapabilities$,
       owner.orgId,
@@ -61,11 +37,7 @@ export const appDownloadPaywalled$ = command(
     return (
       auth.tokenType === "session" &&
       auth.orgId !== undefined &&
-      (await set(
-        artifactPaywallApplies$,
-        { orgId: auth.orgId, userId: auth.userId },
-        signal,
-      ))
+      (await set(artifactPaywallApplies$, { orgId: auth.orgId }, signal))
     );
   },
 );

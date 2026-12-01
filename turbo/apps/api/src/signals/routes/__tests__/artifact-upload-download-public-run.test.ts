@@ -2,7 +2,6 @@ import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -20,10 +19,6 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -86,12 +81,8 @@ async function freeScene() {
   if (!actor.orgId) {
     throw new Error("Expected a workspace member");
   }
-  const scoped = { ...actor, orgId: actor.orgId };
   const owner = publicRunOwner(context, actor, {
     continueAcceptedOperations: true,
-    afterRuns() {
-      return deleteFeatureSwitchesForUser(context, scoped);
-    },
   });
   bdd.acceptStorageWrites();
   runs.acceptStorageDownloads();
@@ -100,9 +91,6 @@ async function freeScene() {
   await runs.configureRunnerGroup();
   await owner.run(() => {
     return bdd.bootstrapLimitedFreeOnboarding(actor);
-  });
-  await updateFeatureSwitchesForUser(context, scoped, {
-    [FeatureSwitchKey.FreePlanArtifactPaywall]: true,
   });
   installSharedThreadStorage(context);
   const sent = await owner.run(() => {

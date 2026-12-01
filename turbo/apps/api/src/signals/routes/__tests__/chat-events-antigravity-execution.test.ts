@@ -155,9 +155,17 @@ describe("Antigravity execution", () => {
     "pf-049 launches agy with the selected model and a freshly minted credential",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, owner, provision, refreshes } = prepareAntigravityMember();
+      const { actor, orgId, owner, provision, refreshes } =
+        prepareAntigravityMember();
       await owner.run(async () => {
         await provision();
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          {
+            [FeatureSwitchKey.GeminiAntigravity]: false,
+          },
+        );
         const run = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
           prompt: "say hello from Gemini",

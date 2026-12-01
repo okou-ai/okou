@@ -1,7 +1,4 @@
-import {
-  ChatShareHeaderControls,
-  useChatShareRefresh,
-} from "./chat-share-selection-controls.tsx";
+import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
@@ -210,13 +207,12 @@ function MobileShareButtonLeaf() {
 
 function MobileSharingOverlayInner({ thread }: { thread: ChatPanelSignals }) {
   const phase = useGet(thread.sharing.phase$);
-  const refreshed = useChatShareRefresh();
   if (phase === "idle") {
     return null;
   }
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-between gap-2 bg-background px-4">
-      <ChatShareHeaderControls sharing={thread.sharing} refreshed={refreshed} />
+      <ChatShareHeaderControls sharing={thread.sharing} />
     </div>
   );
 }

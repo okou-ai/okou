@@ -185,12 +185,14 @@ describe("/api/feature-switches", () => {
       [dummy]: false,
       batchConnectorPermissions: true,
       memberConnectorAccountAccess: true,
+      hostedSiteCustomDomains: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
         ...Object.values(FeatureSwitchKey),
         "batchConnectorPermissions",
         "memberConnectorAccountAccess",
+        "hostedSiteCustomDomains",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);

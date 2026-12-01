@@ -104,7 +104,6 @@ describe("okou host domain", () => {
 
   function mockApi(
     options: {
-      enabled?: boolean;
       allowed?: boolean;
       domain?: Domain;
       selected?: boolean;
@@ -140,16 +139,6 @@ describe("okou host domain", () => {
         : null;
     }
     server.use(
-      http.get(`${base}/feature-switches`, ({ request }) => {
-        calls.push("availability");
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        return HttpResponse.json({
-          switches: {},
-          effectiveSwitches: {
-            hostedSiteCustomDomains: options.enabled ?? true,
-          },
-        });
-      }),
       http.get(`${base}/host/aliases/demo-site`, ({ request }) => {
         calls.push("resolve");
         expect(new URL(request.url).searchParams.get("publicBrand")).toBe(
@@ -325,7 +314,7 @@ describe("okou host domain", () => {
     expect(help).toContain("no automatic polling");
     expect(help).toContain("domain select my-report www.example.com");
     expect(help).toContain("--default keeps connected domains active");
-    expect(help).toContain("same custom-domain feature switch as the App");
+    expect(help).toContain("Requires OKOU_TOKEN with host:write");
     expect(help).toContain("active paid subscription");
   });
 
@@ -384,24 +373,6 @@ describe("okou host domain", () => {
     expect(api.settings().domains).toEqual([]);
   });
 
-  it.each([
-    ["list", "demo-site"],
-    ["add", "demo-site", hostname],
-    ["verify", "demo-site", hostname],
-    ["select", "demo-site", hostname],
-    ["select", "demo-site", "--default"],
-    ["remove", "demo-site", hostname],
-  ])(
-    "gates %s before reading or changing site settings when disabled",
-    async (...args) => {
-      const api = mockApi({ enabled: false });
-      await expect(run(...args)).rejects.toThrow("process.exit called");
-      expect(api.calls).toEqual(["availability"]);
-      expect(errors.mock.calls.flat().join("\n")).toContain("not enabled");
-      expect(logs.mock.calls).toHaveLength(0);
-    },
-  );
-
   it.each(["add", "verify", "select"])(
     "requires a paid subscription for %s",
     async (operation) => {
@@ -409,7 +380,7 @@ describe("okou host domain", () => {
       await expect(run(operation, "demo-site", hostname)).rejects.toThrow(
         "process.exit called",
       );
-      expect(api.calls).toEqual(["availability", "resolve", "list"]);
+      expect(api.calls).toEqual(["resolve", "list"]);
       expect(errors.mock.calls.flat().join("\n")).toContain(
         "active paid Okou subscription",
       );

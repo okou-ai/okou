@@ -8,13 +8,13 @@ use std::{
     net::{IpAddr, SocketAddr, UdpSocket},
     sync::Arc,
     task::Context,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use ts_bart::{RoutingTable, Table};
 use ts_dataplane::DataPlane;
 use ts_keys::NodeKeyPair;
 use ts_netstack_smoltcp::{
-    netcore::{Channel, Config, HasChannel, Netstack},
+    netcore::{Channel, Config, HasChannel, Netstack, Request},
     netsock::{CreateSocket, TcpListener, TcpStream},
     smoltcp,
 };
@@ -278,6 +278,21 @@ impl DerpSide {
     }
     pub(in crate::tailscale::tests) fn channel(&self) -> Channel {
         self.stack.channel()
+    }
+    pub(super) fn wait_for_cmd(&self) -> impl Future<Output = Option<Request>> + use<> {
+        self.stack.stack.wait_for_cmd()
+    }
+    pub(super) fn process_one_cmd(&mut self, request: Request) {
+        self.stack.stack.process_one_cmd(request);
+    }
+    pub(super) fn next_deadline(&mut self, epoch: Instant) -> Option<Instant> {
+        let now = smoltcp::time::Instant::from_millis(epoch.elapsed().as_millis() as i64);
+        let tcp = self
+            .stack
+            .stack
+            .poll_at(now)
+            .map(|at| epoch + Duration::from_micros(u64::try_from(at.total_micros()).unwrap()));
+        tcp.into_iter().chain(self.plane.next_event()).min()
     }
     pub(super) fn lose_first_syn(&mut self) {
         assert_eq!(self.lost_syns, 0);

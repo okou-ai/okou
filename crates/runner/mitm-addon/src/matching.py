@@ -342,13 +342,23 @@ class _CompiledApiCandidate(NamedTuple):
     api: _CompiledApi
 
 
+class _CompiledApiAuthority(NamedTuple):
+    candidates: tuple[_CompiledApiCandidate, ...]
+    path_root: _CompiledPrefixTrieNode[_CompiledApiCandidate]
+    path_fallback: tuple[_CompiledApiCandidate, ...]
+
+
+@dataclass(slots=True)
+class _ApiAuthorityBuilder:
+    candidates: list[_CompiledApiCandidate] = field(default_factory=list)
+    path_root: _PrefixTrieBuilder[_CompiledApiCandidate] = field(default_factory=_PrefixTrieBuilder)
+    path_fallback: list[_CompiledApiCandidate] = field(default_factory=list)
+
+
 class _CompiledApiIndex(NamedTuple):
     all_candidates: tuple[_CompiledApiCandidate, ...]
     fallback: tuple[_CompiledApiCandidate, ...]
-    static_roots: Mapping[
-        tuple[str, str],
-        _CompiledPrefixTrieNode[_CompiledApiCandidate],
-    ]
+    static_authorities: Mapping[tuple[str, str], _CompiledApiAuthority]
 
 
 class _CompiledOrdinaryCredentialAuthorityIndex(NamedTuple):
@@ -376,6 +386,11 @@ class CompiledFirewallSet:
 
     def __bool__(self) -> bool:
         return bool(self.firewalls)
+
+    def indexed_authority_candidates(
+        self, url_parts: _BaseUrlParts
+    ) -> tuple[_CompiledApiCandidate, ...]:
+        return _indexed_authority_candidates(self._api_index, url_parts)
 
     def indexed_api_candidates(self, url_parts: _BaseUrlParts) -> tuple[_CompiledApiCandidate, ...]:
         return _indexed_api_candidates(self._api_index, url_parts)
@@ -546,27 +561,21 @@ def _compile_ordinary_credential_authority_index(
     )
 
 
-def _path_index_key(path: str) -> tuple[str, ...]:
-    return tuple(_split_path_segments(path))
+def _api_authority_key(parts: _BaseUrlParts) -> tuple[str, str]:
+    return parts.scheme.lower(), parts.authority.lower()
 
 
-def _static_api_index_key(
-    base: _CompiledBase,
-) -> tuple[str, str, tuple[str, ...]] | None:
+def _static_api_authority_key(base: _CompiledBase) -> tuple[str, str] | None:
     if (
-        base.has_params
-        or base.raw_syntax_malformed
+        base.raw_syntax_malformed
         or base.param_parse_malformed
         or base.parts.host_malformed
         or base.parts.has_userinfo
         or base.parts.port_malformed
+        or _compiled_base_authority_has_params(base)
     ):
         return None
-    return (
-        base.parts.scheme.lower(),
-        base.parts.authority.lower(),
-        _path_index_key(base.parts.path),
-    )
+    return _api_authority_key(base.parts)
 
 
 def _insert_prefix_trie_value[T](
@@ -625,30 +634,69 @@ def _compile_api_candidate_index(
 ) -> _CompiledApiIndex:
     all_candidates: list[_CompiledApiCandidate] = []
     fallback: list[_CompiledApiCandidate] = []
-    static_roots: dict[
-        tuple[str, str],
-        _PrefixTrieBuilder[_CompiledApiCandidate],
-    ] = {}
-
-    order = 0
+    static_authorities: dict[tuple[str, str], _ApiAuthorityBuilder] = {}
     for firewall in firewalls:
         for api in firewall.apis:
-            candidate = _CompiledApiCandidate(order, firewall, api)
+            candidate = _CompiledApiCandidate(len(all_candidates), firewall, api)
             all_candidates.append(candidate)
-            key = _static_api_index_key(api.base)
+            key = _static_api_authority_key(api.base)
             if key is None:
                 fallback.append(candidate)
+                continue
+
+            authority = static_authorities.get(key)
+            if authority is None:
+                authority = _ApiAuthorityBuilder()
+                static_authorities[key] = authority
+            authority.candidates.append(candidate)
+            if api.base.has_params:
+                authority.path_fallback.append(candidate)
             else:
-                scheme, authority, path_key = key
-                root = static_roots.setdefault((scheme, authority), _PrefixTrieBuilder())
-                _insert_prefix_trie_value(root, path_key, candidate)
-            order += 1
+                path_key = tuple(_split_path_segments(api.base.parts.path))
+                _insert_prefix_trie_value(authority.path_root, path_key, candidate)
 
     return _CompiledApiIndex(
         tuple(all_candidates),
         tuple(fallback),
-        MappingProxyType({key: _freeze_prefix_trie(root) for key, root in static_roots.items()}),
+        MappingProxyType(
+            {
+                key: _CompiledApiAuthority(
+                    tuple(authority.candidates),
+                    _freeze_prefix_trie(authority.path_root),
+                    tuple(authority.path_fallback),
+                )
+                for key, authority in static_authorities.items()
+            }
+        ),
     )
+
+
+def _matching_authority_candidates(
+    url_parts: _BaseUrlParts,
+    candidates: tuple[_CompiledApiCandidate, ...],
+) -> tuple[_CompiledApiCandidate, ...]:
+    return tuple(
+        candidate
+        for candidate in candidates
+        if _match_compiled_base_authority(url_parts, candidate.api.base)
+    )
+
+
+def _indexed_authority_candidates(
+    api_index: _CompiledApiIndex,
+    url_parts: _BaseUrlParts,
+) -> tuple[_CompiledApiCandidate, ...]:
+    # Interpretation and incomplete-analysis checks need every base on this
+    # authority, even when its raw path prefix does not match the request.
+    authority = api_index.static_authorities.get(_api_authority_key(url_parts))
+    candidates = authority.candidates if authority is not None else ()
+    if not api_index.fallback:
+        return candidates
+
+    fallback_matches = _matching_authority_candidates(url_parts, api_index.fallback)
+    if not candidates or not fallback_matches:
+        return candidates or fallback_matches
+    return tuple(sorted(candidates + fallback_matches, key=lambda candidate: candidate.order))
 
 
 def _indexed_api_candidates(
@@ -656,10 +704,11 @@ def _indexed_api_candidates(
     url_parts: _BaseUrlParts,
 ) -> tuple[_CompiledApiCandidate, ...]:
     candidates = list(api_index.fallback)
-    root = api_index.static_roots.get((url_parts.scheme.lower(), url_parts.authority.lower()))
-    if root is not None:
+    authority = api_index.static_authorities.get(_api_authority_key(url_parts))
+    if authority is not None:
+        candidates.extend(authority.path_fallback)
         _visit_prefix_trie_values(
-            root,
+            authority.path_root,
             _iter_path_segments(url_parts.path),
             candidates.extend,
         )
@@ -2731,11 +2780,10 @@ def _match_request_interpretations(
         return None
     url_parts, url_has_backslash, upper_method, policies = prepared
     resolved_intent = intent or connector_intent.ConnectorIntent("absent", None)
-    all_candidates = compiled_firewalls.linear_api_candidates()
-    authorities = tuple(
-        candidate
-        for candidate in all_candidates
-        if _match_compiled_base_authority(url_parts, candidate.api.base)
+    authorities = (
+        compiled_firewalls.indexed_authority_candidates(url_parts)
+        if indexed_rules
+        else _matching_authority_candidates(url_parts, compiled_firewalls.linear_api_candidates())
     )
     if not authorities:
         return None
@@ -2792,7 +2840,7 @@ def _match_request_interpretations(
             api_candidates=(
                 compiled_firewalls.indexed_api_candidates(url_parts)
                 if indexed_rules
-                else all_candidates
+                else compiled_firewalls.linear_api_candidates()
             ),
             indexed_rules=indexed_rules,
             intent=resolved_intent,

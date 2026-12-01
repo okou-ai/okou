@@ -7,6 +7,7 @@ use guest_telemetry::log_warn;
 use std::io::{self, BufReader, Read};
 use std::path::Path;
 
+mod checked;
 #[cfg(target_os = "linux")]
 pub(crate) mod inflate;
 #[cfg(target_os = "linux")]
@@ -32,7 +33,7 @@ const INLINE_TAR_BUFFER_BYTES: usize = 16 * 1024;
 ///
 /// # TOCTOU (documented, not mitigated)
 ///
-/// The ancestor checks performed before each `unpack_in` do not provide TOCTOU
+/// The ancestor checks performed before checked extraction do not provide TOCTOU
 /// protection. Sequential entry processing only orders entries within this
 /// process; it does not prevent another process from concurrently mutating the
 /// destination tree (for example, atomically replacing a checked directory with
@@ -237,14 +238,10 @@ fn extract_tar(
             continue;
         }
 
-        // This check-plus-unpack sequence is not TOCTOU-safe: sequential processing of a single
-        // archive stream only orders entries within this process, and another process can still
-        // replace a checked directory or symlink between the ancestor check and the extraction
-        // below. Safety relies on the caller's lifecycle/exclusivity assumptions documented on
-        // `extract_tar_gz`.
+        // Checked extraction relies on the caller's destination exclusivity
+        // documented on `extract_tar_gz`.
         let entry_path = entry_path.into_owned();
-        entry
-            .unpack_in(target)
+        checked::unpack(&mut entry, &entry_path, target)
             .map_err(|e| unpack_error(entry_path.display(), e, &http_body_read_failure))?;
     }
 

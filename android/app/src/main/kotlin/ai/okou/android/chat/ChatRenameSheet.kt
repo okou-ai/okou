@@ -145,12 +145,13 @@ internal fun RenameListItemSheet(
 internal fun CreateProjectSheet(
     editor: ProjectCreationEditor,
     phase: ProjectCreatePhase?,
+    canSubmit: Boolean = true,
     create: (String) -> Unit,
     dismiss: () -> Unit,
 ) {
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
     val field = editor.field
-    val confirmEnabled = !busy && field.input.text.isNotBlank()
+    val confirmEnabled = canSubmit && !busy && field.input.text.isNotBlank()
     val failed = phase == ProjectCreatePhase.Rejected || phase == ProjectCreatePhase.Unconfirmed
     val notice =
         when {

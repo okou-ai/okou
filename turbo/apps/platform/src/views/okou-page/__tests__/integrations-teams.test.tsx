@@ -1,5 +1,4 @@
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { test, expect } from "vitest";
 import { click, startPage, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -23,7 +22,7 @@ test("integrations-teams-004 the pending organization install opens its install 
   });
   await setupIntegrationsPage(context);
   const card = getIntegrationCard("Microsoft Teams");
-  click(await findAction("button", "Install in Teams", card));
+  click(await findAction("button", "Connect", card));
   const popup = browser.calls.find(({ target }) => {
     return target === "_blank";
   });
@@ -84,7 +83,6 @@ test("integrations-teams-005 returning focus recovers only the unavailable Teams
   const page = await startPage({
     context,
     path: "/works",
-    featureSwitches: { [FeatureSwitchKey.WorksChannelCards]: false },
   });
   await expect(page.ready).rejects.toThrow(/Cannot fetch|Failed to fetch/i);
   const card = getIntegrationCard("Microsoft Teams");
@@ -92,9 +90,7 @@ test("integrations-teams-005 returning focus recovers only the unavailable Teams
   expect(getIntegrationCard("Slack")).toBeInTheDocument();
   available = true;
   window.dispatchEvent(new Event("focus"));
-  await expect(
-    findAction("button", "Install in Teams", card),
-  ).resolves.toBeEnabled();
+  await expect(findAction("button", "Connect", card)).resolves.toBeEnabled();
 });
 
 test("integrations-teams-006 the preview installation keeps the prompt and access value on the API host", async () => {
@@ -107,12 +103,11 @@ test("integrations-teams-006 the preview installation keeps the prompt and acces
     context,
     host: "pr-749-app.omby.ai",
     path: "/works?prompt=Retain+my+work&x-vercel-protection-bypass=harbor-preview",
-    featureSwitches: { [FeatureSwitchKey.WorksChannelCards]: false },
   });
   click(
     await findAction(
       "button",
-      "Install in Teams",
+      "Connect",
       getIntegrationCard("Microsoft Teams"),
     ),
   );
@@ -147,7 +142,8 @@ test("integrations-teams-009 the independent tenant stays connected while instal
   await setupIntegrationsPage(context);
   const card = getIntegrationCard("Microsoft Teams");
   expect(card).toHaveTextContent("Connected (Personal identity tenant)");
-  click(await findAction("button", "Install in Teams", card));
+  click(await findAction("button", "More Microsoft Teams options", card));
+  click(await findAction("button", "Install in Teams"));
   const href = new URL(browser.calls.at(-1)?.url ?? "", location.href);
   expect(href.searchParams.get("connectState")).toBe("admin-install");
   expect(card).toHaveTextContent("Connected (Personal identity tenant)");

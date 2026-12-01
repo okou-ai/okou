@@ -93,38 +93,32 @@ fn logical_unit_lines(content: &str) -> Vec<String> {
     lines
 }
 
-/// Extract the value following `--config` or `-c` from an `ExecStart` line body.
-///
-/// Handles both quoted (`--config "/path with spaces/f.yaml"`) and unquoted
-/// (`--config /simple/path.yaml`) forms. Only the argument value is extracted.
+/// Extract the config path from the arguments of an `ExecStart` line.
+/// Accepts separate values and equals syntax. After `start`, it also accepts
+/// values attached directly to `-c`.
 fn parse_exec_start_config(line: &str) -> Option<PathBuf> {
     let tokens = tokenize_systemd_exec_start(line)?;
-    for (idx, token) in tokens.iter().enumerate() {
-        if token == "--config" || token == "-c" {
-            if let Some(config_path) = tokens
-                .get(idx + 1)
-                .and_then(|value| config_path_from_arg(value))
-            {
-                return Some(config_path);
+    let mut in_start_args = false;
+    for (idx, token) in tokens.iter().enumerate().skip(1) {
+        let value = match token.as_str() {
+            "start" => {
+                in_start_args = true;
+                continue;
             }
-            continue;
-        }
-        if let Some(value) = token
-            .strip_prefix("--config=")
-            .or_else(|| token.strip_prefix("-c="))
-            .and_then(config_path_from_arg)
-        {
-            return Some(value);
+            "--config" | "-c" => tokens
+                .get(idx + 1)
+                .map(String::as_str)
+                .filter(|value| !value.starts_with('-')),
+            _ => token
+                .strip_prefix("--config=")
+                .or_else(|| token.strip_prefix("-c="))
+                .or_else(|| token.strip_prefix("-c").filter(|_| in_start_args)),
+        };
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            return Some(PathBuf::from(value));
         }
     }
     None
-}
-
-fn config_path_from_arg(value: &str) -> Option<PathBuf> {
-    if value.is_empty() || value.starts_with('-') {
-        return None;
-    }
-    Some(PathBuf::from(value))
 }
 
 fn tokenize_systemd_exec_start(input: &str) -> Option<Vec<String>> {
