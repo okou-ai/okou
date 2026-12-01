@@ -1068,6 +1068,140 @@ describe("FW-3: billable firewall lease", () => {
 describe("FW-4: connector refresh and replacement snapshots", () => {
   afterEach(publicConnections.cleanup);
 
+  it.each(["success", "invalid_grant"] as const)(
+    "keeps the current credential after a late refresh returns %s",
+    async (lateOutcome) => {
+      const fw = createFirewallApi(context);
+      const { actor, headers } = await publicConnections.run();
+      await publicConnections.testOAuth(actor, {
+        accessToken: "initial-access",
+        refreshToken: "initial-refresh",
+        expiresIn: -60,
+      });
+      const body = {
+        authHeaders: {
+          Authorization: `Bearer ${secretTemplate("TEST_OAUTH_TOKEN")}`,
+        },
+        ...(await exactSecretConnectorSources(actor, {
+          TEST_OAUTH_TOKEN: "test-oauth",
+        })),
+      };
+      const started = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      let calls = 0;
+      fw.mockTestOauthTokenRefresh(async () => {
+        calls += 1;
+        if (calls === 1) {
+          started.resolve(undefined);
+          await release.promise;
+          return lateOutcome === "success"
+            ? fw.oauthTokenResponse({
+                accessToken: "late-access",
+                refreshToken: "late-refresh",
+                expiresIn: 3600,
+              })
+            : HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+        }
+        return fw.oauthTokenResponse({
+          accessToken: "current-access",
+          refreshToken: "current-refresh",
+          expiresIn: 3600,
+        });
+      });
+
+      const pending = fw.requestFirewallAuth(headers, body, [200]);
+      const outcome = await settleIncludingAbort(async () => {
+        await Promise.race([
+          started.promise,
+          pending.then(() => {
+            throw new Error(
+              "First request completed before reaching the provider",
+            );
+          }),
+        ]);
+        const published = await fw.requestFirewallAuth(headers, body, [200]);
+        expect(published.body).toMatchObject({
+          headers: { Authorization: "Bearer current-access" },
+          refreshedConnectors: ["test-oauth"],
+        });
+        release.resolve(undefined);
+        const late = await pending;
+        expect(late.body).toMatchObject({
+          headers: { Authorization: "Bearer current-access" },
+          refreshedConnectors: [],
+        });
+        const next = await fw.requestFirewallAuth(headers, body, [200]);
+        expect(next.body).toMatchObject({
+          headers: { Authorization: "Bearer current-access" },
+        });
+        expect(calls).toBe(2);
+      });
+      if (!release.settled()) {
+        release.resolve(undefined);
+      }
+      await Promise.allSettled([pending]);
+      if (!outcome.ok) {
+        throw outcome.error;
+      }
+    },
+  );
+
+  it("preserves stored credentials when preparing the refreshed token pair fails", async () => {
+    const fw = createFirewallApi(context);
+    const { actor, headers } = await publicConnections.run();
+    await publicConnections.testOAuth(actor, {
+      accessToken: "stored-access",
+      refreshToken: "stored-refresh",
+      expiresIn: 3600,
+    });
+    const body = {
+      authHeaders: {
+        Authorization: `Bearer ${secretTemplate("TEST_OAUTH_TOKEN")}`,
+      },
+      ...(await exactSecretConnectorSources(actor, {
+        TEST_OAUTH_TOKEN: "test-oauth",
+      })),
+    };
+    fw.mockTestOauthTokenRefresh(() => {
+      return fw.oauthTokenResponse({
+        accessToken: "unpublished-access",
+        refreshToken: "unpublished-refresh",
+        expiresIn: 7200,
+      });
+    });
+    const before = await fw.requestFirewallAuth(headers, body, [200]);
+    expect(before.body).toMatchObject({
+      headers: { Authorization: "Bearer stored-access" },
+    });
+
+    const originalKms = getSecretKmsClient();
+    let encryptions = 0;
+    setSecretKmsClientForTests({
+      generateDataKey: (request, signal) => {
+        encryptions += 1;
+        return encryptions === 2
+          ? Promise.reject(
+              new Error("Test KMS failure preparing the token pair"),
+            )
+          : originalKms.generateDataKey(request, signal);
+      },
+      decrypt: (request) => {
+        return originalKms.decrypt(request);
+      },
+    });
+    const failed = await settleIncludingAbort(
+      fw.requestFirewallAuth(headers, { ...body, forceRefresh: true }, [500]),
+    );
+    setSecretKmsClientForTests(originalKms);
+    if (!failed.ok) {
+      throw failed.error;
+    }
+    expect(encryptions).toBe(2);
+
+    const retained = await fw.requestFirewallAuth(headers, body, [200]);
+    expect(retained.body).toStrictEqual(before.body);
+  });
+
   it("defaults the refreshed expiry when the provider omits expires_in", async () => {
     const fw = createFirewallApi(context);
     const { actor, headers } = await publicConnections.run();
