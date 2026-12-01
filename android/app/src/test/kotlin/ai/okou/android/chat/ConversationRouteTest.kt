@@ -385,9 +385,14 @@ class ConversationRouteTest {
         compose.runOnIdle { visible.value = true }
         compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 3 } }
         assertEquals(3, fixture.readRequests.get())
+        val beforeBackground = checkNotNull(model.history.uiState.value.confirmation).revision
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.runOnIdle { model.history.refresh() }
-        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                (model.history.uiState.value.confirmation?.revision ?: 0) > beforeBackground
+            }
+        }
         assertEquals(3, fixture.readRequests.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 4 } }

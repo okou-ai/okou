@@ -1375,19 +1375,23 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     }
 
     @Test
-    fun aClosedVisitCannotAcknowledgeOrPublishIntoAReopenedVisit() = runTest {
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
+    fun aClosedVisitSettlesItsSubmissionBeforeTheReopenedVisitAcknowledges() = runTest {
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstReceipt = CompletableDeferred<Unit>()
+        val nextStarted = CompletableDeferred<Unit>()
+        val nextReceipt = CompletableDeferred<Unit>()
         var publications = 0
         val service =
             object : Service() {
                 override suspend fun markRead(threadId: String): ReadState {
                     markCount++
-                    if (markCount == 1)
-                        withContext(NonCancellable) {
-                            started.complete(Unit)
-                            release.await()
-                        }
+                    if (markCount == 1) {
+                        firstStarted.complete(Unit)
+                        firstReceipt.await()
+                    } else {
+                        nextStarted.complete(Unit)
+                        nextReceipt.await()
+                    }
                     return ReadState(CHAT_DATE)
                 }
             }
@@ -1408,25 +1412,32 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             model.uiState.first { it.phase == HistoryPhase.Ready }
             val transcript = model.uiState.value.transcript
             old.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            started.await()
-            old.close()
+            firstStarted.await()
+            model.endVisit(old)
             val next = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
             model.uiState.first { it.phase == HistoryPhase.Ready }
             assertEquals(transcript, model.uiState.value.transcript)
             val displayed = checkNotNull(model.uiState.value.confirmation)
             old.confirmDisplayed(displayed)
+            next.confirmDisplayed(displayed)
             runCurrent()
             assertEquals(1, service.markCount)
-            next.confirmDisplayed(displayed)
-            next.readState.first { it == HistoryReadState.Confirmed }
+            assertEquals(0, publications)
+            assertEquals(HistoryReadState.Idle, next.readState.value)
+
+            firstReceipt.complete(Unit)
+            nextStarted.await()
+            assertEquals(1, publications)
             assertEquals(2, service.markCount)
-            assertEquals(1, publications)
-            release.complete(Unit)
+            assertEquals(HistoryReadState.Pending, next.readState.value)
+
+            nextReceipt.complete(Unit)
+            next.readState.first { it == HistoryReadState.Confirmed }
             runCurrent()
-            assertEquals(1, publications)
-            assertEquals(HistoryReadState.Confirmed, next.readState.value)
+            assertEquals(2, publications)
         } finally {
-            release.complete(Unit)
+            firstReceipt.complete(Unit)
+            nextReceipt.complete(Unit)
             model.close()
             lease.close()
         }
