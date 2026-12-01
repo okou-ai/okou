@@ -584,6 +584,7 @@ private fun SearchResults(
                 workflowReadStartedAt.takeIf {
                     workspacePreparation == null && workflowRead.isReading
                 },
+                currentRemote?.artifactPageStartedAt.takeIf { waitingForArtifactPage },
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
