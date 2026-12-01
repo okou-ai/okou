@@ -239,12 +239,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show Works channels in a compact grid with usage examples and icon actions for connecting and managing accounts.",
     enabled: true,
   },
-  [FeatureSwitchKey.HostedSiteShareRows]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Lay out the website Share menu's banner and Customize URL as menu rows under the access options, with the current address and a chevron on Customize URL and a full-width Copy link.",
-    enabled: true,
-  },
   [FeatureSwitchKey.HostedSiteCustomDomains]: {
     maintainer: "yuma@okou.ai",
     description:
