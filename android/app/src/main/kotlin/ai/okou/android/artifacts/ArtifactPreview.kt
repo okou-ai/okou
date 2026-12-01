@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -831,7 +832,7 @@ private fun VideoArtifactPreview(
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }
         LaunchedEffect(active) { if (!active) pause() }
         val playbackLabel = stringResource(R.string.artifact_play_media)
-        val showLoading = rememberContentReadSkeleton(awaitingRead = active && !prepared)
+        val showLoading = rememberPreparationSkeleton(preparing = active && !prepared)
         Box(Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),

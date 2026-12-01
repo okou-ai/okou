@@ -1,7 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.R
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPreparationSkeleton
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.text.format.DateUtils
@@ -140,7 +140,7 @@ internal fun AudioArtifactPreview(
 
     val preparing = opened && active && duration == null
     val length = duration ?: 0
-    val showLoading = rememberContentReadSkeleton(awaitingRead = preparing)
+    val showLoading = rememberPreparationSkeleton(preparing)
     Box(
         Modifier.fillMaxWidth().heightIn(min = AudioPreviewHeight).testTag("artifact_audio_player"),
         contentAlignment = Alignment.Center,

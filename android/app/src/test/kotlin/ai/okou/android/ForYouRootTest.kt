@@ -32,6 +32,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.io.InputStream
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -57,6 +58,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
@@ -166,6 +168,44 @@ class ForYouRootTest {
             .performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(listOf(FIRST_SUGGESTION, NEXT_SUGGESTION), fixture.reads)
+    }
+
+    @Test
+    fun reopeningForYouUsesThePendingReadDeadline() {
+        application.releaseSummary.countDown()
+        val fixture = feed
+        val requested = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fixture.beforeCards = {
+            requested.countDown()
+            release.await()
+        }
+        val entry = compose.onNodeWithTag("for_you_entry")
+        val skeleton = compose.onNodeWithContentDescription(label(R.string.for_you_loading))
+        try {
+            compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
+            entry.performClick()
+            compose.waitUntil(10_000) { requested.count == 0L }
+            compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+            entry.assertIsDisplayed()
+            skeleton.assertDoesNotExist()
+
+            compose.runOnIdle {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(ContentReadFeedbackDelayMillis))
+            }
+            compose.mainClock.autoAdvance = false
+            entry.performClick()
+            compose.mainClock.advanceTimeUntil(128) {
+                skeleton.fetchSemanticsNodeOrNull() != null
+            }
+            skeleton.assertIsDisplayed()
+            assertEquals(1, fixture.listVisits)
+        } finally {
+            release.countDown()
+            compose.mainClock.autoAdvance = true
+        }
+        awaitText(FIRST_SUGGESTION_TITLE)
+        skeleton.assertDoesNotExist()
     }
 
     @Test

@@ -16,9 +16,11 @@ import ai.okou.android.chat.ComposerEntry
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.messageParts
 import ai.okou.android.chat.stringField
+import ai.okou.android.markContentReadStart
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,6 +47,7 @@ internal data class ForYouState(
     val cards: List<ForYouCard>? = null,
     val selectedId: String? = null,
     val readFailed: Boolean = false,
+    val initialReadStartedAt: TimeMark? = null,
     val busy: Boolean = false,
     val direction: ForYouDirection? = null,
     val feedbackOpen: Boolean = false,
@@ -157,44 +160,59 @@ internal constructor(
     }
 
     internal fun load() {
-        if (!foreground || !visible || !authorized()) return
+        if (!canReadDeck()) return
         if (deck?.isActive == true || mutable.value.busy) {
             deckDirty = true
             return
         }
-        mutable.update { it.copy(readFailed = false) }
         deck = viewModelScope.launch {
             do {
                 deckDirty = false
-                val error =
-                    retryBoundedRead({ foreground && visible && authorized() }) {
-                        try {
-                            val page = service.cards()
-                            val cards = page.items.mapNotNull { it.toForYouCard() }
-                            requireCurrent()
-                            acknowledgeSettledDirections(page.receipts.orEmpty())
-                            mutable.update { it.withCards(cards) }
-                            null
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            error
-                        }
-                    }
-                if (error != null && foreground && visible && authorized()) {
-                    report(error)
-                    mutable.update {
-                        if (it.cards == null) it.copy(readFailed = true)
-                        else if (error is ApiFailure.Http && error.status == 403)
-                            it.withCards(emptyList()).copy(unreadCount = 0)
-                        else
-                            it.copy(
-                                notice =
-                                    FeedbackReceipt(ForYouNotice(R.string.for_you_read_failed)),
-                            )
+                readDeck()
+            } while (deckDirty && canReadDeck())
+        }
+    }
+
+    private fun canReadDeck(): Boolean = foreground && visible && authorized()
+
+    private suspend fun readDeck() {
+        val startedAt = if (mutable.value.cards == null) markContentReadStart() else null
+        mutable.update { it.copy(readFailed = false, initialReadStartedAt = startedAt) }
+        try {
+            val error =
+                retryBoundedRead(::canReadDeck) {
+                    try {
+                        val page = service.cards()
+                        val cards = page.items.mapNotNull { it.toForYouCard() }
+                        requireCurrent()
+                        acknowledgeSettledDirections(page.receipts.orEmpty())
+                        mutable.update { it.withCards(cards) }
+                        null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        error
                     }
                 }
-            } while (deckDirty && foreground && visible && authorized())
+            if (error != null && canReadDeck()) {
+                report(error)
+                mutable.update {
+                    if (it.cards == null) it.copy(readFailed = true, initialReadStartedAt = null)
+                    else if (error is ApiFailure.Http && error.status == 403)
+                        it.withCards(emptyList()).copy(unreadCount = 0)
+                    else
+                        it.copy(
+                            notice = FeedbackReceipt(ForYouNotice(R.string.for_you_read_failed)),
+                        )
+                }
+            }
+        } finally {
+            if (startedAt != null) {
+                mutable.update {
+                    if (it.initialReadStartedAt === startedAt) it.copy(initialReadStartedAt = null)
+                    else it
+                }
+            }
         }
     }
 
@@ -605,6 +623,7 @@ internal fun ForYouState.withCards(next: List<ForYouCard>): ForYouState {
         cards = next,
         selectedId = nextId,
         readFailed = false,
+        initialReadStartedAt = null,
         direction = direction?.takeIf { it.cardId == nextId },
         feedbackOpen = feedbackOpen && nextId != null && nextId == selectedId,
         notice = notice?.takeUnless { it.value.retry != null && nextId != selectedId },

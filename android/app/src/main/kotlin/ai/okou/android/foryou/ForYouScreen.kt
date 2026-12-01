@@ -154,8 +154,7 @@ internal fun ForYouScreen(
 
 @Composable
 private fun ForYouReadState(model: ForYouModel, state: ForYouState, modifier: Modifier) {
-    val loading =
-        rememberContentReadSkeleton(awaitingRead = state.cards == null && !state.readFailed)
+    val loading = rememberContentReadSkeleton(state.initialReadStartedAt)
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             state.readFailed ->

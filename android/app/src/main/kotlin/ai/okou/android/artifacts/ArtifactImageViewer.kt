@@ -5,6 +5,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.state.rememberArtifactImageViewerState
@@ -360,7 +361,7 @@ internal fun ImageViewerPage(
     val waiting = !adjacent && image == null && problem == null
     val loading =
         if (model == null || localFile != null)
-            rememberContentReadSkeleton(awaitingRead = waiting, readScope = localFile)
+            rememberPreparationSkeleton(preparing = waiting, preparationScope = localFile)
         else rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
     val skeleton = image == null && problem == null && (loading || adjacent || showEarlySkeleton)
     val ratio =

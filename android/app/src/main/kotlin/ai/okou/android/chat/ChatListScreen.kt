@@ -14,6 +14,7 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -370,7 +371,7 @@ internal fun ChatListScreen(
                     missingUnread -> state.indicatorsSkeletonStartedAt
                     else -> state.listSkeletonStartedAt
                 }
-            if (startedAt == null && startupPending) rememberContentReadSkeleton()
+            if (startedAt == null) rememberPreparationSkeleton(startupPending)
             else rememberContentReadSkeleton(startedAt)
         }
     val unreadFilter = state.filter == ChatListFilter.Unread
