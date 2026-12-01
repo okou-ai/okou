@@ -51,11 +51,8 @@ function FeedbackTooltip({
 function FeedbackThanks() {
   const { t } = useTranslation();
   return (
-    <span
-      role="status"
-      className="pointer-events-none absolute inset-0 z-10 motion-safe:animate-response-feedback-thanks"
-    >
-      <OkouAvatar size={28} mood="happy" />
+    <span role="status" className="pointer-events-none absolute inset-0 z-10">
+      <OkouAvatar size={28} mood="happy" background={false} />
       <span className="sr-only">
         {t(($) => {
           return $.chat.responseFeedback.thanks;
@@ -301,13 +298,16 @@ export function ChatResponseFeedbackActions({
               aria-pressed={rating === "up"}
               className={cn(
                 "text-muted-foreground/60",
-                rating === "up" && "bg-gray-50 text-foreground",
+                rating === "up" &&
+                  "text-foreground hover:bg-transparent hover:text-muted-foreground active:bg-transparent",
               )}
               onClick={() => {
                 detach(like(eventId, pageSignal), Reason.DomCallback);
               }}
             >
-              <ThumbsUp />
+              {!celebrating && (
+                <ThumbsUp fill={rating === "up" ? "currentColor" : "none"} />
+              )}
             </Button>
           }
         />

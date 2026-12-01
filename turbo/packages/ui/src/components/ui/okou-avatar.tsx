@@ -170,6 +170,8 @@ interface OkouAvatarProps extends Omit<
    * the static frame.
    */
   motion?: "animated" | "static";
+  /** Show the brand texture behind the figure. Defaults to true. */
+  background?: boolean;
   /** Accessible name. Omit it when adjacent text already names Okou. */
   label?: string;
 }
@@ -178,6 +180,7 @@ function OkouAvatar({
   size,
   mood = "idle",
   motion = "animated",
+  background = true,
   label,
   className,
   ...rest
@@ -247,14 +250,16 @@ function OkouAvatar({
         </clipPath>
       </defs>
       <g clipPath={`url(#${clipId})`}>
-        <image
-          href={TEXTURE_URL}
-          x={TEXTURE.offset}
-          y={TEXTURE.offset}
-          width={TEXTURE.size}
-          height={TEXTURE.size}
-          preserveAspectRatio="xMidYMid slice"
-        />
+        {background && (
+          <image
+            href={TEXTURE_URL}
+            x={TEXTURE.offset}
+            y={TEXTURE.offset}
+            width={TEXTURE.size}
+            height={TEXTURE.size}
+            preserveAspectRatio="xMidYMid slice"
+          />
+        )}
         <g ref={mountArtwork} />
       </g>
     </svg>

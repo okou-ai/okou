@@ -192,7 +192,7 @@ test("Disabled response feedback preserves the existing copy, share and PDF acti
   expect(queryButton("Dislike response", actions)).not.toBeInTheDocument();
 });
 
-test("Liking a response selects it, shows the thank-you avatar and announcement, and can be undone", async () => {
+test("Liking temporarily replaces the thumb with a background-free happy avatar and can be undone", async () => {
   installConversation();
   await openConversation();
   const actions = await responseActions();
@@ -200,10 +200,11 @@ test("Liking a response selects it, shows the thank-you avatar and announcement,
   click(await findEnabledButton("Like response", actions));
   const thanks = await within(actions).findByText("Thanks for your feedback");
   expect(thanks.closest('[role="status"]')).toBeInTheDocument();
-  expect(
-    thanks.parentElement?.querySelector("[data-okou-avatar]"),
-  ).toBeInTheDocument();
+  const avatar = thanks.parentElement?.querySelector("[data-okou-avatar]");
+  expect(avatar).toBeInTheDocument();
+  expect(avatar?.querySelector("image")).not.toBeInTheDocument();
   const removeLike = await findEnabledButton("Remove like", actions);
+  expect(removeLike.querySelector("svg")).not.toBeInTheDocument();
   expect(removeLike).toHaveAttribute("aria-pressed", "true");
   expect(queryButton("Dislike response", actions)).toHaveAttribute(
     "aria-pressed",
@@ -212,6 +213,7 @@ test("Liking a response selects it, shows the thank-you avatar and announcement,
 
   click(removeLike);
   const like = await findEnabledButton("Like response", actions);
+  expect(like.querySelector("svg")).toHaveAttribute("fill", "none");
   expect(like).toHaveAttribute("aria-pressed", "false");
   expect(queryButton("Dislike response", actions)).toHaveAttribute(
     "aria-pressed",
@@ -391,6 +393,7 @@ test("Cancelling a switch to dislike keeps the saved like until a negative submi
   const actions = await responseActions();
   const liked = await findEnabledButton("Remove like", actions);
   expect(liked).toHaveAttribute("aria-pressed", "true");
+  expect(liked.querySelector("svg")).toHaveAttribute("fill", "currentColor");
 
   let dialog = await openNegativeFeedback(actions);
   click(await findEnabledButton("Didn't follow instructions", dialog));

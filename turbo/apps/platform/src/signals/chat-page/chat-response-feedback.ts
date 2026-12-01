@@ -133,7 +133,7 @@ export function createChatResponseFeedbackSignals(threadId: string) {
             () => {
               set(celebratingEventId$, null);
             },
-            1100,
+            3000,
             { signal: celebrationSignal },
           );
         }
