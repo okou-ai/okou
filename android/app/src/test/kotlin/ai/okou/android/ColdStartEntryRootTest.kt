@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.UsagePackCredits
+import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
@@ -48,6 +49,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class UnverifiedColdStartEntryApplication : PendingWorkspaceApplication() {
+    override val seedChats = false
+}
+
+class UnscopedSettingsColdStartApplication : PendingWorkspaceApplication() {
+    override val selectedAccess = MembershipAccess("org-a", "org:member", permissions = null)
     override val seedChats = false
 }
 
@@ -331,6 +337,50 @@ class ColdStartEntryRootTest {
             .onNodeWithContentDescription(app.getString(R.string.chat_search_loading))
             .assertDoesNotExist()
         query.assertTextContains("quarterly")
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
+        val session = compose.runOnIdle {
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+        }
+        compose.runOnIdle {
+            app.authorizationResponse.completeExceptionally(
+                ApiFailure.Http(400, "BAD_REQUEST", null, null),
+            )
+        }
+        compose.waitUntil(10_000) {
+            val state = session.uiState.value
+            state.stage == SessionStage.Unavailable &&
+                state.opening is OpeningWorkspace.CheckingAccess
+        }
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        val failure = app.getString(R.string.chat_list_first_load_failed)
+        val workspaceStatus = app.getString(R.string.auth_unavailable)
+        compose.onNodeWithText(workspaceStatus).performScrollTo().assertIsDisplayed()
+
+        listOf(
+                R.string.settings_model_accounts,
+                R.string.settings_credit_balance,
+                R.string.settings_built_in_tools,
+                R.string.settings_proactive_services,
+            )
+            .forEach { destination ->
+                val title = app.getString(destination)
+                compose.onNodeWithText(title).performScrollTo().performClick()
+                compose.onNodeWithText(title).assertIsDisplayed()
+                compose.onNodeWithText(failure).assertIsDisplayed()
+                compose.onNodeWithTag("content-read-failure-illustration").assertIsDisplayed()
+                compose.onNodeWithText(workspaceStatus).assertDoesNotExist()
+                compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+
+                back()
+                compose.onNodeWithText("Settings").assertIsDisplayed()
+                compose.onNodeWithText(title).assertIsDisplayed()
+            }
     }
 
     @Test
