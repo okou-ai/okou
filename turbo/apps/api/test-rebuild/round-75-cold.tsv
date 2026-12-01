@@ -16,3 +16,5 @@ src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrat
 src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (2/3)	first-sweep	831.1,911.6,886.7	886.7	911.6	-	0
 src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (3/3)	first-sweep	433.2,500.7,435.8	435.8	500.7	-	0
 src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (1/3)	first-sweep	488.8,473.4,486.1	486.1	488.8	-	3
+src/signals/routes/__tests__/hosted-site-publication-public-run.test.ts	hosted-site-scope-001	first-sweep	821.7,832.1,885.7	832.1	885.7	1000	0
+src/signals/routes/__tests__/hosted-site-publication-public-run.test.ts	host.bdd-006	first-sweep	636.4,639.0,638.5	638.5	639.0	800	0
