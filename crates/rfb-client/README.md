@@ -108,17 +108,17 @@ verifies the TLS certificate chain and server identity before selecting
 SCRAM-SHA-256 as the sole SASL mechanism.
 `QemuScramCredentials` accepts 1–255 printable non-space ASCII username bytes
 excluding comma and equals, and 1–1023 printable ASCII password bytes.
-Password bytes are preserved exactly, including spaces. Owned credentials are
-redacted and erased on drop, although the SASL library's internal derived-key
-copies are not guaranteed erasable. The server-first salt/iteration cost is
-checked before running synchronous PBKDF2 on the blocking pool. The client
-requires a final SCRAM server proof, successful SecurityResult and no SASL
-stream layer. Verified TLS protects the remainder of the session.
-**Pinned QEMU 8.2.2 swaps the published RFB spec's subtype labels.** QEMU assigns
-X509SASL **263** and TLSSASL **264**, whereas the spec assigns X509SASL **264**.
-This profile accepts only QEMU's X509SASL subtype **263**. The independent
-positive and negative fixture, cleanup, and version pins are in
-[`tests/QEMU_SASL.md`](tests/QEMU_SASL.md).
+It preserves all password bytes. Its owned credentials are redacted and
+erased on drop, although the SASL library's internal derived-key copies are not
+guaranteed erasable. The server-first salt/iteration cost is checked before
+running synchronous PBKDF2 on the blocking pool. The client requires a final
+SCRAM server proof, successful SecurityResult and no SASL stream layer; verified
+TLS protects the remainder of the session. **Pinned QEMU 8.2.2 swaps the
+published RFB spec's subtype labels:** QEMU assigns X509SASL **263** and
+TLSSASL **264**, whereas the spec assigns X509SASL **264**. This explicit
+QEMU-specific 263 path refuses QEMU 264; it does not claim generic standards
+X509SASL 264 support. The independent positive and negative fixture, cleanup,
+and version pins are in [`tests/QEMU_SASL.md`](tests/QEMU_SASL.md).
 
 `authenticate_rsa_aes` is a separate engine entry point for RA2 (5),
 RA2_256 (129), RA2ne (6) and RA2ne_256 (130). It requires an independently
@@ -152,8 +152,11 @@ No fallback changes that variant.
 In the [Owner editor](../../turbo/apps/platform/src/views/okou-page/vnc-fields.tsx),
 select **QEMU SCRAM-SHA-256 (X509SASL)** as the desktop's login method. The
 saved desktop pairs a `qemu_scram_sha256` username/password credential with
-`qemu_x509_sasl` security. Save the server certificate trust (public roots or
-a custom CA) and specify a certificate name when it differs from the desktop host.
+`qemu_x509_sasl` security. Select the server certificate trust (public roots
+or a custom CA). Set **VNC certificate name** to the certificate identity when
+it differs from the saved desktop host. Cloudflare Access connections require
+an explicit name. When the field is omitted, Runner verifies the certificate
+against the saved desktop host.
 
 For an authorized Run, the [private Runner API](../../turbo/apps/api/src/signals/services/runner-vnc.service.ts)
 checks Runner's support for the exact authentication, security and transport
