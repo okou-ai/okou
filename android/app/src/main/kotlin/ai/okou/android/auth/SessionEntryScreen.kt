@@ -364,19 +364,16 @@ private fun SessionEntryProgress() {
         snapshotFlow { motion?.scaleFactor != 0f }.collect { animate = it }
     }
     Box(Modifier.size(20.dp).clearAndSetSemantics {}) {
-        val color = MaterialTheme.colorScheme.onSurfaceVariant
         when (animate) {
             true ->
                 CircularProgressIndicator(
                     modifier = Modifier.fillMaxSize(),
-                    color = color,
                     strokeWidth = 2.dp,
                 )
             false ->
                 CircularProgressIndicator(
                     progress = { 0.25f },
                     modifier = Modifier.fillMaxSize(),
-                    color = color,
                     trackColor = Color.Transparent,
                     strokeWidth = 2.dp,
                 )
