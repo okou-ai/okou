@@ -4,6 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
+import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
@@ -126,11 +127,20 @@ internal fun ArtifactsRoute(
         if (current == null || searchArtifactId != null) {
             onClose()
         } else {
+            val openingVisit = gallery?.takeUnless { it.edge == ArtifactPreviewEdge.Denied }
+            openingVisit?.query?.let { openingQuery ->
+                page.filter = openingQuery.filter
+                if (input.committedSearchText()?.trim() != openingQuery.keyword) {
+                    input.replaceTextPreservingSelection(openingQuery.keyword)
+                }
+                model.query(openingQuery, debounce = false)
+            }
             returnFocus.returningFrom(
                 current,
                 inputMode.inputMode,
                 keyboardOnly = false,
                 previousIndex = page.selectedRowIndex,
+                rowOffset = openingVisit?.openingRowOffset,
             )
             page.selectedId = null
             page.selectedRowIndex = null
