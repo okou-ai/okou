@@ -340,17 +340,19 @@ internal fun ArtifactSelectionPreview(
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
         val current = state.preview?.takeIf { it.id == id }
-        var startupStart by remember { mutableStateOf(startupReadStartedAt) }
         val preview =
-            when {
-                current?.content != null || current?.problem != null -> {
-                    if (startupStart != null) SideEffect { startupStart = null }
-                    current
+            if (startupReadStartedAt == null) current
+            else {
+                // A hosted preview can have its URL before the document is visible.
+                var firstScopedRead by remember(model) { mutableStateOf<TimeMark?>(null) }
+                val scopedRead = current?.readStartedAt
+                if (firstScopedRead == null && scopedRead != null) {
+                    SideEffect { firstScopedRead = scopedRead }
                 }
-                startupStart != null ->
-                    current?.copy(readStartedAt = startupStart)
-                        ?: ArtifactPreviewState(id, null, readStartedAt = startupStart)
-                else -> current
+                if (firstScopedRead == null || firstScopedRead == scopedRead) {
+                    current?.copy(readStartedAt = startupReadStartedAt)
+                        ?: ArtifactPreviewState(id, null, readStartedAt = startupReadStartedAt)
+                } else current
             }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
