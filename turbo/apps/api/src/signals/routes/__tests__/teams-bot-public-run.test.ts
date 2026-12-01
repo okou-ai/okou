@@ -311,7 +311,7 @@ function teamsInbox() {
       replyToId,
     });
   }
-  async function connect() {
+  async function connect(confirm = true) {
     await deliver(
       teamsMessageActivityForTest(installation, {
         id: `install-${installation.fixtureId}`,
@@ -353,7 +353,9 @@ function teamsInbox() {
       ).toBeNull();
       await flushWaitUntilForTest();
     }
-    await deliver(personal("/connect", `identity-${installation.fixtureId}`));
+    if (confirm) {
+      await deliver(personal("/connect", `identity-${installation.fixtureId}`));
+    }
     messages.length = 0;
     reactions.length = 0;
   }
@@ -399,7 +401,7 @@ function teamsInbox() {
     revokeMembership() {
       isMember = false;
     },
-    async entitled() {
+    async entitled(confirm = true) {
       mockProvider();
       const owner = await publicChatActor(context, {
         actor,
@@ -407,7 +409,9 @@ function teamsInbox() {
         restoreEnvironment: mockProvider,
         beforeWorkspaceCleanup: remove,
       });
-      await owner.run(connect);
+      await owner.run(() => {
+        return connect(confirm);
+      });
       async function next() {
         const execution = await runs.nextReceivedExecution(owner.runnerGroup);
         owner.rememberExecution(execution.runId, execution.sandboxToken);
@@ -645,6 +649,52 @@ test(
     await expect(runs.readRun(inbox.actor, runId)).resolves.toMatchObject({
       status: "completed",
     });
+  },
+);
+
+test(
+  "internal-callbacks-teams-015 delivers a safe Teams channel reply after a failed native session and accepts a follow-up",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const failure = "Cannot continue session from history";
+    const notice = "Oops, something went wrong. Please try again later.";
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled(false);
+    const { installation } = inbox;
+    const first = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        text: "<at>Nova</at> review the deployment log",
+      }),
+    );
+    await callbacks.requestAgentComplete(
+      {
+        runId: first.runId,
+        exitCode: 1,
+        error: failure,
+      },
+      { authorization: `Bearer ${first.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const notices = inbox.userNotices().filter((text) => {
+      return text?.includes(notice);
+    });
+    expect(notices).toStrictEqual([expect.stringContaining(notice)]);
+    expect(notices[0]).not.toContain(failure);
+    expect(
+      inbox.reactions.filter(({ action }) => {
+        return action === "remove";
+      }),
+    ).toStrictEqual([{ id: installation.teamsActivityId, action: "remove" }]);
+    const next = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        id: "deployment-retry",
+        text: "<at>Nova</at> list the deployment owners",
+      }),
+    );
+    expect(next.runId).not.toBe(first.runId);
+    expect(threadOf(next)).toBe(threadOf(first));
+    expect(next.prompt).toContain("list the deployment owners");
   },
 );
 
