@@ -11,3 +11,8 @@ src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	perso
 src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-020	first-sweep	874.0,863.3,799.7	863.3	874.0	1000	0
 src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-011	held	1006.8,935.0,904.4	935.0	1006.8	-	3
 src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-019	first-sweep	753.7,727.8,740.2	740.2	753.7	800	0
+src/signals/routes/__tests__/connector-policy-public-run.test.ts	connector-check-014	first-sweep	926.7,835.4,862.5	862.5	926.7	1000	0
+src/signals/routes/__tests__/connector-policy-public-run.test.ts	connector-check-015	first-sweep	800.1,877.6,816.6	816.6	877.6	1000	0
+src/signals/routes/__tests__/connector-policy-public-run.test.ts	connector-check-022	held	955.4,895.7,897.8	897.8	955.4	-	3
+src/signals/routes/__tests__/connector-policy-public-run.test.ts	chat-connector-execution-006	first-sweep	749.3,793.0,819.7	793.0	819.7	1000	0
+src/signals/routes/__tests__/connector-policy-public-run.test.ts	mcp-connectors-002	first-sweep	920.4,771.5,784.3	784.3	920.4	1000	0
