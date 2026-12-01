@@ -1,0 +1,2 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/uploads-complete-public-run.test.ts	uploads-complete-004	r79-revisit-accepted	544.4,717.4,629.9	629.9	717.4	800	0
