@@ -34,3 +34,4 @@ src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-
 src/signals/routes/__tests__/computer-use-host-start.test.ts	computer-use-host-start-001	r79-revisit-accepted	629.7,636.4,637.4	636.4	637.4	800	0
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-input-001	r79-revisit-accepted	774.5,858.3,980.5	858.3	980.5	1000	0
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-input-011	r79-revisit-accepted	840.1,849.7,816.8	840.1	849.7	1000	0
+src/signals/routes/__tests__/workflow-automations.test.ts	workflow-automations-036	r79-revisit-accepted	860.5,800.8,808.3	808.3	860.5	1000	0

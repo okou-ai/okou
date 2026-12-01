@@ -13,12 +13,14 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -2487,6 +2489,203 @@ describe("okou workflow automations execution", () => {
       }
     }
   }
+
+  it(
+    "workflow-automations-036 preserves enabled Calendar automations while moving their watches",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
+      mockGoogleCalendarConnectorOAuth({ email: "schedule-owner@example.com" });
+      const { asActor, automations } = setupClients();
+      installExecutionBoundaries();
+      const [{ actor }, runnerGroup] = await Promise.all([
+        workflowsBdd.setupWorkflowOrg({ tier: "pro" }),
+        runsApi.configureRunnerGroup(),
+      ]);
+      onTestFinished(() => {
+        return cleanupDispatchedRuns([actor], runnerGroup);
+      });
+      const workflowId = await workflowsBdd.createWorkflow(actor, {
+        name: `calendar-reschedule-${randomUUID()}`,
+        visibility: "private",
+      });
+      await workflowsBdd.connectConnector(actor, "google-calendar");
+      asActor(actor);
+
+      const calendars = [
+        {
+          name: "release",
+          body: {
+            kind: "event",
+            eventType: "google-calendar-event-created",
+            eventConfig: {
+              provider: "google-calendar",
+              event: "event_created",
+              calendarId: "release-old@example.com",
+            },
+          },
+        },
+        {
+          name: "support",
+          body: {
+            kind: "event",
+            eventType: "google-calendar-event-updated",
+            eventConfig: {
+              provider: "google-calendar",
+              event: "event_updated",
+              calendarId: "support-old@example.com",
+            },
+          },
+        },
+        {
+          name: "on-call",
+          body: {
+            kind: "event",
+            eventType: "google-calendar-event-cancelled",
+            eventConfig: {
+              provider: "google-calendar",
+              event: "event_cancelled",
+              calendarId: "on-call-old@example.com",
+            },
+          },
+        },
+      ] as const;
+      const registrations: { calendar: string; channel: string }[] = [];
+      const baselineCalendars: string[] = [];
+      const stoppedChannels: string[] = [];
+      const calendarApi = "https://www.googleapis.com/calendar/v3";
+      const channel = object({ id: string() });
+      server.use(
+        http.get(`${calendarApi}/calendars/:calendarId`, ({ params }) => {
+          return HttpResponse.json({ id: String(params.calendarId) });
+        }),
+        http.get(
+          `${calendarApi}/calendars/:calendarId/events`,
+          ({ params, request }) => {
+            const calendar = String(params.calendarId);
+            expect(
+              new URL(request.url).searchParams.has("syncToken"),
+            ).toBeFalsy();
+            baselineCalendars.push(calendar);
+            return HttpResponse.json({
+              items: [],
+              nextSyncToken: `cursor-${calendar}`,
+            });
+          },
+        ),
+        http.post(
+          `${calendarApi}/calendars/:calendarId/events/watch`,
+          async ({ params, request }) => {
+            const calendar = String(params.calendarId);
+            const { id } = channel.parse(await request.json());
+            registrations.push({ calendar, channel: id });
+            return HttpResponse.json({
+              id,
+              resourceId: `resource-${id}`,
+              resourceUri: `${calendarApi}/calendars/${calendar}/events`,
+              expiration: String(now() + 7 * 86_400_000),
+            });
+          },
+        ),
+        http.post(`${calendarApi}/channels/stop`, async ({ request }) => {
+          stoppedChannels.push(channel.parse(await request.json()).id);
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+
+      const initial = await Promise.all(
+        calendars.map(async (calendar) => {
+          const created = await accept(
+            automations.create({
+              headers: AUTH_HEADERS,
+              params: { workflowId },
+              body: calendar.body,
+            }),
+            [201],
+          );
+          return { calendar, id: created.body.id };
+        }),
+      );
+      const first = initial[0];
+      if (!first) {
+        throw new Error("Expected at least one configured Calendar automation");
+      }
+      await accept(
+        automations.run({
+          headers: AUTH_HEADERS,
+          params: { id: first.id },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      const before = await accept(
+        automations.list({
+          headers: AUTH_HEADERS,
+          params: { workflowId },
+        }),
+        [200],
+      );
+      expect(
+        before.body.find((automation) => {
+          return automation.id === first.id;
+        })?.lastRunAt,
+      ).toStrictEqual(expect.any(String));
+      expect(registrations).toHaveLength(3);
+      const initialChannels = registrations
+        .map((watch) => {
+          return watch.channel;
+        })
+        .sort();
+
+      await Promise.all(
+        initial.map(async ({ calendar, id }) => {
+          const previous = before.body.find((automation) => {
+            return automation.id === id;
+          });
+          if (!previous) {
+            throw new Error(
+              "Expected to read the existing Calendar automation",
+            );
+          }
+          const calendarId = `${calendar.name}-new@example.com`;
+          const updated = await accept(
+            automations.update({
+              headers: AUTH_HEADERS,
+              params: { id },
+              body: {
+                eventConfig: { ...calendar.body.eventConfig, calendarId },
+              },
+            }),
+            [200],
+          );
+          expect(updated.body).toMatchObject({
+            id: previous.id,
+            eventType: calendar.body.eventType,
+            enabled: true,
+            chatThreadId: previous.chatThreadId,
+            lastRunAt: previous.lastRunAt,
+            official: previous.official,
+            eventConfig: { ...calendar.body.eventConfig, calendarId },
+          });
+        }),
+      );
+
+      const expectedCalendars = calendars
+        .flatMap(({ name }) => {
+          return [`${name}-old@example.com`, `${name}-new@example.com`];
+        })
+        .sort();
+      expect(
+        registrations
+          .map((watch) => {
+            return watch.calendar;
+          })
+          .sort(),
+      ).toStrictEqual(expectedCalendars);
+      expect(baselineCalendars.sort()).toStrictEqual(expectedCalendars);
+      expect(stoppedChannels.sort()).toStrictEqual(initialChannels);
+    },
+  );
 
   it(
     "workflow-automations-057 schedules a loop from its last run after updates and re-enabling, then converts it to cron",
