@@ -46,6 +46,7 @@
             ChatDetailView(conversation: preview.conversation, workspaceName: "Card review")
           }
           .environment(\.openURL, OpenURLAction { _ in .discarded })
+          .task { await preview.loadFeatures() }
         case .failure(let error):
           Text(verbatim: error.localizedDescription)
         }
@@ -58,8 +59,10 @@
   }
 
   @MainActor private final class ChatCardReviewPreview {
-    let graph = CCState.Store()
+    let graph: CCState.Store
     let conversation: ConversationStore
+    private let workspace: WorkspaceResources?
+    private let models: ChatModelStore?
     private let session: URLSession
 
     init(_ item: ChatCardReviewCase) throws {
@@ -75,17 +78,38 @@
       ) { "local-card-review" }
       let sync = ChatSync(client: client)
       let commands = ChatCommands(client: client, sync: sync)
+      let workspace: WorkspaceResources?
+      if item.id.hasPrefix("remote") {
+        workspace = WorkspaceResources(
+          client: client, sync: sync, sleep: { try await Task.sleep(for: $0) })
+      } else {
+        workspace = nil
+      }
+      self.workspace = workspace
+      let models = workspace.map {
+        ChatModelStore(client: client, webURL: origin, resources: $0, didFail: { _ in })
+      }
+      self.models = models
+      let graph = workspace?.store ?? CCState.Store()
+      self.graph = graph
       let thread = ChatThread(
         id: item.threadID, title: item.title,
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       conversation = ConversationStore(
         thread: thread, sync: sync, commands: commands, graph: graph, webURL: origin,
         messageMarkdown: MessageMarkdownCache(baseURL: origin),
-        isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
+        isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {},
+        modelSelection: models.map { ChatModelSelectionStore(models: $0, thread: thread) })
+    }
+
+    func loadFeatures() async {
+      _ = try? await workspace?.featureSnapshot.refresh()
     }
 
     func close() {
       conversation.close()
+      models?.close()
+      workspace?.close()
       session.invalidateAndCancel()
     }
   }
@@ -214,6 +238,9 @@
       }
       if let reply = item.replies[path] { return reply }
       switch path {
+      case "/api/feature-switches":
+        return json(
+          #"{"switches":{"remoteDevices":true},"effectiveSwitches":{"remoteDevices":true}}"#)
       case thread + "/event-snapshot":
         return json(
           #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#,
