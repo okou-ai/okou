@@ -112,7 +112,7 @@ final class ChatConnectorAccessTests: XCTestCase {
     let client = fixture.http.client
     let action = try XCTUnwrap(
       ChatConnectorAction.parse(
-        "/connectors/accounts/\(FixtureData.siblingID)/member-approval?kind=builtin&connectorSlug=slack&threadId=\(FixtureData.threadID)&callbackPrompt=Continue",
+        "/connectors/accounts/\(FixtureData.siblingID)/member-approval?kind=builtin&connectorSlug=slack&threadId=\(FixtureData.threadID)&requestId=\(UUID().uuidString)&callbackPrompt=Continue",
         webURL: URL(string: "https://app.okou.ai")!,
         threadID: FixtureData.threadID))
     let service = ChatConnectorService(client: client)

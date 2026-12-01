@@ -158,7 +158,7 @@ class ConnectorReadTest {
                     ComposerTarget(threadId = "30000000-0000-4000-8000-000000000001"),
                 )
                 val accounts = options.awaitCalendar { it.accounts.data != null }.accounts.data
-                assertEquals(ids, accounts?.accounts?.map { it.account.id }?.toSet())
+                assertEquals(ids, accounts?.map { it.id }?.toSet())
 
                 staleReply.countDown()
                 val policies = options.awaitCalendar { it.policies.confirmedAt != null }.policies
