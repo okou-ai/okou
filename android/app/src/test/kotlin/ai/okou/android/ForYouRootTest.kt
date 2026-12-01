@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -435,23 +436,23 @@ class ForYouRootTest {
             } else null
 
         val statusHeight = with(compose.density) { 24.dp.roundToPx() }
-        val keyboardHeight = with(compose.density) { 344.dp.roundToPx() }
-        fun setImeVisible(visible: Boolean) {
+        fun setImeHeight(height: Dp) {
             val statusBars = WindowInsets.Type.statusBars()
             val ime = WindowInsets.Type.ime()
+            val keyboardHeight = with(compose.density) { height.roundToPx() }
             compose.runOnIdle {
                 val insets =
                     WindowInsets.Builder()
                         .setInsets(statusBars, Insets.of(0, statusHeight, 0, 0))
                         .setVisible(statusBars, true)
-                        .setInsets(ime, Insets.of(0, 0, 0, if (visible) keyboardHeight else 0))
-                        .setVisible(ime, visible)
+                        .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                        .setVisible(ime, keyboardHeight > 0)
                         .build()
                 compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
             }
         }
 
-        setImeVisible(true)
+        setImeHeight(344.dp)
         input.assertIsDisplayed()
         toolbar.assertDoesNotExist()
         awaitDestination("Personal chat")
@@ -473,7 +474,7 @@ class ForYouRootTest {
                 .performClick()
             attachment.assertIsDisplayed()
         }
-        setImeVisible(false)
+        setImeHeight(0.dp)
         if (attachment != null) {
             attachment.assertIsDisplayed()
             compose.onNodeWithText(label(R.string.chat_attachment_done)).performClick()
@@ -482,6 +483,20 @@ class ForYouRootTest {
         }
         toolbar.assertIsDisplayed()
         input.assertIsDisplayed()
+        if (attachment != null) {
+            setImeHeight(250.dp)
+            toolbar.assertIsDisplayed()
+            awaitDestination("Personal chat")
+            val visibleDestination = destination.getUnclippedBoundsInRoot()
+            val visibleCard =
+                compose.onNodeWithTag("chat_input_card").fetchSemanticsNode().boundsInRoot
+            val visibleCardTop = with(compose.density) { visibleCard.top.toDp() }
+            assertTrue(
+                "Destination overlaps the visible toolbar: $visibleDestination",
+                visibleDestination.top >= toolbar.getUnclippedBoundsInRoot().bottom,
+            )
+            assertEquals(6f, (visibleCardTop - visibleDestination.bottom).value, 1f)
+        }
     }
 
     @Test

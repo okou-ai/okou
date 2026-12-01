@@ -103,12 +103,13 @@ internal fun ComposerDestinationOverlay(
         val card = measurables[0].measure(constraints)
         val labelWidth = (card.width - (label?.endInset ?: 0.dp).roundToPx()).coerceAtLeast(0)
         val hint = measurables.getOrNull(1)?.measure(Constraints(maxWidth = labelWidth))
-        val top = if (hint != null) card[CardTop] else AlignmentLine.Unspecified
-        // The scroller supplies the card's actual top. Only the scroller reports a layout size.
+        val cardTop = if (hint != null) card[CardTop] else AlignmentLine.Unspecified
+        // The scroller reports the card's top, which can extend above its clipped viewport.
         layout(card.width, card.height) {
             card.placeRelative(0, 0)
-            if (hint != null && top != AlignmentLine.Unspecified) {
-                hint.placeRelative(0, top - hint.height - DestinationGap.roundToPx())
+            if (hint != null && cardTop != AlignmentLine.Unspecified) {
+                val visibleCardTop = cardTop.coerceAtLeast(0)
+                hint.placeRelative(0, visibleCardTop - hint.height - DestinationGap.roundToPx())
             }
         }
     }
