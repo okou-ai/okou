@@ -32,3 +32,9 @@ src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-au
 src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-002	first-sweep	707.1,758.3,783.7	758.3	783.7	800	0
 src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-003	first-sweep	766.1,736.5,712.8	736.5	766.1	800	0
 src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-004	first-sweep	686.5,749.6,697.7	697.7	749.6	800	0
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-001	original-shape	1055.3,989.1,994.8	994.8	1055.3	-	0
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-002	first-sweep	776.0,754.9,774.0	774.0	776.0	800	0
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-003	first-sweep	759.2,753.3,736.2	753.3	759.2	800	0
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-004	first-sweep	662.3,701.8,779.7	701.8	779.7	800	0
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-001 (1/2)	first-sweep	981.8,930.2,895.2	930.2	981.8	1000	0
+src/signals/routes/__tests__/vnc-access-review-public-run.test.ts	vnc-authorization-001 (2/2)	first-sweep	996.3,909.7,993.1	993.1	996.3	1000	0
