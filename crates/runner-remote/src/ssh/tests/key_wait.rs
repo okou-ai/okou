@@ -2,11 +2,13 @@ use super::{
     harness::{Harness, Reply, frames, params},
     terminal, wait_for,
 };
+use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, atomic::Ordering, mpsc},
     time::Duration,
 };
+use tokio::time::Instant;
 
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -49,16 +51,37 @@ async fn resolve_any_connection(h: &Harness) -> httpmock::Mock<'_> {
         .await
 }
 
-async fn expire_queued_request(h: &Harness) {
+enum QueueDeadline {
+    RealTime,
+    AdvanceAfterAdmission,
+}
+
+async fn expire_queued_request(h: &Harness, clock: QueueDeadline) {
+    const REMAINING_MS: u64 = 2_000;
     wait_for(|| h.runtime.cpu.available_permits() == 0).await;
-    let result = h
-        .raw(
-            json!({"version":1,"method":"ssh.exec","remaining_ms":2000,"params":command("expired")})
-                .to_string(),
-        )
-        .await;
-    // A real request deadline proves CPU contention waits rather than rejecting
-    // immediately. The blocking worker remains held until after this response.
+    let request = json!({"version":1,"method":"ssh.exec","remaining_ms":REMAINING_MS,"params":command("expired")})
+        .to_string();
+    let result = match clock {
+        QueueDeadline::RealTime => h.raw(request).await,
+        QueueDeadline::AdvanceAfterAdmission => {
+            // The runtime owns one Arc, the two submitted workers own permits,
+            // and the longer-lived queued request holds the fourth reference.
+            wait_for(|| Arc::strong_count(&h.runtime.cpu) == 4).await;
+            let started = Instant::now();
+            let response = h.raw(request);
+            tokio::pin!(response);
+            tokio::select! { biased;
+                result = &mut response => panic!("short request finished before joining the CPU queue: {result:?}"),
+                () = wait_for(|| Arc::strong_count(&h.runtime.cpu) == 5) => {},
+            }
+            // The short request has resolved its credential and polled the
+            // permit wait. The held worker keeps every permit occupied.
+            let work_budget = Duration::from_millis(REMAINING_MS) - super::super::TERMINAL_RESERVE;
+            advance_timer_phase(work_budget.saturating_sub(started.elapsed())).await;
+            response.await
+        }
+    };
+    // The blocking worker remains held until after the queued request expires.
     assert_eq!(terminal(&result)["failure_reason"], "timed_out");
     assert_eq!(terminal(&result)["effects"], "not_started");
     assert!(h.observed.queries.lock().unwrap().is_empty());
@@ -78,7 +101,7 @@ fn cpu_waiters_resume_after_capacity_returns_without_running_expired_requests() 
                 h.request(command("second")),
                 h.request(command("queued")),
                 async {
-                    expire_queued_request(&h).await;
+                    expire_queued_request(&h, QueueDeadline::RealTime).await;
                     release.send(()).unwrap();
                     occupied.await.unwrap();
                 }
@@ -122,7 +145,7 @@ fn cancelled_cpu_waiters_release_run_slots_and_guest_park_before_host_jobs_finis
                         h.request(command("second")),
                         h.request(command("queued")),
                         async {
-                            expire_queued_request(&h).await;
+                            expire_queued_request(&h, QueueDeadline::AdvanceAfterAdmission).await;
                             let mut pending = Vec::new();
                             // Three live requests plus five partial requests fill
                             // the Run. The expired waiter's request slot is free.
