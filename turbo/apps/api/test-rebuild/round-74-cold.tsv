@@ -3,3 +3,9 @@ src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-gat
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-gateway-identity-001 (1/2)	first-sweep	786.6,870.2,834.8	834.8	870.2	1000	0
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-gateway-identity-001 (2/2)	first-sweep	866.3,800.1,806.8	806.8	866.3	-	3
 src/signals/routes/__tests__/teams-bot-public-run.test.ts	integration-model-recovery-teams-001	first-sweep	853.8,795.3,754.7	795.3	853.8	-	3
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	uploads-prepare-004	first-sweep	715.1,591.6,607.7	607.7	715.1	800	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	uploads-prepare-023	first-sweep	544.7,575.4,581.0	575.4	581.0	600	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	uploads-complete-001	first-sweep	606.4,631.2,586.1	606.4	631.2	800	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifact-downloads-001	first-sweep	680.3,742.6,726.3	726.3	742.6	800	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifact-downloads-009	first-sweep	715.9,626.0,625.6	626.0	715.9	800	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	artifact-downloads-008	first-sweep	548.4,560.7,552.9	552.9	560.7	600	0
