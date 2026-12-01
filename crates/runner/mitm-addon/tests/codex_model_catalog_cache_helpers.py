@@ -1,5 +1,6 @@
-"""Shared flow and response builders for Codex model catalog cache tests."""
+"""Shared flows and scenarios for Codex model catalog cache tests."""
 
+import asyncio
 import json
 
 import brotli  # type: ignore[import-untyped]
@@ -180,3 +181,77 @@ async def install_catalog(
         await prepare_miss(flow)
     flow.response = catalog_response(body=body, etag=etag, encoding=encoding)
     return await finish_response(flow)
+
+
+async def assert_catalog_cache_handoff(
+    real_flow,
+    upstream: http.Response,
+    *,
+    prefetch: bool,
+    bypass_reason: str,
+) -> None:
+    """Check that a bypassed owner frees capacity while its response is still open."""
+    other_owners = [
+        catalog_flow(real_flow, version=f"other-owner-{index}")
+        for index in range(catalog_cache.MAX_IN_FLIGHT_REQUESTS - 1)
+    ]
+    owner = catalog_flow(real_flow)
+    follower = catalog_flow(real_flow)
+    hit = catalog_flow(real_flow)
+    try:
+        for other_owner in other_owners:
+            await prepare_miss(other_owner)
+        if prefetch:
+            await prepare_prefetch_miss(owner)
+        else:
+            await prepare_miss(owner)
+
+        started = asyncio.Event()
+
+        async def prepare_follower() -> None:
+            started.set()
+            await prepare_miss(follower)
+
+        follower_prepare = asyncio.create_task(prepare_follower())
+        try:
+            await started.wait()
+            assert not follower_prepare.done()
+            owner.response = upstream
+            fields = upstream.headers.fields
+            wire_body = upstream.raw_content or b""
+
+            mitm_addon.responseheaders(owner)
+
+            await asyncio.wait_for(follower_prepare, timeout=1)
+            assert catalog_cache.finalize_response(owner) is None
+            telemetry: dict[str, object] = {}
+            catalog_cache.add_network_log_fields(owner, telemetry)
+            assert telemetry["model_catalog_cache_bypass_reason"] == bypass_reason
+
+            # Repeated cleanup of the first owner must leave the successor admitted.
+            catalog_cache.release_flow_state(owner)
+            catalog_cache.release_flow_state(owner)
+            follower.response = catalog_response()
+            stored = await finish_response(follower)
+            assert stored["model_catalog_cache_status"] == "model_catalog_cold_stored"
+            await catalog_cache.prepare_request(hit, request_end_stream=True)
+            assert hit.response is not None
+            assert hit.response.content == CATALOG_BODY
+
+            assert owner.response is upstream
+            assert upstream.status_code == 200
+            assert upstream.headers.fields is fields
+            stream = response_stream(owner)
+            for chunk in (wire_body[:3], wire_body[3:], b""):
+                assert stream(chunk) == chunk
+            assert upstream.raw_content == wire_body
+            completion = mitm_addon.response(owner)
+            if completion is not None:
+                await completion
+            assert upstream.stream is False
+        finally:
+            follower_prepare.cancel()
+            await asyncio.gather(follower_prepare, return_exceptions=True)
+    finally:
+        for flow in (owner, follower, hit, *other_owners):
+            catalog_cache.release_flow_state(flow)
