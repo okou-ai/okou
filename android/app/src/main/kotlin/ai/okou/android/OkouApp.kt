@@ -1738,12 +1738,13 @@ internal fun OkouApp(
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
     val compactForYouEditor =
-        if (forYouVisible && forYouState?.value?.direction != null && WindowInsets.isImeVisible) {
+        if (forYouVisible && WindowInsets.isImeVisible) {
             val density = LocalDensity.current
-            val safe = WindowInsets.safeDrawing
-            remember(window.height, appBarHeight, density, safe) {
+            val safeInsets = WindowInsets.safeDrawing
+            remember(forYouState, window.height, appBarHeight, density, safeInsets) {
                     derivedStateOf(structuralEqualityPolicy()) {
-                        val insets = safe.getTop(density) + safe.getBottom(density)
+                        if (forYouState?.value?.direction == null) return@derivedStateOf false
+                        val insets = safeInsets.getTop(density) + safeInsets.getBottom(density)
                         val paneHeight = window.height.dp - with(density) { insets.toDp() }
                         paneHeight - appBarHeight < ForYouDirectionMinHeight
                     }
