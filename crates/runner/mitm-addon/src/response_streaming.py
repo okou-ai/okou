@@ -313,8 +313,7 @@ def _configure_model_sse_inspection(
         nonlocal inspection_failed
         inspection_failed = True
         run_usage.observe(flow, usage_dict)
-        run_usage.mark(flow, "parse_error")
-        run_usage.mark(flow, "interrupted")
+        run_usage.mark_inspection_interrupted(flow)
         _log_response_inspection_interruption(
             flow,
             "Deferred model SSE response inspection was interrupted",
@@ -422,8 +421,7 @@ def _configure_model_json_inspection(
         # Do not finish it after closing the pending decoder/parser iterator.
         decode_error = error
         finished = True
-        run_usage.mark(flow, "parse_error")
-        run_usage.mark(flow, "interrupted")
+        run_usage.mark_inspection_interrupted(flow)
         _log_response_inspection_interruption(
             flow,
             "Deferred model JSON response inspection was interrupted",
