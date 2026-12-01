@@ -349,6 +349,101 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
+internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun returningToTheOpeningSearchRefocusesWhenRefreshRemovesTheCachedRow() =
+        verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch = false)
+
+    @Test
+    fun returningToTheOpeningSearchKeepsManualFocusWhenRefreshRemovesTheCachedRow() =
+        verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch = true)
+
+    @Test
+    fun catalogDenialClosesThePreviewWithoutRereadingItsOpeningSearch() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            openImageFromLaunchSearch()
+            val query = compose.onNodeWithTag("artifact_query")
+            val openingReads = AtomicInteger()
+            val respond = app.fixture.commandResponse
+            app.fixture.commandResponse = { request ->
+                val url = request.requestUrl
+                if (url?.encodedPath == "/api/artifacts/catalog") {
+                    if (url.queryParameter("keyword") == "launch") openingReads.incrementAndGet()
+                    MockResponse().setResponseCode(403)
+                } else respond(request)
+            }
+
+            resumeArtifactRoute()
+
+            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 10_000)
+            query.assertTextContains("checklist")
+            assertEquals(ArtifactCatalogFailure.Denied, artifactModel.state.value.failedRead)
+            assertEquals(0, openingReads.get())
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    private fun verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val releaseRefresh = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fixture = openImageFromLaunchSearch()
+            val query = compose.onNodeWithTag("artifact_query")
+            val opened = compose.onNode(hasText(fixture.image.title) and hasTestTag("artifact_row"))
+            fixture.removedCatalogIds = setOf(fixture.image.id)
+            fixture.beforeCatalog = { request ->
+                if (request.requestUrl?.queryParameter("keyword") == "launch") {
+                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                }
+            }
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+            query.assertTextContains("launch")
+            opened.assertIsFocused()
+            val expected =
+                if (moveFocusToSearch) {
+                    query.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                    query.assertIsFocused()
+                } else compose.onNodeWithText(fixture.slides.title)
+
+            releaseRefresh.countDown()
+            compose.waitUntil("refreshed catalog omits the opening row", 10_000) {
+                artifactModel.state.value.page?.items?.none { it.id == fixture.image.id } == true
+            }
+            opened.assertDoesNotExist()
+            expected.assertIsFocused()
+        } finally {
+            releaseRefresh.countDown()
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    private fun openImageFromLaunchSearch(): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        val query = compose.onNodeWithTag("artifact_query")
+        query.performTextReplacement("launch")
+        awaitText(fixture.image.title)
+        val opened = compose.onNodeWithText(fixture.image.title)
+        opened.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        opened.performKeyInput { pressKey(Key.Enter) }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 10_000)
+        query.performTextReplacement("checklist")
+        awaitText(fixture.checklist.title)
+        return fixture
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
     @Test
@@ -470,100 +565,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             instrumentation.resetInTouchMode()
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun returningToTheOpeningSearchRefocusesWhenRefreshRemovesTheCachedRow() =
-        verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch = false)
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun returningToTheOpeningSearchKeepsManualFocusWhenRefreshRemovesTheCachedRow() =
-        verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch = true)
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun catalogDenialClosesThePreviewWithoutRereadingItsOpeningSearch() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            openImageFromLaunchSearch()
-            val query = compose.onNodeWithTag("artifact_query")
-            val openingReads = AtomicInteger()
-            val respond = app.fixture.commandResponse
-            app.fixture.commandResponse = { request ->
-                val url = request.requestUrl
-                if (url?.encodedPath == "/api/artifacts/catalog") {
-                    if (url.queryParameter("keyword") == "launch") openingReads.incrementAndGet()
-                    MockResponse().setResponseCode(403)
-                } else respond(request)
-            }
-
-            resumeArtifactRoute()
-
-            compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 10_000)
-            query.assertTextContains("checklist")
-            assertEquals(ArtifactCatalogFailure.Denied, artifactModel.state.value.failedRead)
-            assertEquals(0, openingReads.get())
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
-
-    private fun verifyFocusAfterOpeningSearchRefresh(moveFocusToSearch: Boolean) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        val releaseRefresh = CountDownLatch(1)
-        try {
-            compose.activityRule.scenario.recreate()
-            val fixture = openImageFromLaunchSearch()
-            val query = compose.onNodeWithTag("artifact_query")
-            val opened = compose.onNode(hasText(fixture.image.title) and hasTestTag("artifact_row"))
-            fixture.removedCatalogIds = setOf(fixture.image.id)
-            fixture.beforeCatalog = { request ->
-                if (request.requestUrl?.queryParameter("keyword") == "launch") {
-                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
-                }
-            }
-            compose.onNodeWithContentDescription("Back to artifacts").performClick()
-            query.assertTextContains("launch")
-            opened.assertIsFocused()
-            val expected =
-                if (moveFocusToSearch) {
-                    query.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-                    query.assertIsFocused()
-                } else compose.onNodeWithText(fixture.slides.title)
-
-            releaseRefresh.countDown()
-            compose.waitUntil("refreshed catalog omits the opening row", 10_000) {
-                artifactModel.state.value.page?.items?.none { it.id == fixture.image.id } == true
-            }
-            opened.assertDoesNotExist()
-            expected.assertIsFocused()
-        } finally {
-            releaseRefresh.countDown()
-            instrumentation.resetInTouchMode()
-        }
-    }
-
-    private fun openImageFromLaunchSearch(): ArtifactApiFixture {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        val query = compose.onNodeWithTag("artifact_query")
-        query.performTextReplacement("launch")
-        awaitText(fixture.image.title)
-        val opened = compose.onNodeWithText(fixture.image.title)
-        opened.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        opened.performKeyInput { pressKey(Key.Enter) }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 10_000)
-        query.performTextReplacement("checklist")
-        awaitText(fixture.checklist.title)
-        return fixture
     }
 
     private fun verifyReturnAfterImageRemoval(recreateActivity: Boolean = false) {
