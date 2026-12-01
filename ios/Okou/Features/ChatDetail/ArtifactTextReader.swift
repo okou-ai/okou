@@ -12,7 +12,11 @@ actor ArtifactTextReader {
 
   func read(_ file: ChatAttachmentFile, kind: ChatArtifact.Kind) throws -> ArtifactTextContent {
     try Task.checkCancellation()
-    let data = try Data(contentsOf: file.url)
+    return try read(data: try Data(contentsOf: file.url), kind: kind)
+  }
+
+  func read(data: Data, kind: ChatArtifact.Kind) throws -> ArtifactTextContent {
+    try Task.checkCancellation()
     guard let text = String(data: data, encoding: .utf8) else {
       throw APIClientError.incompatibleData
     }

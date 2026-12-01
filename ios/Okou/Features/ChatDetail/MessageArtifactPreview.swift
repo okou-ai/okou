@@ -216,6 +216,8 @@ private struct ArtifactPreviewContent: View {
     } else if let text = value.data?.text {
       ArtifactTextView(
         content: text, kind: artifact.kind, markdown: markdown, baseURL: viewer.webURL)
+    } else if let archive = value.data?.zipArchive {
+      ArtifactZipArchiveView(archive: archive, markdown: markdown, baseURL: viewer.webURL)
     } else {
       fileContent(value.data?.file)
     }
