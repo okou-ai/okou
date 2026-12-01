@@ -590,7 +590,9 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
         ) {
-            Text(stringResource(R.string.for_you_enable))
+            val label =
+                if (state.busy) R.string.for_you_action_processing else R.string.for_you_enable
+            Text(stringResource(label))
         }
         TextButton(
             onClick = { model.act(card.id, ForYouAction.DismissEvent) },

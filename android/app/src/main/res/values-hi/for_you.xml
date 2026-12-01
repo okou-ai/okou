@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">%1$s को रोक दिया गया</string>
     <string name="for_you_automation_recovery">Okou इसे अपने आप फिर से चालू करने की कोशिश करेगा।</string>
     <string name="for_you_enable">फिर से चालू करें</string>
+    <string name="for_you_action_processing">काम जारी है…</string>
     <string name="for_you_dismiss_reminder">यह रिमाइंडर हटाएँ</string>
     <string name="for_you_previous">पिछला कार्ड</string>
     <string name="for_you_next">अगला कार्ड</string>
