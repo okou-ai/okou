@@ -29,3 +29,5 @@ src/signals/routes/__tests__/browser-public-run.test.ts	browser-reuse-001	r79-he
 src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-003	r79-revisit-accepted	810.4,725.6,697.8	725.6	810.4	1000	0
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-025	r79-revisit-accepted	941.3,966.1,921.5	941.3	966.1	1000	0
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-017	r79-held: first cold probe hit 1000 ms and Discord access returned 503 during completion; exact once-only reply unverified	1143.1	1143.1	1143.1	1000	1
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-001	r79-revisit-accepted	742.8,739.3,782.0	742.8	782.0	800	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-002	r79-held: public snapshot returned 201 and kept the historical /api/web/file-url uppercase UUID link; the expected managed snapshot URL was absent	722.2	722.2	722.2	1000	1

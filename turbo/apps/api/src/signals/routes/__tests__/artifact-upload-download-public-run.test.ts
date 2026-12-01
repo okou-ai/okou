@@ -1,3 +1,6 @@
+import { CopyObjectCommand } from "@aws-sdk/client-s3";
+import { randomUUID } from "node:crypto";
+import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -13,6 +16,7 @@ import { mockEnv } from "../../../lib/env";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactDownloadRoutes } from "../artifact-downloads";
 import { artifactReferenceRoutes } from "../artifact-references";
+import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -402,5 +406,152 @@ test(
       filename: "report.pdf",
       contentType: "application/pdf",
     });
+  },
+);
+
+async function storedSnapshotFile(actor: ApiTestUser, filename: string) {
+  const staged = await prepare({
+    headers: session(actor),
+    body: { ...pdfRequest, filename },
+  });
+  await store(staged, pdfContents);
+  const response = await accept(
+    uploads.complete({
+      headers: session(actor),
+      body: { id: staged.id, contentType: staged.contentType },
+    }),
+    [200],
+  );
+  return { staged, file: response.body };
+}
+
+test(
+  "shared-thread-artifacts-001 snapshots only the selected message's file and keeps its bytes",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://a.okou.io");
+    const ownedThread: { id?: string } = {};
+    const owner = await publicChatActor(context, {
+      async beforeRuns(actor) {
+        if (ownedThread.id) {
+          await chat.deleteThread(actor, ownedThread.id);
+        }
+      },
+    });
+    const { actor } = owner;
+    installSharedThreadStorage(context);
+    const [selectedFile, otherFile] = await Promise.all([
+      storedSnapshotFile(actor, "selected.pdf"),
+      storedSnapshotFile(actor, "omitted.pdf"),
+    ]);
+
+    const prompt = `Read ${selectedFile.file.url} and ${selectedFile.file.url}`;
+    const sent = await owner.sendChatRun(actor, { prompt, model: owner.model });
+    ownedThread.id = sent.threadId;
+    await owner.executionInput(sent.runId);
+    const omittedPrompt = `Keep private: ${otherFile.file.url}`;
+    const omittedId = randomUUID();
+    await owner.requestSendEvent(
+      actor,
+      {
+        threadId: sent.threadId,
+        clientEventId: omittedId,
+        prompt: omittedPrompt,
+      },
+      [201],
+    );
+    const source = await chat.listThreadEvents(actor, sent.threadId);
+    const message = source.events.find((event) => {
+      return event.eventType === "input.prompt" && event.runId === sent.runId;
+    });
+    if (!message) {
+      throw new Error("Expected a Run input in the source Chat");
+    }
+    expect(source.events).toContainEqual(
+      expect.objectContaining({ id: omittedId }),
+    );
+
+    const snapshots = setupApp({ context, routes: sharedThreadRoutes })(
+      sharedThreadsContract,
+    );
+    const created = await accept(
+      snapshots.create({
+        headers: session(actor),
+        params: { threadId: sent.threadId },
+        body: { eventIds: [message.id] },
+      }),
+      [201],
+    );
+    const copies = context.mocks.s3.send.mock.calls.flatMap(([command]) => {
+      return command instanceof CopyObjectCommand
+        ? [command.input.CopySource]
+        : [];
+    });
+    expect(copies).toStrictEqual([
+      expect.stringContaining(selectedFile.file.id),
+    ]);
+
+    await store(selectedFile.staged, pdfContents.replace("Release", "Revised"));
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    const id = created.body.id;
+    const [read, meta] = await Promise.all([
+      accept(snapshots.get({ params: { id } }), [200]),
+      accept(snapshots.meta({ params: { id } }), [200]),
+    ]);
+    expect(meta.headers.get("cache-control")).toBe("no-store");
+    expect(read.body.messages).toHaveLength(1);
+    const link = read.body.messages[0]?.content.split(" ")[1];
+    if (!link) {
+      throw new Error("Expected the shared message's snapshot URL");
+    }
+    expect(read.body.messages[0]?.content).toBe(`Read ${link} and ${link}`);
+    expect(link).not.toBe(selectedFile.file.url);
+    const snapshotUrl = new URL(link);
+    expect(snapshotUrl.origin).toBe("https://app.okou.ai");
+    expect(snapshotUrl.pathname).toMatch(/^\/artifacts\/[a-z0-9]{10}\.pdf$/u);
+    expect(snapshotUrl.search).toBe("");
+    expect(snapshotUrl.hash).toBe("");
+
+    const resolved = await accept(
+      references.resolve({
+        params: params(link),
+        query: {},
+      }),
+      [200],
+    );
+    const [copy, sourceAfter, original] = await Promise.all([
+      fetch(resolved.body.url),
+      chat.listThreadEvents(actor, sent.threadId),
+      accept(
+        references.ownerArtifact({
+          headers: session(actor),
+          params: params(selectedFile.file.url),
+        }),
+        [200],
+      ),
+    ]);
+    expect(copy.status).toBe(200);
+    await expect(copy.text()).resolves.toBe(pdfContents);
+    expect(sourceAfter.events).toContainEqual(
+      expect.objectContaining({
+        id: message.id,
+        userMessage: expect.objectContaining({
+          parts: expect.arrayContaining([
+            expect.objectContaining({ type: "text", text: prompt }),
+          ]),
+        }),
+      }),
+    );
+    const visibility = await accept(
+      access.getVisibility({
+        headers: session(actor),
+        params: { artifactId: original.body.artifactId },
+      }),
+      [200],
+    );
+    expect(visibility.body.visibility).toBe("private");
   },
 );
