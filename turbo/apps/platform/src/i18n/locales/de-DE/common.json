@@ -2067,7 +2067,6 @@
       "memberScope": "Für alle deine Chats zulassen. Dieses Konto hier auswählen.",
       "reconnectRequired": "Erneute Verbindung erforderlich. Spätere Läufe verwenden möglicherweise den vorhandenen Fallback.",
       "selected": "Zu {{account}} gewechselt",
-      "switch": "Wechseln",
       "switching": "Wechseln...",
       "title": "Zu {{account}} wechseln?",
       "unavailableDescription": "Dieses Konto ist nicht vorhanden oder für diesen Connector nicht verfügbar.",

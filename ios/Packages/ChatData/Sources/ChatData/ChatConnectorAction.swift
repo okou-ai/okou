@@ -22,7 +22,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable {
     case connect(slug: String)
     case reconnect(slug: String, connectionID: String)
-    case select(target: ChatConnectorTarget, connectionID: String, memberWide: Bool = false)
+    case select(target: ChatConnectorTarget, connectionID: String)
     case configuration(target: ChatConnectorTarget, connectionID: String?)
     case unavailable
   }
@@ -33,7 +33,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
   public let callbackPrompt: String?
 
   public var isMemberApproval: Bool {
-    if case .select(_, _, let memberWide) = kind { return memberWide }
+    if case .select = kind { return true }
     return false
   }
 
@@ -104,13 +104,10 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
         kind = .connect(slug: slug)
       }
     } else {
-      guard prompt != nil, callbackThread != nil, UUID(uuidString: String(path[3])) != nil else {
-        return invalid()
-      }
-      let memberWide = path[4] == "member-approval"
-      if memberWide && param("requestId").flatMap(UUID.init(uuidString:)) == nil {
-        return invalid()
-      }
+      guard path[4] == "member-approval", prompt != nil, callbackThread != nil,
+        UUID(uuidString: String(path[3])) != nil,
+        param("requestId").flatMap(UUID.init(uuidString:)) != nil
+      else { return invalid() }
       let target: ChatConnectorTarget
       if param("kind") == "builtin", let slug = param("connectorSlug"),
         slug.range(of: "^[a-z0-9][a-z0-9-]*$", options: .regularExpression) != nil,
@@ -124,9 +121,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
       } else {
         return invalid()
       }
-      kind = .select(
-        target: target, connectionID: String(path[3]).lowercased(),
-        memberWide: memberWide)
+      kind = .select(target: target, connectionID: String(path[3]).lowercased())
     }
     return Self(id: value, kind: kind, threadID: threadID, callbackPrompt: prompt)
   }

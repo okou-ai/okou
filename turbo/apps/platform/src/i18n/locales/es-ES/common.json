@@ -2097,7 +2097,6 @@
       "memberScope": "Permite el acceso en todos tus chats. Selecciona esta cuenta aquí.",
       "reconnectRequired": "Es necesario volver a conectar. Es posible que las ejecuciones posteriores usen la alternativa existente.",
       "selected": "Se cambió a {{account}}",
-      "switch": "Cambiar",
       "switching": "Cambiando...",
       "title": "¿Cambiar a {{account}}?",
       "unavailableDescription": "Esta cuenta no existe o no está disponible para este conector.",

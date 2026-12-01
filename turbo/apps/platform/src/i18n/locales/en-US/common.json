@@ -2067,7 +2067,6 @@
       "memberScope": "Allow across your chats. Select this account here.",
       "reconnectRequired": "Reconnect required. Later runs may use the existing fallback.",
       "selected": "Switched to {{account}}",
-      "switch": "Switch",
       "switching": "Switching...",
       "title": "Switch to {{account}}?",
       "unavailableDescription": "This account does not exist or is not available for this connector.",

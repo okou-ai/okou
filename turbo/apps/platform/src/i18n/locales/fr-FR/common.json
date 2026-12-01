@@ -2097,7 +2097,6 @@
       "memberScope": "Autoriser dans toutes vos discussions. Sélectionner ce compte ici.",
       "reconnectRequired": "Reconnexion requise. Les exécutions ultérieures peuvent utiliser la solution de secours existante.",
       "selected": "Passé à {{account}}",
-      "switch": "Changer",
       "switching": "Changement...",
       "title": "Passer à {{account}} ?",
       "unavailableDescription": "Ce compte n’existe pas ou n’est pas disponible pour ce connecteur.",

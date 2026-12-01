@@ -311,10 +311,6 @@ const ROUTE_CONFIG = [
     setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
   },
   {
-    path: ROUTES.connectorAccountSelect,
-    setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
-  },
-  {
     path: ROUTES.connectorAccountMemberApproval,
     setup: setupAuthPageWrapper(setupStandaloneChatApprovalPage$),
   },

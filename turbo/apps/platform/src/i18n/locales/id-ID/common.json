@@ -2061,7 +2061,6 @@
       "memberScope": "Izinkan di semua chat Anda. Pilih akun ini di sini.",
       "reconnectRequired": "Perlu menghubungkan kembali. Proses berikutnya mungkin menggunakan cadangan yang ada.",
       "selected": "Beralih ke {{account}}",
-      "switch": "Beralih",
       "switching": "Beralih...",
       "title": "Beralih ke {{account}}?",
       "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",

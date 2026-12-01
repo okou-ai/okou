@@ -157,9 +157,7 @@ private struct ConnectorActionCardContent: View {
   private func button(_ status: ChatConnectorStatus) -> String {
     if complete(status) { return String(localized: "Connected") }
     switch action.kind {
-    case .select:
-      return action.isMemberApproval
-        ? String(localized: "Allow for 1h") : String(localized: "Use this account")
+    case .select: return String(localized: "Allow for 1h")
     case .reconnect: return String(localized: "Reconnect")
     default:
       return status.account == nil ? String(localized: "Connect") : String(localized: "Reconnect")
@@ -191,8 +189,6 @@ struct ConnectorAuthorizationSheet: View {
           } else if flow.action.isMemberApproval {
             Text("Allow across your chats. Select this account here.")
               .okouSectionNote()
-          } else if case .select = flow.action.kind {
-            Text("Confirm this account for the chat and continue.").okouSectionNote()
           } else if case .reconnect = flow.action.kind {
             Text("Reconnect this exact account to continue.").okouSectionNote()
           } else if let description = flow.status.builtin?.description {

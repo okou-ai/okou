@@ -2097,7 +2097,6 @@
       "memberScope": "Consenti in tutte le tue chat. Seleziona questo account qui.",
       "reconnectRequired": "È necessario riconnettersi. Le esecuzioni successive potrebbero usare l'alternativa esistente.",
       "selected": "Passaggio a {{account}} completato",
-      "switch": "Cambia",
       "switching": "Cambio in corso...",
       "title": "Passare a {{account}}?",
       "unavailableDescription": "Questo account non esiste o non è disponibile per questo connettore.",

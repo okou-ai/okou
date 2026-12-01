@@ -2061,7 +2061,6 @@
       "memberScope": "모든 채팅에서 허용하고 이 채팅에서 이 계정을 선택합니다.",
       "reconnectRequired": "다시 연결해야 합니다. 이후 실행에서는 기존 대체 계정을 사용할 수 있습니다.",
       "selected": "{{account}}(으)로 전환됨",
-      "switch": "전환",
       "switching": "전환 중...",
       "title": "{{account}}(으)로 전환하시겠습니까?",
       "unavailableDescription": "이 계정은 존재하지 않거나 이 커넥터에서 사용할 수 없습니다.",

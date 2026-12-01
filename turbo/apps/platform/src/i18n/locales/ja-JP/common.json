@@ -2061,7 +2061,6 @@
       "memberScope": "すべてのチャットで許可し、このチャットでこのアカウントを選択します。",
       "reconnectRequired": "再接続が必要です。以降の実行では既存のフォールバックが使用される場合があります。",
       "selected": "{{account}}に切り替えました",
-      "switch": "切り替える",
       "switching": "切り替え中...",
       "title": "{{account}}に切り替えますか？",
       "unavailableDescription": "このアカウントは存在しないか、このコネクターでは利用できません。",

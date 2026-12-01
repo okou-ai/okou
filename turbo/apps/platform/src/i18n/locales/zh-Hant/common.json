@@ -2061,7 +2061,6 @@
       "memberScope": "允許在你的所有聊天中使用，並在此聊天中選擇此帳號。",
       "reconnectRequired": "需要重新連線。之後的執行可能會繼續使用現有的備用帳戶。",
       "selected": "已切換到 {{account}}",
-      "switch": "切換",
       "switching": "正在切換…",
       "title": "切換到 {{account}}？",
       "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
