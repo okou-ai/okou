@@ -20,6 +20,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { discordGatewayRoutes } from "../discord-gateway";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
+import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
@@ -29,7 +30,10 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import {
+  configureDiscordApp,
+  createPublicDiscordBinding,
   mockDiscordApplication,
+  mockDiscordMemberships,
   uniqueDiscordSnowflake,
 } from "./helpers/discord";
 import {
@@ -564,3 +568,102 @@ test(
     await completeDiscordRun(execution);
   },
 );
+
+test(
+  "discord-conversation-parity-006 appends the initiating member once to the native reply chunks",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await activeDiscordGuild();
+    const text = "R".repeat(2300);
+    const query = { guildId: inbox.linked.guildId, channelId: inbox.channelId };
+    const sent = await accept(
+      inbox.write.sendMessage({
+        headers: inbox.headers,
+        body: { ...query, text },
+      }),
+      [200],
+    );
+    const history = await accept(
+      inbox.read.history({ headers: inbox.headers, query }),
+      [200],
+    );
+    expect(sent.body.messages).toHaveLength(2);
+    const chunks = sent.body.messages.map(({ id }) => {
+      return history.body.messages.find((message) => {
+        return message.id === id;
+      })?.content;
+    });
+    expect(chunks.join("")).toBe(
+      `${text}\n\n-# Triggered by <@${inbox.linked.discordUserId}>`,
+    );
+    await completeDiscordRun(inbox.execution);
+  },
+);
+
+test("discord-conversation-parity-007 replies to the target only on the first of three native chunks", async () => {
+  configureDiscordApp();
+  mockDiscordApplication(1 << 18);
+  const bdd = createBddApi(context);
+  const owner = bdd.user({ orgRole: "org:admin" });
+  if (!owner.orgId) {
+    throw new Error("Expected an organization for the native Discord caller");
+  }
+  const actor = {
+    orgId: owner.orgId,
+    userId: owner.userId,
+    orgRole: "org:admin" as const,
+  };
+  await bdd.provisionWorkspace(owner);
+  mockDiscordMemberships(context, [actor]);
+  const linked = await createPublicDiscordBinding(context, {
+    ...actor,
+    flow: "install",
+  });
+  const provider = mockDiscordProvider(linked);
+  const channelId = provider.guildChannelId;
+  const target = discordMessageForTest(linked, {
+    channelId,
+    content: "Original release proposal",
+  });
+  provider.messages.set(target.id, target);
+  const write = setupApp({ context, routes: integrationsDiscordMessageRoutes })(
+    integrationsDiscordMessageContract,
+  );
+  const read = setupApp({ context, routes: integrationsDiscordReadRoutes })(
+    integrationsDiscordReadContract,
+  );
+  const headers = { authorization: "Bearer clerk-session" };
+  const query = { guildId: linked.guildId, channelId };
+  const text = "A".repeat(4001);
+  const sent = await accept(
+    write.sendMessage({
+      headers,
+      body: { ...query, text, replyToMessageId: target.id },
+    }),
+    [200],
+  );
+  expect(sent.body.messages).toHaveLength(3);
+  const history = await accept(read.history({ headers, query }), [200]);
+  const chunks = sent.body.messages.map(({ id }) => {
+    return history.body.messages.find((message) => {
+      return message.id === id;
+    });
+  });
+  expect(
+    chunks
+      .map((message) => {
+        return message?.content;
+      })
+      .join(""),
+  ).toBe(text);
+  expect(
+    chunks.map((message) => {
+      return message?.replyTo?.messageId;
+    }),
+  ).toStrictEqual([target.id, undefined, undefined]);
+  expect(provider.sentMessages).toMatchObject(
+    sent.body.messages.map(({ id }) => {
+      return { id, allowed_mentions: { parse: [], replied_user: false } };
+    }),
+  );
+});
