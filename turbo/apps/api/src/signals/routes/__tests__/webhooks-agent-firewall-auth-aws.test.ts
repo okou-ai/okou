@@ -13,6 +13,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { object, string } from "zod";
 
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -43,7 +44,6 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 import {
-  generatedStripeCustomerId,
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
@@ -210,6 +210,7 @@ function createAwsSigninMock() {
     });
   };
   const refreshRequests: { readonly refreshToken?: string }[] = [];
+  const grants: string[] = [];
 
   server.use(
     http.post(AWS_SIGNIN_TOKEN_URL, async ({ request }) => {
@@ -220,6 +221,7 @@ function createAwsSigninMock() {
         );
       }
       const parsed = awsTokenRequestBodySchema.parse(await request.json());
+      grants.push(parsed.grantType);
       if (parsed.grantType === "refresh_token") {
         refreshRequests.push({ refreshToken: parsed.refreshToken });
         return refreshResponder();
@@ -255,6 +257,7 @@ function createAwsSigninMock() {
 
   return {
     refreshRequests,
+    grants,
     setExchange(
       credentials: AwsCredentialsFixture,
       identity: AwsIdentityFixture,
@@ -369,7 +372,7 @@ function prepareProAwsRunEnvironment() {
           orgId,
           userId: actor.userId,
           tier: "pro",
-          customerId: generatedStripeCustomerId(),
+          customerId: apiTestStripeCustomerId(orgId),
           subscriptionId: generatedStripeSubscriptionId(),
           currentPeriodEnd: periodEnd,
         }),
@@ -389,7 +392,10 @@ function prepareProAwsRunEnvironment() {
     return proMemberPromise;
   }
 
-  async function connectAwsAccount(displayName: string): Promise<string> {
+  async function connectAwsAccount(
+    displayName: string,
+    connectionId?: string,
+  ): Promise<string> {
     await orgCreatedPromise;
     const started = await accept(
       externalCodeApi.create({
@@ -397,7 +403,9 @@ function prepareProAwsRunEnvironment() {
         params: { connectorSlug: "aws" },
         body: {
           authMethod: "cli",
-          account: { intent: "add", displayName },
+          account: connectionId
+            ? { intent: "reconnect", connectionId }
+            : { intent: "add", displayName },
         },
       }),
       [200],
@@ -465,6 +473,101 @@ function prepareProAwsRunEnvironment() {
 }
 
 describe("AWS Sign-In refresh expiry", () => {
+  it(
+    "webhooks-agent-firewall-auth-aws-001 stops refresh attempts until the same AWS account reconnects",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const aws = createAwsSigninMock();
+      const fixture = prepareProAwsRunEnvironment();
+      const { actor } = fixture;
+      const [, connectionId] = await Promise.all([
+        fixture.bootstrapProMember(),
+        fixture.connectAwsAccount("AWS for releases"),
+      ]);
+      await expect(runs.readBillingStatus(actor)).resolves.toMatchObject({
+        tier: "pro",
+      });
+      const execution = await fixture.startAwsRun(
+        "Check the release infrastructure",
+      );
+      const firewallHeaders = bearerHeaders(execution.firewallToken);
+      const account = () => {
+        return accept(
+          connectorAccountsApi.connection({
+            headers: signIn(actor),
+            params: { connectionId },
+            query: AWS_TARGET,
+          }),
+          [200],
+        );
+      };
+      aws.setRefreshResponder(() => {
+        return HttpResponse.json(
+          { code: "TOKEN_EXPIRED", message: "Token expired" },
+          { status: 401 },
+        );
+      });
+      for (const forceRefresh of [true, undefined, true]) {
+        const { body } = await accept(
+          firewallAuthApi.firewallAuth({
+            headers: firewallHeaders,
+            body: awsSigv4AuthBody(connectionId, forceRefresh),
+          }),
+          [502],
+        );
+        expect(body.error).toMatchObject({
+          code: "TOKEN_REFRESH_FAILED",
+          failureReason: "reconnect_required",
+          connectors: ["aws"],
+        });
+      }
+      expect(aws.refreshRequests).toHaveLength(1);
+      expect((await account()).body).toMatchObject({
+        id: connectionId,
+        connectionStatus: "reconnect-required",
+        reconnectReason: "credential_expired",
+      });
+      await expect(
+        fixture.connectAwsAccount("AWS for releases", connectionId),
+      ).resolves.toBe(connectionId);
+      expect((await account()).body).toMatchObject({
+        id: connectionId,
+        connectionStatus: "connected",
+        reconnectReason: null,
+      });
+      const refreshed = {
+        accessKeyId: "aws-refresh-after-reconnect",
+        secretAccessKey: "new-mocked-secret",
+        sessionToken: "new-mocked-session",
+      };
+      aws.setRefreshResponder(() => {
+        return HttpResponse.json({
+          tokenOutput: {
+            accessToken: refreshed,
+            expiresIn: 900,
+            refreshToken: "new-mocked-refresh",
+            tokenType: "aws_sigv4",
+            idToken: "aws-id-token",
+          },
+        });
+      });
+      const { body: recovered } = await accept(
+        firewallAuthApi.firewallAuth({
+          headers: firewallHeaders,
+          body: awsSigv4AuthBody(connectionId, true),
+        }),
+        [200],
+      );
+      expect(recovered.awsSigv4).toStrictEqual(refreshed);
+      expect(aws.grants).toStrictEqual([
+        "authorization_code",
+        "refresh_token",
+        "authorization_code",
+        "refresh_token",
+      ]);
+    },
+  );
+
   it(
     "webhooks-agent-firewall-auth-aws-002 keeps a healthy sibling account usable without substituting it for the expired account",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
