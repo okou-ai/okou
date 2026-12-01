@@ -102,10 +102,14 @@ class ScreenshotScenario {
                         if (wide) {
                             secondary.click()
                         } else {
+                            val primaryBounds = primary.visibleBounds
+                            val secondaryBounds = secondary.visibleBounds
                             primary.click()
                             runBlocking { withTimeout(8_000) { enableStarted.await() } }
-                            find(By.copy(enable).enabled(false))
-                            find(By.copy(dismiss).enabled(false))
+                            check(device.click(primaryBounds.centerX(), primaryBounds.centerY()))
+                            check(device.click(secondaryBounds.centerX(), secondaryBounds.centerY()))
+                            instrumentation.waitForIdleSync()
+                            check(enabled == listOf(PAUSED_AUTOMATION)) { "Enable was submitted twice" }
                             check(dismissed.isEmpty()) { "Reminder was removed before enable completed" }
                             releaseEnable.complete(Unit)
                         }
