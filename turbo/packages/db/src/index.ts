@@ -18,7 +18,7 @@ import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
 import * as mailNotificationSchema from "./schema/mail-notification";
 import * as billingRunAttributionSchema from "./schema/billing-run-attribution";
-import * as activeAgentRunSchema from "./runtime/active-agent-run";
+import * as activeAgentRunSchema from "./schema/active-agent-run";
 import * as proactiveScheduleSchema from "./schema/proactive-schedule";
 import * as agentSuggestionSchema from "./schema/feed-item";
 import * as feedPreferenceSchema from "./schema/feed-preference";
@@ -141,7 +141,7 @@ import * as chatEventRetentionCursorSchema from "./schema/chat-event-retention-c
 import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
 import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
-import * as runOutputMaterializationSchema from "./runtime/run-output-materialization";
+import * as runOutputMaterializationSchema from "./schema/run-output-materialization";
 import * as runOutputLegacyPiEventSchema from "./schema/run-output-legacy-pi-event";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
 import * as orgCustomConnectorCloudflareBindingSchema from "./schema/org-custom-connector-cloudflare-binding";

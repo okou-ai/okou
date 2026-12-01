@@ -27,7 +27,7 @@ import {
   autoRunPricingLongContextMinTotalInputTokens,
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { createThreadContext } from "./thread-context.signals";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";

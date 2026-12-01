@@ -4117,6 +4117,13 @@
       "when": 1796137243663,
       "tag": "1666_chat_response_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 1667,
+      "version": "7",
+      "when": 1796167723708,
+      "tag": "1667_drop_retired_run_activity_and_output_columns",
+      "breakpoints": true
     }
   ]
 }

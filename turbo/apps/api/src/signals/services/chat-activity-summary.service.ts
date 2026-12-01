@@ -4,7 +4,7 @@ import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runne
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { array, enum as zEnum, number, object, string } from "zod";

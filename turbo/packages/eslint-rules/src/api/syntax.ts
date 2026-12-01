@@ -16,13 +16,11 @@ const SCHEMA_MODULE_PREFIX = "@okouai/db/schema/";
 type TableImportCheck = (source: string, name: string) => boolean;
 
 const QUERY_BUILDER_RUNTIME_MODULES = new Set([
-  "@okouai/db/runtime/active-agent-run",
   "@okouai/db/runtime/agent-run",
   "@okouai/db/runtime/chat-thread",
   "@okouai/db/runtime/connector-catalog",
   "@okouai/db/runtime/email-outbox",
   "@okouai/db/runtime/org-members-metadata",
-  "@okouai/db/runtime/run-output-materialization",
   "@okouai/db/runtime/system-storage-presigned-url-cache",
   "@okouai/db/runtime/usage-event",
   "@okouai/db/runtime/usage-pricing",
