@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1204.9](https://github.com/okou-ai/okou/compare/app-v0.1204.8...app-v0.1204.9) (2026-12-01)
+
+
+### Bug Fixes
+
+* **billing:** require a paid member package for legacy plan conversions ([#52239](https://github.com/okou-ai/okou/issues/52239)) ([cdf12f0](https://github.com/okou-ai/okou/commit/cdf12f0c35200a909b095471e680b581e4a0401e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.149.2
+    * @okouai/core bumped to 8.892.5
+    * @okouai/ui bumped to 1.22.73
+
 ## [0.1204.8](https://github.com/okou-ai/okou/compare/app-v0.1204.7...app-v0.1204.8) (2026-12-01)
 
 
