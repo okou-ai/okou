@@ -2,15 +2,15 @@
   import Foundation
   import Synchronization
 
-  /// Isolated local HTTP fixture backing `ChatCardGapsGallery` (`.card-gaps.invalid` only).
-  final class ChatCardGapsTransport: URLProtocol, @unchecked Sendable {
+  /// Isolated local HTTP fixture backing `ChatCardsGallery` (`.chat-cards.invalid` only).
+  final class ChatCardsPreviewTransport: URLProtocol, @unchecked Sendable {
     static let threadID = "75000000-0000-4000-8000-000000000000"
     private static let states = Mutex<[String: [String: String]]>([:])
 
     static func retire(host: String) { _ = states.withLock { $0.removeValue(forKey: host) } }
 
     override static func canInit(with request: URLRequest) -> Bool {
-      request.url?.host()?.hasSuffix(".card-gaps.invalid") == true
+      request.url?.host()?.hasSuffix(".chat-cards.invalid") == true
     }
 
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -34,11 +34,46 @@
       let parts = url.path.split(separator: "/").map(String.init)
       guard parts.first == "api" else { return "{}" }
       let segments = Array(parts.dropFirst())
+      if let computer = computerAuthorizationResponseJSON(segments: segments, host: host) {
+        return computer
+      }
       if let existing = existingCardsResponseJSON(url: url, segments: segments, host: host) {
         return existing
       }
       if let remote = remoteAccessResponseJSON(segments: segments, host: host) { return remote }
       return accountAndArtifactResponseJSON(segments: segments, host: host)
+    }
+
+    private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
+      guard segments.count >= 3, segments[1] == "authorization-requests",
+        segments[0] == "computer-use" || segments[0] == "browser"
+      else { return nil }
+      let isBrowser = segments[0] == "browser"
+      let key = isBrowser ? "browser-auth" : "computer-auth"
+      let status = Self.states.withLock { map -> String in
+        if request.httpMethod == "POST" {
+          map[host, default: [:]][key] =
+            segments.last == "deny"
+            ? "denied"
+            : segments.last == "revoke" ? "revoked" : "approved"
+        }
+        return map[host]?[key] ?? "pending"
+      }
+      let completion = status == "approved" ? "\"2026-12-01T08:00:00Z\"" : "null"
+      let hostID = "75000000-0000-4000-8000-000000000053"
+      if isBrowser {
+        return """
+          {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
+          "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
+          "cloudBrowserEnabled":\(status == "approved")}
+          """
+      }
+      return """
+        {"id":"75000000-0000-4000-8000-000000000063","source":"chat",
+        "chatThreadId":"\(Self.threadID)","expiresAt":"2099-01-01T00:00:00Z",
+        "completedAt":\(completion),"computerUseHostId":"\(hostID)",
+        "hosts":[{"id":"\(hostID)","displayName":"Ethan’s MacBook Pro","status":"online"}]}
+        """
     }
 
     private func existingCardsResponseJSON(url: URL, segments: [String], host: String) -> String? {
@@ -94,7 +129,7 @@
       }
       if segments == ["chat-threads", Self.threadID, "metadata"] {
         return """
-          {"id":"\(Self.threadID)","title":"Card gaps preview","selectedModel":null,
+          {"id":"\(Self.threadID)","title":"Chat cards preview","selectedModel":null,
           "computerUseHostId":null,"cloudBrowserEnabled":true,"modelSettings":null,"serviceTier":null}
           """
       }
