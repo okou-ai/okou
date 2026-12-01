@@ -2,7 +2,6 @@
 
 import copy
 import errno
-import hashlib
 import importlib.util
 import json
 import os
@@ -29,6 +28,10 @@ LIB_SPEC = importlib.util.spec_from_file_location(
 LIB = importlib.util.module_from_spec(LIB_SPEC)
 LIB_SPEC.loader.exec_module(LIB)
 MIB = 1024 * 1024
+# SHA-256 of the replay fixture's 64 MiB of zero bytes.
+RETAINED_ZERO_FILE_SHA256 = (
+    "3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351"
+)
 
 
 class ReplayTests(unittest.TestCase):
@@ -38,8 +41,6 @@ class ReplayTests(unittest.TestCase):
         cls.original_file = Path(cls.shared.name) / "retained.bin"
         with cls.original_file.open("xb") as handle:
             handle.truncate(64 * MIB)
-        with cls.original_file.open("rb") as source:
-            cls.file_hash = hashlib.file_digest(source, "sha256").hexdigest()
 
     @classmethod
     def tearDownClass(cls):
@@ -173,7 +174,7 @@ class ReplayTests(unittest.TestCase):
             "error": None,
             "initial_available_bytes": 12 * 1024**3,
             "final_available_bytes": 12 * 1024**3,
-            "retained_file": {**file_id, "sha256": self.file_hash},
+            "retained_file": {**file_id, "sha256": RETAINED_ZERO_FILE_SHA256},
             "event_count": 6,
             "stderr_bytes": 0,
             "events_sha256": "",
