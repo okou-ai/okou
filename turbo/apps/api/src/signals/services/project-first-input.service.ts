@@ -1,7 +1,7 @@
 import type {
   ProjectFirstInput,
   ProjectFirstInputDestination,
-} from "@okouai/api-contracts/contracts/project-chat";
+} from "@okouai/api-contracts/contracts/chat-event-send";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { lastProjectSortOrder } from "@okouai/core/project-sort-order";
 import { chatEvents } from "@okouai/db/schema/chat-event";

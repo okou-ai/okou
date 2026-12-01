@@ -1,23 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import {
-  projectChatContract,
+  chatEventsContract,
   type ProjectFirstInput,
   type ProjectFirstInputDestination,
-} from "@okouai/api-contracts/contracts/project-chat";
+} from "@okouai/api-contracts/contracts/chat-event-send";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { testContext, accept } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
-import { projectChatRoutes } from "../project-chat";
+import { chatEventsRoutes } from "../chat-events";
 import { projectRoutes } from "../projects";
 import { chatThreadRoutes } from "../chat-threads";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import type { ApiTestUser } from "./helpers/api-bdd";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   installS3Fixture,
   uploadTemplateFile,
@@ -35,11 +33,12 @@ function projectClient() {
   return setupApp({ context, routes: projectRoutes })(projectsContract);
 }
 
+function chatSendClient() {
+  return setupApp({ context, routes: chatEventsRoutes })(chatEventsContract);
+}
+
 function firstInput(actor: ApiTestUser, body: ProjectFirstInput) {
-  const client = setupApp({ context, routes: projectChatRoutes })(
-    projectChatContract,
-  );
-  return client.firstInput({ headers: sessionHeaders(actor), body });
+  return chatSendClient().send({ headers: sessionHeaders(actor), body });
 }
 
 function submission(
@@ -60,20 +59,6 @@ function submission(
     hasTextContent: true,
     userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
   };
-}
-
-async function setCapability(actor: ApiTestUser, enabled: boolean) {
-  const { userId, orgId, orgRole } = actor;
-  if (orgId === null) {
-    throw new Error("Project first input requires a workspace");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId, orgId, orgRole },
-    {
-      [FeatureSwitchKey.ChatComposerProjectDestination]: enabled,
-    },
-  );
 }
 
 async function createProject(actor: ApiTestUser, name: string) {
@@ -114,14 +99,13 @@ async function threadCreationEvents(actor: ApiTestUser) {
   });
 }
 
-async function enabledActor() {
+async function preparedActor() {
   const { actor } = await entitledNativeChatActor();
-  await setCapability(actor, true);
   return { actor, priorThreads: await threadCreationEvents(actor) };
 }
 
 test("accepts first inputs outside Projects and in an existing Project", async () => {
-  const { actor, priorThreads } = await enabledActor();
+  const { actor, priorThreads } = await preparedActor();
   const project = await createProject(actor, "Research");
   const outside = submission({ kind: "outside" });
   const inside = submission({ kind: "project", projectId: project.id });
@@ -149,7 +133,7 @@ test("accepts first inputs outside Projects and in an existing Project", async (
 });
 
 test("publishes a named Project and its first chat once across a concurrent retry", async () => {
-  const { actor, priorThreads } = await enabledActor();
+  const { actor, priorThreads } = await preparedActor();
   const previous = await createProject(actor, "Earlier Project");
   const projectId = operation();
   const request = submission({
@@ -236,7 +220,7 @@ test("publishes a named Project and its first chat once across a concurrent retr
 });
 
 test("keeps Project event order when standalone creation races a first input", async () => {
-  const { actor } = await enabledActor();
+  const { actor } = await preparedActor();
   const request = submission();
   const standaloneId = operation();
   const standalone = {
@@ -282,8 +266,8 @@ test("keeps Project event order when standalone creation races a first input", a
   ).toStrictEqual(["Customer research", "Standalone"]);
 });
 
-test("replays the original destination after rename, move and capability rollback", async () => {
-  const { actor, priorThreads } = await enabledActor();
+test("replays the original destination after rename, move and Project deletion", async () => {
+  const { actor, priorThreads } = await preparedActor();
   const projectId = operation();
   const request = submission({
     kind: "new_project",
@@ -314,18 +298,24 @@ test("replays the original destination after rename, move and capability rollbac
   ] satisfies ProjectFirstInputDestination[]) {
     await accept(firstInput(actor, { ...request, destination }), [409]);
   }
-  await setCapability(actor, false);
+  await accept(
+    projectClient().delete({
+      headers: sessionHeaders(actor),
+      params: { id: projectId },
+      body: { eventId: operation() },
+    }),
+    [204],
+  );
   expect((await accept(firstInput(actor, request), [201])).body).toStrictEqual(
     original.body,
   );
-  await accept(firstInput(actor, submission()), [403]);
   await expect(threadCreationEvents(actor)).resolves.toHaveLength(
     priorThreads.length + 1,
   );
 });
 
 test("rolls back the complete publication on identity collisions", async () => {
-  const { actor, priorThreads } = await enabledActor();
+  const { actor, priorThreads } = await preparedActor();
   const previous = submission({ kind: "outside" });
   await accept(firstInput(actor, previous), [201]);
   const existing = await createProject(actor, "Keep");
@@ -363,7 +353,7 @@ test("rolls back the complete publication on identity collisions", async () => {
 });
 
 test("rejects missing, archived and other workspace Projects without creating a chat", async () => {
-  const { actor, priorThreads } = await enabledActor();
+  const { actor, priorThreads } = await preparedActor();
   const archived = await createProject(actor, "Archived");
   await accept(
     projectClient().update({
@@ -393,9 +383,14 @@ test("rejects missing, archived and other workspace Projects without creating a 
   );
 });
 
-test("keeps admission failures and expired or malformed submissions free of side effects", async () => {
-  const { actor, priorThreads } = await enabledActor();
+test("keeps rejected, unauthorized, expired and malformed submissions free of side effects", async () => {
+  const { actor, priorThreads } = await preparedActor();
   const request = submission();
+  const client = chatSendClient();
+  context.mocks.clerk.authenticateRequest.mockResolvedValue({
+    isAuthenticated: false,
+  });
+  await accept(client.send({ headers: {}, body: request }), [401]);
   const rejected = {
     ...request,
     userMessage: {
@@ -418,13 +413,16 @@ test("keeps admission failures and expired or malformed submissions free of side
     }),
     [409],
   );
-  const raw = setupRawAppRequest({ context, routes: projectChatRoutes });
-  const malformed = await raw(projectChatContract.firstInput.path, {
-    method: "POST",
-    headers: { ...sessionHeaders(actor), "content-type": "application/json" },
-    body: JSON.stringify({ ...request, threadId: randomUUID() }),
-  });
-  expect(malformed.status).toBe(400);
+  for (const malformed of [
+    { ...request, threadId: randomUUID() },
+    { ...request, revokesEventId: randomUUID() },
+    { ...request, clientEventId: undefined },
+  ]) {
+    await accept(
+      client.send({ headers: sessionHeaders(actor), body: malformed }),
+      [400],
+    );
+  }
   await expect(projectEvents(actor)).resolves.toStrictEqual([]);
   await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
     priorThreads,

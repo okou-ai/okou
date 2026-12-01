@@ -27,7 +27,6 @@ import {
   parseRawRows,
 } from "../../lib/db-raw-rows";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
-import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/project-chat";
 import {
   projectDestinationUnavailable,
   projectFirstInputPublication,
@@ -105,7 +104,10 @@ import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
 import { buildGenerationTemplatePrompt } from "../../lib/generation-template-prompt";
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import {
+  chatEventsContract,
+  type ProjectFirstInputDestination,
+} from "@okouai/api-contracts/contracts/chat-event-send";
 import { waitUntil } from "../context/wait-until";
 import { publishThreadListChangedSafely } from "../external/realtime";
 import {

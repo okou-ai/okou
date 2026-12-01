@@ -161,12 +161,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ChatComposerProjectDestination]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Choose the Project destination when starting a chat on Android.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ProjectTitleReveal]: {
     maintainer: "ming@okou.ai",
     description:

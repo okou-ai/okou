@@ -17,7 +17,6 @@ export enum FeatureSwitchKey {
   HideEmptyForYou = "hideEmptyForYou",
   ChatListAllFilter = "chatListAllFilter",
   ProjectArchive = "projectArchive",
-  ChatComposerProjectDestination = "chatComposerProjectDestination",
   ProjectTitleReveal = "projectTitleReveal",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   ComputerUseAppStateDirectTransfer = "_computerUseAppStateDirectTransfer",

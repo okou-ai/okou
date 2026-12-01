@@ -13964,8 +13964,6 @@ data class CreatedThread(
     val `serviceTier`: CreatedThreadServiceTier?,
 )
 
-@Serializable(with = SendRequestSerializer::class) sealed interface SendRequest
-
 @Serializable
 enum class SendRequestVariant1RunOptionsReasoningEffort {
     @SerialName("low") LOW,
@@ -15654,6 +15652,8 @@ data class SendRequestVariant1UserMessage(
     val `parts`: List<SendRequestVariant1UserMessagePartsItem>,
 )
 
+@Serializable(with = SendRequestSerializer::class) sealed interface SendRequest
+
 @Serializable
 data class SendRequestVariant1(
     val `prompt`: String,
@@ -15688,6 +15688,133 @@ data class SendRequestVariant3(
     val `clientEventId`: String? = null,
 ) : SendRequest
 
+@Serializable(with = SendRequestVariant4DestinationSerializer::class)
+sealed interface SendRequestVariant4Destination
+
+@Serializable
+enum class SendRequestVariant4DestinationVariant1Kind {
+    @SerialName("outside") OUTSIDE,
+}
+
+@Serializable
+data class SendRequestVariant4DestinationVariant1(
+    val `kind`: SendRequestVariant4DestinationVariant1Kind,
+) : SendRequestVariant4Destination
+
+@Serializable
+enum class SendRequestVariant4DestinationVariant2Kind {
+    @SerialName("project") PROJECT,
+}
+
+@Serializable
+data class SendRequestVariant4DestinationVariant2(
+    val `kind`: SendRequestVariant4DestinationVariant2Kind,
+    val `projectId`: String,
+) : SendRequestVariant4Destination
+
+@Serializable
+enum class SendRequestVariant4DestinationVariant3Kind {
+    @SerialName("new_project") NEW_PROJECT,
+}
+
+@Serializable
+data class SendRequestVariant4DestinationVariant3(
+    val `kind`: SendRequestVariant4DestinationVariant3Kind,
+    val `projectId`: String,
+    val `name`: String,
+) : SendRequestVariant4Destination
+
+object SendRequestVariant4DestinationSerializer : KSerializer<SendRequestVariant4Destination> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.SendRequestVariant4Destination")
+
+    override fun deserialize(decoder: Decoder): SendRequestVariant4Destination {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for SendRequestVariant4Destination",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for SendRequestVariant4Destination",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("outside")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("project")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("new_project")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous SendRequestVariant4Destination variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant4DestinationVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant4DestinationVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant4DestinationVariant3.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown SendRequestVariant4Destination variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: SendRequestVariant4Destination) {
+        when (value) {
+            is SendRequestVariant4DestinationVariant1 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant4DestinationVariant1.serializer(),
+                    value,
+                )
+            is SendRequestVariant4DestinationVariant2 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant4DestinationVariant2.serializer(),
+                    value,
+                )
+            is SendRequestVariant4DestinationVariant3 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant4DestinationVariant3.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class SendRequestVariant4(
+    val `prompt`: String,
+    val `clientThreadId`: String,
+    val `chatThreadEventId`: String,
+    val `chatThreadSortEventId`: String? = null,
+    val `sourceRunId`: String? = null,
+    val `model`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `runOptions`: SendRequestVariant1RunOptions? = null,
+    val `userMessage`: SendRequestVariant1UserMessage,
+    val `computerUseHostId`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `cloudBrowserEnabled`: Boolean? = null,
+    val `hasTextContent`: Boolean,
+    val `realAgentInPreview`: Boolean? = null,
+    val `captureNetworkBodies`: Boolean? = null,
+    val `clientEventId`: String,
+    val `destination`: SendRequestVariant4Destination,
+) : SendRequest
+
 object SendRequestSerializer : KSerializer<SendRequest> {
     override val descriptor =
         buildClassSerialDescriptor("ai.okou.android.api.generated.SendRequest")
@@ -15703,8 +15830,11 @@ object SendRequestSerializer : KSerializer<SendRequest> {
             listOf(
                 (value.containsKey("prompt") &&
                     value.containsKey("userMessage") &&
-                    value.containsKey("hasTextContent")) && (!value.containsKey("interruptsRunId")),
-                (value.containsKey("threadId") && value.containsKey("revokesEventId")) &&
+                    value.containsKey("hasTextContent") &&
+                    !value.containsKey("destination")) && (!value.containsKey("interruptsRunId")),
+                (value.containsKey("threadId") &&
+                    value.containsKey("revokesEventId") &&
+                    !value.containsKey("destination")) &&
                     (!value.containsKey("prompt")) &&
                     (!value.containsKey("clientThreadId")) &&
                     (!value.containsKey("chatThreadEventId")) &&
@@ -15718,7 +15848,9 @@ object SendRequestSerializer : KSerializer<SendRequest> {
                     (!value.containsKey("realAgentInPreview")) &&
                     (!value.containsKey("captureNetworkBodies")) &&
                     (!value.containsKey("interruptsRunId")),
-                (value.containsKey("threadId") && value.containsKey("interruptsRunId")) &&
+                (value.containsKey("threadId") &&
+                    value.containsKey("interruptsRunId") &&
+                    !value.containsKey("destination")) &&
                     (!value.containsKey("prompt")) &&
                     (!value.containsKey("clientThreadId")) &&
                     (!value.containsKey("chatThreadEventId")) &&
@@ -15732,6 +15864,16 @@ object SendRequestSerializer : KSerializer<SendRequest> {
                     (!value.containsKey("realAgentInPreview")) &&
                     (!value.containsKey("captureNetworkBodies")) &&
                     (!value.containsKey("revokesEventId")),
+                (value.containsKey("prompt") &&
+                    value.containsKey("clientThreadId") &&
+                    value.containsKey("chatThreadEventId") &&
+                    value.containsKey("userMessage") &&
+                    value.containsKey("hasTextContent") &&
+                    value.containsKey("clientEventId") &&
+                    value.containsKey("destination")) &&
+                    (!value.containsKey("threadId")) &&
+                    (!value.containsKey("revokesEventId")) &&
+                    (!value.containsKey("interruptsRunId")),
             )
         if (matches.count { it } != 1)
             throw SerializationException("Unknown or ambiguous SendRequest variant")
@@ -15739,6 +15881,7 @@ object SendRequestSerializer : KSerializer<SendRequest> {
             0 -> input.json.decodeFromJsonElement(SendRequestVariant1.serializer(), value)
             1 -> input.json.decodeFromJsonElement(SendRequestVariant2.serializer(), value)
             2 -> input.json.decodeFromJsonElement(SendRequestVariant3.serializer(), value)
+            3 -> input.json.decodeFromJsonElement(SendRequestVariant4.serializer(), value)
             else -> throw SerializationException("Unknown SendRequest variant")
         }
     }
@@ -15751,6 +15894,8 @@ object SendRequestSerializer : KSerializer<SendRequest> {
                 encoder.encodeSerializableValue(SendRequestVariant2.serializer(), value)
             is SendRequestVariant3 ->
                 encoder.encodeSerializableValue(SendRequestVariant3.serializer(), value)
+            is SendRequestVariant4 ->
+                encoder.encodeSerializableValue(SendRequestVariant4.serializer(), value)
         }
     }
 }
