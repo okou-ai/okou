@@ -12,10 +12,9 @@ const heights = Object.freeze([
 ]);
 
 const playerStyles = Object.freeze({
-  bubble:
-    "h-12 w-[245px] shrink-0 gap-3 rounded-full border border-border bg-muted px-3",
+  bubble: "h-11 w-48 gap-2 rounded-full bg-brand-subtle ps-2 pe-3",
   compact:
-    "h-9 w-26 shrink-0 gap-1 rounded-lg border border-border bg-background px-2",
+    "h-9 w-26 gap-1.5 rounded-lg border border-border bg-background px-2",
 });
 
 function ClipMetadata({ track }: { track: VoicePlayer["tracks"][number] }) {
@@ -77,11 +76,11 @@ export function VoiceMessagePlayer({
         );
       }}
       aria-label={label}
-      className={`inline-flex max-w-full items-center text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 ${playerStyles[variant]}`}
+      className={`inline-flex max-w-full shrink-0 items-center hover:bg-state-hover-overlay active:bg-state-pressed-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${playerStyles[variant]}`}
     >
       <span
         aria-hidden="true"
-        className={`flex shrink-0 items-center justify-center rounded-full bg-foreground text-background ${compact ? "size-5" : "size-8"}`}
+        className={`flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground ${compact ? "size-5" : "size-7"}`}
       >
         <Icon
           size={compact ? 10 : 14}
@@ -90,7 +89,7 @@ export function VoiceMessagePlayer({
       </span>
       <svg
         aria-hidden="true"
-        className={compact ? "h-4 min-w-0 flex-1" : "h-6 min-w-0 flex-1"}
+        className={compact ? "h-4 min-w-0 flex-1" : "h-5 min-w-0 flex-1"}
         viewBox={`0 0 ${bars.length * 5} 24`}
         preserveAspectRatio="none"
       >
@@ -106,16 +105,14 @@ export function VoiceMessagePlayer({
               rx={1.25}
               className={
                 total && i / bars.length < elapsed / total
-                  ? "fill-violet-600"
-                  : "fill-muted-foreground/50"
+                  ? "fill-brand-text"
+                  : "fill-brand-text/30"
               }
             />
           );
         })}
       </svg>
-      <span
-        className={`shrink-0 text-right tabular-nums text-muted-foreground ${compact ? "w-8 text-xs" : "w-12 text-sm"}`}
-      >
+      <span className="min-w-[4ch] shrink-0 text-right text-xs font-medium tabular-nums text-muted-foreground">
         {time === null
           ? "–:––"
           : `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, "0")}`}
