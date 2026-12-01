@@ -115,7 +115,7 @@ private struct ConnectorActionCardContent: View {
 
   private var title: String {
     switch state {
-    case .loading: return String(localized: "Loading connector…")
+    case .loading: return String(localized: "Connector")
     case .unavailable: return String(localized: "Action unavailable")
     case .failed: return String(localized: "Connection details unavailable")
     case .ready(let status): return status.label
@@ -130,7 +130,7 @@ private struct ConnectorActionCardContent: View {
   private var summaryStatus: String? {
     if let notice = resolvedPresentation?.notices[action.id] { return notice }
     switch state {
-    case .loading: return nil
+    case .loading: return String(localized: "Loading connector…")
     case .unavailable:
       return String(localized: "This action no longer matches an available connector in this chat.")
     case .failed: return String(localized: "Review connection")

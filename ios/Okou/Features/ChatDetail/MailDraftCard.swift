@@ -82,7 +82,7 @@ private struct MailDraftCardContent: View {
     } label: {
       ChatCardSummary(
         title: summaryTitle, icon: "mail", subtitle: summarySubtitle,
-        status: draft.map(statusText), showsDisclosure: draft != nil || !isLoading
+        status: summaryStatus, showsDisclosure: draft != nil || !isLoading
       )
     }
     .buttonStyle(.plain)
@@ -106,13 +106,18 @@ private struct MailDraftCardContent: View {
     if let draft {
       return draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject
     }
-    if isLoading { return String(localized: "Loading email draft…") }
-    return String(localized: "Email draft unavailable")
+    return String(localized: "Email")
   }
 
   private var summarySubtitle: String? {
-    if let draft { return recipients(draft) }
-    return phase.error == nil ? nil : String(localized: "View details to try again")
+    draft.map(recipients)
+  }
+
+  private var summaryStatus: String {
+    if let draft { return statusText(draft) }
+    if isLoading { return String(localized: "Loading email draft…") }
+    if phase.error != nil { return String(localized: "View details to try again") }
+    return String(localized: "Email draft unavailable")
   }
 
   private var details: some View {

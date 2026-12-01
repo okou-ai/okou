@@ -55,12 +55,10 @@ struct ChatCardSummary: View {
   var body: some View {
     HStack(spacing: OkouSpace.md) {
       ChatCardHeader(title: title, icon: icon, titleLineLimit: 1) {
-        if dynamicTypeSize.isAccessibilitySize {
-          summaryLine(subtitle)
-          summaryLine(status)
-        } else {
-          summaryLine([status, subtitle].compactMap { $0 }.joined(separator: " · "))
-        }
+        let lines = [status, subtitle].compactMap { $0 }.filter { !$0.isEmpty }
+        let isAccessibility = dynamicTypeSize.isAccessibilitySize
+        Text(verbatim: lines.joined(separator: isAccessibility ? "\n" : " · "))
+          .lineLimit(isAccessibility ? 2 : 1, reservesSpace: true)
       }
       if showsDisclosure {
         OkouIcon("chevron-right", size: OkouIconSize.inline)
@@ -75,11 +73,6 @@ struct ChatCardSummary: View {
     .contentShape(Rectangle())
   }
 
-  private func summaryLine(_ value: String?) -> some View {
-    Text(verbatim: value ?? "")
-      .lineLimit(1, reservesSpace: true)
-      .accessibilityHidden(value?.isEmpty != false)
-  }
 }
 
 struct ChatActionCard<Information: View, Actions: View>: View {
