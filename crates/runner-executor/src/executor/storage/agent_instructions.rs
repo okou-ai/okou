@@ -38,6 +38,11 @@ pub(in crate::executor) enum InstructionReusePlan {
     Check(InstructionCheck),
 }
 
+pub(in crate::executor) enum PreparedInstructionReuse {
+    Planned(Result<InstructionReusePlan, Box<RunnerError>>),
+    Checked(CompletedInstructionCheck),
+}
+
 pub(in crate::executor) fn plan_instruction_reuse(
     context: &ExecutionContext,
     previous: Option<&StorageFingerprints>,
@@ -99,33 +104,38 @@ pub(in crate::executor) async fn check_instruction_reuse(
     context: &ExecutionContext,
     previous: Option<&StorageFingerprints>,
     prepared_plan: Option<&StoragePlan>,
-    completed_check: Option<CompletedInstructionCheck>,
+    prepared_reuse: Option<PreparedInstructionReuse>,
     telemetry: &mut JobTelemetry,
 ) -> RunnerResult<InstructionReuse> {
     // The fused check belongs to this attempt and used its accepted Storage plan.
-    let (checked, check_memory_root) = if let Some(completed) = completed_check {
-        (
+    let (checked, check_memory_root) = match prepared_reuse {
+        Some(PreparedInstructionReuse::Checked(completed)) => (
             completed.result.map_err(|error| *error)?,
             completed.check_memory_root,
-        )
-    } else {
-        let input = match plan_instruction_reuse(context, previous, prepared_plan)? {
-            InstructionReusePlan::Apply => return Ok(InstructionReuse::Apply),
-            InstructionReusePlan::Repair => return repair(context, previous),
-            InstructionReusePlan::Check(input) => input,
-        };
-        let started = Instant::now();
-        let checked = check_instruction_target(sandbox, context, &input).await;
-        telemetry.record(
-            "runner_agent_instructions_check",
-            started.elapsed(),
-            checked.is_ok(),
-            checked
-                .as_ref()
-                .err()
-                .map(|_| "instruction_file_check_failed"),
-        );
-        (checked?, input.check_memory_root)
+        ),
+        planned => {
+            let plan = match planned {
+                Some(PreparedInstructionReuse::Planned(plan)) => plan.map_err(|error| *error)?,
+                _ => plan_instruction_reuse(context, previous, prepared_plan)?,
+            };
+            let input = match plan {
+                InstructionReusePlan::Apply => return Ok(InstructionReuse::Apply),
+                InstructionReusePlan::Repair => return repair(context, previous),
+                InstructionReusePlan::Check(input) => input,
+            };
+            let started = Instant::now();
+            let checked = check_instruction_target(sandbox, context, &input).await;
+            telemetry.record(
+                "runner_agent_instructions_check",
+                started.elapsed(),
+                checked.is_ok(),
+                checked
+                    .as_ref()
+                    .err()
+                    .map(|_| "instruction_file_check_failed"),
+            );
+            (checked?, input.check_memory_root)
+        }
     };
     if checked.instructions_current {
         Ok(InstructionReuse::Reused {
