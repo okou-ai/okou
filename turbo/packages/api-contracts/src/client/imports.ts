@@ -232,6 +232,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "chat-response-feedback",
+    contracts: ["chatResponseFeedbackContract"],
+    bindings: [],
+  },
+  {
     module: "chat-thread-activity-summary",
     contracts: ["chatThreadActivitySummaryContract"],
     bindings: [

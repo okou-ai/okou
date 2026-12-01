@@ -2578,6 +2578,28 @@
       "showMore": "Afficher plus",
       "title": "Artéfacts et discussions"
     },
+    "responseFeedback": {
+      "commentLabel": "Commentaire supplémentaire (facultatif)",
+      "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
+      "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
+      "dislike": "Je n’aime pas cette réponse",
+      "like": "J’aime cette réponse",
+      "reasons": {
+        "formatting": "Mise en forme peu soignée",
+        "inaccurate": "Résultat inexact",
+        "incomplete": "Contenu incomplet",
+        "instructions": "Consignes non respectées",
+        "other": "Autre",
+        "slow": "Trop lent ou bloqué"
+      },
+      "reasonsLabel": "Motifs (facultatifs)",
+      "removeDislike": "Retirer la mention « Je n’aime pas »",
+      "removeLike": "Retirer la mention « J’aime »",
+      "submit": "Envoyer mon avis",
+      "submitFailed": "Impossible d’envoyer votre avis. Réessayez.",
+      "thanks": "Merci pour votre avis",
+      "title": "Que pourrait-on améliorer ?"
+    },
     "run": {
       "collapseWorkHistory": "Réduire l'historique du travail",
       "creditUsage": "Utilisation du crédit",

@@ -2578,6 +2578,28 @@
       "showMore": "Mostra altro",
       "title": "Artefatti e chat"
     },
+    "responseFeedback": {
+      "commentLabel": "Commento aggiuntivo (facoltativo)",
+      "commentPlaceholder": "Dicci cosa ti aspettavi (facoltativo)",
+      "description": "Scegli un motivo o aggiungi un commento. Puoi anche inviare senza compilare nulla.",
+      "dislike": "Non mi piace la risposta",
+      "like": "Mi piace la risposta",
+      "reasons": {
+        "formatting": "Formattazione poco curata",
+        "inaccurate": "Risultato inesatto",
+        "incomplete": "Contenuto incompleto",
+        "instructions": "Istruzioni non seguite",
+        "other": "Altro",
+        "slow": "Troppo lento o bloccato"
+      },
+      "reasonsLabel": "Motivi (facoltativi)",
+      "removeDislike": "Rimuovi «Non mi piace»",
+      "removeLike": "Rimuovi «Mi piace»",
+      "submit": "Invia feedback",
+      "submitFailed": "Non è stato possibile inviare il feedback. Riprova.",
+      "thanks": "Grazie per il tuo feedback",
+      "title": "Cosa si potrebbe migliorare?"
+    },
     "run": {
       "collapseWorkHistory": "Comprimi la cronologia lavorativa",
       "creditUsage": "Utilizzo del credito",
