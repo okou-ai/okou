@@ -1,8 +1,9 @@
+import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import type {
   ChatEvent,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -10,7 +11,12 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { executionEnvironment } from "./helpers/chat-events-fixture";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
+import {
+  executionEnvironment,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 import { createBddApi } from "./helpers/api-bdd";
@@ -191,3 +197,133 @@ describe("chat event source annotations", () => {
     },
   );
 });
+
+test(
+  "computer-use.bdd-011 applies the Slack Runner's Desktop request to its launched Chat",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const slack = createBddIntegrationApi(context);
+    const computer = createComputerUseBddApi(context);
+    const runs = createRunsApi(context);
+    const chat = createChatFilesBddApi(context);
+    const callbacks = createWebhookCallbackApi(context);
+    const install: { ready?: boolean } = {};
+    const owner = await publicChatActor(context, {
+      beforeWorkspaceCleanup: async (actor) => {
+        if (install.ready) {
+          await slack.requestSlackDisconnect(actor, "uninstall", [200]);
+        }
+      },
+    });
+    const actor = owner.actor;
+    slack.configureSlackAppMocks();
+    context.mocks.slack.chat.postMessage.mockResolvedValue({
+      ok: true,
+      channel: "C123",
+      ts: "1753257600.000101",
+    });
+    const sender = uniqueSlackUserId();
+    const workspace = await owner.run(() => {
+      return slack.installSlackWorkspace(actor, {
+        installerSlackUserId: sender,
+      });
+    });
+    install.ready = true;
+    const host = await computer.startComputerUseHost(actor, {
+      hostName: "Canonical Slack Desktop",
+    });
+
+    const before = await chat.requestThreadEvents(actor, {}, [200]);
+    if (before.status !== 200) {
+      throw new Error("Expected the member's current Chat lifecycle");
+    }
+    const cursor = before.body.events.at(-1)?.seqId;
+    const prompt = "Review the release now";
+    await owner.run(() => {
+      return slack.postSlackEvent(workspace.teamId, {
+        type: "app_mention",
+        user: sender,
+        channel: "C123",
+        channel_type: "channel",
+        ts: "1753257600.000100",
+        text: `<@${workspace.botUserId}> ${prompt}`,
+      });
+    });
+    const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    expect(execution.prompt).toContain(prompt);
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected a Chat for the Slack Run");
+    }
+    const request = await computer.createComputerUseAuthorizationRequest({
+      bearer: okouTokenFromExecution(execution),
+    });
+    expect(request.source).toBe("chat");
+    const path = new URL(request.authorizationUrl).pathname;
+    expect(path).toMatch(/^\/computer-use\/authorize\/[^/]+$/u);
+    const requestToken = decodeURIComponent(
+      path.slice("/computer-use/authorize/".length),
+    );
+    await expect(
+      computer.applyComputerUseAuthorizationRequest(
+        actor,
+        requestToken,
+        host.hostId,
+      ),
+    ).resolves.toStrictEqual({
+      ok: true,
+      source: "chat",
+      computerUseHostId: host.hostId,
+    });
+
+    const [after, events, logs, metadata] = await Promise.all([
+      chat.requestThreadEvents(
+        actor,
+        cursor === undefined ? {} : { sinceSeqId: cursor },
+        [200],
+      ),
+      chat.listThreadEvents(actor, threadId),
+      createRunReadsApi(context).requestListLogs(
+        actor,
+        { triggerSource: "slack" },
+        [200],
+      ),
+      chat.readThreadMetadata(actor, threadId),
+    ]);
+    if (after.status !== 200) {
+      throw new Error("Expected the new Slack Chat lifecycle");
+    }
+    expect(
+      after.body.events.filter(({ kind }) => {
+        return kind === "created";
+      }),
+    ).toMatchObject([{ chatThreadId: threadId }]);
+    const revoked = revokedChatEventIds(events.events);
+    const inputs = events.events.filter(({ eventType, id }) => {
+      return eventType === "input.prompt" && !revoked.has(id);
+    });
+    expect(inputs).toMatchObject([{ runId: execution.runId }]);
+    expect(sourcesOf(inputs)).toMatchObject([
+      { type: "source", kind: "slack" },
+    ]);
+    expect(logs.body.data).toMatchObject([
+      { id: execution.runId, triggerSource: "slack" },
+    ]);
+    expect(metadata.computerUseHostId).toBe(host.hostId);
+    await callbacks.requestAgentComplete(
+      {
+        runId: execution.runId,
+        exitCode: 0,
+        completion: {
+          cliAgentType: "claude-code",
+          cliAgentSessionId: threadId,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+  },
+);
