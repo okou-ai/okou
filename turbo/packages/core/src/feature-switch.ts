@@ -51,12 +51,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.WorkflowListRedesign]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Browse workflows with search, separate visibility and automation filters, and a flat list sorted by creation date.",
-    enabled: true,
-  },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
     description:
