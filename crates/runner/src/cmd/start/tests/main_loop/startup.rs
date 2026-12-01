@@ -1,5 +1,6 @@
 use super::super::super::*;
 use async_trait::async_trait;
+use runner_host::test_fixtures::child_reaping::assert_child_reaped;
 use runner_provider::CompletionAuth;
 use runner_supervisor::test_support::ShutdownRecordingRuntime;
 use runner_types::types::HeartbeatState;
@@ -383,20 +384,8 @@ async fn non_port_dns_failure_cleans_owned_startup_resources_without_retry() {
         3,
         "non-port DNS failure should not be retried"
     );
-    assert_ne!(
-        runner_host::process::read_process_stat(mitm_pid)
-            .await
-            .map(|stat| stat.starttime),
-        Some(mitm_starttime),
-        "terminal DNS failure should reap the MITM child"
-    );
-    assert_ne!(
-        runner_host::process::read_process_stat(kmsg_pid)
-            .await
-            .map(|stat| stat.starttime),
-        Some(kmsg_starttime),
-        "terminal DNS failure should reap the kmsg child"
-    );
+    assert_child_reaped("MITM after terminal DNS failure", mitm_pid, mitm_starttime).await;
+    assert_child_reaped("Kmsg after terminal DNS failure", kmsg_pid, kmsg_starttime).await;
 }
 
 #[tokio::test]
@@ -525,13 +514,7 @@ async fn dns_readiness_failure_reaps_dns_before_runtime_shutdown() {
         callback_dropped.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Closed)
     ));
-    assert_ne!(
-        runner_host::process::read_process_stat(dns_pid)
-            .await
-            .map(|stat| stat.starttime),
-        Some(dns_starttime),
-        "readiness failure should reap the DNS child"
-    );
+    assert_child_reaped("DNS after readiness failure", dns_pid, dns_starttime).await;
     let events = events.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(events.len(), 4);
     assert!(matches!(
@@ -633,14 +616,12 @@ done
     assert_eq!(provider_shutdowns.load(Ordering::SeqCst), 1);
     assert_eq!(runtime_shutdowns.load(Ordering::SeqCst), 1);
     assert_eq!(factory_creates.load(Ordering::SeqCst), 0);
-    let proxy_child_still_exists = matches!(
-        runner_host::process::read_process_stat(proxy_child_pid).await,
-        Some(stat) if stat.starttime == proxy_child_starttime
-    );
-    assert!(
-        !proxy_child_still_exists,
-        "proxy child should be killed and reaped during cleanup"
-    );
+    assert_child_reaped(
+        "proxy after publish failure",
+        proxy_child_pid,
+        proxy_child_starttime,
+    )
+    .await;
     // Cleanup awaits persistence; no independent publication task may outlive it.
     let status: serde_json::Value =
         serde_json::from_str(&tokio::fs::read_to_string(&status_path).await.unwrap()).unwrap();

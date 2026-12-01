@@ -1,4 +1,8 @@
 use super::*;
+#[cfg(target_os = "linux")]
+use runner_host::process::{ProcessStatRead, read_process_stat_checked};
+#[cfg(target_os = "linux")]
+use runner_host::test_fixtures::child_reaping::assert_child_reaped;
 
 #[test]
 fn dnsmasq_args_use_wildcard_sockets_with_sandbox_interface_access_control() {
@@ -56,9 +60,6 @@ fn dnsmasq_immediate_exit_error_kind_keeps_non_port_errors_fatal() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn early_child_failure_is_reaped_before_returning() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
     let mut command = tokio::process::Command::new("sh");
     command
         .args([
@@ -68,41 +69,37 @@ async fn early_child_failure_is_reaped_before_returning() {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let observed_pid = Arc::new(AtomicU32::new(0));
-    let grace_pid = Arc::clone(&observed_pid);
+    let mut observed_child = None;
+    let observation_slot = &mut observed_child;
 
-    let error = match try_start_with_grace(command, 5353, NetworkLogManager::new(), move |pid| {
-        let pid = pid.expect("test child should have a process id");
-        grace_pid.store(pid, Ordering::SeqCst);
-        async move {
-            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    let error =
+        match try_start_with_grace(command, 5353, NetworkLogManager::new(), |pid| async move {
+            let pid = pid.expect("test child should have a process id");
+            let starttime = tokio::time::timeout(std::time::Duration::from_secs(2), async {
                 loop {
-                    if runner_host::process::read_process_stat(pid)
-                        .await
-                        .is_some_and(|stat| stat.state == 'Z')
-                    {
-                        break;
+                    match read_process_stat_checked(pid).await {
+                        ProcessStatRead::Found(stat) if stat.state == 'Z' => break stat.starttime,
+                        ProcessStatRead::Found(_) => tokio::task::yield_now().await,
+                        observation => {
+                            panic!("cannot observe DNS startup child pid {pid}: {observation:?}")
+                        }
                     }
-                    tokio::task::yield_now().await;
                 }
             })
             .await
             .expect("test child should exit before the startup probe");
-        }
-    })
-    .await
-    {
-        Ok(_) => panic!("early child failure should not produce a DNS proxy"),
-        Err(error) => error,
-    };
+            *observation_slot = Some((pid, starttime));
+        })
+        .await
+        {
+            Ok(_) => panic!("early child failure should not produce a DNS proxy"),
+            Err(error) => error,
+        };
 
     assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
     assert!(error.to_string().contains("Address already in use"));
-    let pid = observed_pid.load(Ordering::SeqCst);
-    assert!(
-        runner_host::process::read_process_stat(pid).await.is_none(),
-        "failed startup child should be reaped before returning"
-    );
+    let (pid, starttime) = observed_child.expect("test child identity should be recorded");
+    assert_child_reaped("failed DNS startup", pid, starttime).await;
 }
 
 #[cfg(target_os = "linux")]
@@ -138,13 +135,7 @@ async fn running_child_is_transferred_to_proxy_ownership() {
 
     assert_eq!(proxy.port(), 5353);
     proxy.stop().await.unwrap();
-    assert_ne!(
-        runner_host::process::read_process_stat(pid)
-            .await
-            .map(|stat| stat.starttime),
-        Some(starttime),
-        "stopped DNS proxy should reap its child"
-    );
+    assert_child_reaped("stopped DNS proxy", pid, starttime).await;
 }
 
 #[cfg(target_os = "linux")]
@@ -194,9 +185,5 @@ async fn repeated_child_cleanup_start_keeps_stop_joining_the_original_reaper() {
         .await
         .expect("stop should finish after releasing the original reaper")
         .unwrap();
-    assert_ne!(
-        read_process_stat(pid).await.map(|stat| stat.starttime),
-        Some(starttime),
-        "stop should reap the original child",
-    );
+    assert_child_reaped("stopped DNS proxy", pid, starttime).await;
 }

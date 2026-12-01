@@ -1,5 +1,6 @@
 use super::*;
 use crate::process::read_process_stat;
+use crate::test_fixtures::child_reaping::{assert_child_reaped, observe_child_reap};
 use std::time::Duration;
 
 async fn process_identity(pid: u32) -> Option<(char, u64)> {
@@ -21,13 +22,13 @@ async fn wait_for_process_starttime(pid: u32) -> u64 {
     .unwrap_or_else(|_| panic!("timed out waiting for pid {pid} to appear"))
 }
 
-async fn wait_for_process_exit(pid: u32, starttime: u64) {
+async fn wait_for_child_reap(pid: u32, starttime: u64) {
     tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            match process_identity(pid).await {
-                Some((_, observed_starttime)) if observed_starttime == starttime => {}
-                _ => break,
-            }
+        while !observe_child_reap(pid, starttime)
+            .await
+            .expect("read child reaping state")
+            .is_reaped()
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -61,7 +62,7 @@ async fn drop_cleanup_kills_and_reaps_running_child() {
     kill_and_reap_child_on_drop("test-running-child", &mut child);
 
     assert!(child.is_none());
-    wait_for_process_exit(pid, starttime).await;
+    wait_for_child_reap(pid, starttime).await;
 }
 
 #[tokio::test]
@@ -75,7 +76,7 @@ async fn drop_cleanup_reaps_already_exited_child() {
     kill_and_reap_child_on_drop("test-exited-child", &mut child);
 
     assert!(child.is_none());
-    wait_for_process_exit(pid, starttime).await;
+    wait_for_child_reap(pid, starttime).await;
 }
 
 #[tokio::test]
@@ -93,5 +94,5 @@ async fn child_reaper_can_signal_before_awaiting_reap() {
 
     wait_for_process_state(pid, starttime, 'Z').await;
     reaper.reap().await.unwrap();
-    wait_for_process_exit(pid, starttime).await;
+    assert_child_reaped("signaled", pid, starttime).await;
 }
