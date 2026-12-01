@@ -222,8 +222,13 @@ function createWhiteboardState(threadId?: string) {
           : ((await get(storedDraft$)) ?? { scene: null, submitted: false }),
     };
   });
+  // Excalidraw owns live scene updates. Feeding autosaves back into initialData
+  // changes its props and triggers another onChange/componentDidUpdate cycle.
+  const initialDocument$ = state<Promise<WhiteboardWrite>>(
+    Promise.resolve({ key: "", record: null }),
+  );
   const scene$ = computed(async (get): Promise<WhiteboardScene | null> => {
-    return (await get(document$)).record.scene;
+    return (await get(initialDocument$)).record?.scene ?? null;
   });
   const hasContent$ = computed((get): boolean => {
     const owned = get(ownedDraft$);
@@ -286,6 +291,7 @@ function createWhiteboardState(threadId?: string) {
     pendingSubmission$,
     previousAttachment$,
     reloadDraft$,
+    initialDocument$,
     document$,
     scene$,
     hasContent$,
@@ -500,7 +506,9 @@ export function createWhiteboardSignals(
     if (options.threadId === undefined) {
       set(newChatOwner$, { account, signals, document$, pause$, clear$ });
     }
-    const document = await get(document$);
+    const openingDocument = get(document$);
+    set(state.initialDocument$, openingDocument);
+    const document = await openingDocument;
     signal.throwIfAborted();
     owner.throwIfAborted();
     if (!get(active$)) {

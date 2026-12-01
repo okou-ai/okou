@@ -251,6 +251,15 @@ vi.mock("@excalidraw/excalidraw", async () => {
     useEffect(() => {
       excalidrawAPI?.(api);
     }, [api, excalidrawAPI]);
+    // The real editor notifies on mount and prop updates, not only on drawing.
+    // This exposes initialData/autosave feedback loops at the page boundary.
+    useEffect(() => {
+      onChange?.(
+        api.getSceneElementsIncludingDeleted(),
+        api.getAppState(),
+        api.getFiles(),
+      );
+    }, [api, onChange]);
     const elements = scene.elements ?? [];
     const hasDrawing = elements.some((element) => {
       return !element.isDeleted;
