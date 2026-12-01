@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -28,6 +29,7 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,69 +37,93 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val CardTop = HorizontalAlignmentLine(::minOf)
 private val DestinationExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val DestinationGap = 6.dp
+private val DestinationVerticalPadding = 3.dp
+private val DestinationIconSize = 16.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)
     layout(card.width, card.height, mapOf(CardTop to 0)) { card.placeRelative(0, 0) }
 }
 
+internal data class ComposerDestination(
+    val name: String,
+    @DrawableRes val icon: Int,
+    val endInset: Dp = 0.dp,
+)
+
+@Composable
+internal fun composerDestinationHeadroom(): Dp {
+    val typography = MaterialTheme.typography
+    return with(LocalDensity.current) {
+        maxOf(
+            typography.bodyLarge.lineHeight.toDp(),
+            typography.labelLarge.lineHeight.toDp(),
+            DestinationIconSize,
+        ) + DestinationVerticalPadding * 2 + DestinationGap
+    }
+}
+
 @Composable
 internal fun ComposerDestinationOverlay(
-    projectName: String?,
+    destination: ComposerDestination?,
     composer: @Composable (cardAnchor: Modifier) -> Unit,
 ) {
     val reduceMotion =
         rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val opacity = remember { Animatable(1f) }
-    var lastProject by remember { mutableStateOf(projectName) }
-    LaunchedEffect(projectName, reduceMotion) {
-        if (projectName != null) {
-            lastProject = projectName
+    var lastDestination by remember { mutableStateOf(destination) }
+    LaunchedEffect(destination, reduceMotion) {
+        if (destination != null) {
+            lastDestination = destination
             opacity.snapTo(1f)
-        } else if (lastProject != null) {
+        } else if (lastDestination != null) {
             if (!reduceMotion) opacity.animateTo(0f, DestinationExit)
-            lastProject = null
+            lastDestination = null
         }
     }
-    val name = projectName ?: lastProject.takeUnless { reduceMotion }
+    val label = destination ?: lastDestination.takeUnless { reduceMotion }
     Layout(
         content = {
-            composer(if (name != null) CardAnchor else Modifier)
-            if (name != null) {
+            composer(if (label != null) CardAnchor else Modifier)
+            if (label != null) {
                 DestinationLabel(
-                    name,
+                    label,
                     Modifier.graphicsLayer {
-                        alpha = if (projectName != null) 1f else opacity.value
+                        alpha = if (destination != null) 1f else opacity.value
                     },
                 )
             }
         },
     ) { measurables, constraints ->
         val card = measurables[0].measure(constraints)
-        val destination = measurables.getOrNull(1)?.measure(Constraints(maxWidth = card.width))
-        val top = if (destination != null) card[CardTop] else AlignmentLine.Unspecified
-        // The scroller supplies the card's actual top. Only the scroller reports a layout size.
+        val labelWidth = (card.width - (label?.endInset ?: 0.dp).roundToPx()).coerceAtLeast(0)
+        val hint = measurables.getOrNull(1)?.measure(Constraints(maxWidth = labelWidth))
+        val cardTop = if (hint != null) card[CardTop] else AlignmentLine.Unspecified
+        // The scroller reports the card's top, which can extend above its clipped viewport.
         layout(card.width, card.height) {
             card.placeRelative(0, 0)
-            if (destination != null && top != AlignmentLine.Unspecified) {
-                destination.placeRelative(0, top - destination.height - 6.dp.roundToPx())
+            if (hint != null && cardTop != AlignmentLine.Unspecified) {
+                val visibleCardTop = cardTop.coerceAtLeast(0)
+                hint.placeRelative(0, visibleCardTop - hint.height - DestinationGap.roundToPx())
             }
         }
     }
 }
 
 @Composable
-private fun DestinationLabel(projectName: String, modifier: Modifier) {
+private fun DestinationLabel(destination: ComposerDestination, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier
             .testTag("composer_destination")
             .clearAndSetSemantics { hideFromAccessibility() }
             .background(colors.surfaceContainerLow, RoundedCornerShape(12.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = DestinationVerticalPadding),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -109,13 +135,13 @@ private fun DestinationLabel(projectName: String, modifier: Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
         Icon(
-            painterResource(R.drawable.ic_folder),
+            painterResource(destination.icon),
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(DestinationIconSize),
             tint = colors.onSurfaceVariant,
         )
         Text(
-            projectName,
+            destination.name,
             Modifier.weight(1f, fill = false),
             color = colors.onSurface,
             style = MaterialTheme.typography.labelLarge,

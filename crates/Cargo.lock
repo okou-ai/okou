@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.115.12"
+version = "0.115.13"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.5.12"
+version = "0.5.13"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2151,7 +2151,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.24.170"
+version = "0.24.171"
 dependencies = [
  "bytes",
  "chrono",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.250"
+version = "0.12.251"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2202,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.156"
+version = "0.20.157"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -3725,7 +3725,7 @@ dependencies = [
 
 [[package]]
 name = "process-launch"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "libc",
  "nix 0.32.0",
@@ -4160,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.254.21"
+version = "0.254.22"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4900,7 +4900,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.53.165"
+version = "0.53.166"
 dependencies = [
  "api-contracts",
  "async-trait",

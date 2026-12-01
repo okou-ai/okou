@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/okou-ai/okou/compare/process-launch-v0.1.8...process-launch-v0.1.9) (2026-12-01)
+
+
+### Refactoring
+
+* **process-launch:** centralize owned child retirement ([#52253](https://github.com/okou-ai/okou/issues/52253)) ([2b7c100](https://github.com/okou-ai/okou/commit/2b7c10003938d10397c8ac60e2c56d5581a1a918))
+
 ## [0.1.8](https://github.com/okou-ai/okou/compare/process-launch-v0.1.7...process-launch-v0.1.8) (2026-11-16)
 
 

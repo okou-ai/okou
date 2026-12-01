@@ -4,7 +4,6 @@
     <string name="for_you_directions">आप क्या करना चाहेंगे?</string>
     <string name="for_you_write">अपना निर्देश लिखें</string>
     <string name="for_you_hide_editor">एडिटर बंद करें</string>
-    <string name="for_you_target">%1$s में भेजें</string>
     <string name="for_you_feedback">फ़ीडबैक</string>
     <string name="for_you_feedback_title">क्या यह सुझाव उपयोगी था?</string>
     <string name="for_you_feedback_done">मैं यह पहले ही कर चुका हूँ</string>

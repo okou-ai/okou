@@ -4,7 +4,6 @@
     <string name="for_you_directions">次に何をしますか？</string>
     <string name="for_you_write">自分で指示を書く</string>
     <string name="for_you_hide_editor">入力欄を閉じる</string>
-    <string name="for_you_target">送信先：%1$s</string>
     <string name="for_you_feedback">フィードバック</string>
     <string name="for_you_feedback_title">この提案は役に立ちましたか？</string>
     <string name="for_you_feedback_done">すでに対応しました</string>
