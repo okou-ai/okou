@@ -9,9 +9,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -21,7 +23,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -71,12 +72,8 @@ class ColdStartArtifactPreviewTest {
                     },
                 )[ArtifactCatalogModel::class.java]
             }
-            val grantRequested = AtomicBoolean()
             val grantResponse = CountDownLatch(1)
-            fixture.beforeSitePreview = {
-                grantRequested.set(true)
-                check(grantResponse.await(10, TimeUnit.SECONDS))
-            }
+            fixture.beforeSitePreview = { check(grantResponse.await(10, TimeUnit.SECONDS)) }
             var model by mutableStateOf<ArtifactCatalogModel?>(null)
             try {
                 compose.setContent {
@@ -96,18 +93,22 @@ class ColdStartArtifactPreviewTest {
                 loading.assertIsDisplayed()
 
                 compose.mainClock.autoAdvance = false
-                compose.runOnIdle { model = owner }
-                repeat(4) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                compose.runOnIdle {
+                    model = owner
+                    Snapshot.sendApplyNotifications()
                 }
-                compose.waitUntil(10_000) {
+                val mountedPreview = compose.onAllNodesWithTag("artifact_preview")
+                // Mount the scoped body before a replacement loading deadline could elapse.
+                compose.mainClock.advanceTimeUntil(128) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    grantRequested.get()
+                    mountedPreview.fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.mainClock.advanceTimeBy(32)
                 loading.assertIsDisplayed()
 
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    fixture.requestedSiteGrants.isNotEmpty()
+                }
                 grantResponse.countDown()
                 compose.waitUntil(10_000) {
                     shadowOf(Looper.getMainLooper()).idle()

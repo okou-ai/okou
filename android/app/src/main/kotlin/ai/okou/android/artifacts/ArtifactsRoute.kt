@@ -4,7 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
-import ai.okou.android.markContentReadStart
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactPageState
@@ -85,14 +85,19 @@ internal fun ArtifactsRoute(
     val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
-    val previewStartupRead =
-        remember(selectedId) {
-            selectedId
-                ?.takeIf { model == null }
-                ?.let {
-                    ArtifactPreviewState(it, null, readStartedAt = markContentReadStart())
-                }
-        }
+    val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
+    val startupPreviewLoading =
+        if (previewStartedDuringStartup) {
+            // Both preview bodies share the same initial feedback through model attachment.
+            val currentRead = state.preview?.takeIf { it.id == selectedId }?.readStartedAt
+            var firstRead by remember(model, selectedId) { mutableStateOf<TimeMark?>(null) }
+            if (firstRead == null && currentRead != null) {
+                SideEffect { firstRead = currentRead }
+            }
+            rememberPreparationSkeleton(preparing = true, preparationScope = selectedId).takeIf {
+                firstRead == null || firstRead == currentRead
+            }
+        } else null
     val previewRecovery = startupRecovery.takeIf {
         selectedId != null && state.preview?.takeIf { it.id == selectedId }?.hasReadResult != true
     }
@@ -240,7 +245,7 @@ internal fun ArtifactsRoute(
                         threads = threads,
                         onSource = onSource,
                         scopeTitle = stringResource(scopeTitle),
-                        startupReadStartedAt = previewStartupRead?.readStartedAt,
+                        startupLoading = startupPreviewLoading,
                     )
                 } else {
                     ArtifactToolbar(scopeTitle, backLabel, ::back)
@@ -248,9 +253,9 @@ internal fun ArtifactsRoute(
                         Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
                     } else {
                         ArtifactPreview(
-                            previewStartupRead,
-                            rememberScrollState(),
-                            wide,
+                            preview = null,
+                            position = rememberScrollState(),
+                            wide = wide,
                             source = null,
                             restoreSourceFocus = false,
                             onSourceFocusRestored = {},
@@ -258,6 +263,7 @@ internal fun ArtifactsRoute(
                             saveResult = null,
                             sharing = false,
                             shareSnackbar = null,
+                            startupLoading = startupPreviewLoading,
                         )
                     }
                 }
@@ -316,7 +322,7 @@ internal fun ArtifactSelectionPreview(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
     scopeTitle: String? = null,
-    startupReadStartedAt: TimeMark? = null,
+    startupLoading: Boolean? = null,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -339,21 +345,7 @@ internal fun ArtifactSelectionPreview(
     key(selectedId) {
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
-        val current = state.preview?.takeIf { it.id == id }
-        val preview =
-            if (startupReadStartedAt == null) current
-            else {
-                // A hosted preview can have its URL before the document is visible.
-                var firstScopedRead by remember(model) { mutableStateOf<TimeMark?>(null) }
-                val scopedRead = current?.readStartedAt
-                if (firstScopedRead == null && scopedRead != null) {
-                    SideEffect { firstScopedRead = scopedRead }
-                }
-                if (firstScopedRead == null || firstScopedRead == scopedRead) {
-                    current?.copy(readStartedAt = startupReadStartedAt)
-                        ?: ArtifactPreviewState(id, null, readStartedAt = startupReadStartedAt)
-                } else current
-            }
+        val preview = state.preview?.takeIf { it.id == id }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
@@ -402,6 +394,7 @@ internal fun ArtifactSelectionPreview(
                     restoreSourceFocus = restoreSourceFocus,
                     onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                     scopeTitle = scopeTitle,
+                    startupLoading = startupLoading,
                 )
             } else {
                 var expanded by rememberImageViewerExpanded()
@@ -444,6 +437,7 @@ internal fun ArtifactSelectionPreview(
                             shareSnackbar = export.snackbar,
                             modifier = modifier,
                             documentActions = documentActions,
+                            startupLoading = startupLoading,
                         )
                     }
                 }

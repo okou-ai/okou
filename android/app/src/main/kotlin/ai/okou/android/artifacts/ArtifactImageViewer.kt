@@ -122,6 +122,7 @@ internal fun ArtifactImageViewer(
     restoreSourceFocus: Boolean,
     onSourceFocusRestored: () -> Unit,
     scopeTitle: String?,
+    startupLoading: Boolean? = null,
 ) {
     val zoom = rememberZoomState()
     val viewer = rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
@@ -169,6 +170,7 @@ internal fun ArtifactImageViewer(
             saveResult = saveResult,
             shareSnackbar = shareSnackbar,
             sharing = sharing,
+            startupLoading = startupLoading,
         )
     }
 }
@@ -265,6 +267,7 @@ internal fun ImageViewerPage(
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
     sharing: Boolean = false,
+    startupLoading: Boolean? = null,
 ) {
     val imageSize = rememberConstraintsSizeResolver()
     val adjacent = zoom == null
@@ -360,9 +363,12 @@ internal fun ImageViewerPage(
         } else Modifier
     val waiting = !adjacent && image == null && problem == null
     val loading =
-        if (model == null || localFile != null)
-            rememberPreparationSkeleton(preparing = waiting, preparationScope = localFile)
-        else rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+        when {
+            startupLoading != null -> waiting && startupLoading
+            model == null || localFile != null ->
+                rememberPreparationSkeleton(preparing = waiting, preparationScope = localFile)
+            else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+        }
     val skeleton = image == null && problem == null && (loading || adjacent || showEarlySkeleton)
     val ratio =
         if (skeleton && data != null) {

@@ -121,6 +121,7 @@ internal fun ArtifactPreview(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     documentActions: ChatArtifactActions? = null,
+    startupLoading: Boolean? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val dates = rememberArtifactDates()
@@ -282,6 +283,7 @@ internal fun ArtifactPreview(
                             if (titleFocus.requestFocus()) documentActions.restored()
                         },
                     ),
+                    startupLoading,
                 )
                 if (preview?.hasReadableContent == true) {
                     preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -389,6 +391,7 @@ private fun PreviewContent(
     preview: ArtifactPreviewState?,
     active: Boolean,
     documentActions: ChatArtifactActions?,
+    startupLoading: Boolean?,
 ) {
     val content = preview?.content
     val problem = preview?.problem
@@ -397,7 +400,8 @@ private fun PreviewContent(
     var documentVisible by remember(documentUrl) { mutableStateOf(false) }
     val waitingForDocument = documentUrl != null && !documentVisible
     val waiting = problem == null && (content == null || waitingForDocument)
-    val waited = rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+    val waited =
+        startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
