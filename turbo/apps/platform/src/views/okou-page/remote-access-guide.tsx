@@ -67,6 +67,38 @@ function GuideStep({
   );
 }
 
+function GuidePrompt({
+  label,
+  text,
+}: {
+  readonly label: string;
+  readonly text: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 p-3"
+    >
+      <div className="min-w-0">
+        <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <MessageSquareText size={14} aria-hidden />
+          {label}
+        </p>
+        <p className="text-sm wrap-anywhere">{text}</p>
+      </div>
+      <CopyButton
+        text={text}
+        showTooltip={false}
+        aria-label={t(($) => {
+          return $.onboarding.sourcesFirst.skills.copyPrompt;
+        })}
+      />
+    </div>
+  );
+}
+
 function QuickStart() {
   const { t } = useTranslation();
   const selectTab = useSet(selectRemoteAccessGuideTab$);
@@ -89,7 +121,15 @@ function QuickStart() {
     },
   );
   return (
-    <>
+    <div className="grid gap-4">
+      <GuidePrompt
+        label={t(($) => {
+          return $.remoteAccessGuide.setupPromptLabel;
+        })}
+        text={t(($) => {
+          return $.remoteAccessGuide.setupPrompt;
+        })}
+      />
       <ol className="grid gap-4">
         <GuideStep
           number={1}
@@ -157,25 +197,13 @@ function QuickStart() {
           )}
         />
       </ol>
-      <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 p-3">
-        <div className="min-w-0">
-          <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-            <MessageSquareText size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteAccessGuide.exampleLabel;
-            })}
-          </p>
-          <p className="text-sm wrap-anywhere">{example}</p>
-        </div>
-        <CopyButton
-          text={example}
-          showTooltip={false}
-          aria-label={t(($) => {
-            return $.onboarding.sourcesFirst.skills.copyPrompt;
-          })}
-        />
-      </div>
-    </>
+      <GuidePrompt
+        label={t(($) => {
+          return $.remoteAccessGuide.exampleLabel;
+        })}
+        text={example}
+      />
+    </div>
   );
 }
 

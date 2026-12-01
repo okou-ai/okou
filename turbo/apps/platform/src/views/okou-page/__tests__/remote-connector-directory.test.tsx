@@ -329,6 +329,7 @@ test("the device guide stays available across directories and keeps one dialog w
     { once: true },
   );
   const trigger = await findFastControl("button", /View guide/);
+  expect(trigger).toHaveTextContent("Set up with Okou in chat");
   await user.click(trigger);
   const dialog = await screen.findByRole("dialog", {
     name: "Remote access guide",
@@ -342,9 +343,23 @@ test("the device guide stays available across directories and keeps one dialog w
     expect(getComputedStyle(guide.getByRole("tabpanel")).overflow).toBe("auto");
   };
   checkLayout();
+  const setupPrompt =
+    "Help me connect my work computer over SSH. It’s on a private network.";
+  const setupExample = guide.getByRole("group", { name: "Ask for setup help" });
+  expect(within(setupExample).getByText(setupPrompt)).toBeVisible();
+  await user.click(
+    await findFastControl("button", "Copy prompt", setupExample),
+  );
+  await expect(navigator.clipboard.readText()).resolves.toBe(setupPrompt);
   const example = "Check free disk space on Build Mac.";
   await guide.findByText(example);
-  await user.click(await findFastControl("button", "Copy prompt", dialog));
+  await user.click(
+    await findFastControl(
+      "button",
+      "Copy prompt",
+      guide.getByRole("group", { name: "Try asking" }),
+    ),
+  );
   await expect(navigator.clipboard.readText()).resolves.toBe(example);
   await user.click(
     await findFastControl("button", "See all connection types", dialog),
