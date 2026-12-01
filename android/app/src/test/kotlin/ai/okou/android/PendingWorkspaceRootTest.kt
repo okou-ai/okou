@@ -326,6 +326,13 @@ open class HeldConversationStartupApplication : FreshWorkspaceAccessApplication(
 }
 
 class CachedConversationStartupApplication : HeldConversationStartupApplication() {
+    internal val connectorFixture = ConnectorApiFixture()
+
+    override fun onCreate() {
+        connectorService = connectorFixture.service
+        super.onCreate()
+    }
+
     override val cachedHistoryReply =
         (1..16).joinToString("\n", "**Native history** reply\n\n```kt\n", "\n```") {
             "val item$it = $it"
@@ -359,6 +366,7 @@ class PendingWorkspaceRootTest {
             application.historyResponse.complete(Unit)
             runBlocking { application.chatCache.close() }
             connectorFixture?.close()
+            (application as? CachedConversationStartupApplication)?.connectorFixture?.close()
         }
     }
 
@@ -455,7 +463,7 @@ class PendingWorkspaceRootTest {
         val search = compose.onNodeWithTag("workspace_search_entry")
         compose.runOnIdle { app.membershipsResponse = CompletableDeferred() }
         awaitCachedRow()
-        avatar.assertIsDisplayed().assertIsNotEnabled()
+        avatar.assertIsDisplayed().assertIsEnabled()
         filter.assertIsDisplayed().assertIsEnabled()
         more.assertIsDisplayed().assertIsEnabled()
         val searchBounds = search.getUnclippedBoundsInRoot()
@@ -464,7 +472,7 @@ class PendingWorkspaceRootTest {
         val listBounds = list.getUnclippedBoundsInRoot()
         val tools =
             listOf("Workflows", "Connectors", "Artifacts").map {
-                compose.onNodeWithContentDescription(it).assertIsDisplayed().assertIsNotEnabled()
+                compose.onNodeWithContentDescription(it).assertIsDisplayed().assertIsEnabled()
             }
         val toolBounds = tools.map { it.getUnclippedBoundsInRoot() }
         check(!app.listRequested.isCompleted)
@@ -482,15 +490,15 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText(CACHED_CHAT).assertIsDisplayed()
 
         more.performClick()
-        val newProject = compose.onNodeWithText("New project").assertIsNotEnabled()
+        val newProject = compose.onNodeWithText("New project").assertIsEnabled()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Display mode").assertIsNotEnabled()
-        val creditBalance = compose.onNodeWithText("Credit balance").assertIsNotEnabled()
+        val creditBalance = compose.onNodeWithText("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.getUnclippedBoundsInRoot()
         val preparing = compose.onNodeWithText(app.getString(R.string.auth_preparing_workspace))
         preparing.assertIsDisplayed()
         compose.onNodeWithText("Workspace A").assertDoesNotExist()
-        compose.onNodeWithText("Model accounts").assertIsNotEnabled()
+        compose.onNodeWithText("Model accounts").assertIsEnabled()
         val cloudBrowser = compose.onNodeWithText("Cloud Browser")
         cloudBrowser.assertIsNotEnabled().assertIsOn()
         compose.onNodeWithText("Language").assertIsNotEnabled()
@@ -699,8 +707,6 @@ class PendingWorkspaceRootTest {
     @Test
     @Config(application = CachedConversationStartupApplication::class)
     fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
-        val fixture = ConnectorApiFixture().also { connectorFixture = it }
-        compose.runOnIdle { app.connectorService = fixture.service }
         awaitCachedRow()
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
         val viewCode = "View full code"
@@ -810,17 +816,17 @@ class PendingWorkspaceRootTest {
         compose.mainClock.advanceTimeBy(304)
         compose.onNodeWithContentDescription("Loading chats…").assertExists()
         compose.onNodeWithText(CACHED_CHAT).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Search workspace").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search workspace").assertIsEnabled()
         val toolEntries =
             listOf("Workflows", "Connectors", "Artifacts").map {
                 compose.onNodeWithContentDescription(it)
             }
-        toolEntries.forEach { it.assertIsDisplayed().assertIsNotEnabled() }
+        toolEntries.forEach { it.assertIsDisplayed().assertIsEnabled() }
         val searchEntry = compose.onNodeWithTag("workspace_search_entry")
         val startupBounds = searchEntry.getUnclippedBoundsInRoot()
         compose.runOnIdle { app.organizationResponse.complete(Unit) }
         awaitCachedRow()
-        toolEntries.forEach { it.assertIsDisplayed().assertIsNotEnabled() }
+        toolEntries.forEach { it.assertIsDisplayed().assertIsEnabled() }
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
             compose
@@ -862,8 +868,9 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched term")
         compose.waitUntil(10_000) {
             val opening = sessionState().opening as? OpeningWorkspace.Authorized
-            (opening?.search?.results?.value?.messages as? SearchRead.Ready)?.rows?.isEmpty() ==
-                true
+            (opening?.entries?.search?.results?.value?.messages as? SearchRead.Ready)
+                ?.rows
+                ?.isEmpty() == true
         }
         compose.mainClock.advanceTimeBy(280)
         compose.onNodeWithText("No matching results").assertDoesNotExist()
@@ -882,25 +889,17 @@ class PendingWorkspaceRootTest {
     }
 
     @Test
-    fun connectorsOpensFromTheChatListAsSoonAsTheWorkspaceIsReady() {
+    fun connectorsDirectoryOpensDuringPreparationAndStaysOpenWhenReady() {
         val entry = compose.onNodeWithContentDescription("Connectors")
-        entry.assertIsDisplayed().assertIsNotEnabled()
+        entry.assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithText("Discover").assertIsDisplayed()
         val fixture = ConnectorApiFixture().also { connectorFixture = it }
         compose.runOnIdle {
             app.connectorService = fixture.service
             app.organizationResponse.complete(Unit)
         }
-        awaitCachedRow()
-        entry.assertIsDisplayed().assertIsNotEnabled()
-
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodes(hasContentDescription("Connectors") and isEnabled())
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        entry.performClick()
+        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
         compose.onNodeWithText("Discover").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         entry.assertIsDisplayed().assertIsEnabled()

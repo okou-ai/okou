@@ -4103,6 +4103,13 @@
       "when": 1796123127777,
       "tag": "1664_add_active_agent_runs_debug_run",
       "breakpoints": true
+    },
+    {
+      "idx": 1665,
+      "version": "7",
+      "when": 1796127141122,
+      "tag": "1665_retire_legacy_connector_account_eligibility",
+      "breakpoints": true
     }
   ]
 }

@@ -123,9 +123,9 @@ SecurityResult. Product configuration may impose a tighter username limit.
 [saved QEMU SCRAM login method](#qemu-scram-product-integration). The engine
 verifies the TLS certificate chain and server identity before selecting
 SCRAM-SHA-256 as the sole SASL mechanism.
-`QemuScramCredentials` accepts 1–255 printable non-space ASCII username bytes
-excluding comma and equals, and 1–1023 printable ASCII password bytes.
-It preserves all password bytes. Its owned credentials are redacted and
+`QemuScramCredentials` accepts 1–255 ASCII username bytes from `!` through `~`,
+excluding commas and equals signs, and 1–1023 printable ASCII password bytes.
+It preserves all password bytes, including spaces. Its owned credentials are redacted and
 erased on drop, although the SASL library's internal derived-key copies are not
 guaranteed erasable. The server-first salt/iteration cost is checked before
 running synchronous PBKDF2 on the blocking pool. The client requires a final

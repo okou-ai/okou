@@ -50,7 +50,11 @@ pub enum ExecOutputPolicy {
     },
     /// Emit output chunks to the host up to `limit_bytes` total bytes.
     ///
-    /// A zero stream limit is valid and means no chunks should be emitted.
+    /// A zero `limit_bytes` suppresses streamed bytes. When the guest first
+    /// omits output due to this limit, it sends an `exec_output` frame with an
+    /// empty `chunk` and `truncated = true`. The host must accept this marker
+    /// before the terminal `exec_result`.
+    ///
     /// `chunk_limit_bytes` must be non-zero.
     Stream {
         /// Maximum emitted bytes for this stream.
@@ -60,8 +64,9 @@ pub enum ExecOutputPolicy {
     },
     /// Retain output in the final result and also emit output chunks.
     ///
-    /// Zero capture or stream limits are valid. `chunk_limit_bytes` must be
-    /// non-zero.
+    /// A zero capture limit is valid. A zero `stream_limit_bytes` suppresses
+    /// streamed bytes. The host must still accept the empty truncation marker
+    /// described in [`Self::Stream`]. `chunk_limit_bytes` must be non-zero.
     CaptureAndStream {
         /// Maximum retained bytes for this stream in the final exec result.
         capture_limit_bytes: u32,

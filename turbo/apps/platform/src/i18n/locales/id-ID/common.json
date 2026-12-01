@@ -1647,6 +1647,16 @@
     "attachments": {
       "attach": "Lampirkan",
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
+      "googleDrivePicker": {
+        "action": "Google Drive (demo)",
+        "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
+        "description": "Coba pemilih file resmi Google. Demo ini hanya menampilkan file yang Anda pilih, tanpa mengimpornya ke chat Anda.",
+        "open": "Buka pemilih file Google Drive",
+        "retry": "Coba lagi",
+        "selected": "File yang dipilih",
+        "setupError": "Google Picker belum dikonfigurasi atau tidak dapat dimuat. Periksa klien Google Cloud, kunci API, nomor proyek, dan origin yang diizinkan.",
+        "title": "Demo pemilih file Google Drive"
+      },
       "imageUnavailable": "[Gambar tidak tersedia: {{filename}}]",
       "loadingFile": "Memuat {{filename}}",
       "pastedText": "Teks yang ditempel",
@@ -2569,9 +2579,7 @@
     "sharing": {
       "accessNote": "Hanya Anda yang dapat mengubah akses.",
       "cancel": "Batal",
-      "close": "Tutup",
       "copyFailed": "Tautan tidak dapat disalin",
-      "create": "Bagikan",
       "createFailed": "Percakapan yang dibagikan tidak dapat dibuat.",
       "createLink": "Buat tautan",
       "deselectAll": "Batalkan semua pilihan",
@@ -2583,14 +2591,12 @@
       "messageShareFailed": "Tautan berbagi tidak dapat dibuat.",
       "organizationDescription": "Hanya orang di organisasi Anda",
       "selectAll": "Pilih semua",
-      "selectedCount_other": "{{count}} dipilih",
       "selectedOfTotal_other": "{{count}} dari {{total}} dipilih",
       "selectGroup": "Pilih grup pesan",
       "selectPrompt": "Pilih pesan yang ingin dibagikan",
       "shareLink": "Tautan percakapan yang dibagikan",
       "start": "Bagikan pesan",
-      "tooLarge": "Pilih lebih sedikit pesan untuk dibagikan",
-      "visibilityDescription": "Pilih siapa yang dapat melihat percakapan ini. Hanya Anda yang dapat mengubah akses."
+      "tooLarge": "Pilih lebih sedikit pesan untuk dibagikan"
     },
     "shortcuts": {
       "number": "nomor"
@@ -7383,7 +7389,6 @@
       "instructions": "Instruksi",
       "manual": "Manual",
       "private": "Pribadi",
-      "public": "Publik",
       "settings": "Pengaturan",
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
@@ -7470,21 +7475,15 @@
     "list": {
       "actionRequired": "Tindakan diperlukan",
       "all": "Semua",
-      "automated": "Otomatis",
       "automations": "Otomatisasi",
       "clearFilters": "Hapus filter",
       "clearSearch": "Hapus pencarian",
       "createdBy": "Dibuat oleh",
       "createInChat": "Buat di chat",
-      "description": "SOP yang dapat digunakan kembali untuk suatu tugas. Tulis dari awal atau ringkas dari pekerjaan harian Anda, lalu jalankan, edit, atau otomatiskan.",
       "directoryDescription": "SOP yang bisa dijalankan, diedit, atau diotomatiskan. Di produk lain disebut skill.",
       "empty": {
         "all": "Buat alur kerja dari chat atau simpan dari eksekusi yang bermanfaat.",
-        "automated": "Tambahkan otomatisasi ke alur kerja dan akan muncul di sini.",
-        "private": "Belum ada alur kerja privat.",
-        "public": "Belum ada alur kerja publik.",
-        "search": "Coba pencarian lain atau ubah filter.",
-        "without": "Setiap alur kerja di sini berjalan sesuai jadwal atau peristiwa."
+        "search": "Coba pencarian lain atau ubah filter."
       },
       "filter": "Filter alur kerja",
       "filters": "Filter",
@@ -7495,13 +7494,6 @@
       "ownerLoading": "Memuat penulis…",
       "ownerUnavailable": "Penulis tidak tersedia",
       "search": "Cari alur kerja…",
-      "section": {
-        "event": "Saat otomatisasi",
-        "later": "Nanti",
-        "manual": "Manual",
-        "today": "Dijalankan hari ini",
-        "week": "Minggu ini"
-      },
       "sort": {
         "alphabetical": "Alfabetis",
         "created": "Terbaru dibuat",
@@ -7621,8 +7613,6 @@
     "feishuConnected": "Feishu berhasil terhubung",
     "github": {
       "adminInstall": "Minta admin organisasi untuk menginstal aplikasi GitHub",
-      "description": "Picu otomatisasi alur kerja dari peristiwa GitHub",
-      "install": "Instal aplikasi GitHub",
       "title": "GitHub"
     },
     "header": {
@@ -7631,7 +7621,6 @@
     },
     "slack": {
       "adminInstall": "Minta admin Anda untuk memasang integrasi Slack",
-      "description": "Komunikasi dan kolaborasi tim",
       "install": "Pasang ke Slack",
       "permissionsUpdated": "Izin Slack telah diperbarui",
       "title": "Slack",
@@ -7639,8 +7628,6 @@
       "uninstallTitle": "Copot pemasangan integrasi Slack?"
     },
     "teams": {
-      "connectAccount": "Hubungkan akun Microsoft Anda untuk menyelesaikan penyiapan",
-      "description": "Komunikasi dan kolaborasi tim",
       "disconnect": "Putuskan koneksi Microsoft Teams",
       "install": "Pasang di Teams",
       "moreOptions": "Opsi Microsoft Teams lainnya",
@@ -7651,7 +7638,6 @@
       "uninstallTitle": "Copot pemasangan integrasi Microsoft Teams?"
     },
     "telegram": {
-      "description": "Hubungkan Telegram ke Okou.",
       "title": "Telegram"
     },
     "wechat": {
@@ -7660,7 +7646,6 @@
       "connect": "Hubungkan",
       "connected": "Terhubung",
       "creating": "Membuat kode QR…",
-      "description": "Mengobrol dengan Okou di WeChat.",
       "disconnect": "Putuskan koneksi",
       "expired": "Kode QR ini telah kedaluwarsa. Buat yang baru.",
       "failed": "Tidak dapat terhubung ke WeChat.",

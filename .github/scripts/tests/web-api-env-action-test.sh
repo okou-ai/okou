@@ -756,6 +756,32 @@ kill "$REGISTRY_PID"
 wait "$REGISTRY_PID" 2>/dev/null || true
 REGISTRY_PID=""
 
+# Picker configuration is optional and only reaches the selected API environment.
+for picker_env_file in "$success_env_file" "$production_api_env_file"; do
+  assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_APP_ID
+  assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
+done
+for picker_mode in api:preview api:production web:preview web:production; do
+  picker_app="${picker_mode%%:*}"
+  picker_environment="${picker_mode##*:}"
+  picker_dir="$(mktemp -d)"
+  TEMP_DIRS+=("$picker_dir")
+  picker_json="$(build_doppler_secrets_json | jq -c --arg environment "$picker_environment" '. + {
+    GOOGLE_PICKER_APP_ID: "123456789012",
+    GOOGLE_PICKER_API_KEY: ("doppler-picker-" + $environment)
+  }')"
+  picker_output="$(run_action "$picker_json" "$picker_dir" "$picker_app" "$picker_environment" 2>&1)"
+  picker_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${picker_dir}/github-output")"
+  assert_no_fixture_secret_values "$picker_output"
+  if [[ "$picker_app" == "api" ]]; then
+    assert_env_value "$picker_env_file" GOOGLE_PICKER_APP_ID "123456789012"
+    assert_env_value "$picker_env_file" GOOGLE_PICKER_API_KEY "doppler-picker-${picker_environment}"
+  else
+    assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_APP_ID
+    assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
+  fi
+done
+
 # Custom-domain configuration is scoped to the API and its Doppler environment.
 hosted_domain_keys=(
   HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES

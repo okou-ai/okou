@@ -105,6 +105,11 @@ describe("Antigravity execution", () => {
         { [FeatureSwitchKey.GeminiAntigravity]: true },
       );
       await connectGoogleAccount(orgId, actor.userId);
+      await updateFeatureSwitchesForUser(
+        context,
+        { ...actor, orgId },
+        { [FeatureSwitchKey.GeminiAntigravity]: false },
+      );
 
       const run = await sendChatRun(actor, {
         model: "gemini-4-neon",
@@ -200,6 +205,11 @@ describe("Antigravity execution", () => {
         { [FeatureSwitchKey.GeminiAntigravity]: true },
       );
       await connectGoogleAccount(orgId, actor.userId);
+      await updateFeatureSwitchesForUser(
+        context,
+        { ...actor, orgId },
+        { [FeatureSwitchKey.GeminiAntigravity]: false },
+      );
       installSharedThreadStorage(context);
 
       createRouteMocks(context).clerk.session(actor.userId, orgId);

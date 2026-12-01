@@ -1,7 +1,5 @@
 """Ordinary catalog ETag acquisition through real response hooks and cache replay."""
 
-import asyncio
-
 import pytest
 
 import codex_model_catalog_cache as catalog_cache
@@ -9,6 +7,7 @@ import mitm_addon
 from tests.codex_model_catalog_cache_helpers import (
     CATALOG_BODY,
     CATALOG_ETAG,
+    assert_catalog_cache_handoff,
     catalog_flow,
     catalog_response,
     finish_response,
@@ -225,79 +224,15 @@ async def test_catalog_etag_ignores_unrelated_fields_and_accepts_field_limit(
 async def test_unusable_etag_releases_capacity_and_follower_before_body(
     real_flow, *, prefetch, duplicate
 ):
-    other_owners = [
-        catalog_flow(real_flow, version=f"other-owner-{index}")
-        for index in range(catalog_cache.MAX_IN_FLIGHT_REQUESTS - 1)
-    ]
-    for other_owner in other_owners:
-        await prepare_miss(other_owner)
-    owner = catalog_flow(real_flow)
-    if prefetch:
-        await prepare_prefetch_miss(owner)
-    else:
-        await prepare_miss(owner)
-    follower = catalog_flow(real_flow)
-    started = asyncio.Event()
+    upstream = catalog_response(etag=None, encoding="br" if prefetch else "identity")
+    values = tuple(
+        _TrackedValue(value)
+        for value in ((_ETAG, _ETAG) if duplicate else (b"x" * (_VALUE_LIMIT + 1),))
+    )
+    upstream.headers.fields += tuple((b"ETag", value) for value in values)
 
-    async def prepare_follower() -> None:
-        started.set()
-        await catalog_cache.prepare_request(follower, request_end_stream=True)
+    await assert_catalog_cache_handoff(
+        real_flow, upstream, prefetch=prefetch, bypass_reason="response_etag"
+    )
 
-    follower_prepare = asyncio.create_task(prepare_follower())
-    try:
-        await started.wait()
-        assert not follower_prepare.done()
-        owner.response = catalog_response(etag=None, encoding="br" if prefetch else "identity")
-        values = tuple(
-            _TrackedValue(value)
-            for value in ((_ETAG, _ETAG) if duplicate else (b"x" * (_VALUE_LIMIT + 1),))
-        )
-        owner.response.headers.fields += tuple((b"ETag", value) for value in values)
-        upstream = owner.response
-        fields = upstream.headers.fields
-        wire_body = upstream.raw_content or b""
-
-        mitm_addon.responseheaders(owner)
-
-        await asyncio.wait_for(follower_prepare, timeout=1)
-        assert follower.response is None
-        assert follower.request.headers["Accept-Encoding"] == "identity"
-        assert all(value.inspections == [] for value in values)
-        assert catalog_cache.finalize_response(owner) is None
-        telemetry: dict[str, object] = {}
-        catalog_cache.add_network_log_fields(owner, telemetry)
-        assert telemetry["model_catalog_cache_bypass_reason"] == "response_etag"
-
-        # Repeated old-owner cleanup must preserve the replacement's admission.
-        catalog_cache.release_flow_state(owner)
-        catalog_cache.release_flow_state(owner)
-        follower.response = catalog_response()
-        stored = await finish_response(follower)
-        assert stored["model_catalog_cache_status"] == "model_catalog_cold_stored"
-        hit = catalog_flow(real_flow)
-        try:
-            await catalog_cache.prepare_request(hit, request_end_stream=True)
-            assert hit.response is not None
-            assert hit.response.content == CATALOG_BODY
-        finally:
-            catalog_cache.release_flow_state(hit)
-
-        assert owner.response is upstream
-        assert upstream.status_code == 200
-        assert upstream.headers.fields is fields
-        stream = response_stream(owner)
-        for chunk in (wire_body[:3], wire_body[3:], b""):
-            assert stream(chunk) == chunk
-        assert upstream.raw_content == wire_body
-        completion = mitm_addon.response(owner)
-        if completion is not None:
-            await completion
-        assert upstream.stream is False
-    finally:
-        if not follower_prepare.done():
-            follower_prepare.cancel()
-        await asyncio.gather(follower_prepare, return_exceptions=True)
-        catalog_cache.release_flow_state(owner)
-        catalog_cache.release_flow_state(follower)
-        for other_owner in other_owners:
-            catalog_cache.release_flow_state(other_owner)
+    assert all(value.inspections == [] for value in values)

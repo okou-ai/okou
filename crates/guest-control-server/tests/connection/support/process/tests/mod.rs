@@ -1,16 +1,6 @@
 use super::*;
 
 #[test]
-fn parse_proc_stat_handles_process_names_with_parentheses() {
-    let stat = "123 (name ) with parens) S 1 456 456 0 -1 4194304 1 2 3 4 5 6 7 8 20 0 1 0 0";
-
-    let parsed = parse_proc_stat(stat).unwrap();
-
-    assert_eq!(parsed.state, 'S');
-    assert_eq!(parsed.pgid, 456);
-}
-
-#[test]
 fn pid_alive_detects_live_group_after_leader_is_reaped() {
     use std::os::unix::process::CommandExt;
 

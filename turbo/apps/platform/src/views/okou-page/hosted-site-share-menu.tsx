@@ -34,7 +34,6 @@ import {
   cn,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { SharePeople } from "./share-people.tsx";
 import { ShareAudienceChoices } from "./share-audience-choices.tsx";
@@ -46,7 +45,6 @@ import {
 import { resolveEditableHostedSiteDomain } from "../../lib/platform-host.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { currentOrgInfo$ } from "../../signals/auth.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall.ts";
 import {
   getHostedSiteShareScope,
@@ -654,7 +652,6 @@ function WebsiteUrlEditor({
   const addressMode = useGet(session.domains.addressMode$);
   const mountCustomTab = useSet(session.domains.mountCustomTab$);
   const changeAddressMode = useSet(session.domains.changeMode$);
-  const features = useLastResolved(featureSwitches$);
   const domainOpen = useGet(session.domains.open$);
   if (!details || !signal) {
     return null;
@@ -678,11 +675,7 @@ function WebsiteUrlEditor({
     domainOperations.verifying ||
     domainOperations.removing;
   if (!configuration) {
-    if (
-      domainSettings.state === "loading" &&
-      (features?.[FeatureSwitchKey.HostedSiteCustomDomains] ||
-        details.effectiveUrl)
-    ) {
+    if (domainSettings.state === "loading") {
       return (
         <div className="mt-4 space-y-4" aria-busy="true">
           <Skeleton className="h-9 w-full rounded-lg" />
@@ -1025,10 +1018,7 @@ function HostedSiteShareSessionMenu({
   const [saving, save] = useLoadableSet(session.save$);
   const [sharing, share] = useLoadableSet(session.people.share$);
   const [removing, remove] = useLoadableSet(session.people.remove$);
-  const features = useLastResolved(featureSwitches$);
-  const domainEditor =
-    domainOpen ||
-    (editing && features?.[FeatureSwitchKey.HostedSiteCustomDomains]);
+  const domainEditor = domainOpen || editing;
   if (!signal) {
     return null;
   }

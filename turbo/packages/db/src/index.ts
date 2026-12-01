@@ -57,7 +57,6 @@ import * as modelRouteSchema from "./schema/model-route";
 import * as variableSchema from "./schema/variable";
 import * as connectorSchema from "./schema/connector";
 import * as chatThreadConnectorSelectionSchema from "./schema/chat-thread-connector-selection";
-import * as chatThreadConnectorAccessSchema from "./schema/chat-thread-connector-access";
 import * as connectorPermissionGrantSchema from "./schema/connector-permission-grant";
 import * as chatThreadSshAccessOverrideSchema from "./schema/chat-thread-ssh-access-override";
 import * as chatThreadVncAccessOverrideSchema from "./schema/chat-thread-vnc-access-override";
@@ -254,7 +253,6 @@ export const schema = {
   ...variableSchema,
   ...connectorSchema,
   ...chatThreadConnectorSelectionSchema,
-  ...chatThreadConnectorAccessSchema,
   ...connectorPermissionGrantSchema,
   ...chatThreadSshAccessOverrideSchema,
   ...chatThreadVncAccessOverrideSchema,

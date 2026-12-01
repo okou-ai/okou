@@ -15,6 +15,7 @@ pub mod http;
 pub mod json_fixture;
 pub mod mock_build;
 pub mod process_session;
+pub mod procfs;
 pub mod readiness;
 pub mod tar_fixture;
 pub mod thread;

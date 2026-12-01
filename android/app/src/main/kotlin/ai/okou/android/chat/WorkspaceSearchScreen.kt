@@ -295,6 +295,15 @@ private val SearchRead<*>?.isPending: Boolean
             this == SearchRead.Scheduled ||
             this is SearchRead.Ready && refresh == SearchRefresh.Scheduled
 
+private fun <T> SearchRead<T>?.whilePreparingWorkspace(
+    preparation: SearchRead<Nothing>?,
+): SearchRead<T>? =
+    when {
+        this == null -> preparation
+        preparation == SearchRead.Failed && this !is SearchRead.Ready && isPending -> preparation
+        else -> this
+    }
+
 private sealed interface SearchItem {
     val key: String
     val isResult
@@ -405,22 +414,20 @@ private fun SearchResults(
     val remoteActive = keyword.isNotEmpty() && remote != null
     val currentRemote = remote?.takeIf { it.keyword == keyword }
     val messageRead =
-        when {
-            keyword.isEmpty() || !type.includes(WorkspaceSearchType.Messages) -> null
-            currentRemote != null -> currentRemote.messages
-            remoteActive -> SearchRead.Scheduled
-            else -> workspacePreparation
-        }
+        (currentRemote?.messages ?: SearchRead.Scheduled.takeIf { remoteActive })
+            .whilePreparingWorkspace(workspacePreparation)
+            .takeIf { keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Messages) }
     val workflowRead =
-        (workspacePreparation ?: workflowResults.takeIf { onOpenWorkflow != null }).takeIf {
-            keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows)
-        }
+        workflowResults
+            .takeIf { onOpenWorkflow != null }
+            .whilePreparingWorkspace(workspacePreparation)
+            .takeIf { keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows) }
     val artifactResults =
         (currentRemote?.artifacts ?: SearchRead.Scheduled).takeIf {
             remoteActive && onOpenArtifact != null
         }
     val artifactRead =
-        (workspacePreparation ?: artifactResults).takeIf {
+        artifactResults.whilePreparingWorkspace(workspacePreparation).takeIf {
             keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Artifacts)
         }
     val reads = listOf(messageRead, workflowRead, artifactRead)
@@ -578,12 +585,8 @@ private fun SearchResults(
     val activeReadStart =
         listOfNotNull(
                 currentRemote?.messagesReadStartedAt.takeIf { messageRead.isReading },
-                currentRemote?.artifactsReadStartedAt.takeIf {
-                    workspacePreparation == null && artifactRead.isReading
-                },
-                workflowReadStartedAt.takeIf {
-                    workspacePreparation == null && workflowRead.isReading
-                },
+                currentRemote?.artifactsReadStartedAt.takeIf { artifactRead.isReading },
+                workflowReadStartedAt.takeIf { workflowRead.isReading },
                 currentRemote?.artifactPageStartedAt.takeIf { waitingForArtifactPage },
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )

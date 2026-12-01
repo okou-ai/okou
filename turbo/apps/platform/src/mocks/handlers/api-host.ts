@@ -8,6 +8,11 @@ export const apiHostHandlers = [
       error: { code: "NOT_FOUND", message: "Published website not found" },
     });
   }),
+  mockApi(hostContract.siteDomains, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Published website not found" },
+    });
+  }),
   mockApi(hostContract.sitePreview, ({ query, respond }) => {
     return respond(200, { url: `https://${query.hostname}/`, expiresAt: null });
   }),

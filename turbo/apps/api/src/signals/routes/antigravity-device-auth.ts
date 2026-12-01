@@ -12,7 +12,7 @@ import {
   completeAntigravityDeviceAuth$,
   startAntigravityDeviceAuth$,
 } from "../services/antigravity-device-auth.service";
-import { isAntigravityEnabledForMember$ } from "../services/feature-switches.service";
+import { canAddAntigravitySubscription$ } from "../services/feature-switches.service";
 
 const modelProviderWriteAuth = {
   requireOrganization: true,
@@ -31,8 +31,9 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (
+    body.data.mode !== "reconnect" &&
     !(await set(
-      isAntigravityEnabledForMember$,
+      canAddAntigravitySubscription$,
       auth.orgId,
       auth.userId,
       signal,
@@ -76,16 +77,6 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  if (
-    !(await set(
-      isAntigravityEnabledForMember$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    ))
-  ) {
-    return notFound("Resource not found");
-  }
   const result = await set(
     completeAntigravityDeviceAuth$,
     {
@@ -123,7 +114,6 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 });
 
-// Cancelling stays available after the switch is turned off.
 const cancel$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const body = await get(cancelBody$);

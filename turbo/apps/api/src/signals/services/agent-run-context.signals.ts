@@ -233,8 +233,7 @@ export interface BootstrapConnectorAccount extends ConnectorSourceRow {
   readonly displayName: string | null;
   readonly connectorId: string;
   readonly isDefault: boolean;
-  readonly defaultEnabledForChats: boolean;
-  readonly chatAccessAllowed: boolean | null;
+  readonly chatAccessAllowed: boolean;
   readonly chatAccessExpiresAt: Date | null;
   readonly createdAt: Date;
   readonly automaticAuthType: "none" | "oauth" | null;
@@ -692,7 +691,6 @@ const bootstrapConnectorAccountColumns = Object.freeze({
   connectorSlug: connectors.connectorSlug,
   customConnectorId: connectors.customConnectorId,
   isDefault: connectors.isDefault,
-  defaultEnabledForChats: connectors.defaultEnabledForChats,
   chatAccessAllowed: connectors.chatAccessAllowed,
   chatAccessExpiresAt: connectors.chatAccessExpiresAt,
   createdAt: connectors.createdAt,

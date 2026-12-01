@@ -116,7 +116,6 @@ async function settings(custom: boolean, connected = false) {
       session: { token: "harbor-admin" },
     },
     featureSwitches: {
-      [FeatureSwitchKey.WorksChannelCards]: false,
       [FeatureSwitchKey.LarkIntegration]: custom,
       [FeatureSwitchKey.LarkOfficialBot]: true,
     },

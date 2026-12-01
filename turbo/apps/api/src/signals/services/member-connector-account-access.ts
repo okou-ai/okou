@@ -10,21 +10,20 @@ interface MemberIdentity {
 
 export function memberConnectorAccountAllowed(
   account: {
-    readonly defaultEnabledForChats: boolean;
-    readonly chatAccessAllowed: boolean | null;
+    readonly chatAccessAllowed: boolean;
     readonly chatAccessExpiresAt: Date | null;
   },
   at: Date,
 ) {
   return (
-    (account.chatAccessAllowed ?? account.defaultEnabledForChats) &&
+    account.chatAccessAllowed &&
     (account.chatAccessExpiresAt === null || account.chatAccessExpiresAt > at)
   );
 }
 
 export function memberConnectorAccountAllowedSql() {
   const at = nowDateSql(sql`(statement_timestamp() AT TIME ZONE 'UTC')`);
-  return sql`coalesce(${connectors.chatAccessAllowed}, ${connectors.defaultEnabledForChats})
+  return sql`${connectors.chatAccessAllowed}
     AND (${connectors.chatAccessExpiresAt} IS NULL
       OR ${connectors.chatAccessExpiresAt} > ${at})`.mapWith(pgBooleanDecoder);
 }

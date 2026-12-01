@@ -4,6 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactPageState
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -56,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
+import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.filterNotNull
@@ -63,14 +69,16 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ArtifactsRoute(
-    model: ArtifactCatalogModel,
+    model: ArtifactCatalogModel?,
     threads: List<ConfirmedChat>,
     listWidth: Int?,
     onClose: () -> Unit,
     onSource: (ConfirmedChat) -> Unit,
     searchArtifactId: String? = null,
+    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
+    val modelState = model?.state?.collectAsStateWithLifecycle()
+    val state = modelState?.value ?: remember { ArtifactCatalogState() }
     val position = rememberLazyListState()
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
@@ -78,9 +86,28 @@ internal fun ArtifactsRoute(
     val input = rememberTextFieldState()
     val page = rememberArtifactPageState()
     val returnFocus = remember(model, searchArtifactId) { DirectoryReturnFocus() }
-    val saveLauncher = rememberArtifactSaveLauncher(model, page)
+    val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
-    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
+    val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
+    val startupBackFocus =
+        if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
+        else null
+    val startupPreviewLoading =
+        if (previewStartedDuringStartup) {
+            // Both preview bodies share the same initial feedback through model attachment.
+            val currentRead = state.preview?.takeIf { it.id == selectedId }?.readStartedAt
+            var firstRead by remember(model, selectedId) { mutableStateOf<TimeMark?>(null) }
+            if (firstRead == null && currentRead != null) {
+                SideEffect { firstRead = currentRead }
+            }
+            rememberPreparationSkeleton(preparing = true, preparationScope = selectedId).takeIf {
+                firstRead == null || firstRead == currentRead
+            }
+        } else null
+    val previewRecovery = startupRecovery.takeIf {
+        selectedId != null && state.preview?.takeIf { it.id == selectedId }?.hasReadResult != true
+    }
+    val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
     fun catalogQuery(filter: ArtifactFilter, previousKeyword: String) =
         ArtifactQuery(filter, input.committedSearchText()?.trim() ?: previousKeyword)
@@ -93,18 +120,18 @@ internal fun ArtifactsRoute(
             state.takeIf { searchArtifactId == null },
         )
     LifecycleStartEffect(model, searchArtifactId) {
-        model.setActive(
+        model?.setActive(
             true,
-            catalogQuery(page.filter, model.state.value.query.keyword),
+            catalogQuery(page.filter, state.query.keyword),
             showCatalog = searchArtifactId == null,
         )
-        onStopOrDispose { model.setActive(false) }
+        onStopOrDispose { model?.setActive(false) }
     }
     LaunchedEffect(model, selectedId, gallery) {
-        if (gallery == null) model.select(selectedId)
+        if (gallery == null) model?.select(selectedId)
     }
     LaunchedEffect(model, input, searchArtifactId) {
-        if (searchArtifactId != null) return@LaunchedEffect
+        if (model == null || searchArtifactId != null) return@LaunchedEffect
         snapshotFlow { input.committedSearchText()?.trim() }
             .filterNotNull()
             .collect { keyword ->
@@ -145,8 +172,8 @@ internal fun ArtifactsRoute(
             page.selectedId = null
             page.selectedRowIndex = null
             page.restoreSourceArtifactId = null
-            model.showArtifactVisit(null)
-            model.select(null)
+            model?.showArtifactVisit(null)
+            model?.select(null)
         }
     }
 
@@ -165,13 +192,14 @@ internal fun ArtifactsRoute(
                         page.filter = next
                         returnFocus.cancel()
                         position.requestScrollToItem(0)
-                        model.query(
-                            catalogQuery(next, model.state.value.query.keyword),
+                        model?.query(
+                            catalogQuery(next, state.query.keyword),
                             debounce = false,
                         )
                     }
                 },
                 position = position,
+                startupRecovery = startupRecovery.takeIf { previewRecovery == null },
                 selectedId = selectedId,
                 returnFocus = returnFocus,
                 onSelect = { item, visit ->
@@ -182,10 +210,10 @@ internal fun ArtifactsRoute(
                             ?.index
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
-                    model.showArtifactVisit(visit)
+                    model?.showArtifactVisit(visit)
                     page.selectedId = item.id
                     page.restoreSourceArtifactId = null
-                    model.select(item.id, item)
+                    model?.select(item.id, item)
                 },
                 onClose = {
                     focus.clearFocus()
@@ -205,26 +233,52 @@ internal fun ArtifactsRoute(
                     else R.string.chat_search_close_artifact_preview
                 val openingFilter = gallery?.query?.filter ?: ArtifactFilter.All
                 val scopeTitle =
-                    stringResource(
-                        when {
-                            searchArtifactId != null -> R.string.chat_search_preview_scope
-                            openingFilter == ArtifactFilter.All -> R.string.artifact_title
-                            else -> openingFilter.label()
-                        },
+                    when {
+                        searchArtifactId != null -> R.string.chat_search_preview_scope
+                        openingFilter == ArtifactFilter.All -> R.string.artifact_title
+                        else -> openingFilter.label()
+                    }
+                if (model != null && saveLauncher != null && previewRecovery == null) {
+                    ArtifactSelectionPreview(
+                        model,
+                        state,
+                        page,
+                        selectedId,
+                        wide,
+                        saveLauncher,
+                        onBack = ::back,
+                        backLabel = backLabel,
+                        threads = threads,
+                        onSource = onSource,
+                        scopeTitle = stringResource(scopeTitle),
+                        startupLoading = startupPreviewLoading,
+                        startupBackFocus = startupBackFocus,
                     )
-                ArtifactSelectionPreview(
-                    model,
-                    state,
-                    page,
-                    selectedId,
-                    wide,
-                    saveLauncher,
-                    onBack = ::back,
-                    backLabel = backLabel,
-                    threads = threads,
-                    onSource = onSource,
-                    scopeTitle = scopeTitle,
-                )
+                } else {
+                    ArtifactToolbar(
+                        scopeTitle,
+                        backLabel,
+                        ::back,
+                        startupBackFocus = startupBackFocus,
+                    )
+                    if (previewRecovery != null) {
+                        Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
+                    } else {
+                        ArtifactPreview(
+                            preview = null,
+                            position = rememberScrollState(),
+                            wide = wide,
+                            source = null,
+                            restoreSourceFocus = false,
+                            onSourceFocusRestored = {},
+                            onSource = {},
+                            saveResult = null,
+                            sharing = false,
+                            shareSnackbar = null,
+                            startupLoading = startupPreviewLoading,
+                        )
+                    }
+                }
             }
         } else if (wide) {
             Box(
@@ -280,6 +334,8 @@ internal fun ArtifactSelectionPreview(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
     scopeTitle: String? = null,
+    startupLoading: Boolean? = null,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -351,6 +407,8 @@ internal fun ArtifactSelectionPreview(
                     restoreSourceFocus = restoreSourceFocus,
                     onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                     scopeTitle = scopeTitle,
+                    startupLoading = startupLoading,
+                    startupBackFocus = startupBackFocus,
                 )
             } else {
                 var expanded by rememberImageViewerExpanded()
@@ -377,6 +435,7 @@ internal fun ArtifactSelectionPreview(
                                 scopeTitle = scopeTitle,
                                 imageActions = false,
                                 wideDetailInset = true,
+                                startupBackFocus = startupBackFocus,
                             )
                         },
                     ) { modifier ->
@@ -393,11 +452,28 @@ internal fun ArtifactSelectionPreview(
                             shareSnackbar = export.snackbar,
                             modifier = modifier,
                             documentActions = documentActions,
+                            startupLoading = startupLoading,
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/** Keep the same Back target when a restored preview replaces its toolbar. */
+internal class ArtifactPreviewBackFocus {
+    private var focused = false
+
+    @Composable
+    fun Modifier.restoreOnMount(): Modifier {
+        // Capture the outgoing button's focus before its Compose node detaches.
+        val restore = remember { focused }
+        val requester = remember { FocusRequester() }
+        LaunchedEffect(requester) {
+            if (restore) requester.requestFocus()
+        }
+        return focusRequester(requester).onFocusChanged { focused = it.isFocused }
     }
 }
 

@@ -62,6 +62,9 @@ internal data class ForYouState(
 
     val position: Int
         get() = cards?.indexOfFirst { it.id == selectedId } ?: -1
+
+    val pagingLocked: Boolean
+        get() = busy || feedbackOpen || direction != null
 }
 
 internal sealed interface ForYouAction {
@@ -229,15 +232,22 @@ internal constructor(
     }
 
     internal fun browse(cardId: String, offset: Int) {
-        val old = mutable.value
-        if (old.selectedId != cardId || old.busy || old.feedbackOpen) return
-        val card = old.cards?.getOrNull(old.position + offset) ?: return
-        mutable.value =
-            old.copy(
-                selectedId = card.id,
-                direction = null,
-                notice = null,
+        val state = mutable.value
+        val destination = state.cards?.getOrNull(state.position + offset) ?: return
+        selectPage(cardId, destination.id)
+    }
+
+    internal fun selectPage(fromId: String, toId: String) {
+        mutable.update { state ->
+            if (
+                state.selectedId != fromId ||
+                    state.pagingLocked ||
+                    fromId == toId ||
+                    state.cards.orEmpty().none { it.id == toId }
             )
+                state
+            else state.copy(selectedId = toId, notice = null)
+        }
     }
 
     internal fun shown(id: String) {

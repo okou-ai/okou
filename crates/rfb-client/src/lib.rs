@@ -675,7 +675,9 @@ pub enum Error {
     InvalidPlainUsername,
     #[error("Plain password must contain 1-1023 UTF-8 bytes without NUL")]
     InvalidPlainPassword,
-    #[error("QEMU SCRAM username must contain 1-255 printable ASCII bytes without comma or equals")]
+    #[error(
+        "QEMU SCRAM username must contain 1-255 printable ASCII bytes without spaces, commas, or equals signs"
+    )]
     InvalidScramUsername,
     #[error("QEMU SCRAM password must contain 1-1023 printable ASCII bytes")]
     InvalidScramPassword,

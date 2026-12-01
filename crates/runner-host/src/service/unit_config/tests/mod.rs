@@ -46,12 +46,19 @@ fn parse_config_quoted_path_without_spaces() {
 }
 
 #[test]
-fn parse_config_short_flag() {
-    let line = r#""/usr/bin/runner" start -c "/data/runner.yaml""#;
-    assert_eq!(
-        parse_exec_start_config(line),
-        Some(PathBuf::from("/data/runner.yaml"))
-    );
+fn parse_config_short_flag_spellings() {
+    for args in [
+        r#"-c "/data/my config/runner.yaml""#,
+        r#""-c=/data/my config/runner.yaml""#,
+        r#""-c/data/my config/runner.yaml""#,
+    ] {
+        let line = format!("/usr/bin/runner start {args}");
+        assert_eq!(
+            parse_exec_start_config(&line),
+            Some(PathBuf::from("/data/my config/runner.yaml")),
+            "{args}"
+        );
+    }
 }
 
 #[test]
@@ -62,8 +69,10 @@ fn parse_config_missing_flag() {
 
 #[test]
 fn parse_config_flag_at_end_without_value() {
-    let line = r#""/usr/bin/runner" start --config"#;
-    assert_eq!(parse_exec_start_config(line), None);
+    for args in ["--config", "--config=", "-c", "-c="] {
+        let line = format!("/usr/bin/runner start {args}");
+        assert_eq!(parse_exec_start_config(&line), None, "{args}");
+    }
 }
 
 #[test]
@@ -112,6 +121,18 @@ fn parse_config_ignores_flag_substring_in_exe_path() {
 }
 
 #[test]
+fn parse_config_ignores_attached_wrapper_option() {
+    for args in ["--config /data/runner.yaml", "-c/data/runner.yaml"] {
+        let line = format!("/usr/bin/ionice -c2 /usr/bin/runner start {args}");
+        assert_eq!(
+            parse_exec_start_config(&line),
+            Some(PathBuf::from("/data/runner.yaml")),
+            "{args}"
+        );
+    }
+}
+
+#[test]
 fn parse_config_ignores_flag_token_inside_quoted_exe_path() {
     let line = r#""/opt/my --config fake/runner" start --config "/data/runner.yaml""#;
     assert_eq!(
@@ -136,12 +157,15 @@ fn parse_config_tab_separated() {
 }
 
 #[test]
-fn parse_config_short_flag_equals_form() {
-    let line = r#""/usr/bin/runner" start -c=/data/runner.yaml"#;
-    assert_eq!(
-        parse_exec_start_config(line),
-        Some(PathBuf::from("/data/runner.yaml"))
-    );
+fn parse_config_attached_value_preserves_leading_hyphen() {
+    for args in ["-c-runner.yaml", "-c=-runner.yaml", "--config=-runner.yaml"] {
+        let line = format!("/usr/bin/runner start {args}");
+        assert_eq!(
+            parse_exec_start_config(&line),
+            Some(PathBuf::from("-runner.yaml")),
+            "{args}"
+        );
+    }
 }
 
 #[test]

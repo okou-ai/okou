@@ -321,14 +321,6 @@
           } label: {
             Text(verbatim: "Chat sync feedback")
           }
-          NavigationLink {
-            ComputerAuthorizationGallery()
-              .toolbar {
-                if let close { OkouCloseToolbarItem(action: close) }
-              }
-          } label: {
-            Text(verbatim: "Computer access cards")
-          }
         }
         OkouCatalogSection("Empty states") {
           OkouEmptyState("No results", icon: "search", description: Text("Try another search."))
@@ -360,6 +352,7 @@
 
   struct OkouCatalogContentPage: View {
     let close: (() -> Void)?
+    @State private var showsApprovalSheet = false
 
     var body: some View {
       OkouCatalogPage(.content, close: close) {
@@ -374,6 +367,30 @@
               drawsInlineCode: true)
           )
           .modifier(OkouMarkdownStyle())
+        }
+        OkouCatalogSection("Chat card summary & approval sheet") {
+          // Fixed-height summaries open a Scheme A native detail sheet (`OkouApprovalSheet`).
+          Button {
+            showsApprovalSheet = true
+          } label: {
+            ChatCardSummary(
+              title: "SSH access", icon: "terminal", subtitle: "staging Mac",
+              status: "Review access")
+          }
+          .buttonStyle(.plain)
+          ChatCardSummary(
+            title: "SSH access allowed", icon: "check", subtitle: "staging Mac", status: nil)
+          ChatCardSummary(
+            title: "Run paused", icon: "circle-pause", subtitle: "Resume anytime.", status: nil,
+            showsDisclosure: false)
+          NavigationLink {
+            ChatCardsGallery()
+              .toolbar {
+                if let close { OkouCloseToolbarItem(action: close) }
+              }
+          } label: {
+            Text(verbatim: "All message cards & sheets")
+          }
         }
         OkouCatalogSection("Transcript card") {
           // Web-style heading (glyph on the first line, one detail style) and card actions.
@@ -403,6 +420,34 @@
           // Every result style and state; also its own page with `--result-styles`.
           ResultStylesGallery()
         }
+      }
+      .sheet(isPresented: $showsApprovalSheet) {
+        approvalSheetSpecimen
+      }
+    }
+
+    private var approvalSheetSpecimen: some View {
+      OkouApprovalSheet(title: "Access details") {
+        Section {
+          OkouApprovalStatusRow(
+            message: "SSH access allowed in this chat", icon: "circle-check", tone: .success)
+        }
+        Section {
+          OkouApprovalDetailRow(title: "Host", value: "staging Mac")
+          OkouApprovalDetailRow(
+            title: "Address", value: "staging@mac.example.com:22", monospaced: true)
+          OkouApprovalDetailRow(title: "Access scope", value: "This host · This chat only")
+        }
+        if let sampleURL = URL(string: "https://example.invalid") {
+          Section {
+            OkouApprovalLinkRow(title: "Open on Web", destination: sampleURL)
+          }
+        }
+      } footer: {
+        Button("Allow in this chat") { showsApprovalSheet = false }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+        Button("Revoke access", role: .destructive) { showsApprovalSheet = false }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
       }
     }
   }

@@ -18,10 +18,6 @@ import { badRequestMessage } from "../../lib/error";
 import { confirmedAntigravityProfile$ } from "./antigravity-personal-subscription";
 import { db$ } from "../external/db";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import {
-  isAntigravityEnabled,
-  isAntigravityEnabledForMember$,
-} from "./feature-switches.service";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
 import type { ExecutionMemberMetadata } from "./execution-member-metadata.service";
 import {
@@ -260,32 +256,17 @@ export const resolveModelSelectionPin$ = command(
       return entry.model === selectedModel;
     });
     if (
+      !personal &&
       isAntigravityModel(requestedModel) &&
       facts.catalog.byModel.has(requestedModel)
     ) {
-      const enabled = params.modelBootstrap
-        ? isAntigravityEnabled(params.modelBootstrap.featureSwitchContext)
-        : await set(
-            isAntigravityEnabledForMember$,
-            params.orgId,
-            params.userId,
-            signal,
-          );
+      const profile = await set(confirmedAntigravityProfile$, params, signal);
       signal.throwIfAborted();
-      if (!enabled) {
-        return badRequestMessage(
-          "Select Auto or a model from your connected personal subscription",
-        );
-      }
-      if (!personal) {
-        const profile = await set(confirmedAntigravityProfile$, params, signal);
-        signal.throwIfAborted();
-        return badRequestMessage(
-          profile
-            ? "Your Google AI subscription is connected. Cloud runs for this model are not enabled yet."
-            : "This model requires a connected personal Google AI subscription.",
-        );
-      }
+      return badRequestMessage(
+        profile
+          ? "Your Google AI subscription is connected. Cloud runs for this model are not enabled yet."
+          : "This model requires a connected personal Google AI subscription.",
+      );
     }
     if (personal) {
       if (

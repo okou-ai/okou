@@ -27,7 +27,7 @@
 //! process containment cleanup, and cancel or join every I/O worker started so
 //! far. Running completion coordinates stdin cancellation with child reaping,
 //! then stops placement before cleaning containment, joins stdin, waits for and
-//! joins both output drains, and only then resolves captured output and the
+//! joins the active output drains, and only then resolves captured output and the
 //! terminal result.
 //!
 //! # Completion boundary
@@ -479,7 +479,7 @@ impl ExecCompletion<'_> {
     }
 }
 
-/// Setup state after the child is spawned but before both output drains exist.
+/// Setup state after the child is spawned but before output drains start.
 ///
 /// This state owns the child, process containment, optional stdin writer, and
 /// drain coordination accumulated so far. A consuming setup-failure path
@@ -621,9 +621,8 @@ impl ExecSetup {
 /// Partial setup state in which the stdout drain is running but stderr is not.
 ///
 /// Keeping the stdout handle in a distinct state ensures a stderr startup
-/// failure also cleans the base setup resources and joins stdout. Successful
-/// stderr startup consumes this state and transfers both drains to
-/// [`RunningExec`].
+/// failure also cleans the base setup resources and joins stdout. Once all
+/// required drains have started, this state transfers them to [`RunningExec`].
 struct ExecSetupWithStdout {
     setup: ExecSetup,
     stdout_handle: JoinHandle<BoundedDrainResult>,
@@ -658,7 +657,7 @@ impl ExecSetupWithStdout {
 
     fn into_running(
         self,
-        stderr_handle: JoinHandle<BoundedDrainResult>,
+        stderr_handle: Option<JoinHandle<BoundedDrainResult>>,
         stream_writer: Option<SharedExecStreamWriter>,
     ) -> RunningExec {
         let ExecSetupWithStdout {
@@ -695,7 +694,7 @@ impl ExecSetupWithStdout {
 /// `finish` consumes this state while it waits for normal exit, timeout, or
 /// cancellation. It coordinates stdin cancellation with child reaping so a
 /// blocked writer cannot strand completion, cleans process containment, joins
-/// stdin, waits for and joins both output drains, and then delegates the
+/// stdin, waits for and joins the active output drains, and then delegates the
 /// resolved output and termination to [`ExecCompletion`].
 struct RunningExec {
     child: Child,
@@ -703,7 +702,7 @@ struct RunningExec {
     placement_bootstrap: Option<WorkloadPlacementBootstrap>,
     stdin_writer: Option<StdinWriter>,
     stdout_handle: JoinHandle<BoundedDrainResult>,
-    stderr_handle: JoinHandle<BoundedDrainResult>,
+    stderr_handle: Option<JoinHandle<BoundedDrainResult>>,
     stream_writer: Option<SharedExecStreamWriter>,
     drain_cancel: Arc<DrainCancellation>,
     drain_done_rx: mpsc::Receiver<()>,
@@ -834,9 +833,15 @@ impl RunningExec {
             drain_cancel.cancel();
         }
 
-        let completed =
-            await_drain_deadline(&drain_done_rx, 2, &drain_cancel, request.drain_deadline);
-        if completed < 2 {
+        let has_stderr_drain = stderr_handle.is_some();
+        let expected_drains = 1 + usize::from(has_stderr_drain);
+        let completed = await_drain_deadline(
+            &drain_done_rx,
+            expected_drains,
+            &drain_cancel,
+            request.drain_deadline,
+        );
+        if completed < expected_drains {
             log(
                 "WARN",
                 &format!(
@@ -851,28 +856,34 @@ impl RunningExec {
         }
 
         let stdout_result = stdout_handle.join();
-        let stderr_result = stderr_handle.join();
-        let drains_incomplete = completed < 2 || stdout_result.is_err() || stderr_result.is_err();
+        let stderr_result = stderr_handle.map(JoinHandle::join);
+        let drains_incomplete = completed < expected_drains
+            || stdout_result.is_err()
+            || stderr_result.as_ref().is_some_and(Result::is_err);
         let stdout_settings = output_settings(request.stdout);
         let stderr_settings = output_settings(request.stderr);
         let stdout_result =
             finalize_exec_drain_result(stdout_result.ok(), stdout_settings, drains_incomplete);
-        let stderr_result =
-            finalize_exec_drain_result(stderr_result.ok(), stderr_settings, drains_incomplete);
+        let stderr_incomplete = has_stderr_drain && drains_incomplete;
+        let stderr_result = finalize_exec_drain_result(
+            stderr_result.and_then(Result::ok),
+            stderr_settings,
+            stderr_incomplete,
+        );
         if drains_incomplete {
             emit_exec_stream_truncation_markers(
                 stream_writer.as_ref(),
                 [
-                    (
+                    Some((
                         ExecOutputStream::Stdout,
                         stdout_settings,
                         stdout_result.stream_truncated,
-                    ),
-                    (
+                    )),
+                    stderr_incomplete.then_some((
                         ExecOutputStream::Stderr,
                         stderr_settings,
                         stderr_result.stream_truncated,
-                    ),
+                    )),
                 ],
             );
         }
@@ -1257,13 +1268,12 @@ fn run_exec_operation_worker<S>(
             return;
         }
     };
-    let stderr = match setup.take_stderr() {
-        Some(stderr) => stderr,
-        None => {
-            setup.abort_wait_failed(&exec_cancel, &completion, "missing stderr pipe");
-            return;
-        }
-    };
+    // The fixed Agent launcher routes both child descriptors into stdout's pipe.
+    let stderr = setup.take_stderr();
+    if stderr.is_none() && matches!(request.process, ExecOperationProcess::Workload) {
+        setup.abort_wait_failed(&exec_cancel, &completion, "missing stderr pipe");
+        return;
+    }
     if let Some(stdin_bytes) = stdin_bytes {
         let Some(stdin) = setup.take_stdin() else {
             setup.abort_wait_failed(&exec_cancel, &completion, "missing stdin pipe");
@@ -1284,7 +1294,8 @@ fn run_exec_operation_worker<S>(
 
     let stdout_settings = output_settings(request.stdout);
     let stderr_settings = output_settings(request.stderr);
-    let needs_stream = stdout_settings.stream.is_some() || stderr_settings.stream.is_some();
+    let needs_stream =
+        stdout_settings.stream.is_some() || (stderr.is_some() && stderr_settings.stream.is_some());
     let stream_writer = needs_stream.then(|| {
         Arc::new(Mutex::new(ExecStreamWriter::new(
             request.seq,
@@ -1319,18 +1330,22 @@ fn run_exec_operation_worker<S>(
         }
     };
 
-    let stderr_spawn = spawn_exec_operation_drain(
-        stderr,
-        DrainWorker {
-            stream: ExecOutputStream::Stderr,
-            policy: stderr_settings,
-            stream_writer: stream_writer.clone(),
-            drain_cancel: setup.drain_cancel(),
-            exec_cancel: exec_cancel.clone(),
-            drain_done_tx: setup.drain_done_tx(),
-        },
-        spawner.clone(),
-    );
+    let stderr_spawn = stderr
+        .map(|stderr| {
+            spawn_exec_operation_drain(
+                stderr,
+                DrainWorker {
+                    stream: ExecOutputStream::Stderr,
+                    policy: stderr_settings,
+                    stream_writer: stream_writer.clone(),
+                    drain_cancel: setup.drain_cancel(),
+                    exec_cancel: exec_cancel.clone(),
+                    drain_done_tx: setup.drain_done_tx(),
+                },
+                spawner,
+            )
+        })
+        .transpose();
     let mut running = match stderr_spawn {
         Ok(stderr_handle) => setup.into_running(stderr_handle, stream_writer),
         Err(e) => {

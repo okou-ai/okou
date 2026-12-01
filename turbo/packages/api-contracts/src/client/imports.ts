@@ -964,6 +964,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "google-drive-picker",
+    contracts: ["googleDrivePickerContract"],
+    bindings: [],
+  },
+  {
     module: "health",
     contracts: ["healthContract"],
     bindings: [],

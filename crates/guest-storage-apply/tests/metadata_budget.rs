@@ -6,6 +6,7 @@ use httpmock::prelude::*;
 use serde_json::json;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -89,6 +90,7 @@ fn normal_metadata_archive() -> io::Result<Vec<u8>> {
 
     let mut sparse = file_header(514);
     sparse.set_entry_type(tar::EntryType::GNUSparse);
+    sparse.set_mode(0o640);
     let gnu = sparse
         .as_gnu_mut()
         .ok_or_else(|| io::Error::other("expected a GNU test header"))?;
@@ -185,7 +187,10 @@ fn local_and_http_manifests_bound_metadata_allocations_and_preserve_streaming() 
         );
         assert_eq!(std::fs::read(mount.join("pax-name.txt"))?, b"ok");
         let mut sparse = std::fs::File::open(mount.join("sparse.bin"))?;
-        assert_eq!(sparse.metadata()?.len(), 8 * 1024 * 1024 + 2);
+        let metadata = sparse.metadata()?;
+        assert_eq!(metadata.len(), 8 * 1024 * 1024 + 2);
+        assert_eq!(metadata.mode() & 0o777, 0o640);
+        assert!(metadata.blocks() < metadata.len() / 512);
         let mut bytes = [0; 2];
         sparse.read_exact(&mut bytes)?;
         assert_eq!(bytes, *b"ZZ");

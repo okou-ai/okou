@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -105,7 +106,7 @@ internal fun WorkspaceSettingsProgress(
 @Composable
 internal fun WorkspaceSettingsFeedback(
     model: WorkspaceSettingsModel,
-    preferences: MemberPreferencesModel,
+    preferences: MemberPreferencesModel?,
     snackbar: SnackbarHostState,
     destination: SettingsDestination,
 ) {
@@ -197,7 +198,7 @@ internal fun WorkspaceSettingsFeedback(
                         }
                     }
                 },
-                memberPreferenceSaveError(preferences, snackbar),
+                preferences?.let { memberPreferenceSaveError(it, snackbar) },
             ),
     )
 }
@@ -234,14 +235,33 @@ internal fun settingsRefreshError(
 internal fun WorkspaceSettingsDataPage(
     destination: SettingsDestination,
     workspace: String,
-    model: WorkspaceSettingsModel,
+    model: WorkspaceSettingsModel?,
     viewportHeight: Dp,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
 ) {
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val modelState = model?.uiState?.collectAsStateWithLifecycle()
+    val current = modelState?.value ?: remember { WorkspaceSettingsState() }
+    val state =
+        if (startupReadFailed) {
+            current.copy(
+                accounts = current.accounts.copy(unavailable = true),
+                usagePack = current.usagePack.copy(unavailable = true),
+                workspaceCredits = current.workspaceCredits.copy(unavailable = true),
+            )
+        } else current
     when (destination) {
         SettingsDestination.ModelAccounts ->
-            ModelAccounts(workspace, state, viewportHeight, model::activate)
-        SettingsDestination.CreditBalance -> CreditBalance(workspace, state)
+            ModelAccounts(
+                workspace,
+                state,
+                viewportHeight,
+                { model?.activate(it) },
+                actionsEnabled,
+                waitingForWorkspace = model == null,
+            )
+        SettingsDestination.CreditBalance ->
+            CreditBalance(workspace, state, waitingForWorkspace = model == null)
         else -> Unit
     }
 }
@@ -361,6 +381,8 @@ internal fun ModelAccounts(
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
     activateAccount: (String) -> Unit,
+    actionsEnabled: Boolean = true,
+    waitingForWorkspace: Boolean = false,
 ) {
     val accounts = state.accounts.value
     if (accounts?.isEmpty() == true) {
@@ -382,7 +404,11 @@ internal fun ModelAccounts(
     when {
         accounts == null && state.accounts.unavailable -> SettingsReadError()
         accounts == null -> {
-            val showSkeleton = rememberContentReadSkeleton(state.accounts.initialReadStartedAt)
+            val showSkeleton =
+                rememberContentReadSkeleton(
+                    state.accounts.initialReadStartedAt,
+                    waitingForWorkspace,
+                )
             ModelAccountProvider.entries.forEach { provider ->
                 SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
             }
@@ -409,6 +435,7 @@ internal fun ModelAccounts(
                                     index + 1,
                                     switch == account.id,
                                     switch != null,
+                                    actionsEnabled,
                                     activateAccount,
                                 )
                             }
@@ -428,6 +455,7 @@ private fun ModelAccountRow(
     index: Int,
     switching: Boolean,
     groupSwitching: Boolean,
+    actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
 ) {
     val name =
@@ -449,7 +477,7 @@ private fun ModelAccountRow(
         Modifier.fillMaxWidth()
             .semantics { if (groupSwitching) disabled() }
             .settingsRowClickable(
-                enabled = !account.needsReconnect,
+                enabled = actionsEnabled && !account.needsReconnect,
                 onClick = { if (!groupSwitching) activateAccount(account.id) },
             )
             .heightIn(min = 56.dp)
@@ -602,6 +630,7 @@ private fun resetLabel(value: Instant, locale: Locale): String {
 private fun CreditBalance(
     workspace: String,
     state: WorkspaceSettingsState,
+    waitingForWorkspace: Boolean,
 ) {
     val member = state.usagePack.value
     val shared = state.workspaceCredits.value
@@ -615,7 +644,7 @@ private fun CreditBalance(
                     stringResource(R.string.settings_credit_bonus) to member.bonusCredits,
                 ),
             )
-        } else CreditReadState(state.usagePack)
+        } else CreditReadState(state.usagePack, waitingForWorkspace)
     }
     if (state.showWorkspaceCredits) {
         SettingsSection(stringResource(R.string.settings_credit_workspace)) {
@@ -641,17 +670,20 @@ private fun CreditBalance(
                         stringResource(label) to credits
                     },
                 )
-            } else CreditReadState(state.workspaceCredits)
+            } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
         }
     }
     SettingsWebAction(stringResource(R.string.settings_credit_web), "usage")
 }
 
 @Composable
-private fun CreditReadState(state: SettingsRead<*>) {
+private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
     if (state.initialFailure) {
         SettingsReadError()
-    } else SettingsPlaceholder(visible = rememberContentReadSkeleton(state.initialReadStartedAt))
+    } else
+        SettingsPlaceholder(
+            visible = rememberContentReadSkeleton(state.initialReadStartedAt, waitingForWorkspace),
+        )
 }
 
 @Composable
