@@ -266,7 +266,7 @@ describe("Chat connector account configuration", () => {
       api.accountDefaults({ headers, query: target }),
       [200],
     );
-    expect(inventory.body).toEqual([]);
+    expect(inventory.body).toStrictEqual([]);
     const override = await accept(
       api.setThreadOverride({
         headers,
