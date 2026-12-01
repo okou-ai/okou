@@ -16,6 +16,7 @@
     <string name="for_you_automation_paused">%1$s 已暂停</string>
     <string name="for_you_automation_recovery">Okou 会尝试自动重新启用。</string>
     <string name="for_you_enable">重新启用</string>
+    <string name="for_you_action_processing">正在处理…</string>
     <string name="for_you_dismiss_reminder">关闭此提醒</string>
     <string name="for_you_previous">上一条</string>
     <string name="for_you_next">下一条</string>

@@ -12,6 +12,7 @@
     <string name="for_you_automation_paused">%1$s이(가) 일시 중지되었어요</string>
     <string name="for_you_automation_recovery">Okou가 자동으로 다시 활성화를 시도해요.</string>
     <string name="for_you_enable">다시 활성화</string>
+    <string name="for_you_action_processing">처리 중…</string>
     <string name="for_you_dismiss_reminder">이 알림 닫기</string>
     <string name="for_you_previous">이전 카드</string>
     <string name="for_you_next">다음 카드</string>
