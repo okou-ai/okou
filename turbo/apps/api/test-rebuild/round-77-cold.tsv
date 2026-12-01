@@ -24,3 +24,7 @@ src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent
 src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-002 (2/2)	first-sweep	814.5,801.8,741.3	801.8	814.5	1000	0
 src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-003	first-sweep	786.9,764.4,771.1	771.1	786.9	800	0
 src/signals/routes/__tests__/analytics-refresh-public-run.test.ts	webhooks-agent-firewall-auth-google-analytics-005	first-sweep	788.9,759.6,815.2	788.9	815.2	1000	0
+src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-030	original-shape	1025.2,1043.1,1040.5	1040.5	1043.1	-	0
+src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-014	first-sweep	644.5,651.7,623.3	644.5	651.7	800	0
+src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-030 (1/2)	first-sweep	870.9,737.1,801.9	801.9	870.9	1000	0
+src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-030 (2/2)	first-sweep	844.8,874.2,894.2	874.2	894.2	1000	0

@@ -16,7 +16,6 @@ primary	connector-skill-bundles-001	run-slow-setup	src/signals/routes/__tests__/
 primary	connector-skill-bundles-002	run-slow-setup	src/signals/routes/__tests__/connector-skill-bundles.test.ts
 primary	cron-sync-skills-003	run-slow-setup	src/signals/routes/__tests__/cron-sync-skills.test.ts
 primary	cron-sync-skills-005	run-slow-setup	src/signals/routes/__tests__/cron-sync-skills.test.ts
-primary	cron-sync-skills-006	run-slow-setup	src/signals/routes/__tests__/cron-sync-skills.test.ts
 primary	data-router-001	run-slow-setup	src/signals/routes/__tests__/data-router.test.ts
 primary	data-router-005	run-slow-setup	src/signals/routes/__tests__/data-router.test.ts
 primary	integrations-github-files-005	run-slow-setup	src/signals/routes/__tests__/integrations-github-files.test.ts
