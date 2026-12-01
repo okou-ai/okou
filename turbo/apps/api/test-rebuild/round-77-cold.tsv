@@ -28,3 +28,7 @@ src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-030	
 src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-014	first-sweep	644.5,651.7,623.3	644.5	651.7	800	0
 src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-030 (1/2)	first-sweep	870.9,737.1,801.9	801.9	870.9	1000	0
 src/signals/routes/__tests__/run-activity-public-read.test.ts	run-reads.bdd-030 (2/2)	first-sweep	844.8,874.2,894.2	874.2	894.2	1000	0
+src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-001	first-sweep	828.2,727.4,706.9	727.4	828.2	1000	0
+src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-002	first-sweep	707.1,758.3,783.7	758.3	783.7	800	0
+src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-003	first-sweep	766.1,736.5,712.8	736.5	766.1	800	0
+src/signals/routes/__tests__/vnc-native-profile-public-run.test.ts	vnc-native-authority-004	first-sweep	686.5,749.6,697.7	697.7	749.6	800	0
