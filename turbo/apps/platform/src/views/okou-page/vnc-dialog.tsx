@@ -705,6 +705,9 @@ function VncForm({
   const update = useSet(updateRemoteSetup$);
   const destructive =
     dialog.kind === "delete" || dialog.kind === "delete-credential";
+  const back = inlineCreate ? (
+    <RemoteSetupNavigation saving={saving} />
+  ) : undefined;
   return (
     <RemoteEditorFrame
       wide={inline}
@@ -771,18 +774,14 @@ function VncForm({
         </DialogBody>
         {inlineCreate && setup?.vncStep !== "trust" ? (
           <RemoteDialogFooter>
-            <RemoteSetupNavigation disabled={saving} />
+            {back}
             <fieldset disabled={saving} className="min-w-0">
               <VncGuidedNextAction />
             </fieldset>
           </RemoteDialogFooter>
         ) : (
           <RemoteFormFooter
-            leading={
-              inlineCreate ? (
-                <RemoteSetupNavigation disabled={saving} />
-              ) : undefined
-            }
+            leading={back}
             separated
             onCancel={
               !inline || dialog.kind === "edit"

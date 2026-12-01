@@ -52,12 +52,16 @@ export function RemoteSetupCaption({
   );
 }
 export function RemoteSetupNavigation({
-  disabled,
+  saving = false,
 }: {
-  readonly disabled?: boolean;
+  readonly saving?: boolean;
 }) {
   const { t } = useTranslation();
   const back = useSet(goBackRemoteSetup$);
+  const setup = useGet(remoteSetup$);
+  // Pending VNC saves lock the fields but allow reviewing earlier steps.
+  const disabled =
+    saving && (setup?.protocol !== "vnc" || setup.vncStep === "profile");
   return (
     <Button
       type="button"

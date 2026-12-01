@@ -1508,7 +1508,7 @@ function SshHostForm({
         <RemoteFormFooter
           leading={
             inline && dialog.kind === "create" ? (
-              <RemoteSetupNavigation disabled={isSaving} />
+              <RemoteSetupNavigation saving={isSaving} />
             ) : undefined
           }
           separated
