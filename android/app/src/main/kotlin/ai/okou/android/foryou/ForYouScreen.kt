@@ -186,7 +186,11 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(model, state, width)
                 } else {
-                    ForYouCardPages(model, state, card, composer, cardPositions, width)
+                    ForYouCardPages(model, state, card) { page, active ->
+                        cardPositions.Content(page.id) {
+                            ForYouCardBody(model, state, page, composer, width, active)
+                        }
+                    }
                 }
                 if (state.busy)
                     LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
@@ -218,9 +222,7 @@ private fun ForYouCardPages(
     model: ForYouModel,
     state: ForYouState,
     selected: ForYouCard,
-    composer: ChatComposerModel,
-    positions: RecentPageState,
-    cardWidth: Modifier,
+    content: @Composable (card: ForYouCard, active: Boolean) -> Unit,
 ) {
     val cards = state.cards.orEmpty()
     val ids = remember(cards) { cards.map { it.id } }
@@ -271,9 +273,7 @@ private fun ForYouCardPages(
                 Modifier.clearAndSetSemantics { hideFromAccessibility() }
                     .focusProperties { canFocus = false }
         Box(Modifier.fillMaxSize().then(semantics), contentAlignment = Alignment.TopCenter) {
-            positions.Content(card.id) {
-                ForYouCardBody(model, state, card, composer, cardWidth, active)
-            }
+            content(card, active)
         }
     }
 }
