@@ -1,16 +1,31 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
+import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { buildArtifactKey } from "../../../lib/file-url";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
+import { slidesImportFixture } from "./helpers/slides-import-fixture";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
 const context = testContext();
@@ -162,7 +177,155 @@ function installUploadStorage(
   return { putObject };
 }
 
+async function publishDeck(
+  audience: "staff" | "external",
+  preference: boolean | undefined,
+  expectedReceipt: boolean,
+) {
+  const actor = bdd.user(
+    audience === "staff" ? { orgId: createUniqueStaffOrgIdFixture() } : {},
+  );
+  if (!actor.orgId) {
+    throw new Error("Expected a workspace for the deck");
+  }
+  const owner = await publicChatActor(context, { actor });
+  if (preference !== undefined) {
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId: actor.orgId },
+      {
+        [FeatureSwitchKey.PresentationDeliveryActions]: preference,
+      },
+    );
+    owner.ownsFeatureSwitches();
+  }
+  const run = await owner.sendChatRun(actor, {
+    prompt: "Publish the quarterly slide deck",
+  });
+  const { execution, sandboxHeaders } = await owner.runExecution(run.runId);
+  expect(
+    execution.appendSystemPrompt?.includes("--presentation-output") ?? false,
+  ).toBe(expectedReceipt);
+
+  const bytes = slidesImportFixture();
+  const filename = "quarterly-review.pptx";
+  const contentType =
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  const chat = createChatFilesBddApi(context);
+  const bearer = `Bearer ${okouTokenFromExecution(execution)}`;
+  const headers = { authorization: bearer };
+  const fixture = createChatEventsFixture(context);
+  const storage = fixture.chatCallbacks.acceptChatObjectStorage();
+  installHostedUploadTransport(context, storage);
+  mockActorMembership(actor);
+  context.mocks.clerk.authenticateRequest.mockResolvedValue({
+    isAuthenticated: false,
+  });
+  const prepared = await accept(
+    setupApp({ context, routes: uploadsPrepareRoutes })(
+      uploadsContract,
+    ).prepare({
+      headers,
+      body: {
+        filename,
+        contentType,
+        size: bytes.byteLength,
+        purpose: "artifact",
+      },
+    }),
+    [200],
+  );
+  if (!("uploadUrl" in prepared.body)) {
+    throw new Error("Expected a signed upload URL for the deck");
+  }
+  const signedUpload = await fetch(prepared.body.uploadUrl, {
+    method: "PUT",
+    headers: prepared.body.uploadHeaders,
+    body: new Uint8Array(bytes),
+  });
+  expect(signedUpload.status).toBe(200);
+  await fixture.completeChatRunOk(run.runId, sandboxHeaders);
+  await flushWaitUntilForTest();
+
+  const id = prepared.body.id;
+  const plain = await chat.completeUploadWithBearer(bearer, { id }, [200]);
+  for (let repeat = 0; repeat < 2; repeat += 1) {
+    const published = await chat.completeUploadWithBearer(
+      bearer,
+      {
+        id,
+        presentationOutput: { kind: "deck" },
+      },
+      [200],
+    );
+    expect(published.body).toStrictEqual(plain.body);
+  }
+  expect(plain.body).toMatchObject({
+    id,
+    filename,
+    contentType,
+    size: bytes.byteLength,
+    url: prepared.body.url,
+  });
+  const catalog = await chat.listArtifactCatalog(actor, {
+    chatThreadId: run.threadId,
+  });
+  expect(catalog.artifacts).toMatchObject([
+    { title: filename, kind: "presentation" },
+  ]);
+  const { events } = await chat.listThreadEvents(actor, run.threadId);
+  const delivery = events.flatMap((event) => {
+    if (event.eventType !== "output.followups" || event.runId !== run.runId) {
+      return [];
+    }
+    const receipt = parsePresentationDelivery(event.content);
+    return receipt ? [receipt] : [];
+  });
+  return {
+    delivery,
+    receipt: {
+      fileId: id,
+      filename,
+      url: prepared.body.url,
+      completedActions: [],
+    },
+  };
+}
+
 describe("POST /api/uploads/complete public run", () => {
+  it(
+    "pf-315 (1/4) publishes an opted-in staff member's deck with one delivery action receipt",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { delivery, receipt } = await publishDeck("staff", true, true);
+      expect(delivery).toStrictEqual([receipt]);
+    },
+  );
+  it(
+    "pf-315 (2/4) publishes a staff member's deck while delivery actions are off by default",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { delivery } = await publishDeck("staff", undefined, false);
+      expect(delivery).toStrictEqual([]);
+    },
+  );
+  it(
+    "pf-315 (3/4) publishes a staff member's deck after they explicitly turn off delivery actions",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { delivery } = await publishDeck("staff", false, false);
+      expect(delivery).toStrictEqual([]);
+    },
+  );
+  it(
+    "pf-315 (4/4) publishes an external member's deck without staff delivery actions",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { delivery } = await publishDeck("external", true, false);
+      expect(delivery).toStrictEqual([]);
+    },
+  );
+
   it(
     "uploads-complete-004 associates completed-run uploads with their owning thread and retains files after thread deletion",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
