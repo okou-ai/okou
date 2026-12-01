@@ -239,6 +239,78 @@ describe("Builtin external-code session creation", () => {
     );
   });
 
+  it("connector-external-code-session-read-001 keeps an external-code session private before and after completion", async () => {
+    const owner = bdd.user();
+    const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+    const otherWorkspace = bdd.user({ userId: owner.userId });
+    mockAwsExternalCodeProvider();
+    const session = await start(owner);
+    const code = awsVerificationCode(session.authorizationUrl);
+
+    function denied(
+      actor: ApiTestUser,
+      connectorSlug: "aws" | "playstation",
+      sessionToken: string,
+    ) {
+      return accept(
+        externalCode.complete({
+          headers: auth(actor),
+          params: { connectorSlug, sessionId: session.sessionId },
+          body: { sessionToken, code },
+        }),
+        [404],
+      );
+    }
+    async function checkMismatches() {
+      const ownerMismatches = await Promise.all([
+        denied(owner, "aws", "unrelated-session-token"),
+        denied(owner, "playstation", session.sessionToken),
+      ]);
+      const wrongUser = await denied(peer, "aws", session.sessionToken);
+      const wrongWorkspace = await denied(
+        otherWorkspace,
+        "aws",
+        session.sessionToken,
+      );
+      for (const response of [...ownerMismatches, wrongUser, wrongWorkspace]) {
+        expect(response.body).toStrictEqual({
+          error: {
+            code: "NOT_FOUND",
+            message: "External-code authorization session not found",
+          },
+        });
+      }
+    }
+
+    await checkMismatches();
+    await expect(roles(owner)).resolves.toStrictEqual([]);
+    const initial = await completed(owner, session);
+    await checkMismatches();
+    const replay = await complete(owner, session);
+    expect(replay.body).toStrictEqual({
+      status: "complete",
+      connectionId: initial,
+    });
+    const listing = await accept(
+      accountClient.connections({
+        headers: auth(owner),
+        query: { kind: "builtin", connectorSlug: "aws", limit: 100 },
+      }),
+      [200],
+    );
+    expect(listing.body.connections).toStrictEqual([
+      expect.objectContaining({
+        id: initial,
+        authMethod: "cli",
+        connectionStatus: "connected",
+        isDefault: true,
+      }),
+    ]);
+    for (const secret of [session.sessionToken, ...AWS_SECRETS]) {
+      expect(JSON.stringify([replay.body, listing.body])).not.toContain(secret);
+    }
+  });
+
   it("connector-external-code-session-creation-002 (1/2) rejects reconnect to the deleted account", async () => {
     const provider = mockAwsExternalCodeProvider();
     const { owner, deleted } = await ownerWithDeletedAccount(provider);
