@@ -1,6 +1,5 @@
 """Presence-only Vary inspection through real catalog response-header hooks."""
 
-import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +9,7 @@ import codex_model_catalog_cache as catalog_cache
 import mitm_addon
 from tests.codex_model_catalog_cache_helpers import (
     CATALOG_BODY,
+    assert_catalog_cache_handoff,
     catalog_flow,
     catalog_response,
     finish_response,
@@ -140,61 +140,9 @@ async def test_vary_presence_bounds_name_inspection(real_flow, extra_fields):
 
 @pytest.mark.parametrize("prefetch", [False, True], ids=["ordinary", "prefetch"])
 async def test_vary_releases_capacity_and_follower_before_body(real_flow, *, prefetch):
-    other_owners = [
-        catalog_flow(real_flow, version=f"other-owner-{index}")
-        for index in range(catalog_cache.MAX_IN_FLIGHT_REQUESTS - 1)
-    ]
-    for other_owner in other_owners:
-        await prepare_miss(other_owner)
-    owner = catalog_flow(real_flow)
-    if prefetch:
-        await prepare_prefetch_miss(owner)
-    else:
-        await prepare_miss(owner)
-    follower = catalog_flow(real_flow)
-    started = asyncio.Event()
+    upstream = catalog_response(encoding="br" if prefetch else "identity")
+    upstream.headers.fields += ((b"Vary", _UninspectedValue(b"x" * (1024 * 1024))),)
 
-    async def prepare_follower() -> None:
-        started.set()
-        await catalog_cache.prepare_request(follower, request_end_stream=True)
-
-    follower_prepare = asyncio.create_task(prepare_follower())
-    hit = catalog_flow(real_flow)
-    try:
-        await started.wait()
-        assert not follower_prepare.done()
-        owner.response = catalog_response(encoding="br" if prefetch else "identity")
-        owner.response.headers.fields += ((b"Vary", _UninspectedValue(b"x" * (1024 * 1024))),)
-        upstream_response = owner.response
-        fields = upstream_response.headers.fields
-        wire_body = upstream_response.raw_content or b""
-
-        mitm_addon.responseheaders(owner)
-
-        await asyncio.wait_for(follower_prepare, timeout=1)
-        assert follower.response is None
-        assert catalog_cache.finalize_response(owner) is None
-        # Late, repeated cleanup must leave the replacement owner's slot intact.
-        catalog_cache.release_flow_state(owner)
-        catalog_cache.release_flow_state(owner)
-        follower.response = catalog_response()
-        telemetry = await finish_response(follower)
-        assert telemetry["model_catalog_cache_status"] == "model_catalog_cold_stored"
-        await catalog_cache.prepare_request(hit, request_end_stream=True)
-        assert hit.response is not None
-        assert hit.response.content == CATALOG_BODY
-
-        assert owner.response is upstream_response
-        assert upstream_response.status_code == 200
-        assert upstream_response.headers.fields is fields
-        stream = response_stream(owner)
-        for chunk in (wire_body[:3], wire_body[3:]):
-            assert stream(chunk) == chunk
-        assert stream(b"") == b""
-        assert upstream_response.raw_content == wire_body
-    finally:
-        if not follower_prepare.done():
-            follower_prepare.cancel()
-        await asyncio.gather(follower_prepare, return_exceptions=True)
-        for flow in (owner, follower, hit, *other_owners):
-            catalog_cache.release_flow_state(flow)
+    await assert_catalog_cache_handoff(
+        real_flow, upstream, prefetch=prefetch, bypass_reason="response_vary"
+    )
