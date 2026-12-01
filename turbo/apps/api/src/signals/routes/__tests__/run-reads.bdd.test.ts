@@ -694,7 +694,6 @@ describe("RUN-01/RUN-02: session continuation, memory policies, and volume pinni
           runId: r1.runId,
           storageId: memory1.storageId,
           files: [volumeFile],
-          force: true,
         },
         memoryHeaders,
         [200],

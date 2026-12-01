@@ -304,7 +304,6 @@ fn generated_prepare_request_serializes_wire_shape() {
         }],
         parent_version_id: None,
         include_memory_merge: None,
-        force: None,
         base_version: None,
         changes: None,
     };
@@ -323,7 +322,6 @@ fn generated_prepare_request_serializes_wire_shape() {
         })
     );
     assert!(value.get("parentVersionId").is_none());
-    assert!(value.get("force").is_none());
     assert!(value.get("baseVersion").is_none());
     assert!(value.get("changes").is_none());
 }
@@ -336,7 +334,6 @@ fn generated_prepare_request_serializes_optional_fields() {
         files: vec![],
         parent_version_id: Some("parent-1".to_string()),
         include_memory_merge: Some(true),
-        force: Some(true),
         base_version: Some("base-1".to_string()),
         changes: Some(prepare::RequestChanges {
             added: vec!["new.txt".to_string()],
@@ -349,7 +346,6 @@ fn generated_prepare_request_serializes_optional_fields() {
     assert_eq!(value["storageId"], "00000000-0000-4000-8000-000000000001");
     assert_eq!(value["parentVersionId"], "parent-1");
     assert_eq!(value["includeMemoryMerge"], true);
-    assert_eq!(value["force"], true);
     assert_eq!(value["baseVersion"], "base-1");
     assert_eq!(value["changes"]["added"], json!(["new.txt"]));
 }

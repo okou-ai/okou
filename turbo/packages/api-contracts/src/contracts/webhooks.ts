@@ -952,8 +952,6 @@ export const webhookStoragesPrepareContract = c.router({
       parentVersionId: string().optional(),
       /** Request immutable inputs to recover a Memory commit conflict. */
       includeMemoryMerge: boolean().optional(),
-      /** Legacy request field; a registered version cannot be re-uploaded. */
-      force: boolean().optional(),
       baseVersion: string().optional(),
       changes: storageChangesSchema.optional(),
     }),
