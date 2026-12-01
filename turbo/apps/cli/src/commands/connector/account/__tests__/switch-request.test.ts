@@ -54,14 +54,10 @@ function stubCatalog(): ReturnType<typeof http.get> {
   ]);
 }
 
-function stubSwitchInventory(
-  target: ConnectorAccountTarget,
-  approvalScope?: "member",
-) {
+function stubSwitchInventory(target: ConnectorAccountTarget) {
   return stubRunConnectorAccountInventory(
     {
       chatThreadId: THREAD_ID,
-      approvalScope,
       accounts: [
         {
           target,
@@ -77,7 +73,7 @@ function stubSwitchInventory(
     (request) => {
       expect(
         new URL(request.url).searchParams.get("includeApprovalScope"),
-      ).toBe("true");
+      ).toBeNull();
     },
   );
 }
@@ -97,9 +93,7 @@ function stubInspection(
 }
 
 function actionUrlFromOutput(output: string): URL {
-  const href = output.match(
-    /\[(?:Confirm account switch|Review account access)\]\(([^)]+)\)/,
-  )?.[1];
+  const href = output.match(/\[Review account access\]\(([^)]+)\)/)?.[1];
   if (!href) {
     throw new Error("Expected connector account switch action URL");
   }
@@ -142,7 +136,7 @@ describe("okou connector account switch-request command", () => {
     mockConsoleError.mockClear();
   });
 
-  it("validates and prints an exact built-in account action", async () => {
+  it("validates and prints a member approval without scope negotiation", async () => {
     let inspectionBody: unknown;
     server.use(
       stubInspection(availableInspection(), (body) => {
@@ -169,43 +163,14 @@ describe("okou connector account switch-request command", () => {
       ],
     });
     const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain("Allow and select Work for GitHub in this Chat");
+    expect(output).toContain(
+      "Allow Work for GitHub across your Chats for 1 hour and select it in this Chat",
+    );
     expect(output).toContain("end the current turn");
     expect(output).toContain("exact callback URL above verbatim");
     expect(output).toContain("omitting any query parameters");
     const url = actionUrlFromOutput(output);
     expect(url.origin).toBe("http://localhost:3000");
-    expect(url.pathname).toBe(`/connectors/accounts/${CONNECTION_ID}/select`);
-    expect(Array.from(url.searchParams.entries())).toStrictEqual([
-      ["kind", "builtin"],
-      ["connectorSlug", "github"],
-      ["callbackPrompt", "Continue with the selected account & finish"],
-      ["threadId", THREAD_ID],
-    ]);
-  });
-
-  it("requests a distinct approval when inventory reports member-wide access", async () => {
-    server.use(
-      stubSwitchInventory(
-        { kind: "builtin", connectorSlug: "github" },
-        "member",
-      ),
-    );
-    await switchConnectorAccountRequestCommand.parseAsync([
-      "node",
-      "okou",
-      "github",
-      "--connection-id",
-      CONNECTION_ID,
-      "--callback-prompt",
-      "Continue with Work",
-    ]);
-
-    const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain(
-      "Allow Work for GitHub across your Chats for 1 hour and select it in this Chat",
-    );
-    const url = actionUrlFromOutput(output);
     expect(url.pathname).toBe(
       `/connectors/accounts/${CONNECTION_ID}/member-approval`,
     );
@@ -214,7 +179,7 @@ describe("okou connector account switch-request command", () => {
       ["kind", "builtin"],
       ["connectorSlug", "github"],
       ["requestId", expect.any(String)],
-      ["callbackPrompt", "Continue with Work"],
+      ["callbackPrompt", "Continue with the selected account & finish"],
       ["threadId", THREAD_ID],
     ]);
   });
@@ -254,13 +219,14 @@ describe("okou connector account switch-request command", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      "Allow and select Work for Acme Search in this Chat",
+      "Allow Work for Acme Search across your Chats for 1 hour and select it in this Chat",
     );
     expect(
       Array.from(actionUrlFromOutput(output).searchParams.entries()),
     ).toStrictEqual([
       ["kind", "custom"],
       ["customConnectorId", CUSTOM_CONNECTOR_ID],
+      ["requestId", expect.any(String)],
       ["callbackPrompt", "Continue the search"],
       ["threadId", THREAD_ID],
     ]);
