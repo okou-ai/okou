@@ -9443,9 +9443,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
               completion: {
                 ...nativeMetadata,
                 storageOutputs,
-                volumeVersionsSnapshot: {
-                  versions: { memory: outputVersion },
-                },
               },
             },
             sandboxHeaders,
@@ -9480,9 +9477,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
               completion: {
                 ...nativeMetadata,
                 storageOutputs,
-                volumeVersionsSnapshot: {
-                  versions: { memory: outputVersion },
-                },
               },
             },
             sandboxHeaders,
