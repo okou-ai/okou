@@ -1,6 +1,6 @@
 [package]
 name = "sandbox-mock"
-version = "0.17.105"
+version = "0.17.106"
 edition.workspace = true
 
 [dependencies]
