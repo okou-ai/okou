@@ -2,19 +2,23 @@ import {
   browserContract,
   type BrowserSession,
 } from "@okouai/api-contracts/contracts/browser";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { mockEnv } from "../../../lib/env";
+import { clearMockNow, mockNow } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { browserRoutes } from "../browser";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { createBrowserFixtures } from "./helpers/browser-fixture";
+import { createBrowserFixtures, MINUTE } from "./helpers/browser-fixture";
 import { installBrowserWindowContentCommands } from "./helpers/browser-native-window";
 import {
   okouTokenFromExecution,
@@ -265,3 +269,56 @@ test(
     );
   },
 );
+
+test("browser-viewer-001 renews only the mounted HTTPS viewer without input evidence", async () => {
+  const start = Date.parse("2026-12-01T08:00:00Z");
+  mockNow(start);
+  onTestFinished(clearMockNow);
+  mockEnv("OKOU_BROWSER_USE_API_KEY", "browser-viewer-fixture-key");
+  const provider = fixtures.profileProvider(undefined, "https:");
+  server.use(...provider.handlers);
+  const org = createAuthOrgBddApi(context);
+  const owner = org.user();
+  await org.provisionWorkspace(owner);
+  context.mocks.ably.publish.mockResolvedValue(undefined);
+
+  const [active, sibling] = await Promise.all([
+    chat.createThread(owner, {}),
+    chat.createThread(owner, {}),
+  ]);
+  const opened = await accept(
+    client.open({
+      headers: session(owner),
+      params: { threadId: active.id },
+      query: { viewer: "native" },
+      body: {},
+    }),
+    [200],
+  );
+  expect(opened.body.viewer?.cdpUrl).toBe(provider.native.url);
+  const siblingBrowser = await open(owner, sibling.id);
+  const activeWindow = windowOf(opened.body.browser);
+  const siblingWindow = windowOf(siblingBrowser);
+  expect(siblingWindow.primaryWindowId).not.toBe(activeWindow.primaryWindowId);
+
+  mockNow(start + 2 * MINUTE);
+  const renewed = await accept(
+    client.leaseByThread({
+      headers: session(owner),
+      params: { threadId: active.id },
+      body: {},
+    }),
+    [200],
+  );
+  expect(renewed.body.browser).toMatchObject({
+    threadId: active.id,
+    window: activeWindow,
+    idleExpiresAt: new Date(start + 12 * MINUTE).toISOString(),
+  });
+  const otherView = await fixtures.view({ threadId: sibling.id });
+  expect(otherView).toMatchObject({
+    threadId: sibling.id,
+    window: siblingWindow,
+    idleExpiresAt: siblingBrowser.idleExpiresAt,
+  });
+});
