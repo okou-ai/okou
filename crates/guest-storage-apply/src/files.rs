@@ -17,13 +17,13 @@ pub(crate) fn materialize<Content: AsRef<[u8]>>(
     let mut rooted = crate::archive::rooted::RootedWriter::new(target, concurrency);
     for entry in files {
         #[cfg(target_os = "linux")]
-        let file = match rooted.create_new(Path::new(&entry.path)) {
+        let file = match rooted.create_new(Path::new(&entry.path), entry.mode) {
             Ok(Some(file)) => Some(file),
             Ok(None) => {
                 // No leaf was opened. Release handles before the checked path
                 // owns link/replacement semantics, errors and FD pressure.
                 rooted.invalidate();
-                checked_create(target, &entry.path)?
+                checked_create(target, &entry.path, entry.mode)?
             }
             Err(error) => {
                 rooted.invalidate();
@@ -37,7 +37,7 @@ pub(crate) fn materialize<Content: AsRef<[u8]>>(
             }
         };
         #[cfg(not(target_os = "linux"))]
-        let file = checked_create(target, &entry.path)?;
+        let file = checked_create(target, &entry.path, entry.mode)?;
         let Some(mut file) = file else {
             continue;
         };
@@ -70,31 +70,40 @@ fn checked_path(target: &Path, relative: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-fn checked_create(target: &Path, relative: &str) -> io::Result<Option<File>> {
+fn checked_create(target: &Path, relative: &str, mode: u32) -> io::Result<Option<File>> {
     let Some(path) = checked_path(target, relative) else {
         return Ok(None);
     };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    // Like tar::Entry::unpack_in, replace the inode instead of truncating an
-    // existing hardlink that could point outside this mount.
+    create_replacing(&path, mode).map(Some)
+}
+
+/// Bound access from creation onward and keep partial output non-executable.
+pub(crate) const fn initial_mode(mode: u32) -> u32 {
+    mode & 0o666
+}
+
+/// Replace the directory entry so other links retain the original inode.
+pub(crate) fn create_replacing(path: &Path, mode: u32) -> io::Result<File> {
     let open = || {
         OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(initial_mode(mode))
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)
+            .open(path)
     };
     match open() {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            match fs::remove_file(&path) {
+            match fs::remove_file(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }
-            open().map(Some)
+            open()
         }
-        result => result.map(Some),
+        result => result,
     }
 }
