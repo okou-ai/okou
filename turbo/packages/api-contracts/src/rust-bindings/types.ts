@@ -824,9 +824,6 @@ export const rustTypeBindings = [
             "Canonical Storage identifier authorized by the agent run.",
           ],
           files: ["Content-addressed file list included in the upload."],
-          parentVersionId: [
-            "Optional parent version used when preparing an incremental upload.",
-          ],
           includeMemoryMerge: [
             "Request immutable inputs for recovering a Memory publication conflict.",
           ],

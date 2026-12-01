@@ -2117,7 +2117,6 @@ describe("WHCB-09: sandbox storage writes and native history blobs land in the r
           body: {
             runId: run.runId,
             storageId: writebackMount.storageId,
-            parentVersionId: writebackMount.versionId,
             files,
           },
         }),
@@ -2313,7 +2312,6 @@ describe("WHCB-10: terminal Runs close sandbox storage write authority", () => {
         {
           runId: fixture.runId,
           storageId: fixture.mount.storageId,
-          parentVersionId,
           files,
         },
         fixture.headers,
@@ -2357,7 +2355,6 @@ describe("WHCB-10: terminal Runs close sandbox storage write authority", () => {
         {
           runId: fixture.runId,
           storageId: fixture.mount.storageId,
-          parentVersionId,
           files,
         },
         fixture.headers,
@@ -2412,7 +2409,6 @@ describe("WHCB-10: terminal Runs close sandbox storage write authority", () => {
         {
           runId: fixture.runId,
           storageId: fixture.mount.storageId,
-          parentVersionId: initialVersionId,
           files: restoredFiles,
         },
         fixture.headers,
@@ -2443,7 +2439,6 @@ describe("WHCB-10: terminal Runs close sandbox storage write authority", () => {
         {
           runId: fixture.runId,
           storageId: fixture.mount.storageId,
-          parentVersionId: restoredPrepare.body.versionId,
           files: replacementFiles,
         },
         fixture.headers,

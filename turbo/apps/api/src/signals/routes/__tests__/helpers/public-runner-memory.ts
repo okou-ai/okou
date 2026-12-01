@@ -151,7 +151,6 @@ export function createPublicRunnerMemory(
       {
         runId: execution.run.runId,
         storageId: execution.memory.storageId,
-        parentVersionId: execution.memory.versionId,
         files: entries,
       },
       execution.headers,

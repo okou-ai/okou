@@ -67,7 +67,6 @@ export async function commitMemoryVersion(
     {
       runId: run.runId,
       storageId: memory.storageId,
-      parentVersionId: memory.versionId,
       files: entries,
     },
     run.sandboxHeaders,

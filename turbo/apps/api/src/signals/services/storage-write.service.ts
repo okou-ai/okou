@@ -61,16 +61,14 @@ interface StorageChanges {
 
 interface PrepareStorageUploadInput {
   readonly files: readonly FileEntryWithHash[];
-  readonly runId?: string;
-  readonly parentVersionId?: string;
   readonly baseVersion?: string;
   readonly changes?: StorageChanges;
-  readonly includeMemoryMerge?: boolean;
 }
 
 interface PrepareStorageInput extends PrepareStorageUploadInput {
   readonly auth: SandboxAuth;
   readonly storageId: string;
+  readonly includeMemoryMerge?: boolean;
 }
 
 interface CommitStorageInput extends CommitStorageUploadInput {
@@ -628,8 +626,6 @@ export const prepareMemberMemoryWriteback$ = command(
       prepareStorageUploadForStorage$,
       {
         files: args.files,
-        runId: args.runId,
-        parentVersionId: args.parentVersionId,
         baseVersion: args.baseVersion,
         changes: args.changes,
       },
