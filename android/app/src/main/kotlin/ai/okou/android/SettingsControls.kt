@@ -1093,9 +1093,16 @@ internal fun SettingsRadioRow(
             .fillMaxWidth()
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
             .clip(shape)
-            .updateFocusOutline(shape, foreground)
+            .updateFocusOutline(shape, foreground, keyboardOnly = true)
             .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .selectable(
+                selected,
+                interactionSource = null,
+                indication = settingsRowRipple,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1164,7 +1171,7 @@ internal fun SettingsChoiceRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(shape)
-            .updateFocusOutline(shape, foreground)
+            .updateFocusOutline(shape, foreground, keyboardOnly = true)
             .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
             .selectable(
                 selected,
