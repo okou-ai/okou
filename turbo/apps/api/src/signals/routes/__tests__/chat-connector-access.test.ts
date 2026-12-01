@@ -8,6 +8,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { connectedConnectorsRoutes } from "../connected-connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { createRouteMocks } from "./helpers/route-test";
@@ -162,5 +163,44 @@ describe("Chat connector account configuration", () => {
       [200],
     );
     expect(ownAccess.body.currentConnectionId).toBe(ownAccount);
+  });
+
+  it("pf-328 projects the saved member policy for installed connector clients", async () => {
+    signIn(member());
+    const [threadId, connectionId] = await Promise.all([
+      createChat(),
+      addOpenAiAccount("Work"),
+    ]);
+    const api = accessApi();
+    await accept(
+      api.updateAccountPolicy({
+        headers,
+        params: { connectionId },
+        body: { target: OPENAI, policy: "deny" },
+      }),
+      [200],
+    );
+    const overview = setupApp({ context, routes: connectedConnectorsRoutes })(
+      chatConnectorAccessContract,
+    );
+    const [defaults, access, summary] = await Promise.all([
+      accept(api.accountDefaults({ headers, query: OPENAI }), [200]),
+      accept(
+        api.getThread({ headers, params: { threadId }, query: OPENAI }),
+        [200],
+      ),
+      accept(
+        overview.overviewTarget({ headers, query: { ...OPENAI, threadId } }),
+        [200],
+      ),
+    ]);
+    expect(defaults.body).toStrictEqual([]);
+    expect(defaults.headers.get("cache-control")).toBe("no-store");
+    const expected = {
+      currentConnectionId: null,
+      accounts: [{ connectionId, defaultEnabled: false, enabled: false }],
+    };
+    expect(access.body).toMatchObject({ ...expected, available: false });
+    expect(summary.body.connector).toMatchObject(expected);
   });
 });

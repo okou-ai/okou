@@ -117,7 +117,7 @@ Notes:
           [
             listConnectorCatalog(),
             listCustomConnectors(),
-            listRunConnectorAccounts(true),
+            listRunConnectorAccounts(),
           ],
         );
         const discoveredConnectors = connectorDiscoveryItems(
@@ -170,17 +170,11 @@ Notes:
           connectionId,
         );
         const origin = await getPlatformOrigin();
-        // Older serving or rollback APIs omit approval scope. Retire the Chat action in #50170
-        // once those APIs and the legacy approval path are outside the supported rollout window.
-        const memberScope = inventory.approvalScope === "member";
-        const action = memberScope ? "member-approval" : "select";
-        const path = `/connectors/accounts/${encodeURIComponent(connectionId)}/${action}`;
+        const path = `/connectors/accounts/${encodeURIComponent(connectionId)}/member-approval`;
         const actionUrl = new URL(path, origin);
         addTargetSearchParams(actionUrl.searchParams, target);
-        if (memberScope) {
-          // A new approval must load fresh account status even if its callback repeats.
-          actionUrl.searchParams.set("requestId", randomUUID());
-        }
+        // A new approval must load fresh account status even if its callback repeats.
+        actionUrl.searchParams.set("requestId", randomUUID());
         const url = finalizeActionUrl(actionUrl, options.callbackPrompt);
         const label = connectorAccountCliLabel({
           ...inspection,
@@ -188,9 +182,7 @@ Notes:
         });
 
         console.log(
-          memberScope
-            ? `Allow ${label} for ${connector.label} across your Chats for 1 hour and select it in this Chat: [Review account access](${url})`
-            : `Allow and select ${label} for ${connector.label} in this Chat: [Confirm account switch](${url})`,
+          `Allow ${label} for ${connector.label} across your Chats for 1 hour and select it in this Chat: [Review account access](${url})`,
         );
         printCallbackTurnInstruction();
       },

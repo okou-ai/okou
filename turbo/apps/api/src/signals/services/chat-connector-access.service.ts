@@ -35,22 +35,8 @@ function accountColumns() {
   return {
     connectionId: connectors.id,
     displayName: connectors.displayName,
-    defaultEnabled: connectors.defaultEnabledForChats,
     isDefault: connectors.isDefault,
   };
-}
-
-export function connectorAccountAccessDefaults(
-  scope$: Computed<ConnectorAccessOwner>,
-) {
-  return computed(async (get) => {
-    const owner = get(scope$);
-    return await get(db$)
-      .select(accountColumns())
-      .from(connectors)
-      .where(connectorAccessAccountOwner(owner))
-      .orderBy(asc(connectors.createdAt), asc(connectors.id));
-  });
 }
 
 export function chatConnectorAccess(
@@ -107,7 +93,11 @@ export function chatConnectorAccess(
     return {
       target: owner.target,
       accounts: accounts.map((account) => {
-        return { ...account, overrideEnabled: null };
+        return {
+          ...account,
+          defaultEnabled: account.enabled,
+          overrideEnabled: null,
+        };
       }),
       currentConnectionId: current?.connectionId ?? null,
       available: allowed.length > 0,

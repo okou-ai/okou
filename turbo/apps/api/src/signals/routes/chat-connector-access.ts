@@ -10,7 +10,6 @@ import type { RouteEntry } from "../route-entry";
 
 import {
   chatConnectorAccess,
-  connectorAccountAccessDefaults,
   connectorAccountPolicies,
   setChatConnectorCurrent$,
   updateConnectorAccountPolicy$,
@@ -27,13 +26,6 @@ const owner$ = computed((get) => {
   return { orgId: auth.orgId, userId: auth.userId };
 });
 
-const defaultsScope$ = computed((get) => {
-  return {
-    ...get(owner$),
-    target: get(queryOf(chatConnectorAccessContract.accountDefaults)),
-  };
-});
-const defaults$ = connectorAccountAccessDefaults(defaultsScope$);
 const policies$ = connectorAccountPolicies(
   computed((get) => {
     return {
@@ -75,11 +67,10 @@ const updatePolicyHandler$ = command(
     return result ? { status: 200 as const, body: result } : missing;
   },
 );
-const defaultsHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
+// The frozen iOS build still decodes this inventory. Current clients use member policies.
+const defaultsHandler$ = command(({ set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const body = await get(defaults$);
-  signal.throwIfAborted();
-  return { status: 200 as const, body };
+  return { status: 200 as const, body: [] };
 });
 const threadScope$ = computed((get) => {
   return {
