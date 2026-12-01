@@ -11,7 +11,7 @@ use runner_types::types::HomeReuseResult;
 
 const WAIT: Duration = Duration::from_secs(2);
 
-async fn accept_application(listener: &UnixListener) -> UnixStream {
+pub(super) async fn accept_application(listener: &UnixListener) -> UnixStream {
     tokio::time::timeout(WAIT, async {
         let (mut stream, _) = listener.accept().await.unwrap();
         let size = stream.read_u32().await.unwrap();
