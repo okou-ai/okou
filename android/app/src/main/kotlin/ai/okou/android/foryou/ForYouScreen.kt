@@ -13,8 +13,11 @@ import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatSkeletonBlock
+import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
@@ -456,25 +459,23 @@ private fun ForYouDirectionEditor(
     val target = ComposerTarget(threadId = direction.chat?.id, suggestionId = direction.cardId)
     val entry = composerState.entry(target)
     val pending = entry.pending != null
-    val destination =
+    val destinationName =
         if (direction.chat == null) stringResource(R.string.composer_new)
         else
             direction.chat.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.chat_untitled)
+    val closeSize = 48.dp
     Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth()
+                .padding(horizontal = composerHorizontalInset(currentWindowSizeDp())),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                stringResource(R.string.for_you_target, destination),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             IconButton(
                 onClick = { model.closeDirection(direction.cardId) },
                 enabled = !state.busy,
+                modifier = Modifier.size(closeSize),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
@@ -501,6 +502,13 @@ private fun ForYouDirectionEditor(
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
             submitInPlace = { model.act(direction.cardId, ForYouAction.SendDirection(it)) },
+            sendDestination =
+                ComposerDestination(
+                    destinationName,
+                    if (direction.chat == null) R.drawable.ic_edit_square
+                    else R.drawable.ic_chat_bubble,
+                    endInset = closeSize,
+                ),
         )
     }
 }

@@ -156,6 +156,7 @@ internal fun ChatComposerField(
     editAvailable: Boolean = true,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
     newChatProject: String? = null,
+    sendDestination: ComposerDestination? = null,
     editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
@@ -188,9 +189,15 @@ internal fun ChatComposerField(
     val cardShape = RoundedCornerShape(20.dp)
     val label = stringResource(inputLabel)
     val sendLabel = stringResource(R.string.composer_send)
-    val destination = newChatProject.takeIf { entry.createdThreadId == null }
+    val destination =
+        sendDestination
+            ?: newChatProject
+                .takeIf { entry.createdThreadId == null }
+                ?.let {
+                    ComposerDestination(it, R.drawable.ic_folder)
+                }
     val editorDescription =
-        destination?.let { stringResource(R.string.composer_project_destination, label, it) }
+        destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
             ?: label
     val connectorStatus = connectorSave?.let { stringResource(it.message()) }
     val textStyle =
@@ -752,7 +759,7 @@ internal fun composerHorizontalInset(window: IntSize) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ComposerScroll(
-    destination: String?,
+    destination: ComposerDestination?,
     keepEditorAnchored: () -> Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {

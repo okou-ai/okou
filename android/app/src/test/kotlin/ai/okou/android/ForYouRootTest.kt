@@ -265,7 +265,7 @@ class ForYouRootTest {
         fixture.composer.drafts[path] = workspaceDraft
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
         fixture.missingSource = true
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
@@ -287,7 +287,7 @@ class ForYouRootTest {
         }
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, label(R.string.composer_new)))
+        awaitDestination(label(R.string.composer_new))
         val input = compose.onNodeWithTag("message_input")
         input.performTextInput(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
@@ -342,17 +342,17 @@ class ForYouRootTest {
         openFeed()
         val action = label(R.string.for_you_write)
         compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
         compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(label(R.string.for_you_action_failed))
         compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
         compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         fixture.composer.disconnectSend = false
         compose.onNodeWithText(label(R.string.retry)).performClick()
@@ -386,7 +386,7 @@ class ForYouRootTest {
     fun customDirectionCanSendToExistingChatWithoutTheFailedAttachment() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
 
         val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
@@ -659,6 +659,16 @@ class ForYouRootTest {
         }
 
     private fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    private fun awaitDestination(name: String) {
+        val editor =
+            compose.onNodeWithContentDescription(
+                label(R.string.composer_project_destination, label(R.string.for_you_note), name),
+            )
+        compose.waitUntil(10_000) { editor.fetchSemanticsNodeOrNull() != null }
+        editor.assertIsDisplayed()
+        compose.onNodeWithTag("composer_destination", useUnmergedTree = true).assertIsDisplayed()
+    }
 
     private fun awaitText(text: String) {
         compose.waitUntil(10_000) {
