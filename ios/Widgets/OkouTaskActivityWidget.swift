@@ -5,10 +5,9 @@ import WidgetKit
 /// The tasks Live Activity. Okou's avatar carries the state wherever the system shows it, and
 /// open-ended work shows a running clock rather than a progress bar.
 ///
-/// The expanded Island is the compact one enlarged, as Apple's guidance and the call-style
-/// activities have it: the avatar and the task's one or two actions level with the camera, the
-/// task and its status in two lines below. Lists of tasks belong to the Lock Screen, which has
-/// the room for them.
+/// The expanded Island follows the call-style activities: the avatar with a short time and
+/// the task's actions flank the camera, and the task reads below them. Lists of tasks belong to
+/// the Lock Screen, which has the room for them.
 struct OkouTaskActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: OkouTaskActivityAttributes.self) { context in
@@ -25,33 +24,32 @@ struct OkouTaskActivityWidget: Widget {
       let state = context.state
       let lead = state.lead
       let isStale = context.isStale
+      let workspaceID = context.attributes.workspaceID
+      // As the call-style activities do, the avatar with a short value and the task's actions
+      // flank the camera, so the band beside it carries content; the task itself reads below at
+      // the Island's full width.
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           if let lead {
-            OkouTaskAvatar(state: lead.state, size: 40, isStale: isStale)
-              .overlay(alignment: .topTrailing) {
-                OkouTaskCountBadge(state: state, isStale: isStale, size: 11)
-              }
-              .padding(.leading, 4)
+            OkouTaskIslandLead(item: lead, state: state, isStale: isStale)
+              .padding(.leading, 6)
           }
         }
         DynamicIslandExpandedRegion(.trailing) {
           if let lead {
-            OkouTaskActions(
-              item: lead, isStale: isStale, workspaceID: context.attributes.workspaceID
-            )
-            .padding(.trailing, 4)
+            OkouTaskActions(item: lead, isStale: isStale, workspaceID: workspaceID)
+              .padding(.trailing, 6)
           }
         }
         DynamicIslandExpandedRegion(.bottom) {
           if let lead {
-            VStack(alignment: .leading, spacing: 2) {
-              OkouTaskHeadline(item: lead, isStale: isStale, size: 15)
-              OkouTaskStatusLine(
-                item: lead, updatedAt: state.updatedAt, isStale: isStale, size: 13)
+            VStack(alignment: .leading, spacing: 3) {
+              OkouTaskTitle(item: lead, size: 16)
+              OkouTaskIslandDetail(item: lead, isStale: isStale)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
           }
         }
       } compactLeading: {
@@ -60,9 +58,7 @@ struct OkouTaskActivityWidget: Widget {
         OkouTaskCompactStatus(state: state, isStale: isStale)
       } minimal: {
         OkouTaskAvatar(state: lead?.state, size: 22, isStale: isStale)
-          .overlay(alignment: .topTrailing) {
-            OkouTaskCountBadge(state: state, isStale: isStale, size: 9)
-          }
+          .okouTaskCountBadge(state, isStale: isStale, avatar: 22)
       }
       .widgetURL(OkouTaskActivityLink.lead(context))
       .keylineTint(isStale ? OkouColor.mutedForeground : OkouTaskTone.color(lead?.state))
@@ -75,14 +71,23 @@ struct OkouTaskActivityWidget: Widget {
 typealias OkouTaskState = OkouTaskActivityAttributes.Item.State
 
 enum OkouTaskTone {
+  /// A state's colour for marks, fills and the Island's keyline. A task waiting on the user
+  /// takes Okou's brand orange.
   static func color(_ state: OkouTaskState?) -> Color {
     switch state {
-    case .needsYou: OkouStatusColor.warning
+    case .needsYou: OkouColor.primary
     case .working, nil: OkouStatusColor.running
     case .finished: OkouStatusColor.success
     case .failed: OkouColor.destructive
     case .queued, .stopped: OkouColor.mutedForeground
     }
+  }
+
+  /// A state's colour for text. The brand orange is too light to read as text on the Lock
+  /// Screen's warm white, so waiting text takes the brand's text orange, which is the brand
+  /// orange itself on the Island's black.
+  static func text(_ state: OkouTaskState?) -> Color {
+    state == .needsYou ? OkouColor.brandText : color(state)
   }
 
   /// The avatar's mood for each state, chosen from the rig's upright frames so the face reads
@@ -136,23 +141,45 @@ struct OkouTaskAvatar: View {
   }
 }
 
-/// How many tasks the activity follows, on the avatar's corner when there are several.
+extension View {
+  /// The number of tasks the activity follows, when there are several, on the avatar's rim.
+  func okouTaskCountBadge(
+    _ state: OkouTaskActivityAttributes.ContentState, isStale: Bool, avatar: CGFloat
+  ) -> some View {
+    overlay(alignment: .topLeading) {
+      OkouTaskCountBadge(state: state, isStale: isStale, avatar: avatar)
+    }
+  }
+}
+
+/// A round count in the leading task's colour, ringed in white and centred on the avatar's
+/// rim at its upper right, so half of it sits on the face and half outside.
 struct OkouTaskCountBadge: View {
   let state: OkouTaskActivityAttributes.ContentState
   let isStale: Bool
-  let size: CGFloat
+  let avatar: CGFloat
 
   var body: some View {
     if state.total > 1 {
+      let diameter = (avatar * 0.42).rounded()
+      let stroke = max(1.5, diameter * 0.1)
+      // 45° up and right of the centre, on the circle.
+      let rim = avatar / 2 + avatar / 2 * 0.7071
       Text("\(state.total)")
-        .font(.okouWidget(size, weight: .bold, mono: true))
-        .foregroundStyle(OkouColor.brandCharcoal)
-        .padding(.horizontal, size * 0.35)
+        .font(.okouWidget(diameter * 0.62, weight: .bold, mono: true))
+        .monospacedDigit()
+        .minimumScaleFactor(0.6)
+        .foregroundStyle(OkouColor.brandOffWhite)
+        .frame(minWidth: diameter, minHeight: diameter)
+        .padding(.horizontal, state.total > 9 ? diameter * 0.15 : 0)
         .background(
           isStale ? OkouColor.mutedForeground : OkouTaskTone.color(state.lead?.state),
           in: Capsule()
         )
-        .offset(x: size * 0.5, y: -size * 0.4)
+        .overlay(Capsule().strokeBorder(OkouColor.brandOffWhite, lineWidth: stroke))
+        .fixedSize()
+        .position(x: rim, y: avatar - rim)
+        .accessibilityHidden(true)
     }
   }
 }
@@ -166,26 +193,7 @@ struct OkouTaskTitle: View {
       .font(.okouWidget(size, weight: .semibold, relativeTo: .headline))
       .foregroundStyle(OkouColor.foreground)
       .lineLimit(1)
-  }
-}
-
-/// A task's title, with its clock at the far end while it works.
-struct OkouTaskHeadline: View {
-  let item: OkouTaskActivityAttributes.Item
-  let isStale: Bool
-  let size: CGFloat
-
-  var body: some View {
-    HStack(spacing: 8) {
-      OkouTaskTitle(item: item, size: size)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      if item.state == .working && !isStale {
-        OkouTaskClock(since: item.startedAt, size: size - 1)
-          .foregroundStyle(OkouStatusColor.running)
-          .multilineTextAlignment(.trailing)
-          .frame(maxWidth: 64, alignment: .trailing)
-      }
-    }
+      .minimumScaleFactor(0.88)
   }
 }
 
@@ -197,7 +205,7 @@ struct OkouTaskClock: View {
   let size: CGFloat
 
   var body: some View {
-    Text(timerInterval: since...since.addingTimeInterval(12 * 3600), countsDown: false)
+    OkouTaskTime.clock(since)
       .font(.okouWidget(size, weight: .medium, mono: true))
       .monospacedDigit()
       .lineLimit(1)
@@ -224,54 +232,76 @@ struct OkouTaskGlyph: View {
   }
 }
 
-/// The second line under a task's title: what it does, the question it waits on, or how it
-/// ended. Stale content says when it was last updated instead.
+/// The line under a task's title. Its lead says where the task stands, in the state's colour:
+/// the running clock, the question it waits on, or how it ended; what it is doing or why
+/// follows in grey. Stale content says when it was last updated instead.
 struct OkouTaskStatusLine: View {
   let item: OkouTaskActivityAttributes.Item
   let updatedAt: Date
   let isStale: Bool
   let size: CGFloat
+  /// The Lock Screen shows the clock at the card's edge, so its line leaves it out.
+  var showsClock = true
 
   var body: some View {
-    Group {
-      if isStale {
-        Text(
-          "\(String(localized: "May be out of date", table: "LiveActivity")) · \(OkouTaskTime.lastUpdate(updatedAt))"
-        )
-        .foregroundStyle(OkouColor.mutedForeground)
-      } else {
-        switch item.state {
-        case .working:
-          Text(item.detail ?? OkouTaskTone.label(.working))
-            .foregroundStyle(OkouColor.mutedForeground)
-        case .needsYou:
-          Text(item.detail ?? OkouTaskTone.label(.needsYou))
-            .foregroundStyle(OkouStatusColor.warning)
-        case .finished:
-          Text(OkouTaskTime.ended(item, label: OkouTaskTone.label(.finished)))
-            .foregroundStyle(OkouStatusColor.success)
-        case .queued, .failed, .stopped:
-          Text(
-            item.detail.map { "\(OkouTaskTone.label(item.state)) · \($0)" }
-              ?? OkouTaskTone.label(item.state)
-          )
-          .foregroundStyle(OkouTaskTone.color(item.state))
-        }
-      }
+    text
+      .font(.okouWidget(size))
+      .lineLimit(item.state == .needsYou && !isStale ? 2 : 1)
+  }
+
+  private var text: Text {
+    let muted = OkouColor.mutedForeground
+    if isStale {
+      return Text(String(localized: "May be out of date", table: "LiveActivity"))
+        .foregroundStyle(muted)
+        + Text(verbatim: " · \(OkouTaskTime.lastUpdate(updatedAt))").foregroundStyle(muted)
     }
-    .font(.okouWidget(size))
-    .lineLimit(1)
+    let detail =
+      item.detail.map { Text(verbatim: " · \($0)").foregroundStyle(muted) } ?? Text(verbatim: "")
+    switch item.state {
+    case .working:
+      guard showsClock else {
+        return Text(item.detail ?? OkouTaskTone.label(.working)).foregroundStyle(muted)
+      }
+      return OkouTaskTime.clock(item.startedAt).foregroundStyle(OkouStatusColor.running)
+        + detail
+    case .needsYou:
+      return Text(item.detail ?? OkouTaskTone.label(.needsYou))
+        .foregroundStyle(OkouTaskTone.text(.needsYou))
+    case .finished:
+      return Text(OkouTaskTime.done(item)).foregroundStyle(OkouStatusColor.success) + detail
+    case .queued, .failed, .stopped:
+      return Text(OkouTaskTone.label(item.state)).foregroundStyle(OkouTaskTone.color(item.state))
+        + detail
+    }
   }
 }
 
 enum OkouTaskTime {
-  /// "Done · Took 12m 8s".
-  static func ended(_ item: OkouTaskActivityAttributes.Item, label: String) -> String {
-    guard let ended = item.endedAt else { return label }
+  static func clock(_ since: Date) -> Text {
+    Text(timerInterval: since...since.addingTimeInterval(12 * 3600), countsDown: false)
+  }
+
+  /// How long an ended task ran as a clock reads, "12:08", or "1:02:08" past an hour.
+  static func elapsed(_ item: OkouTaskActivityAttributes.Item) -> String? {
+    guard let ended = item.endedAt else { return nil }
     let duration = Duration.seconds(max(0, ended.timeIntervalSince(item.startedAt)))
-    let formatted = duration.formatted(
-      .units(allowed: [.hours, .minutes, .seconds], width: .narrow))
-    return "\(label) · \(String(localized: "Took \(formatted)", table: "LiveActivity"))"
+    let pattern: Duration.TimeFormatStyle.Pattern =
+      duration >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond
+    return duration.formatted(.time(pattern: pattern))
+  }
+
+  /// How long an ended task ran, "12m 8s".
+  static func duration(_ item: OkouTaskActivityAttributes.Item) -> String? {
+    guard let ended = item.endedAt else { return nil }
+    return Duration.seconds(max(0, ended.timeIntervalSince(item.startedAt)))
+      .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+  }
+
+  /// "Done in 12m 8s", or "Done" before the end is known.
+  static func done(_ item: OkouTaskActivityAttributes.Item) -> String {
+    guard let formatted = duration(item) else { return OkouTaskTone.label(.finished) }
+    return String(localized: "Done in \(formatted)", table: "LiveActivity")
   }
 
   static func lastUpdate(_ date: Date) -> String {
@@ -301,6 +331,32 @@ enum OkouTaskSummary {
   }
 }
 
+/// The avatar with the task and its status beside it, shared by the expanded Island and
+/// the Lock Screen.
+struct OkouTaskSummaryRow: View {
+  let item: OkouTaskActivityAttributes.Item
+  let state: OkouTaskActivityAttributes.ContentState
+  let isStale: Bool
+  let avatar: CGFloat
+  let title: CGFloat
+  let status: CGFloat
+  var showsClock = true
+
+  var body: some View {
+    HStack(alignment: .center, spacing: 12) {
+      OkouTaskAvatar(state: item.state, size: avatar, isStale: isStale)
+        .okouTaskCountBadge(state, isStale: isStale, avatar: avatar)
+      VStack(alignment: .leading, spacing: 3) {
+        OkouTaskTitle(item: item, size: title)
+        OkouTaskStatusLine(
+          item: item, updatedAt: state.updatedAt, isStale: isStale, size: status,
+          showsClock: showsClock)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
 // MARK: - Dynamic Island
 
 /// The compact trailing edge: the leading task's clock, or its state as a mark. When several
@@ -327,7 +383,7 @@ struct OkouTaskCompactStatus: View {
             Text("\(state.needsYou)").font(.okouWidget(14, weight: .semibold, mono: true))
           }
         }
-        .foregroundStyle(OkouStatusColor.warning)
+        .foregroundStyle(OkouTaskTone.color(.needsYou))
       case .queued, .finished, .failed:
         OkouTaskGlyph(state: lead.state, size: 16)
           .foregroundStyle(OkouTaskTone.color(lead.state))
@@ -342,10 +398,92 @@ struct OkouTaskCompactStatus: View {
   }
 }
 
-/// The expanded Island's right side: what can be done about the leading task, as round
-/// buttons; a finished task gets its check, and a stopped one nothing, since its status line
-/// already says so. They open its chat for now; acting from the Island
-/// needs App Intents and, on the Lock Screen, an unlocked device.
+/// Beside the camera on the left: the avatar, with a short time over a word when there
+/// is one, as a call shows its timer over the caller's name — the clock while a task works, how
+/// long it ran once it ends, when the content was last updated once it goes stale. The room
+/// before the camera holds about five characters, so a waiting or queued task shows the avatar
+/// alone and says so in the line under its title.
+struct OkouTaskIslandLead: View {
+  let item: OkouTaskActivityAttributes.Item
+  let state: OkouTaskActivityAttributes.ContentState
+  let isStale: Bool
+
+  var body: some View {
+    HStack(spacing: 10) {
+      OkouTaskAvatar(state: item.state, size: 44, isStale: isStale)
+        .okouTaskCountBadge(state, isStale: isStale, avatar: 44)
+      if let value {
+        VStack(alignment: .leading, spacing: 0) {
+          value
+            .font(.okouWidget(18, weight: .semibold, mono: true))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+          Text(label)
+            .font(.okouWidget(13))
+            .foregroundStyle(OkouColor.mutedForeground)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        }
+      }
+    }
+  }
+
+  private var value: Text? {
+    if isStale {
+      return Text(state.updatedAt, style: .time).foregroundStyle(OkouColor.mutedForeground)
+    }
+    switch item.state {
+    case .working:
+      return OkouTaskTime.clock(item.startedAt).foregroundStyle(OkouStatusColor.running)
+    case .finished, .failed, .stopped:
+      return OkouTaskTime.elapsed(item).map {
+        Text($0).foregroundStyle(OkouTaskTone.color(item.state))
+      }
+    case .needsYou, .queued:
+      return nil
+    }
+  }
+
+  private var label: String {
+    isStale ? String(localized: "Updated", table: "LiveActivity") : OkouTaskTone.label(item.state)
+  }
+}
+
+/// Under the task's title in the Island: what it does, the question it waits on, or why it
+/// ended. The state and its time already stand beside the camera.
+struct OkouTaskIslandDetail: View {
+  let item: OkouTaskActivityAttributes.Item
+  let isStale: Bool
+
+  var body: some View {
+    Text(isStale ? String(localized: "May be out of date", table: "LiveActivity") : line)
+      .font(.okouWidget(14))
+      .foregroundStyle(color)
+      .lineLimit(item.state == .needsYou && !isStale ? 2 : 1)
+  }
+
+  /// A queued task's state has no room beside the camera, so its line names it.
+  private var line: String {
+    guard item.state == .queued else { return item.detail ?? OkouTaskTone.label(item.state) }
+    return item.detail.map { "\(OkouTaskTone.label(.queued)) · \($0)" }
+      ?? OkouTaskTone.label(.queued)
+  }
+
+  private var color: Color {
+    guard !isStale else { return OkouColor.mutedForeground }
+    switch item.state {
+    case .needsYou: return OkouTaskTone.text(.needsYou)
+    case .failed: return OkouColor.destructive
+    case .working, .queued, .finished, .stopped: return OkouColor.mutedForeground
+    }
+  }
+}
+
+/// Beside the camera on the right: what can be done about the leading task, as round buttons —
+/// deny and allow when it waits on the user — or a quiet mark when there is nothing to do. They
+/// open the chat for now; acting from the Island needs App Intents and, on the Lock Screen, an
+/// unlocked device.
 struct OkouTaskActions: View {
   let item: OkouTaskActivityAttributes.Item
   let isStale: Bool
@@ -368,7 +506,8 @@ struct OkouTaskActions: View {
         case .queued:
           button("x", label: String(localized: "Cancel", table: "LiveActivity"), link: link)
         case .failed:
-          button("refresh-cw", label: String(localized: "Retry", table: "LiveActivity"), link: link)
+          button(
+            "refresh-cw", label: String(localized: "Retry", table: "LiveActivity"), link: link)
         case .finished:
           mark("check", OkouStatusColor.success)
         case .stopped:
@@ -382,27 +521,29 @@ struct OkouTaskActions: View {
     _ glyph: String, label: String, link: URL, primary: Bool = false
   ) -> some View {
     Link(destination: link) {
-      OkouGlyph(name: glyph, size: 18)
+      OkouGlyph(name: glyph, size: 20)
         .foregroundStyle(primary ? OkouColor.brandCharcoal : OkouColor.foreground)
-        .frame(width: 40, height: 40)
+        .frame(width: 46, height: 46)
         .background(
-          primary ? OkouStatusColor.warning : OkouColor.foreground.opacity(0.16), in: Circle())
+          primary ? OkouTaskTone.color(.needsYou) : OkouColor.foreground.opacity(0.18), in: Circle()
+        )
     }
     .accessibilityLabel(label)
   }
 
   private func mark(_ glyph: String, _ color: Color) -> some View {
-    OkouGlyph(name: glyph, size: 20)
+    OkouGlyph(name: glyph, size: 22)
       .foregroundStyle(color)
-      .frame(width: 40, height: 40)
+      .frame(width: 46, height: 46)
+      .background(color.opacity(0.16), in: Circle())
       .accessibilityHidden(true)
   }
 }
 
 // MARK: - Lock Screen
 
-/// What a task waiting on the user asks for. These open the chat for now; approving from the
-/// Lock Screen needs an App Intent and an unlocked device.
+/// What a task waiting on the user asks for. These open the chat for now; approving needs an
+/// App Intent and, on the Lock Screen, an unlocked device.
 struct OkouTaskDecision: View {
   let item: OkouTaskActivityAttributes.Item
   let workspaceID: String
@@ -412,20 +553,51 @@ struct OkouTaskDecision: View {
     HStack(spacing: 8) {
       Link(destination: link) {
         Text("View", tableName: "LiveActivity")
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 6)
+          .frame(maxWidth: .infinity, minHeight: 36)
           .foregroundStyle(OkouColor.foreground)
-          .background(OkouColor.foreground.opacity(0.1), in: Capsule())
+          .background(OkouColor.foreground.opacity(0.08), in: Capsule())
       }
       Link(destination: link) {
         Text("Allow", tableName: "LiveActivity")
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 6)
+          .frame(maxWidth: .infinity, minHeight: 36)
           .foregroundStyle(OkouColor.brandCharcoal)
-          .background(OkouStatusColor.warning, in: Capsule())
+          .background(OkouTaskTone.color(.needsYou), in: Capsule())
       }
     }
-    .font(.okouWidget(14, weight: .semibold))
+    .font(.okouWidget(15, weight: .semibold))
+  }
+}
+
+/// The Lock Screen card's edge beside the leading task: its clock while it works, or its state
+/// as a mark in a soft disc when it waits in line, ends or goes stale.
+struct OkouTaskLockStatus: View {
+  let item: OkouTaskActivityAttributes.Item
+  let isStale: Bool
+
+  var body: some View {
+    if isStale {
+      disc("hourglass", OkouColor.mutedForeground)
+    } else {
+      switch item.state {
+      case .working:
+        OkouTaskClock(since: item.startedAt, size: 20)
+          .foregroundStyle(OkouStatusColor.running)
+          .multilineTextAlignment(.trailing)
+          .frame(maxWidth: 84, alignment: .trailing)
+      case .queued: disc("clock", OkouColor.mutedForeground)
+      case .finished: disc("check", OkouStatusColor.success)
+      case .failed: disc("circle-alert", OkouColor.destructive)
+      case .needsYou, .stopped: EmptyView()
+      }
+    }
+  }
+
+  private func disc(_ glyph: String, _ color: Color) -> some View {
+    OkouGlyph(name: glyph, size: 18)
+      .foregroundStyle(color)
+      .frame(width: 34, height: 34)
+      .background(color.opacity(0.14), in: Circle())
+      .accessibilityHidden(true)
   }
 }
 
@@ -436,20 +608,20 @@ struct OkouTaskRow: View {
 
   var body: some View {
     Link(destination: OkouWidgetLink.chat(id: item.id, workspaceID: workspaceID)) {
-      HStack(spacing: 8) {
+      HStack(spacing: 10) {
         OkouTaskGlyph(state: item.state, size: 14)
           .foregroundStyle(OkouTaskTone.color(item.state))
         OkouTaskTitle(item: item, size: 14)
           .frame(maxWidth: .infinity, alignment: .leading)
         if item.state == .working {
-          OkouTaskClock(since: item.startedAt, size: 13)
+          OkouTaskClock(since: item.startedAt, size: 14)
             .foregroundStyle(OkouStatusColor.running)
             .multilineTextAlignment(.trailing)
             .frame(maxWidth: 64, alignment: .trailing)
         } else {
           Text(OkouTaskTone.label(item.state))
-            .font(.okouWidget(12, weight: .semibold))
-            .foregroundStyle(OkouTaskTone.color(item.state))
+            .font(.okouWidget(13, weight: .semibold))
+            .foregroundStyle(OkouTaskTone.text(item.state))
             .fixedSize()
         }
       }
@@ -457,25 +629,23 @@ struct OkouTaskRow: View {
   }
 }
 
-/// On Okou's warm background: the most urgent task with its avatar and status line, the
-/// decision when it waits, then the other tasks and a count. The card has 160 pt, so a decision
-/// takes the room the other tasks' rows would, and they fold into the count.
+/// On Okou's warm background: the most urgent task with its avatar, status line and
+/// clock or mark; the decision when it waits; then the other tasks and a count. The card has
+/// 160 pt, so a decision takes the room the other tasks' rows would, and they fold into the
+/// count.
 struct OkouTaskLockScreen: View {
   let state: OkouTaskActivityAttributes.ContentState
   let isStale: Bool
   let workspaceID: String
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 10) {
       if let lead = state.lead {
-        HStack(alignment: .center, spacing: 12) {
-          OkouTaskAvatar(state: lead.state, size: 44, isStale: isStale)
-          VStack(alignment: .leading, spacing: 2) {
-            OkouTaskHeadline(item: lead, isStale: isStale, size: 16)
-            OkouTaskStatusLine(
-              item: lead, updatedAt: state.updatedAt, isStale: isStale, size: 13)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .center, spacing: 10) {
+          OkouTaskSummaryRow(
+            item: lead, state: state, isStale: isStale, avatar: 46, title: 17, status: 14,
+            showsClock: false)
+          OkouTaskLockStatus(item: lead, isStale: isStale)
         }
         let decides = lead.state == .needsYou && !isStale
         if decides {
@@ -499,6 +669,7 @@ struct OkouTaskLockScreen: View {
         }
       }
     }
-    .padding(14)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 14)
   }
 }
