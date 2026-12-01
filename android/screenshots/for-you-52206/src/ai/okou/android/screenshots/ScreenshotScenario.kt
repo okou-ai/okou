@@ -97,25 +97,34 @@ class ScreenshotScenario {
     }
 
     @Test
-    fun shortWindowWithKeyboard() = captureScenario("short") {
-        device.executeShellCommand("cmd uimode night yes")
-        device.executeShellCommand("settings put system font_scale 1.0")
-        val width = device.displayWidth
-        val height = (470 * density).toInt()
-        device.executeShellCommand("wm size ${width}x$height")
-        launch()
-        waitForActivity {
-            val configuration = it.resources.configuration
-            configuration.fontScale == 1f && configuration.screenHeightDp < 480 && isDark(it)
+    fun shortWindowWithKeyboard() = captureConstrainedIme("short", 470, 1f)
+
+    @Test
+    fun shortWindowWithKeyboardAndLargeFont() = captureConstrainedIme("short-large", 470, 2f)
+
+    @Test
+    fun tallKeyboardInRegularHeightWindow() = captureConstrainedIme("tight-ime", 490, 1f)
+
+    private fun captureConstrainedIme(name: String, heightDp: Int, fontScale: Float) =
+        captureScenario(name) {
+            device.executeShellCommand("cmd uimode night yes")
+            device.executeShellCommand("settings put system font_scale $fontScale")
+            val width = device.displayWidth
+            val height = (heightDp * density).toInt()
+            device.executeShellCommand("wm size ${width}x$height")
+            launch()
+            waitForActivity {
+                val configuration = it.resources.configuration
+                configuration.fontScale == fontScale && device.displayHeight == height && isDark(it)
+            }
+            openDirection("Personal chat", mayScroll = true)
+            checkCompactToolbar(hidden = true)
+            checkEditorBelowClose()
+            ScreenshotCapture.capture("$name.png")
+            dismissKeyboard()
+            checkCompactToolbar(hidden = false)
+            checkEditorBelowClose()
         }
-        openDirection("Personal chat", mayScroll = true)
-        checkCompactToolbar(hidden = true)
-        checkEditorBelowClose()
-        ScreenshotCapture.capture("short.png")
-        dismissKeyboard()
-        checkCompactToolbar(hidden = false)
-        checkEditorBelowClose()
-    }
 
     private fun captureScenario(name: String, block: NativeCapture.() -> Unit) {
         NativeCapture().use {
