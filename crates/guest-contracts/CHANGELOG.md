@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.5...guest-contracts-v0.34.6) (2026-12-01)
+
+
+### Performance Improvements
+
+* **runner:** fold exact sandbox instructions check into guest restore ([#52309](https://github.com/okou-ai/okou/issues/52309)) ([db6f9fd](https://github.com/okou-ai/okou/commit/db6f9fd4da2aa1e37326474eaaa25436ddd14dc0))
+
 ## [0.34.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.4...guest-contracts-v0.34.5) (2026-12-01)
 
 

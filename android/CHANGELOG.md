@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.77.1](https://github.com/okou-ai/okou/compare/android-v0.77.0...android-v0.77.1) (2026-12-01)
+
+
+### Performance Improvements
+
+* **android:** bound conversation find text retention ([#52263](https://github.com/okou-ai/okou/issues/52263)) ([f290b0d](https://github.com/okou-ai/okou/commit/f290b0df6f45833a154522f8191a218f36a91753))
+
 ## [0.77.0](https://github.com/okou-ai/okou/compare/android-v0.76.3...android-v0.77.0) (2026-12-01)
 
 

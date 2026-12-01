@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.77.0](https://github.com/okou-ai/okou/compare/ios-v0.76.1...ios-v0.77.0) (2026-12-01)
+
+
+### Features
+
+* **ios:** add the task live activity layouts ([#52300](https://github.com/okou-ai/okou/issues/52300)) ([ec982d4](https://github.com/okou-ai/okou/commit/ec982d417aaa7da1fefb54456038eb9245bc4630))
+
 ## [0.76.1](https://github.com/okou-ai/okou/compare/ios-v0.76.0...ios-v0.76.1) (2026-11-30)
 
 

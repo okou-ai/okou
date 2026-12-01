@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.27.22](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.21...runner-executor-v0.27.22) (2026-12-01)
+
+
+### Refactoring
+
+* **storage:** remove duplicate fresh delivery telemetry ([#52301](https://github.com/okou-ai/okou/issues/52301)) ([a59f781](https://github.com/okou-ai/okou/commit/a59f781a2ab881a838a77be3d7dd85de27ff2d0f))
+
+
+### Performance Improvements
+
+* **runner:** fold exact sandbox instructions check into guest restore ([#52309](https://github.com/okou-ai/okou/issues/52309)) ([db6f9fd](https://github.com/okou-ai/okou/commit/db6f9fd4da2aa1e37326474eaaa25436ddd14dc0))
+
 ## [0.27.21](https://github.com/okou-ai/okou/compare/runner-executor-v0.27.20...runner-executor-v0.27.21) (2026-12-01)
 
 
