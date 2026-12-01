@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.40](https://github.com/okou-ai/okou/compare/runner-host-v0.12.39...runner-host-v0.12.40) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner:** retain snapshots referenced by attached config arguments ([#52433](https://github.com/okou-ai/okou/issues/52433)) ([41558b8](https://github.com/okou-ai/okou/commit/41558b8f43d0f600f6a33d7bf00e1d30c80ba9e1))
+
 ## [0.12.39](https://github.com/okou-ai/okou/compare/runner-host-v0.12.38...runner-host-v0.12.39) (2026-12-01)
 
 ## [0.12.38](https://github.com/okou-ai/okou/compare/runner-host-v0.12.37...runner-host-v0.12.38) (2026-12-01)

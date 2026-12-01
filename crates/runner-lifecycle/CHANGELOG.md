@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.0...runner-lifecycle-v0.19.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **runner:** compare home publication retry metadata by value ([#52415](https://github.com/okou-ai/okou/issues/52415)) ([faee7ba](https://github.com/okou-ai/okou/commit/faee7baee662c7ca7c47510bbf5ea9656f038fd1))
+
 ## [0.19.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.18.73...runner-lifecycle-v0.19.0) (2026-12-01)
 
 
