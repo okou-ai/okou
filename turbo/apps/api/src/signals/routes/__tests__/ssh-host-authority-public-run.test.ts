@@ -47,6 +47,10 @@ const key = Object.freeze({
   algorithm: "ssh-ed25519" as const,
   fingerprint: `SHA256:${Buffer.alloc(32, 1).toString("base64").slice(0, -1)}`,
 });
+const replacementKey = Object.freeze({
+  algorithm: "ssh-ed25519" as const,
+  fingerprint: `SHA256:${Buffer.alloc(32, 2).toString("base64").slice(0, -1)}`,
+});
 const unavailable = Object.freeze({ outcome: "unavailable" });
 
 function session(actor: ApiTestUser) {
@@ -694,5 +698,187 @@ test(
       privateKey: "other-key",
       generation: 3,
     });
+  },
+);
+
+test(
+  "ssh-connections-005 keeps SSH inventory and Runner credentials coherent through edits, trust resets and deletion",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context);
+    const { actor } = owner;
+    const id = randomUUID();
+    const privateKey = "  synthetic release key\n";
+    const passphrase = " synthetic release passphrase ";
+    useSecretKmsProbe();
+    const headers = session(actor);
+    const params = { connectionId: id };
+    const created = await accept(
+      hosts.create({
+        headers,
+        body: {
+          id,
+          displayName: "  Production  ",
+          host: "  BÜCHER.Example.  ",
+          credential: inlineSshKey("  deploy  ", privateKey, passphrase),
+        },
+      }),
+      [201],
+    );
+    expect(created.body).toMatchObject({
+      id,
+      displayName: "Production",
+      host: "xn--bcher-kva.example",
+      port: 22,
+      username: "deploy",
+      generation: 1,
+      learnedHostKey: null,
+    });
+    expect(JSON.stringify(created.body)).not.toMatch(
+      /privateKey|passphrase|vm0secret:/u,
+    );
+    const [summary, list] = await Promise.all([
+      accept(hosts.summary({ headers }), [200]),
+      accept(hosts.list({ headers }), [200]),
+    ]);
+    expect(summary.body).toStrictEqual({ configuredCount: 1 });
+    expect(list.body.connections).toStrictEqual([created.body]);
+    await accept(
+      remote.updateHostDefault({
+        headers,
+        params: { protocol: "ssh", ...params },
+        body: { enabled: true },
+      }),
+      [200],
+    );
+
+    const run = await owner.sendChatRun(actor, {
+      prompt: "Read my configured release host",
+    });
+    await owner.executionInput(run.runId);
+    const { runnerId, heartbeatGeneration } = createRunsApi(
+      context,
+    ).dispatchedRun(run.runId);
+    const onRun = {
+      headers: {
+        authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+      },
+      params: { runId: run.runId },
+    };
+    const runnerHost = {
+      connectionId: id,
+      runnerIdentity: { runnerId, heartbeatGeneration },
+    };
+    const resolve = () => {
+      return accept(runner.resolve({ ...onRun, body: runnerHost }), [200]);
+    };
+    const pin = (expectedGeneration: number, observedHostKey: typeof key) => {
+      return accept(
+        runner.pin({
+          ...onRun,
+          body: { ...runnerHost, expectedGeneration, observedHostKey },
+        }),
+        [200],
+      );
+    };
+    const update = (body: Parameters<typeof hosts.update>[0]["body"]) => {
+      return accept(hosts.update({ headers, params, body }), [200]);
+    };
+    const reset = (expectedGeneration: number) => {
+      return accept(
+        hosts.resetHostKey({ headers, params, body: { expectedGeneration } }),
+        [200],
+      );
+    };
+
+    expect((await resolve()).body).toMatchObject({
+      outcome: "resolved",
+      privateKey,
+      passphrase,
+    });
+    expect((await pin(1, key)).body).toStrictEqual({
+      outcome: "pinned",
+      generation: 2,
+    });
+    expect(
+      (
+        await update({
+          expectedGeneration: 2,
+          displayName: "Renamed",
+          credential: inlineSshKey("operator", privateKey, passphrase),
+        })
+      ).body,
+    ).toMatchObject({
+      generation: 3,
+      username: "operator",
+      displayName: "Renamed",
+      learnedHostKey: key,
+    });
+    expect(
+      (
+        await update({
+          expectedGeneration: 3,
+          credential: inlineSshKey("operator", "replacement\n"),
+        })
+      ).body,
+    ).toMatchObject({ generation: 4, learnedHostKey: key });
+    expect((await resolve()).body).toMatchObject({
+      outcome: "resolved",
+      privateKey: "replacement\n",
+      passphrase: null,
+    });
+    expect(
+      (
+        await update({
+          expectedGeneration: 4,
+          host: "2001:0DB8:0:0::1",
+          port: 2222,
+        })
+      ).body,
+    ).toMatchObject({
+      generation: 5,
+      host: "2001:db8::1",
+      port: 2222,
+      learnedHostKey: null,
+    });
+    expect((await pin(5, replacementKey)).body).toStrictEqual({
+      outcome: "pinned",
+      generation: 6,
+    });
+    expect((await reset(6)).body).toMatchObject({
+      generation: 7,
+      learnedHostKey: null,
+    });
+    expect((await reset(7)).body).toMatchObject({
+      generation: 8,
+      learnedHostKey: null,
+    });
+
+    const [staleUpdate, staleReset] = await Promise.all([
+      accept(
+        hosts.update({
+          headers,
+          params,
+          body: { expectedGeneration: 7, displayName: "Stale" },
+        }),
+        [409],
+      ),
+      accept(
+        hosts.resetHostKey({
+          headers,
+          params,
+          body: { expectedGeneration: 7 },
+        }),
+        [409],
+      ),
+    ]);
+    expect(staleUpdate.body.error.message).toContain("modified");
+    expect(staleReset.body.error.message).toContain("modified");
+    await accept(
+      hosts.delete({ headers, params, body: { expectedGeneration: 8 } }),
+      [204],
+    );
+    const remaining = await accept(hosts.summary({ headers }), [200]);
+    expect(remaining.body).toStrictEqual({ configuredCount: 0 });
   },
 );
