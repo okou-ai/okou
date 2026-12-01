@@ -72,8 +72,7 @@ def interrupt_inspection(flow: http.HTTPFlow) -> None:
     """Discard incomplete evidence without claiming observed zero usage."""
     if not is_enabled(flow):
         return
-    run_usage.mark(flow, "parse_error")
-    run_usage.mark(flow, "interrupted")
+    run_usage.mark_inspection_interrupted(flow)
     state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
     if isinstance(state, _OpenAIResponsesPrewarmState):
         _mark_correlation_ambiguous(flow, state, "inspection_interrupted")

@@ -73,6 +73,9 @@
     <string name="composer_message">संदेश</string>
     <string name="composer_send">भेजें</string>
     <string name="composer_send_to">यहाँ भेजें</string>
+    <string name="composer_use_project_name">इस नाम का उपयोग करें</string>
+    <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
+    <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
     <string name="composer_local_failed">इस डिवाइस पर ड्राफ़्ट के बदलाव सहेजे नहीं जा सके।</string>
     <string name="composer_unconfirmed">संदेश की डिलीवरी की पुष्टि नहीं हुई है।</string>

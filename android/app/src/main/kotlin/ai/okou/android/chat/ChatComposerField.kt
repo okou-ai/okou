@@ -150,7 +150,7 @@ internal fun ChatComposerField(
     focusOnOpen: Boolean = false,
     editAvailable: Boolean = true,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
-    newChatProject: String? = null,
+    sendProjects: List<ConfirmedProject>? = null,
     sendDestination: ComposerDestination? = null,
     compactForIme: Boolean = false,
     editorKey: Any = target.key,
@@ -178,13 +178,88 @@ internal fun ChatComposerField(
     val cardShape = RoundedCornerShape(20.dp)
     val label = stringResource(inputLabel)
     val sendLabel = stringResource(R.string.composer_send)
+    var inputFocused by remember { mutableStateOf(false) }
+    val editorFocus = remember(editorKey) { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
+    val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
+    var choosingDestination by remember(target.key) { mutableStateOf(false) }
+    var namingDestination by remember(target.key) { mutableStateOf(false) }
+    var destinationReturn by
+        remember(target.key) { mutableStateOf<Pair<TextFieldValue, Boolean>?>(null) }
+    val captureDestinationReturn = rememberUpdatedState {
+        destinationReturn = if (inputFocused) input.value to imeVisible else null
+        choosingDestination = true
+    }
+    val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
+    LaunchedEffect(choosingDestination, namingDestination) {
+        val (original, restoreIme) = destinationReturn ?: return@LaunchedEffect
+        if (!choosingDestination && !namingDestination) {
+            withFrameNanos {}
+            editorFocus.requestFocus()
+            if (input.value.text == original.text)
+                input.edit(input.value.copy(selection = original.selection))
+            if (restoreIme) keyboard?.show()
+            destinationReturn = null
+        }
+    }
+    val workspaceSendPending = sendProjects != null && state.firstInputPending
     val destination =
         sendDestination
-            ?: newChatProject
-                .takeIf { entry.createdThreadId == null }
-                ?.let {
-                    ComposerDestination(it, R.drawable.ic_folder)
+            ?: sendProjects
+                ?.takeIf { entry.createdThreadId == null }
+                ?.let { projects ->
+                    val projectId = selectedDestination.projectId
+                    val name =
+                        selectedDestination.projectName
+                            ?: if (projectId == null) {
+                                stringResource(R.string.chat_project_outside)
+                            } else
+                                projects.firstOrNull { it.id == projectId }?.name
+                                    ?: stringResource(R.string.chat_project_name)
+                    ComposerDestination(
+                        name,
+                        if (projectId == null && selectedDestination.projectName == null) null
+                        else R.drawable.ic_folder,
+                        onSelect = openDestination,
+                        selectionEnabled = !workspaceSendPending && state.journal != null,
+                        notice =
+                            when {
+                                entry.destinationUnavailable ->
+                                    stringResource(R.string.composer_project_target_unavailable)
+                                entry.pending == null && target.key in state.failed ->
+                                    stringResource(R.string.composer_first_send_rejected)
+                                else -> null
+                            },
+                    )
                 }
+    if (sendProjects != null && choosingDestination && !workspaceSendPending) {
+        FirstInputDestinationSheet(
+            sendProjects,
+            selectedDestination,
+            dismiss = { choosingDestination = false },
+            select = {
+                model.selectDestination(target, it)
+                choosingDestination = false
+            },
+            nameProject = {
+                choosingDestination = false
+                namingDestination = true
+            },
+        )
+    }
+    if (sendProjects != null && namingDestination && !workspaceSendPending) {
+        CreateProjectSheet(
+            remember { ProjectCreationEditor(false, selectedDestination.projectName.orEmpty()) },
+            phase = null,
+            create = {
+                model.selectDestination(target, DraftSendDestination(projectName = it))
+                namingDestination = false
+            },
+            dismiss = { namingDestination = false },
+            useNameOnly = true,
+        )
+    }
     val editorDescription =
         destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
             ?: label
@@ -205,17 +280,13 @@ internal fun ChatComposerField(
     val maximumTextHeight =
         if (shortWindow) minimumTextHeight
         else maxOf(minimumTextHeight, (window.height * 0.3f).dp.coerceIn(48.dp, 160.dp))
-    var inputFocused by remember { mutableStateOf(false) }
     val restoreFocusOnResize = remember(shortWindow) { inputFocused }
     val currentShortWindow by rememberUpdatedState(shortWindow)
-    val editorFocus = remember(editorKey) { FocusRequester() }
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     val latestInput by rememberUpdatedState(input)
     var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     val hasDraft = state.journal != null
-    val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
     val workflowCatalog = model.workflowCatalog
     val workflowState =
         workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()

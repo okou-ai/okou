@@ -76,13 +76,11 @@ enum class ChatListSource {
     Network,
 }
 
-data class ChatMarkAllReadResult(
+data class ChatMarkAllReadFailure(
     val confirmed: Int,
-    val requested: Int,
+    val failed: Int,
 ) {
     internal val feedbackOrder = nextPaneFeedbackOrder()
-    internal val hasFailures: Boolean
-        get() = confirmed < requested
 }
 
 class ChatReadIntent
@@ -119,32 +117,6 @@ enum class ChatRowAction(
 }
 
 internal data class ChatProjectDestination(val id: String?, val name: String?)
-
-@ConsistentCopyVisibility
-data class ChatMoveNotice
-internal constructor(
-    val eventId: String,
-    val threadId: String,
-    val projectId: String?,
-    val projectName: String?,
-) {
-    internal fun resolve(state: ChatListUiState): ChatMoveNotice? {
-        if (
-            state.projectList.deletingId != null ||
-                !matchesMembership(state.confirmedThreads) ||
-                (state.confirmedThreads !== state.threads && !matchesMembership(state.threads))
-        )
-            return null
-        val name = projectId?.let { id ->
-            state.projects.firstOrNull { it.id == id }?.name ?: return null
-        }
-        return if (projectName == name) this else copy(projectName = name)
-    }
-
-    private fun matchesMembership(threads: List<ConfirmedChat>): Boolean = threads.any {
-        it.id == threadId && it.hidden != true && it.projectId == projectId
-    }
-}
 
 class ChatRowActionFailure
 internal constructor(
@@ -201,8 +173,6 @@ data class ChatListUiState(
     val source: ChatListSource? = null,
     val cacheUnavailable: Boolean = false,
     val projectList: ProjectListUiState = ProjectListUiState(),
-    internal val listMoveNotice: ChatMoveNotice? = null,
-    internal val conversationMoveNotice: ChatMoveNotice? = null,
     val indicators: Indicators? = null,
     internal val draftThreadIds: Set<String>? = null,
     val indicatorsPhase: ChatReadPhase = ChatReadPhase.Idle,
@@ -220,7 +190,7 @@ data class ChatListUiState(
     val rowUndo: ChatRowUndo? = null,
     internal val conversationUndo: ChatRowUndo? = null,
     val markingAllRead: Boolean = false,
-    internal val markAllReadResults: List<ChatMarkAllReadResult> = emptyList(),
+    internal val markAllReadFailures: List<ChatMarkAllReadFailure> = emptyList(),
     internal val cachedUnread: CachedUnread? = null,
     internal val readIntents: Map<String, ChatReadIntent> = emptyMap(),
     internal val automaticReadIntents: Map<String, ChatReadIntent> = emptyMap(),
@@ -798,10 +768,9 @@ class ChatListModel(
                     state.pendingRowActions + targets.keys.associateWith { ChatRowAction.MarkRead },
                 readIntents = state.readIntents + intents,
                 markingAllRead = true,
-                markAllReadResults = state.markAllReadResults.filter { it.hasFailures },
             )
         viewModelScope.launch {
-            var result: ChatMarkAllReadResult? = null
+            var failure: ChatMarkAllReadFailure? = null
             try {
                 val confirmations =
                     try {
@@ -852,11 +821,10 @@ class ChatListModel(
                             readIntents = latest.readIntents - unverifiedProjections.toSet(),
                         )
                 }
-                result =
-                    ChatMarkAllReadResult(
-                        confirmations.count { it.confirmed },
-                        targets.size,
-                    )
+                val confirmed = confirmations.count { it.confirmed }
+                if (confirmed < targets.size) {
+                    failure = ChatMarkAllReadFailure(confirmed, targets.size - confirmed)
+                }
             } finally {
                 batchReadIntents = null
                 if (current()) {
@@ -864,21 +832,21 @@ class ChatListModel(
                     mutable.value =
                         state.copy(
                             markingAllRead = false,
-                            markAllReadResults =
-                                result?.let { state.markAllReadResults + it }
-                                    ?: state.markAllReadResults,
+                            markAllReadFailures =
+                                failure?.let { state.markAllReadFailures + it }
+                                    ?: state.markAllReadFailures,
                         )
                 }
             }
         }
     }
 
-    internal fun dismissMarkAllReadResult(result: ChatMarkAllReadResult) {
+    internal fun dismissMarkAllReadFailure(failure: ChatMarkAllReadFailure) {
         val state = mutable.value
-        if (current() && state.markAllReadResults.any { it === result })
+        if (current() && state.markAllReadFailures.any { it === failure })
             mutable.value =
                 state.copy(
-                    markAllReadResults = state.markAllReadResults.filterNot { it === result },
+                    markAllReadFailures = state.markAllReadFailures.filterNot { it === failure },
                 )
     }
 
@@ -1404,11 +1372,9 @@ class ChatListModel(
                             else mutable.value = state
                         } else if (!rolledBack) {
                             if (confirmation.ownWriteConfirmed) recordConfirmedUndo(threadId, undo)
-                            if (movingProject) {
+                            if (movingProject && !confirmation.ownWriteConfirmed) {
                                 // Project metadata can arrive before the chat event readback.
-                                if (!confirmation.ownWriteConfirmed)
-                                    reconcileProjectMoves(mutable.value, rowsChanged = true)
-                                recordConfirmedProjectMove(edits.single(), fromConversation)
+                                reconcileProjectMoves(mutable.value, rowsChanged = true)
                             }
                         }
                     }
@@ -1469,7 +1435,7 @@ class ChatListModel(
                 }
             }
         }
-        publishWithCurrentMoveNotices(
+        mutable.value =
             state
                 .copy(
                     threads = rows.threads,
@@ -1479,38 +1445,14 @@ class ChatListModel(
                     pendingRowActions = pendingRowActions,
                     confirmedRenameIds = confirmedRenameIds,
                 )
-                .pruneInvalidUndo { it.threadId !in pendingRowActions },
-        )
-    }
-
-    private fun publishWithCurrentMoveNotices(state: ChatListUiState) {
-        val listNotice = state.listMoveNotice?.resolve(state)
-        val conversationNotice = state.conversationMoveNotice?.resolve(state)
-        mutable.value =
-            if (
-                listNotice === state.listMoveNotice &&
-                    conversationNotice === state.conversationMoveNotice
-            )
-                state
-            else
-                state.copy(listMoveNotice = listNotice, conversationMoveNotice = conversationNotice)
+                .pruneInvalidUndo { it.threadId !in pendingRowActions }
     }
 
     private fun reconcileProjectMoves(state: ChatListUiState, rowsChanged: Boolean = false) {
         val discarded =
             state.projectsSource == ChatListSource.Network &&
                 projection.discardUnconfirmedMovesToMissingProjects(state.projects)
-        if (rowsChanged || discarded) publishRows(state) else publishWithCurrentMoveNotices(state)
-    }
-
-    private fun recordConfirmedProjectMove(edit: ChatRowEdit, fromConversation: Boolean) {
-        val state = mutable.value
-        val notice =
-            ChatMoveNotice(edit.eventId, edit.threadId, edit.value, projectName = null)
-                .resolve(state) ?: return
-        mutable.value =
-            if (fromConversation) state.copy(conversationMoveNotice = notice)
-            else state.copy(listMoveNotice = notice)
+        if (rowsChanged || discarded) publishRows(state) else mutable.value = state
     }
 
     internal fun retainAcceptedNewChats(chats: List<ProvisionalChat>, restored: Boolean = false) {
@@ -1547,14 +1489,8 @@ class ChatListModel(
         while (acceptedChatsToVerify.remove(id)) {
             requireCurrent()
             if (projection.acceptedNewChats.none { it.threadId == id }) return
-            try {
-                service.threadDetail(id)
-                requireCurrent()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                if (error is ApiFailure.Http && error.status == 404) {
+            when (acceptedChatIsMissing(id)) {
+                true -> {
                     acceptedChatsToVerify.remove(id)
                     if (projection.removeMissingAcceptedChat(id)) {
                         mutable.value =
@@ -1563,16 +1499,36 @@ class ChatListModel(
                     }
                     return
                 }
-                if (
-                    error is ApiFailure.Unauthenticated ||
-                        error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status == 401
-                ) {
-                    onFailure(error)
+                null -> {
+                    // Wait for another list publication unless newer verification is queued.
+                    if (acceptedChatsToVerify.add(id)) return
                 }
-                // Wait for another list publication unless newer verification is already queued.
-                if (acceptedChatsToVerify.add(id)) return
+                false -> Unit
             }
+        }
+    }
+
+    /** A list read can lag a successful send. Only the chat's own 404 confirms absence. */
+    internal suspend fun acceptedChatIsMissing(id: String): Boolean? {
+        requireCurrent()
+        if (!remoteAccessVerified()) return null
+        return try {
+            service.threadDetail(id)
+            requireCurrent()
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            requireCurrent()
+            if (error is ApiFailure.Http && error.status == 404) return true
+            if (
+                error is ApiFailure.Unauthenticated ||
+                    error is ApiFailure.UpdateRequired ||
+                    error is ApiFailure.Http && error.status == 401
+            ) {
+                onFailure(error)
+            }
+            null
         }
     }
 
@@ -1589,16 +1545,6 @@ class ChatListModel(
         val state = mutable.value
         if (current() && failure in state.rowActionFailures)
             mutable.value = state.copy(rowActionFailures = state.rowActionFailures - failure)
-    }
-
-    internal fun dismissChatMoveNotice(notice: ChatMoveNotice) {
-        if (!current()) return
-        val state = mutable.value
-        when (notice) {
-            state.listMoveNotice -> mutable.value = state.copy(listMoveNotice = null)
-            state.conversationMoveNotice ->
-                mutable.value = state.copy(conversationMoveNotice = null)
-        }
     }
 
     private fun projectAutomaticRead(
@@ -2338,6 +2284,10 @@ class ChatListModel(
     fun refreshMetadata() {
         if (!current()) return
         projectOwner.refresh()
+    }
+
+    internal fun invalidateProjectMetadata() {
+        if (current()) projectOwner.invalidate()
     }
 
     internal fun renameProject(id: String, input: String) = projectOwner.renameProject(id, input)

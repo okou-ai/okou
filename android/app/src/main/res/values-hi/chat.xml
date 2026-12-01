@@ -21,10 +21,6 @@
     <string name="chat_mark_all_read">सभी को पढ़ा हुआ चिह्नित करें</string>
     <string name="chat_mark_all_read_failed">चैट को पढ़ा हुआ चिह्नित नहीं किया जा सका।</string>
     <string name="chat_mark_all_read_partial_failed">पढ़ा हुआ चिह्नित: %1$d। विफल: %2$d।</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="one">%1$d चैट को पढ़ा हुआ चिह्नित किया गया।</item>
-        <item quantity="other">%1$d चैट को पढ़ा हुआ चिह्नित किया गया।</item>
-    </plurals>
     <string name="chat_filter">फ़िल्टर</string>
     <string name="chat_back_to_inbox">इनबॉक्स पर वापस जाएँ</string>
     <string name="chat_more_actions">और कार्रवाइयाँ</string>
@@ -84,8 +80,6 @@
     <string name="chat_move_project_outside">प्रोजेक्ट से बाहर ले जाएँ</string>
     <string name="chat_move_project_named">%1$s में ले जाएँ</string>
     <string name="chat_project_outside">प्रोजेक्ट से बाहर</string>
-    <string name="chat_project_moved_named">%1$s में ले जाया गया</string>
-    <string name="chat_project_moved_outside">प्रोजेक्ट से बाहर ले जाया गया</string>
     <string name="chat_project_archive">प्रोजेक्ट आर्काइव करें</string>
     <string name="chat_project_restore">प्रोजेक्ट वापस लाएँ</string>
     <string name="chat_project_move_up">प्रोजेक्ट ऊपर ले जाएँ</string>

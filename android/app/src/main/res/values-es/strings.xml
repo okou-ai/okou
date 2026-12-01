@@ -73,6 +73,9 @@
     <string name="composer_message">Mensaje</string>
     <string name="composer_send">Enviar</string>
     <string name="composer_send_to">Enviar a</string>
+    <string name="composer_use_project_name">Usar este nombre</string>
+    <string name="composer_project_target_unavailable">Este proyecto no está disponible. Elige otro destino.</string>
+    <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
     <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
     <string name="composer_local_failed">No se pudieron guardar los cambios del borrador en este dispositivo.</string>
     <string name="composer_unconfirmed">La entrega del mensaje no está confirmada.</string>

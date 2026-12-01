@@ -70,8 +70,6 @@ import org.robolectric.annotation.Config
 
 private val ChatListUiState.failedRowAction
     get() = rowActionFailures.lastOrNull()
-private val ChatListUiState.markAllReadResult
-    get() = markAllReadResults.lastOrNull()
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal abstract class ChatListModelTestFixture {
@@ -375,29 +373,17 @@ internal abstract class ChatListModelTestFixture {
                     )
         }
 
-        fun publishRename(event: String, name: String) {
-            publishProjectEvent(event, ProjectEventsEventsItemKind.RENAMED, name)
-        }
-
         fun publishDeletion(event: String) {
-            publishProjectEvent(event, ProjectEventsEventsItemKind.DELETED, null)
-            publishMembership(CHAT_IN_PROJECT, null, "00000021-0000-4000-8000-000000000000")
-        }
-
-        private fun publishProjectEvent(
-            event: String,
-            kind: ProjectEventsEventsItemKind,
-            name: String?,
-        ) {
             projectEvents +=
                 ProjectEventsEventsItem(
                     id = event,
                     seqId = projectEvents.size.toLong() + 1,
                     projectId = CHAT_PROJECT,
-                    kind = kind,
-                    name = name,
+                    kind = ProjectEventsEventsItemKind.DELETED,
+                    name = null,
                     createdAt = CHAT_DATE,
                 )
+            publishMembership(CHAT_IN_PROJECT, null, "00000021-0000-4000-8000-000000000000")
         }
     }
 
@@ -1713,12 +1699,12 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             assertTrue(readbackStarted.isCompleted)
             assertEquals(ChatReadPhase.Loading, settled.indicatorsPhase)
             assertFalse(settled.markingAllRead)
-            assertEquals(ChatMarkAllReadResult(1, 1), settled.markAllReadResult)
+            assertTrue(settled.markAllReadFailures.isEmpty())
             assertTrue(settled.isUnread(CHAT_PERSONAL))
 
             readback.complete(newer)
             advanceUntilIdle()
-            assertEquals(ChatMarkAllReadResult(1, 1), model.uiState.value.markAllReadResult)
+            assertTrue(model.uiState.value.markAllReadFailures.isEmpty())
             assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
         }
     }
@@ -1779,7 +1765,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             advanceUntilIdle()
             val settled = model.uiState.value
             assertEquals(setOf(CHAT_IN_PROJECT), settled.unreadChatIds())
-            assertEquals(ChatMarkAllReadResult(1, 2), settled.markAllReadResult)
+            assertEquals(ChatMarkAllReadFailure(1, 1), settled.markAllReadFailures.single())
         }
     }
 
@@ -1839,7 +1825,9 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             otherWrite.complete(ReadState(CHAT_DATE))
             advanceUntilIdle()
             assertEquals(listOf(CHAT_PERSONAL), lookedUp)
-            assertEquals(ChatMarkAllReadResult(2, 2), model.uiState.value.markAllReadResult)
+            val settled = model.uiState.value
+            assertTrue(settled.unreadChatIds().isEmpty())
+            assertTrue(settled.markAllReadFailures.isEmpty())
         }
     }
 
@@ -1870,8 +1858,8 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                 val state = model.uiState.value
                 assertEquals(connectionFailed, state.isUnread(CHAT_PERSONAL))
                 assertEquals(
-                    ChatMarkAllReadResult(0, 1),
-                    state.markAllReadResult,
+                    ChatMarkAllReadFailure(0, 1),
+                    state.markAllReadFailures.single(),
                 )
             }
         }
@@ -1905,7 +1893,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             model.markAllRead()
             advanceUntilIdle()
             assertEquals(listOf(CHAT_PERSONAL), lookedUp)
-            assertEquals(ChatMarkAllReadResult(1, 1), model.uiState.value.markAllReadResult)
+            assertTrue(model.uiState.value.markAllReadFailures.isEmpty())
             assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
         }
     }
@@ -1934,15 +1922,16 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             source.statusRead = { throw IOException("Status unavailable") }
             model.markAllRead()
             advanceUntilIdle()
-            assertEquals(ChatMarkAllReadResult(0, 1), model.uiState.value.markAllReadResult)
+            val failure = ChatMarkAllReadFailure(0, 1)
+            assertEquals(listOf(failure), model.uiState.value.markAllReadFailures)
             assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
 
             model.markAllRead()
             advanceUntilIdle()
             assertEquals(2, attempts)
             assertEquals(
-                ChatMarkAllReadResult(0, 1),
-                model.uiState.value.markAllReadResult,
+                listOf(failure, failure),
+                model.uiState.value.markAllReadFailures,
             )
             assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
         }
@@ -3585,7 +3574,11 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                     before.pinOrder,
                     confirmed.threads.single { it.id == CHAT_PERSONAL }.pinOrder,
                 )
-                assertEquals("Research", confirmed.listMoveNotice?.projectName)
+                assertEquals(
+                    CHAT_PROJECT,
+                    confirmed.confirmedThreads.single { it.id == CHAT_PERSONAL }.projectId,
+                )
+                assertNull(confirmed.pendingRowActions[CHAT_PERSONAL])
                 assertNull(confirmed.failedRowAction)
             }
         }
@@ -3605,7 +3598,6 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val chat = state.threads.single { it.id == CHAT_PERSONAL }
             assertNull(chat.projectId)
             assertEquals("a0", chat.pinOrder)
-            assertNull(state.listMoveNotice)
         }
     }
 
@@ -3851,7 +3843,6 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                 regrouped.projectDeleteFeedback.single().status,
             )
             assertSame(failure, regrouped.failedRowAction)
-            assertNull(regrouped.listMoveNotice)
             model.dismissRowActionFailure(failure)
 
             val originalMove = source.moveIds.single()
@@ -3900,7 +3891,6 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                 unconfirmed.threads.single { it.id == CHAT_IN_PROJECT }.projectId,
             )
             assertEquals(ChatRowAction.MoveProject, unconfirmed.failedRowAction?.action)
-            assertNull(unconfirmed.listMoveNotice)
 
             source.publishMembership(
                 CHAT_IN_PROJECT,
@@ -3954,7 +3944,6 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
                 val settled = model.uiState.value
                 assertEquals(original, settled.threads.single { it.id == CHAT_PERSONAL })
                 assertNull(settled.pendingRowActions[CHAT_PERSONAL])
-                assertNull(settled.listMoveNotice)
                 assertEquals(
                     if (responseLost) ChatRowAction.MoveProject else null,
                     settled.rowActionFailures.singleOrNull()?.action,
@@ -3964,7 +3953,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun aLateMoveResponseDoesNotAnnounceADeletedDestination() = runTest {
+    fun aLateMoveResponseKeepsTheChatDetachedFromADeletedDestination() = runTest {
         val source = ProjectOrganizationService()
         val response = CompletableDeferred<Unit>()
         source.moveResponse = { thread, project, event ->
@@ -3990,58 +3979,14 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             val settled = model.uiState.value
             assertNull(settled.pendingRowActions[CHAT_PERSONAL])
-            assertNull(settled.listMoveNotice)
+            assertTrue(settled.projects.isEmpty())
+            assertNull(settled.threads.single { it.id == CHAT_PERSONAL }.projectId)
             assertNull(settled.failedRowAction)
         }
     }
 
     @Test
-    fun aQueuedMoveConfirmationClearsAfterTheChatMovesAgain() = runTest {
-        val source = ProjectOrganizationService()
-        source.moveResponse = source::publishMembership
-        withCatchUpModel(source) { model ->
-            model.refresh()
-            runCurrent()
-            assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
-            runCurrent()
-            assertEquals("Research", model.uiState.value.listMoveNotice?.projectName)
-
-            source.publishMembership(CHAT_PERSONAL, null, "00000022-0000-4000-8000-000000000000")
-            model.refresh()
-            runCurrent()
-
-            val state = model.uiState.value
-            assertEquals("Research", state.projects.single().name)
-            assertNull(state.threads.single { it.id == CHAT_PERSONAL }.projectId)
-            assertNull(state.listMoveNotice)
-        }
-    }
-
-    @Test
-    fun queuedMoveConfirmationUsesTheCurrentProjectName() = runTest {
-        val source = ProjectOrganizationService()
-        source.moveResponse = source::publishMembership
-        withCatchUpModel(source) { model ->
-            model.refresh()
-            runCurrent()
-            assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
-            runCurrent()
-            val original = checkNotNull(model.uiState.value.listMoveNotice)
-            assertEquals("Research", original.projectName)
-
-            source.publishRename("00000022-0000-4000-8000-000000000000", "Field research")
-            model.refreshMetadata()
-            runCurrent()
-            val updated = checkNotNull(model.uiState.value.listMoveNotice)
-            assertEquals("Field research", updated.projectName)
-            assertEquals(original.eventId, updated.eventId)
-            model.dismissChatMoveNotice(original)
-            assertEquals(updated, model.uiState.value.listMoveNotice)
-        }
-    }
-
-    @Test
-    fun confirmedMovesFromDifferentPanesKeepIndependentFeedback() = runTest {
+    fun movesFromDifferentPanesConfirmBothMembershipChanges() = runTest {
         val source = ProjectOrganizationService()
         source.moveResponse = source::publishMembership
         withCatchUpModel(source) { model ->
@@ -4052,16 +3997,13 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
 
             val state = model.uiState.value
-            val listNotice = checkNotNull(state.listMoveNotice)
-            val conversationNotice = checkNotNull(state.conversationMoveNotice)
-            assertEquals(CHAT_PERSONAL, listNotice.threadId)
-            assertEquals("Research", listNotice.projectName)
-            assertEquals(CHAT_IN_PROJECT, conversationNotice.threadId)
-            assertNull(conversationNotice.projectId)
-
-            model.dismissChatMoveNotice(conversationNotice)
-            assertNull(model.uiState.value.conversationMoveNotice)
-            assertEquals(listNotice, model.uiState.value.listMoveNotice)
+            assertEquals(
+                CHAT_PROJECT,
+                state.confirmedThreads.single { it.id == CHAT_PERSONAL }.projectId,
+            )
+            assertNull(state.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertTrue(state.pendingRowActions.isEmpty())
+            assertTrue(state.rowActionFailures.isEmpty())
         }
     }
 

@@ -2,8 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatMarkAllReadResult
-import ai.okou.android.chat.ChatMoveNotice
+import ai.okou.android.chat.ChatMarkAllReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
@@ -73,7 +72,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
@@ -278,18 +276,6 @@ internal fun WorkspaceChatFeedback(
     }
     val conversationError = conversationFailures.firstOrNull { it.rejected }
     val conversationNotice = conversationFailures.firstOrNull { !it.rejected }
-    val conversationMoveNotice =
-        list.conversationMoveNotice?.takeIf {
-            it.threadId == visibleConversationId
-        }
-    val listMoveNotice = list.listMoveNotice?.takeIf { showChatList }
-    val hiddenConversationMove =
-        list.conversationMoveNotice?.takeUnless { it === conversationMoveNotice }
-    val hiddenListMove = list.listMoveNotice?.takeUnless { it === listMoveNotice }
-    LaunchedEffect(chats, hiddenConversationMove, hiddenListMove) {
-        hiddenConversationMove?.let(chats::dismissChatMoveNotice)
-        hiddenListMove?.let(chats::dismissChatMoveNotice)
-    }
     val controlErrors =
         if (runControls != null && visibleConversationId == runControls.threadId) {
             runControls.state.actionFailures
@@ -398,8 +384,6 @@ internal fun WorkspaceChatFeedback(
                     ) {
                         dismissCodeFeedback(codeResult)
                     }
-                conversationMoveNotice != null ->
-                    ChatMoveSnackbar(chats, conversationMoveNotice, conversationSnackbar)
                 renameTarget != null && renameOrigin != null && renameVisible ->
                     RenameSavedSnackbar(renameTarget, conversationSnackbar) {
                         if (savedRename == renameTarget) savedRename = null
@@ -408,9 +392,9 @@ internal fun WorkspaceChatFeedback(
         },
     )
 
-    val batchResults = list.markAllReadResults
-    LaunchedEffect(chats, showChatList, batchResults) {
-        if (!showChatList) batchResults.forEach(chats::dismissMarkAllReadResult)
+    val batchFailures = list.markAllReadFailures
+    LaunchedEffect(chats, showChatList, batchFailures) {
+        if (!showChatList) batchFailures.forEach(chats::dismissMarkAllReadFailure)
     }
     val listFailures = failures.filter {
         it.feedbackConversationId == null &&
@@ -425,7 +409,7 @@ internal fun WorkspaceChatFeedback(
     val projectNotice = deleteFeedback.lastOrNull {
         !it.rejected && it.projectId != deleteProject?.id
     }
-    val batchError = if (showChatList) batchResults.firstOrNull { it.hasFailures } else null
+    val batchError = batchFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =
         if (showChatList) {
             val hasUsableContent =
@@ -445,7 +429,6 @@ internal fun WorkspaceChatFeedback(
         } else null
     val listUndo = list.rowUndo?.takeIf { showChatList }
     val rowNotice = listFailures.firstOrNull { !it.rejected }
-    val batchNotice = batchResults.firstOrNull { !it.hasFailures }?.takeIf { showChatList }
     PaneFeedback(
         errors =
             listOf(
@@ -468,7 +451,7 @@ internal fun WorkspaceChatFeedback(
                 },
                 batchError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
-                        MarkAllReadSnackbar(chats, error, listSnackbar)
+                        MarkAllReadFailureSnackbar(chats, error, listSnackbar)
                     }
                 },
                 refreshError?.let { (order, messageId) ->
@@ -510,8 +493,6 @@ internal fun WorkspaceChatFeedback(
             when {
                 rowNotice != null -> ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
                 projectNotice != null -> ProjectDeleteSnackbar(chats, projectNotice, listSnackbar)
-                batchNotice != null -> MarkAllReadSnackbar(chats, batchNotice, listSnackbar)
-                listMoveNotice != null -> ChatMoveSnackbar(chats, listMoveNotice, listSnackbar)
                 renameTarget != null && renameOrigin == null && renameVisible ->
                     RenameSavedSnackbar(renameTarget, listSnackbar) {
                         if (savedRename == renameTarget) savedRename = null
@@ -519,18 +500,6 @@ internal fun WorkspaceChatFeedback(
             }
         },
     )
-}
-
-@Composable
-private fun ChatMoveSnackbar(
-    chats: ChatListModel,
-    notice: ChatMoveNotice,
-    snackbar: SnackbarHostState,
-) {
-    val message =
-        notice.projectName?.let { stringResource(R.string.chat_project_moved_named, it) }
-            ?: stringResource(R.string.chat_project_moved_outside)
-    PaneFeedbackResult(snackbar, notice, message) { chats.dismissChatMoveNotice(notice) }
 }
 
 @Composable
@@ -575,31 +544,22 @@ private fun ProjectDeleteSnackbar(
 }
 
 @Composable
-private fun MarkAllReadSnackbar(
+private fun MarkAllReadFailureSnackbar(
     chats: ChatListModel,
-    result: ChatMarkAllReadResult,
+    failure: ChatMarkAllReadFailure,
     snackbar: SnackbarHostState,
 ) {
     val message =
-        when {
-            result.confirmed == 0 -> stringResource(R.string.chat_mark_all_read_failed)
-            result.confirmed == result.requested ->
-                pluralStringResource(
-                    R.plurals.chat_mark_all_read_success,
-                    result.confirmed,
-                    result.confirmed,
-                )
-            else ->
-                stringResource(
-                    R.string.chat_mark_all_read_partial_failed,
-                    result.confirmed,
-                    result.requested - result.confirmed,
-                )
-        }
-    LaunchedEffect(chats, snackbar, result.feedbackOrder, message) {
-        if (result.hasFailures) snackbar.showFeedbackFailure(message)
-        else snackbar.showFeedbackResult(message)
-        chats.dismissMarkAllReadResult(result)
+        if (failure.confirmed == 0) stringResource(R.string.chat_mark_all_read_failed)
+        else
+            stringResource(
+                R.string.chat_mark_all_read_partial_failed,
+                failure.confirmed,
+                failure.failed,
+            )
+    LaunchedEffect(chats, snackbar, failure.feedbackOrder, message) {
+        snackbar.showFeedbackFailure(message)
+        chats.dismissMarkAllReadFailure(failure)
     }
 }
 

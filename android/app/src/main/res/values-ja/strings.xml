@@ -73,6 +73,9 @@
     <string name="composer_message">メッセージ</string>
     <string name="composer_send">送信</string>
     <string name="composer_send_to">送信先</string>
+    <string name="composer_use_project_name">この名前を使用</string>
+    <string name="composer_project_target_unavailable">このプロジェクトは利用できません。別の送信先を選択してください。</string>
+    <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
     <string name="composer_project_destination">%1$s。送信先：%2$s</string>
     <string name="composer_local_failed">下書きの変更をこの端末に保存できませんでした。</string>
     <string name="composer_unconfirmed">メッセージの送信結果は未確認です。</string>

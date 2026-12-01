@@ -52,7 +52,7 @@ class NativeTextSendTest {
         val followup = CountDownLatch(1)
         fixture.beforeContextReturn = { held.await() }
         fixture.beforeCreateReturn = { create.await() }
-        // Keep the provisional row available until the fixture receives the first message.
+        // Hold the list response until the atomic first input has been recorded.
         fixture.beforeListReturn = { containsCreatedChat ->
             if (containsCreatedChat) showCreatedChat.await()
         }
@@ -156,7 +156,12 @@ class NativeTextSendTest {
             val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
             checkNotNull(device.wait(Until.findObject(back), 10_000)).click()
             device.awaitChatList(app)
-            text(app.getString(R.string.chat_untitled)).click()
+            assertFalse(
+                device.hasObject(
+                    By.pkg(app.packageName).text(app.getString(R.string.chat_untitled)),
+                ),
+            )
+            click(R.string.composer_new)
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()

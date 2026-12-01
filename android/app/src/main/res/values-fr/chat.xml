@@ -21,11 +21,6 @@
     <string name="chat_mark_all_read">Tout marquer comme lu</string>
     <string name="chat_mark_all_read_failed">Impossible de marquer les discussions comme lues.</string>
     <string name="chat_mark_all_read_partial_failed">Marquées comme lues\u00A0: %1$d. Échecs\u00A0: %2$d.</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="one">%1$d discussion marquée comme lue.</item>
-        <item quantity="many">%1$d discussions marquées comme lues.</item>
-        <item quantity="other">%1$d discussions marquées comme lues.</item>
-    </plurals>
     <string name="chat_filter">Filtrer</string>
     <string name="chat_back_to_inbox">Retour à la boîte de réception</string>
     <string name="chat_more_actions">Plus d’actions</string>
@@ -85,8 +80,6 @@
     <string name="chat_move_project_outside">Déplacer hors des projets</string>
     <string name="chat_move_project_named">Déplacer vers %1$s</string>
     <string name="chat_project_outside">Hors des projets</string>
-    <string name="chat_project_moved_named">Déplacée vers %1$s</string>
-    <string name="chat_project_moved_outside">Déplacée hors des projets</string>
     <string name="chat_project_archive">Archiver le projet</string>
     <string name="chat_project_restore">Restaurer le projet</string>
     <string name="chat_project_move_up">Monter le projet</string>

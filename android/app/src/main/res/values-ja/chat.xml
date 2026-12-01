@@ -21,9 +21,6 @@
     <string name="chat_mark_all_read">すべて既読にする</string>
     <string name="chat_mark_all_read_failed">チャットを既読にできませんでした。</string>
     <string name="chat_mark_all_read_partial_failed">既読にしたチャット: %1$d件、更新できなかったチャット: %2$d件</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="other">%1$d件のチャットを既読にしました。</item>
-    </plurals>
     <string name="chat_filter">フィルター</string>
     <string name="chat_back_to_inbox">受信トレイに戻る</string>
     <string name="chat_more_actions">その他の操作</string>
@@ -83,8 +80,6 @@
     <string name="chat_move_project_outside">プロジェクト外に移動</string>
     <string name="chat_move_project_named">%1$s に移動</string>
     <string name="chat_project_outside">プロジェクト外</string>
-    <string name="chat_project_moved_named">%1$s に移動しました</string>
-    <string name="chat_project_moved_outside">プロジェクト外に移動しました</string>
     <string name="chat_project_archive">プロジェクトをアーカイブ</string>
     <string name="chat_project_restore">プロジェクトを復元</string>
     <string name="chat_project_move_up">プロジェクトを上に移動</string>

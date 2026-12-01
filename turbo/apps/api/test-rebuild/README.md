@@ -822,20 +822,46 @@ Round 79 reached its batch target. The wider first sweep remains open. The follo
 - **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `mcp-server-reads-014`, `phone-use-010`, `ssh-connections-005`, `user-template-publish-018`, `webhooks-agent-firewall-auth-aws-001`.
 - **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.
 
-### Round 80 public API journeys (in progress, 2 of 50 verified)
+### Round 80 public API journeys (in progress, 17 of 50 verified)
 
-The batch starts at `5ac83f2b`. The two newly verified frozen IDs bring the inventory to 3,165 rewrites, 175 follow-ups and 211 skips. Each file passed its gate, format, lint, type and no-CI shuffle checks and was committed and pushed separately.
+The batch starts at `5ac83f2b`. The first two verified frozen IDs brought the inventory to 3,165 rewrites, 175 follow-ups and 211 skips. Each file passed its gate, format, lint, type and no-CI shuffle checks and was committed and pushed separately.
 
 - `image-io-responses-005` bills cached orchestration input separately on owner reconciliation. The ordinary case measured 194.2 ms at the non-first median and uses the shared default timeout.
 - `user-template-publish-018` replaces a package with a strict subset of its original files. A genuine Run receives the same retained bytes and the retired file is absent from the replacement archive. Three independent no-CI runs peaked at 942.0 ms and qualify at the 1000 ms tier.
 
 `round-80-evidence.tsv` preserves the three holds, with their 1000 ms tier and observed results. The interruption recovery timed out in each independent test. The shared snapshot checks reached the source deletion boundary and the complete journey timed out at 1072 ms. The template selection checks passed before and after sharing, and the independent maximum was 1070.3 ms.
 
-The first continuation has 48 IDs left to reach the Round 80 target. The broader first sweep remains open. These 23 untouched entries from the Round 79 reserve are available for the next continuation, starting with public workflow history, hosted artifacts and messaging.
+#### Round 80 continuation from fbd5aa8b
 
-- **Workflows** · `workflow-automations-064`, `workflows-032`, `workflows-034`.
-- **Artifacts and images** · `artifact-catalog.bdd-021`, `image-io-generate-009`, `image-io-run-lifetime-001`.
+This continuation added 15 verified frozen IDs. The frozen ledger now records 3,180 rewrites, 170 follow-ups and 201 skips. Each accepted file passed its gate, formatting, lint, types and a no-CI shuffled run before it was pushed. [Case evidence](round-80-evidence.tsv)
+
+| Frozen ID | Qualification | Measured |
+| --- | ---: | ---: |
+| `connector-device-auth-session-read-001` | 200 ms | 106.8 ms non-first median |
+| `connector-external-code-session-read-001` | 200 ms | 104.7 ms non-first median |
+| `voice-google-auth-retry-018` | 200 ms | 73.3 ms non-first median |
+| `browser-display-007` | 800 ms | 762.8 ms cold peak |
+| `slack-channels-001` | 200 ms | 190.9 ms non-first median |
+| `agentphone.bdd-090` | 1000 ms | 958.8 ms cold peak |
+| `chat-activity-summary-032` | 800 ms | 613.7 ms cold peak |
+| `chat-activity-summary-033` | 800 ms | 628.1 ms cold peak |
+| `storage-presigned-url-cache-012` | 1000 ms | 867.8 ms cold peak |
+| `internal-callbacks-teams-001` | 1000 ms | 902.7 ms cold peak |
+| `chat-events-effort-009` | 200 ms | 90.3 ms non-first median |
+| `connector-device-auth-completed-replay-001` | 200 ms | 129.2 ms non-first median |
+| `webhooks-agent-firewall-auth-aws-001` | 800 ms | 681.8 ms cold peak |
+| `connector-device-auth-session-claim-002` | 200 ms | 119.6 ms non-first median |
+| `connector-external-code-completed-replay-001` | 200 ms | 134.0 ms non-first median |
+
+The evidence ledger also records the 7 holds from this continuation. The 17 verified IDs leave 33 toward the batch target. The broader first sweep remains open.
+
+#### Untouched Round 80 reserve
+
+These 15 entries remain from the original reserve. Start with the public workflow, hosted artifact and messaging journeys that can reproduce the frozen Given, then qualify further distinct candidates from the inventory. [Frozen rewrite ledger](rewrite.tsv) · [Post-freeze selection](post-freeze-selection.tsv)
+
+- **Workflows** · `workflows-032`, `workflows-034`.
+- **Artifacts and images** · `image-io-run-lifetime-001`.
 - **Chat** · `chat-events-concurrency-prefetch-001`, `chat-events-pi-codex-credentials-001`.
-- **Messaging** · `feishu-branding-connection-005`, `feishu-message-delivery-001`, `feishu-shared-conversation-005`, `feishu-shared-conversation-006`, `integrations-discord-native-012`, `lark-integration-006`.
-- **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `mcp-server-reads-014`, `phone-use-010`, `ssh-connections-005`, `webhooks-agent-firewall-auth-aws-001`.
+- **Messaging** · `feishu-message-delivery-001`, `feishu-shared-conversation-006`, `integrations-discord-native-012`.
+- **Connectors and runtime** · `connector-account-default-wakeups-001`, `connector-runtime-wakeups-001`, `phone-use-010`, `ssh-connections-005`.
 - **Post-freeze cases awaiting qualification** · `pf-258`, `pf-259`, `pf-308`.

@@ -73,6 +73,9 @@
     <string name="composer_message">Mensagem</string>
     <string name="composer_send">Enviar</string>
     <string name="composer_send_to">Enviar para</string>
+    <string name="composer_use_project_name">Usar este nome</string>
+    <string name="composer_project_target_unavailable">Este projeto não está disponível. Escolha outro destino.</string>
+    <string name="composer_first_send_rejected">Não foi possível enviar. Seu rascunho foi mantido.</string>
     <string name="composer_project_destination">%1$s. Enviar para %2$s</string>
     <string name="composer_local_failed">Não foi possível salvar as alterações do rascunho neste dispositivo.</string>
     <string name="composer_unconfirmed">A entrega da mensagem não foi confirmada.</string>

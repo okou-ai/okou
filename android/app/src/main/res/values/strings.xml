@@ -74,6 +74,9 @@
     <string name="composer_message">Message</string>
     <string name="composer_send">Send</string>
     <string name="composer_send_to">Send to</string>
+    <string name="composer_use_project_name">Use this name</string>
+    <string name="composer_project_target_unavailable">This project is unavailable. Choose another destination.</string>
+    <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>
     <string name="composer_local_failed">Draft changes could not be saved on this device.</string>
     <string name="composer_unconfirmed">Message delivery is unconfirmed.</string>

@@ -21,11 +21,6 @@
     <string name="chat_mark_all_read">Marcar tudo como lido</string>
     <string name="chat_mark_all_read_failed">Não foi possível marcar as conversas como lidas.</string>
     <string name="chat_mark_all_read_partial_failed">Marcadas como lidas: %1$d. Falhas: %2$d.</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="one">%1$d conversa marcada como lida.</item>
-        <item quantity="many">%1$d conversas marcadas como lidas.</item>
-        <item quantity="other">%1$d conversas marcadas como lidas.</item>
-    </plurals>
     <string name="chat_filter">Filtrar</string>
     <string name="chat_back_to_inbox">Voltar para a caixa de entrada</string>
     <string name="chat_more_actions">Mais ações</string>
@@ -85,8 +80,6 @@
     <string name="chat_move_project_outside">Mover para fora dos projetos</string>
     <string name="chat_move_project_named">Mover para %1$s</string>
     <string name="chat_project_outside">Fora dos projetos</string>
-    <string name="chat_project_moved_named">Movida para %1$s</string>
-    <string name="chat_project_moved_outside">Movida para fora dos projetos</string>
     <string name="chat_project_archive">Arquivar projeto</string>
     <string name="chat_project_restore">Restaurar projeto</string>
     <string name="chat_project_move_up">Mover projeto para cima</string>

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,5 +65,67 @@ internal fun ProjectMovePicker(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun FirstInputDestinationSheet(
+    projects: List<ConfirmedProject>,
+    selected: DraftSendDestination,
+    dismiss: () -> Unit,
+    select: (DraftSendDestination) -> Unit,
+    nameProject: () -> Unit,
+) {
+    SettingsSheet(stringResource(R.string.composer_send_to), dismiss) {
+        FirstInputDestinationRow(
+            stringResource(R.string.chat_project_outside),
+            R.drawable.ic_folder_open,
+            selected.projectId == null && selected.projectName == null,
+        ) {
+            select(DraftSendDestination())
+        }
+        for (project in projects) {
+            if (project.archived == true) continue
+            FirstInputDestinationRow(
+                project.name,
+                R.drawable.ic_folder,
+                project.id == selected.projectId,
+            ) {
+                select(DraftSendDestination(project.id))
+            }
+        }
+        FirstInputDestinationRow(
+            stringResource(R.string.chat_project_create),
+            R.drawable.ic_add,
+            selected.projectName != null,
+            nameProject,
+        )
+    }
+}
+
+@Composable
+private fun FirstInputDestinationRow(
+    name: String,
+    icon: Int,
+    selected: Boolean,
+    select: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected, role = Role.RadioButton, onClick = select)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(20.dp))
+        Text(
+            name,
+            Modifier.weight(1f),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp))
     }
 }

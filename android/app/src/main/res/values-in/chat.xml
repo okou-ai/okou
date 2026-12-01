@@ -21,9 +21,6 @@
     <string name="chat_mark_all_read">Tandai semua sebagai telah dibaca</string>
     <string name="chat_mark_all_read_failed">Chat tidak dapat ditandai sudah dibaca.</string>
     <string name="chat_mark_all_read_partial_failed">Ditandai sudah dibaca: %1$d. Gagal: %2$d.</string>
-    <plurals name="chat_mark_all_read_success">
-        <item quantity="other">%1$d chat ditandai telah dibaca.</item>
-    </plurals>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Kembali ke Kotak Masuk</string>
     <string name="chat_more_actions">Tindakan lainnya</string>
@@ -83,8 +80,6 @@
     <string name="chat_move_project_outside">Pindahkan ke luar proyek</string>
     <string name="chat_move_project_named">Pindahkan ke %1$s</string>
     <string name="chat_project_outside">Di luar proyek</string>
-    <string name="chat_project_moved_named">Dipindahkan ke %1$s</string>
-    <string name="chat_project_moved_outside">Dipindahkan ke luar proyek</string>
     <string name="chat_project_archive">Arsipkan proyek</string>
     <string name="chat_project_restore">Pulihkan proyek</string>
     <string name="chat_project_move_up">Pindahkan proyek ke atas</string>

@@ -154,6 +154,12 @@ class ChatComposerModel(
 
     fun beginNew(projectId: String?) = owner.beginNew(connection, projectId)
 
+    internal fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
+        owner.selectDestination(connection, target, destination)
+
+    internal fun acknowledgeProjectChildren(ids: Set<String>) =
+        owner.acknowledgeProjectChildren(connection, ids)
+
     fun acknowledge(threadId: String) = owner.acknowledge(connection, threadId)
 
     override fun onCleared() {
