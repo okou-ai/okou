@@ -2,3 +2,4 @@ test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_t
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-gateway-identity-001	first-sweep	1016.5,1357.4,1038.4	1038.4	1357.4	-	3
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-gateway-identity-001 (1/2)	first-sweep	786.6,870.2,834.8	834.8	870.2	1000	0
 src/signals/routes/__tests__/discord-conversation-public-run.test.ts	discord-gateway-identity-001 (2/2)	first-sweep	866.3,800.1,806.8	806.8	866.3	-	3
+src/signals/routes/__tests__/teams-bot-public-run.test.ts	integration-model-recovery-teams-001	first-sweep	853.8,795.3,754.7	795.3	853.8	-	3
