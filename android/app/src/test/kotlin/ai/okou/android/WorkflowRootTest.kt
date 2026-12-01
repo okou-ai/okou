@@ -1929,8 +1929,9 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         calendar.performTextReplacement("team@example.test")
         save.assertIsEnabled().performClick()
         val rule = "workflow_rule_calendar-updated"
+        val inRule = hasAnyAncestor(hasTestTag(rule))
         waitForTag(rule)
-        compose.onNode(hasText("Paused") and hasAnyAncestor(hasTestTag(rule))).assertIsDisplayed()
+        compose.onNode(hasText("Paused") and inRule).assertIsDisplayed()
         val creation =
             app.fixture.requests.single {
                 it.method == "POST" && it.requestUrl?.encodedPath?.endsWith("/automations") == true
@@ -1945,14 +1946,15 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             request.getValue("eventConfig").jsonObject.getValue("event").jsonPrimitive.content,
         )
 
-        compose.onNode(hasText("Edit") and hasAnyAncestor(hasTestTag(rule))).performClick()
+        compose.onNode(hasText("Edit") and inRule).performClick()
         waitForTag("workflow_save")
         compose.onNodeWithText(updated).assertIsDisplayed()
         calendar.performTextReplacement(" team@example.test ")
         save.assertIsNotEnabled()
-        calendar.performTextReplacement("new@example.test")
+        val editedCalendarId = "new@example.test"
+        calendar.performTextReplacement(editedCalendarId)
         save.assertIsEnabled().performClick()
-        waitFor("new@example.test")
+        compose.waitUntilExactlyOneExists(hasText(editedCalendarId) and inRule, 10_000)
         val edit =
             app.fixture.requests.single {
                 it.method == "PATCH" &&
