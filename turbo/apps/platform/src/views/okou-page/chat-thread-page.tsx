@@ -4164,7 +4164,9 @@ function PresentationDeliveryActions({
           >
             {presentation.filename.replace(/\.pptx$/iu, "")}
           </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">PPTX</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            {presentation.filename.split(".").at(-1)?.toUpperCase()}
+          </div>
         </div>
         <ArtifactDownloadMenu
           filename={presentation.filename}
