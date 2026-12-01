@@ -48,7 +48,6 @@ async function actor(enabled: boolean) {
   };
   await updateFeatureSwitchesForUser(context, identity, {
     [FeatureSwitchKey.IosConnectorAppAuthorization]: enabled,
-    [FeatureSwitchKey.TikTokOAuthConnector]: true,
     [FeatureSwitchKey.SpotifyConnector]: true,
   });
   mocks.clerk.session(identity.userId, identity.orgId);
