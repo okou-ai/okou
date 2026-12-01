@@ -260,8 +260,8 @@ const suggestionSnapshotSchema = suggestionSchema.extend({
 const legacyFeedCardSchema = cardSuggestionSchema.or(
   automationDisabledEventSchema,
 );
-const activeFeedItemSchema = cardSuggestionSchema.or(platformEventSchema);
-export type ActiveFeedItem = zInfer<typeof activeFeedItemSchema>;
+export type ActiveFeedItem =
+  zInfer<typeof legacyFeedCardSchema> | PurchasedCreditExpiryEvent;
 export function isPurchasedCreditExpiryEvent(
   item: ActiveFeedItem,
 ): item is PurchasedCreditExpiryEvent {
