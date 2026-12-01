@@ -42,3 +42,6 @@ src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	mem
 src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-007	first-sweep	918.4,992.0,887.5	918.4	992.0	1000	0
 src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-008 (1/2)	first-sweep	1131.8,955.6,946.2	955.6	1131.8	-	0
 src/signals/routes/__tests__/member-memory-initialization-public-run.test.ts	member-memory-initialization-008 (2/2)	first-sweep	990.4,1050.9,1145.2	1050.9	1145.2	-	1
+src/signals/routes/__tests__/notifications-mail-delivery-public-run.test.ts	notifications-001	first-sweep	774.4,834.6,797.3	797.3	834.6	-	2
+src/signals/routes/__tests__/notifications-mail-delivery-public-run.test.ts	notifications-007	first-sweep	706.0,655.8,780.1	706.0	780.1	800	0
+src/signals/routes/__tests__/notifications-mail-delivery-public-run.test.ts	notifications-011	first-sweep	570.3,585.9,579.5	579.5	585.9	600	0
