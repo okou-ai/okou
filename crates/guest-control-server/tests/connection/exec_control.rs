@@ -8,9 +8,9 @@ use guest_contracts::process_containment::{
     CANONICAL_TOOL_CGROUP_PROCS_ENV, CANONICAL_WORKLOAD_CGROUP_PROCS_ENV,
 };
 use guest_control_proto::{
-    self, ExecControlPolicy, ExecControlStatus, ExecLifecyclePolicy, ExecOutputPolicy,
-    ExecStartEncodeRequest, ExecTermination, ExecTimeoutPolicy, MSG_EXEC_AGENT_READY,
-    MSG_EXEC_OUTPUT, MSG_EXEC_RESULT, MSG_OPERATIONS_QUIESCED,
+    self, ExecCapturedOutput, ExecControlPolicy, ExecControlStatus, ExecLifecyclePolicy,
+    ExecOutputPolicy, ExecStartEncodeRequest, ExecTermination, ExecTimeoutPolicy,
+    MSG_EXEC_AGENT_READY, MSG_EXEC_OUTPUT, MSG_EXEC_RESULT, MSG_OPERATIONS_QUIESCED,
 };
 
 use super::exec_helpers::*;
@@ -151,6 +151,13 @@ fn controlled_agent_spawn_failure_returns_start_failed_and_releases_registration
     assert_eq!(
         result.diagnostic,
         "Failed to execute controlled Agent: agent bootstrap failed: guest-agent is missing"
+    );
+    assert_eq!(
+        result.stderr,
+        ExecCapturedOutput::Captured {
+            bytes: b"",
+            truncated: false,
+        }
     );
     assert!(!result.diagnostic.contains(agent_path.as_str()));
 

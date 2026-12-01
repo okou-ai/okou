@@ -79,7 +79,6 @@ fn direct_agent_merges_stderr_into_streamed_stdout() {
     )
     .unwrap();
     let mut stdout = String::new();
-    let mut stderr = String::new();
     spawned
         .child
         .stdout
@@ -87,18 +86,10 @@ fn direct_agent_merges_stderr_into_streamed_stdout() {
         .unwrap()
         .read_to_string(&mut stdout)
         .unwrap();
-    spawned
-        .child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut stderr)
-        .unwrap();
     let status = spawned.child.wait().unwrap();
 
     assert!(status.success());
     assert_eq!(stdout, "stdout:direct-env\nstderr\n");
-    assert!(stderr.is_empty());
     assert!(spawned.env_script.is_none());
 }
 
