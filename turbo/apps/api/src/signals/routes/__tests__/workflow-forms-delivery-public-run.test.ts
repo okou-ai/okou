@@ -20,6 +20,7 @@ import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
+import { executionEnvironment } from "./helpers/chat-events-fixture";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -141,6 +142,7 @@ function formsProvider(time: number) {
   const responses: FormResponse[] = [
     formResponse("initial-baseline", originalBaseline),
   ];
+  let replayResponse: FormResponse | undefined;
   server.use(
     http.get("https://www.googleapis.com/oauth2/v1/certs", () => {
       return HttpResponse.json({
@@ -174,6 +176,11 @@ function formsProvider(time: number) {
         fields: search.get("fields"),
         authorization: request.headers.get("authorization"),
       });
+      if (replayResponse) {
+        const repeated = replayResponse;
+        replayResponse = undefined;
+        return HttpResponse.json({ responses: [repeated] });
+      }
       const cursor = filter?.replace("timestamp > ", "");
       return HttpResponse.json({
         responses: cursor
@@ -243,6 +250,9 @@ function formsProvider(time: number) {
     formId,
     formUrl,
     responses,
+    replayResponseOnce(response: FormResponse) {
+      replayResponse = response;
+    },
     created,
     stopped,
     queries,
@@ -271,10 +281,6 @@ async function ownerForms() {
     const workflowId = await workflowFixture.createWorkflow(user, {
       name: `survey-${randomUUID().slice(0, 8)}`,
     });
-    const thread = await accept(
-      workflows.chatThread({ headers: session(user), params: { workflowId } }),
-      [200],
-    );
     const created = await accept(
       automations.create({
         headers: session(user),
@@ -294,7 +300,7 @@ async function ownerForms() {
     await flushWaitUntilForTest();
     return {
       id: created.body.id,
-      threadId: thread.body.chatThreadId,
+      workflowId,
       actor: user,
     };
   }
@@ -310,11 +316,20 @@ async function ownerForms() {
 type FormsFlow = Awaited<ReturnType<typeof ownerForms>>;
 type FormAutomation = Awaited<ReturnType<FormsFlow["create"]>>;
 
-async function delivered(entry: FormAutomation) {
-  const events = await readProjectedChatEvents(context, {
-    threadId: entry.threadId,
-    headers: session(entry.actor),
-  });
+async function delivered(entry: FormAutomation, dispatchedThreadId?: string) {
+  const headers = session(entry.actor);
+  const threadId =
+    dispatchedThreadId ??
+    (
+      await accept(
+        workflows.chatThread({
+          headers,
+          params: { workflowId: entry.workflowId },
+        }),
+        [200],
+      )
+    ).body.chatThreadId;
+  const events = await readProjectedChatEvents(context, { threadId, headers });
   const obsolete = revokedChatEventIds(events);
   return events.flatMap((event) => {
     if (
@@ -347,6 +362,71 @@ const dispatched = Object.freeze({
   dispatched: 1,
   duplicates: 0,
 });
+
+test(
+  "webhooks-google-forms-010 sends metadata once even when the provider returns an already dispatched response",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const flow = await ownerForms();
+    const entry = await flow.create();
+    const watch = flow.watchFor("primary");
+    const email = "reviewer@example.test";
+    const submittedAt = "2026-08-05T09:45:00.123456Z";
+    const privateAnswer = "Confidential survey answer";
+    const response = {
+      ...formResponse("metadata-only-response", submittedAt, email),
+      answers: {
+        question: { textAnswers: { answers: [{ value: privateAnswer }] } },
+      },
+    };
+    flow.responses.push(response);
+    await expect(flow.push(watch, "same-notification")).resolves.toStrictEqual(
+      dispatched,
+    );
+    const execution = await flow.next();
+    expect(flow.queries).toContainEqual({
+      filter: `timestamp > ${originalBaseline}`,
+      fields:
+        "responses(responseId,createTime,lastSubmittedTime,respondentEmail),nextPageToken",
+      authorization: "Bearer primary-forms-token",
+    });
+    expect(execution.prompt).toContain(
+      JSON.stringify(
+        {
+          automationId: entry.id,
+          formId: flow.formId,
+          formTitle: "Customer survey",
+          formUrl: flow.formUrl,
+          responseId: response.responseId,
+          changeType: "created",
+          createTime: submittedAt,
+          lastSubmittedTime: submittedAt,
+          respondentEmail: email,
+          previouslyDelivered: false,
+        },
+        null,
+        2,
+      ),
+    );
+    expect(execution.prompt).not.toContain(privateAnswer);
+    expect(execution.appendSystemPrompt).toContain("# Identity");
+
+    flow.replayResponseOnce(response);
+    await expect(flow.push(watch, "same-notification")).resolves.toStrictEqual({
+      success: true,
+      watchStates: 1,
+      dispatched: 0,
+      duplicates: 1,
+    });
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the signed Forms Run to identify its Chat");
+    }
+    await expect(delivered(entry, threadId)).resolves.toStrictEqual([
+      { runId: execution.runId, text: message(email) },
+    ]);
+  },
+);
 
 test(
   "webhooks-google-forms-006 preserves pending responses when the member enables an already enabled watch",
