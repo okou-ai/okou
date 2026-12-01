@@ -1,10 +1,8 @@
 import { command } from "ccstate";
 import { and, eq, exists, inArray, isNull, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { object } from "zod";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import {
   chatWechatContext,
@@ -19,22 +17,12 @@ import {
 } from "@okouai/core/wechat-client";
 import { settle } from "../utils";
 import { chatEventTypeIn } from "./chat-event-type.service";
-import { internalRunCallbackKindForRecord } from "./internal-run-callback";
 import { requireWechatSendAccess$ } from "./wechat-access.service";
-import {
-  wechatDeliveryTargetSchema,
-  type WechatDeliveryTarget,
-} from "./wechat-chat-callback-payload";
+import type { WechatDeliveryTarget } from "./wechat-chat-callback-payload";
 
 const L = logger("WechatThreadTyping");
 const ACTIVE_RUN_STATUSES = ["pending", "running"] as const;
 const queueEventRevoker = alias(chatEvents, "wechat_typing_event_revoker");
-const typingPayloadSchema = object({
-  wechatDelivery: wechatDeliveryTargetSchema,
-});
-
-// Tencent's reference client refreshes typing every five seconds.
-export const WECHAT_TYPING_REFRESH_INTERVAL_SECONDS = 5;
 
 interface WechatThreadTypingTarget {
   readonly chatThreadId: string;
@@ -42,7 +30,7 @@ interface WechatThreadTypingTarget {
 }
 
 // Like Slack, derive status from one snapshot of queued inputs and active runs.
-// A late progress callback must not revive finished work or clear a newer run.
+// A late typing refresh must not revive finished work or clear a newer run.
 const wechatThreadHasOutstandingWork$ = command(
   async ({ set }, args: WechatThreadTypingTarget, signal: AbortSignal) => {
     const db = set(writeDb$);
@@ -195,32 +183,5 @@ export const reconcileWechatThreadTyping$ = command(
         error: result.error,
       });
     }
-  },
-);
-
-export const hasWechatTypingTargetForRun$ = command(
-  async ({ set }, runId: string, signal: AbortSignal): Promise<boolean> => {
-    const callbacks = await set(writeDb$)
-      .select({
-        internalKind: agentRunCallbacks.internalKind,
-        payload: agentRunCallbacks.payload,
-      })
-      .from(agentRunCallbacks)
-      .innerJoin(agentRuns, eq(agentRuns.id, agentRunCallbacks.runId))
-      .where(
-        and(
-          eq(agentRunCallbacks.runId, runId),
-          eq(agentRunCallbacks.status, "pending"),
-          eq(agentRuns.triggerSource, "wechat"),
-          inArray(agentRuns.status, ACTIVE_RUN_STATUSES),
-        ),
-      );
-    signal.throwIfAborted();
-    return callbacks.some((callback) => {
-      return (
-        internalRunCallbackKindForRecord(callback) === "chat" &&
-        typingPayloadSchema.safeParse(callback.payload).success
-      );
-    });
   },
 );

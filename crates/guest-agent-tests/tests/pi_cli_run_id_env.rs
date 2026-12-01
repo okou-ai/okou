@@ -119,6 +119,7 @@ fi
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
         std::env::set_var(
             guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
             "00000000-0000-4000-8000-000000000abc",

@@ -21,7 +21,7 @@ import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { remoteDeviceAllowed, remoteDeviceMode } from "./remote-device-access";
 import { computerUseCommands } from "@okouai/db/schema/computer-use-host";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
 import { env } from "../../lib/env";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";

@@ -37,6 +37,7 @@ async fn codex_app_server_delivers_notification_above_former_stdout_limit()
                 resume_session_id: None,
             },
         )?;
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     runtime.http = guest_agent::http::HttpClient::with_api_config(

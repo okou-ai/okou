@@ -23,6 +23,7 @@ async fn dropping_execution_during_drain_closes_active_upload()
         common::setup_env(&mock, tmp.path(), &prompt, 3, 1)?;
         std::env::set_var(guest_contracts::env::CANONICAL_API_URL_ENV, &api_url);
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _files = common::RunFilesGuard::new_for_paths(&runtime.paths);

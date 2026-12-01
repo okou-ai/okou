@@ -155,6 +155,7 @@ readonly TEMPLATE_GUIDANCE_BUNDLE_READER_PATH=.github/rollback-floors/template-g
 readonly TEMPLATE_GUIDANCE_BUNDLE_WRITER_PATH=.github/rollback-floors/template-guidance-bundle-writer
 readonly OFFICIAL_WORKFLOW_ARTIFACT_READER_PATH=turbo/packages/core/src/official-workflow-artifact.ts
 readonly CONTENT_BUNDLE_ARCHIVE_READER_PATH=.github/rollback-floors/content-bundle-archive-reader
+readonly RUN_EVENTS_RELEASE_1_PATH=.github/rollback-floors/run-events-release-1
 readonly RUN_WEBHOOK_PATHS_PATH=.github/rollback-floors/run-mitm-webhooks
 readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-mutations
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
@@ -1413,6 +1414,18 @@ if ! git merge-base --is-ancestor "$member_connector_policy_floor" "$TARGET_COMM
   fail "Rollback target predates member Connector account policy: ${member_connector_policy_floor}."
 fi
 
+# Runner promotion precedes API promotion during rollback. Both artifacts must
+# retain the Release 1 activity and integration heartbeat protocol (#52348).
+if ! run_events_floor=$(git show "origin/main:${RUN_EVENTS_RELEASE_1_PATH}"); then
+  fail "Cannot read the Run events Release 1 rollback floor from main."
+fi
+if [[ ! "$run_events_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$run_events_floor" origin/main; then
+  fail "Invalid Run events Release 1 rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$run_events_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates Run events Release 1: ${run_events_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \
@@ -1446,6 +1459,9 @@ runner_tag=$(runner_image_release_tag "$runner_version")
 runner_tag_commit=$(git rev-list -n 1 "$runner_tag" || true)
 if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
+fi
+if ! git merge-base --is-ancestor "$run_events_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Run events Release 1: ${run_events_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then

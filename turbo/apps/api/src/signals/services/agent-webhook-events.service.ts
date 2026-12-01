@@ -1,9 +1,7 @@
 import { waitUntil } from "../context/wait-until";
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
-import { captureRunActivity$ } from "./run-activity.service";
-import { command, type Command } from "ccstate";
+import { command } from "ccstate";
 
-import { eventConsumerPayloadState$ } from "../../lib/event-consumer/route";
 import type {
   AgentEvent,
   EventConsumerPayload,
@@ -13,7 +11,6 @@ import { logger } from "../../lib/log";
 import { isForeignKeyViolation, isLockNotAvailable } from "../../lib/pg-errors";
 import { now } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
-import { refreshAgentPhoneTypingEvents$ } from "./agent-event-consumer-agentphone-typing.service";
 import { ingestAxiomEvents$ } from "./agent-event-consumer-axiom.service";
 import {
   materializeRunOutputEvents$,
@@ -23,19 +20,10 @@ import {
 import {
   AgentEventRunNotFoundError,
   RunOutputDiagnostics,
-  type RunTypingDelivery,
 } from "./run-content-ownership.service";
-import { refreshTelegramTypingEvents$ } from "./agent-event-consumer-telegram-typing.service";
 import { joinAll, settle, tapError } from "../utils";
 
 const L = logger("webhook:events");
-
-interface ConsumerResult {
-  readonly status: number;
-}
-
-type ConsumerCommandResult = ConsumerResult | Promise<ConsumerResult>;
-type ConsumerCommand = Command<ConsumerCommandResult, [AbortSignal]>;
 
 interface AgentEventsBody {
   readonly runId: string;
@@ -47,36 +35,11 @@ interface ReceiveAgentEventsParams {
   readonly body: AgentEventsBody;
 }
 
-interface DispatchableConsumer {
-  readonly name: string;
-  readonly command$: ConsumerCommand;
-  readonly typingChannel?: keyof RunTypingDelivery;
-}
-
 interface AcceptedAgentEvents {
   readonly payload: EventConsumerPayload;
   readonly chatProjection: MaterializedChatProjection | null;
-  readonly typingDelivery: RunTypingDelivery;
   readonly debugRun: boolean | null;
 }
-
-// Release 1 -> Release 2 rollout compatibility (surface: POST /api/webhooks/run/events,
-// gate: draining pre-Release 1 Runners that still stream tool/activity events and rely on
-// event-driven Telegram/AgentPhone typing). Remove in Release 2 once Release 1 Runners have
-// rolled out and drained for >= 2 hours.
-const OPTIONAL_EVENT_CONSUMERS: readonly DispatchableConsumer[] = [
-  { name: "activity-snapshot", command$: captureRunActivity$ },
-  {
-    name: "telegram-typing",
-    typingChannel: "telegram",
-    command$: refreshTelegramTypingEvents$,
-  },
-  {
-    name: "agentphone-typing",
-    typingChannel: "agentPhone",
-    command$: refreshAgentPhoneTypingEvents$,
-  },
-];
 
 function eventRange(events: readonly AgentEvent[]): {
   readonly firstSequence: number;
@@ -102,39 +65,6 @@ function immutableEventPayload(
   });
 }
 
-const runOptionalEventConsumer$ = command(
-  async (
-    { set },
-    params: {
-      readonly consumer: DispatchableConsumer;
-      readonly payload: EventConsumerPayload;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const range = eventRange(params.payload.events);
-    set(eventConsumerPayloadState$, params.payload);
-    const result = await tapError(
-      Promise.resolve(set(params.consumer.command$, signal)),
-      (error) => {
-        L.error(`Optional event consumer "${params.consumer.name}" failed`, {
-          runId: params.payload.runId,
-          ...range,
-          error,
-        });
-      },
-    );
-    signal.throwIfAborted();
-
-    if (result && result.status !== 200) {
-      L.error(`Optional event consumer "${params.consumer.name}" failed`, {
-        runId: params.payload.runId,
-        ...range,
-        status: result.status,
-      });
-    }
-  },
-);
-
 export const dispatchOptionalAgentEventConsumers$ = command(
   async (
     { set },
@@ -156,7 +86,7 @@ export const dispatchOptionalAgentEventConsumers$ = command(
       },
     );
 
-    const otherConsumers = (async () => {
+    const chatPublication = (async () => {
       if (accepted.chatProjection) {
         const projection = accepted.chatProjection;
         if (projection.insertedRowCount > 0 && !projection.eventPublished) {
@@ -188,19 +118,10 @@ export const dispatchOptionalAgentEventConsumers$ = command(
         );
         signal.throwIfAborted();
       }
-
-      for (const consumer of OPTIONAL_EVENT_CONSUMERS) {
-        if (
-          consumer.typingChannel === undefined ||
-          accepted.typingDelivery[consumer.typingChannel]
-        ) {
-          await set(runOptionalEventConsumer$, { consumer, payload }, signal);
-        }
-      }
     })();
 
     const range = eventRange(payload.events);
-    await joinAll([axiomTrace, otherConsumers]);
+    await joinAll([axiomTrace, chatPublication]);
     signal.throwIfAborted();
     L.debug(
       `Optional events ${range.firstSequence}-${range.lastSequence} dispatched for run ${payload.runId} (${now() - startedAt}ms)`,
@@ -299,7 +220,6 @@ export const receiveAgentEvents$ = command(
       acceptedEvents: {
         payload: projectionResult.value.payload,
         chatProjection: projectionResult.value.chatProjection,
-        typingDelivery: projectionResult.value.ownership.typingDelivery,
         debugRun: projectionResult.value.debugRun,
       },
     };

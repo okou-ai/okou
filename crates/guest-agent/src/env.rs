@@ -386,10 +386,9 @@ pub struct GuestConfig {
     /// or seconds-shaped values.
     pub api_start_time: String,
     /// Static per-run debug flag parsed from [`guest_contracts::env::CANONICAL_DEBUG_RUN_ENV`].
-    /// `Some(true)` (`"1"`) streams all events, `Some(false)` (`"0"`) applies the
-    /// non-debug whitelist, and `None` (unset) preserves Release 1 rollback
-    /// compatibility with an older API.
-    pub debug_run: Option<bool>,
+    /// `true` (`"1"`) streams all events; `false` (default, `"0"`, or unset) applies the
+    /// non-debug event whitelist.
+    pub debug_run: bool,
     /// Static external-channel typing heartbeat schedule parsed from
     /// [`guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV`].
     pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
@@ -695,18 +694,17 @@ fn parse_feature_flags_value(raw: &str) -> Result<HashMap<String, bool>, serde_j
     serde_json::from_str(raw)
 }
 
-fn parse_debug_run_value(raw: &str) -> Option<bool> {
+fn parse_debug_run_value(raw: &str) -> bool {
     match raw {
-        "" => None,
-        "1" => Some(true),
-        "0" => Some(false),
+        "1" => true,
+        "" | "0" => false,
         other => {
             log_warn!(
                 LOG_TAG,
-                "Invalid {}={other:?}; treating as unset for fail-open compatibility",
+                "Invalid {}={other:?}; defaulting to non-debug mode",
                 guest_contracts::env::CANONICAL_DEBUG_RUN_ENV
             );
-            None
+            false
         }
     }
 }

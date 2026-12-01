@@ -14,11 +14,10 @@ import {
   type StorageStageWrite,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
 import { and, eq, inArray } from "drizzle-orm";
-import { object, type infer as zInfer } from "zod";
+import type { infer as zInfer } from "zod";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -40,13 +39,6 @@ import {
   RUN_TIME_BUDGET_STEER_AT_MS,
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
-import { dispatchProgressCallbacks$ } from "../services/agent-run-callbacks.service";
-import { hasAgentPhoneTypingTargetForRun$ } from "../services/agent-event-consumer-agentphone-typing.service";
-import { DISCORD_TYPING_REFRESH_INTERVAL_SECONDS } from "../services/discord-run-typing.service";
-import {
-  WECHAT_TYPING_REFRESH_INTERVAL_SECONDS,
-  hasWechatTypingTargetForRun$,
-} from "../services/wechat-thread-typing.service";
 import { settle, tapError } from "../utils";
 import {
   recordRunnerUsageBatch$,
@@ -62,19 +54,11 @@ import { readUsageEventBody } from "./webhooks-usage-body";
 import { ingestXResourceUsage$ } from "../services/x-resource-usage.service";
 import { XResourceUsageError } from "../services/x-resource-usage-values";
 
-import { discordDeliveryTargetSchema } from "../services/discord-chat-callback-payload";
-import { internalRunCallbackKindForRecord } from "../services/internal-run-callback";
-
 const SANDBOX_TELEMETRY_SYSTEM_DATASET = "sandbox-telemetry-system";
 const SANDBOX_TELEMETRY_METRICS_DATASET = "sandbox-telemetry-metrics";
 const SANDBOX_TELEMETRY_NETWORK_DATASET = "sandbox-telemetry-network";
-const AGENTPHONE_TYPING_REFRESH_INTERVAL_SECONDS = 4;
 
 const L = logger("webhooks:agent");
-const discordTypingPayloadSchema = object({
-  discordDelivery: discordDeliveryTargetSchema,
-});
-const DISCORD_TYPING_ACTIVE_RUN_STATUSES = ["pending", "running"] as const;
 
 interface SandboxOperationDimensionInput {
   readonly error?: string;
@@ -481,60 +465,6 @@ function sandboxStartupContextDimensions(
   };
 }
 
-/**
- * Typing indicators are best-effort side effects of heartbeat progress. The
- * Runner uses this hint for an extra refresh cadence that never counts as a
- * control-path heartbeat failure.
- */
-const typingRefreshIntervalSecondsForRun$ = command(
-  async (
-    { get, set },
-    args: { readonly runId: string; readonly triggerSource: string | null },
-    signal: AbortSignal,
-  ): Promise<number | undefined> => {
-    if (args.triggerSource === "wechat") {
-      return (await set(hasWechatTypingTargetForRun$, args.runId, signal))
-        ? WECHAT_TYPING_REFRESH_INTERVAL_SECONDS
-        : undefined;
-    }
-    if (args.triggerSource === "agentphone") {
-      return (await set(hasAgentPhoneTypingTargetForRun$, args.runId, signal))
-        ? AGENTPHONE_TYPING_REFRESH_INTERVAL_SECONDS
-        : undefined;
-    }
-    if (args.triggerSource === "discord") {
-      const db = get(db$);
-      const runId = args.runId;
-      const refresh = await (async () => {
-        const callbacks = await db
-          .select({
-            internalKind: agentRunCallbacks.internalKind,
-            payload: agentRunCallbacks.payload,
-          })
-          .from(agentRunCallbacks)
-          .innerJoin(agentRuns, eq(agentRunCallbacks.runId, agentRuns.id))
-          .where(
-            and(
-              eq(agentRunCallbacks.runId, runId),
-              eq(agentRunCallbacks.status, "pending"),
-              eq(agentRuns.triggerSource, "discord"),
-              inArray(agentRuns.status, DISCORD_TYPING_ACTIVE_RUN_STATUSES),
-            ),
-          );
-        return callbacks.some((callback) => {
-          return (
-            internalRunCallbackKindForRecord(callback) === "chat" &&
-            discordTypingPayloadSchema.safeParse(callback.payload).success
-          );
-        });
-      })();
-      signal.throwIfAborted();
-      return refresh ? DISCORD_TYPING_REFRESH_INTERVAL_SECONDS : undefined;
-    }
-    return undefined;
-  },
-);
-
 const heartbeatBody$ = bodyResultOf(webhookHeartbeatContract.send);
 const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
   const bodyResult = await get(heartbeatBody$);
@@ -611,33 +541,9 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  // Release 1 -> Release 2 rollout compatibility (surface: POST /api/webhooks/run/heartbeat,
-  // gate: draining pre-Release 1 Runners that rely on typingRefreshIntervalSeconds and
-  // heartbeat-triggered progress callbacks instead of POST /api/integrations/:type/heartbeat).
-  // Remove in Release 2 once Release 1 Runners have rolled out and drained for >= 2 hours.
-  const typingRefreshIntervalSeconds = await settle(
-    set(
-      typingRefreshIntervalSecondsForRun$,
-      {
-        runId: body.runId,
-        triggerSource: result[0]?.triggerSource ?? null,
-      },
-      signal,
-    ),
-  );
-  signal.throwIfAborted();
-
-  waitUntil(set(dispatchProgressCallbacks$, body.runId, signal));
-
   return {
     status: 200 as const,
-    body: {
-      ok: true,
-      ...(typingRefreshIntervalSeconds.ok &&
-      typingRefreshIntervalSeconds.value !== undefined
-        ? { typingRefreshIntervalSeconds: typingRefreshIntervalSeconds.value }
-        : {}),
-    },
+    body: { ok: true },
   };
 });
 

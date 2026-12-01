@@ -5166,21 +5166,14 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const run1Id = await observeSlackRun(runnerGroup);
     const execution1 = await runs.executionInput(run1Id);
     context.mocks.slack.apiCall.mockClear();
-    await webhooks.requestAgentHeartbeat(
+    const hb1 = await webhooks.requestAgentHeartbeat(
       { runId: run1Id },
       { authorization: `Bearer ${execution1.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilAndAssert(() => {
-      expect(context.mocks.slack.apiCall).toHaveBeenCalledWith(
-        "agents.sessions.setStatus",
-        {
-          channel_id: channelId,
-          thread_ts: threadT1,
-          status: "processing",
-        },
-      );
-    });
+    expect(hb1.body).toStrictEqual({ ok: true });
+    await flushWaitUntilForTest();
+    expect(context.mocks.slack.apiCall).not.toHaveBeenCalled();
 
     let failedMessagePublishCount = 0;
     let failedThreadListPublishCount = 0;
@@ -5421,22 +5414,15 @@ describe("INT-01: Slack app deep webhook flows", () => {
       ANTHROPIC_MODEL: "claude-fable-5-1",
     });
 
-    context.mocks.slack.apiCall.mockRejectedValueOnce(new Error("status_boom"));
-    await webhooks.requestAgentHeartbeat(
+    context.mocks.slack.apiCall.mockClear();
+    const hb1 = await webhooks.requestAgentHeartbeat(
       { runId: run1Id },
       { authorization: `Bearer ${execution1.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilAndAssert(() => {
-      expect(context.mocks.slack.apiCall).toHaveBeenLastCalledWith(
-        "agents.sessions.setStatus",
-        {
-          channel_id: channelId,
-          thread_ts: threadU1,
-          status: "processing",
-        },
-      );
-    });
+    expect(hb1.body).toStrictEqual({ ok: true });
+    await flushWaitUntilForTest();
+    expect(context.mocks.slack.apiCall).not.toHaveBeenCalled();
 
     await completeSlackTriggeredRun({
       runId: run1Id,
@@ -5839,23 +5825,19 @@ describe("INT-02: Telegram integration", () => {
         "Expected the Telegram DM to dispatch a run",
       );
       const { execution } = await owned.runExecution(runId);
-      const typingBody = {
-        runId,
-        events: [{ type: "assistant", sequenceNumber: 1 }],
-      };
       const sandboxHeaders = {
         authorization: `Bearer ${execution.sandboxToken}`,
       };
       const actionsBeforeTyping = chatActions.length;
-      const typing = await webhooks.requestAgentEvents(
-        typingBody,
+      const typing = await webhooks.requestIntegrationHeartbeat(
+        "telegram",
+        { runId },
         sandboxHeaders,
         [200],
       );
       expect(typing.body).toStrictEqual({
-        received: 1,
-        firstSequence: 1,
-        lastSequence: 1,
+        ok: true,
+        active: true,
       });
       await flushWaitUntilForTest();
       expect(chatActions.slice(actionsBeforeTyping)).toStrictEqual([
@@ -5875,15 +5857,15 @@ describe("INT-02: Telegram integration", () => {
       ).resolves.toBe("cancelled");
       await flushWaitUntilForTest();
       const actionsAfterCancel = chatActions.length;
-      const idleTyping = await webhooks.requestAgentEvents(
-        typingBody,
+      const idleTyping = await webhooks.requestIntegrationHeartbeat(
+        "telegram",
+        { runId },
         sandboxHeaders,
         [200],
       );
       expect(idleTyping.body).toStrictEqual({
-        received: 1,
-        firstSequence: 1,
-        lastSequence: 1,
+        ok: true,
+        active: false,
       });
       await flushWaitUntilForTest();
       expect(chatActions).toHaveLength(actionsAfterCancel);

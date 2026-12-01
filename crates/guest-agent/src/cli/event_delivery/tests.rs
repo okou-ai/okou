@@ -242,7 +242,7 @@ async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activ
         http,
         "non-debug-filter",
         EventDeliveryOptions {
-            debug_run: Some(false),
+            debug_run: false,
             activity_snapshot_path: Some(snapshot_path.clone()),
         },
     )
@@ -297,4 +297,62 @@ async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activ
     assert_eq!(snapshot.entries[0].name, "bash");
     assert_eq!(snapshot.entries[1].sequence, 2);
     assert_eq!(snapshot.entries[1].excerpt, "visible reply");
+}
+
+#[tokio::test]
+async fn default_options_filter_tool_events_and_debug_run_streams_all() {
+    let server = MockServer::start_async().await;
+    let delivered = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/events");
+        then.status(200);
+    });
+    let http =
+        HttpClient::with_api_config(server.base_url(), "test-token", "test-session", RETRY_DELAY)
+            .unwrap();
+    let masker = SecretMasker::from_raw("");
+    let tool_event = json!({
+        "type": "assistant",
+        "message": {
+            "content": [{
+                "type": "tool_use",
+                "id": "call-default",
+                "name": "bash",
+                "input": { "command": "ls" }
+            }]
+        }
+    });
+
+    // Default EventDeliveryOptions has debug_run == false and drops non-whitelisted events.
+    let default_runtime = EventDeliveryRuntime::start(http.clone(), "default-non-debug").unwrap();
+    default_runtime
+        .sender()
+        .try_send_for_framework(1, tool_event.clone(), Framework::ClaudeCode, &masker)
+        .unwrap();
+    let default_report = time::timeout(IO_TIMEOUT, default_runtime.finish())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(default_report.last_acknowledged_sequence, None);
+    delivered.assert_calls_async(0).await;
+
+    // Explicit debug_run == true streams all events over HTTP.
+    let debug_runtime = EventDeliveryRuntime::start_with_options(
+        http,
+        "debug-all",
+        EventDeliveryOptions {
+            debug_run: true,
+            activity_snapshot_path: None,
+        },
+    )
+    .unwrap();
+    debug_runtime
+        .sender()
+        .try_send_for_framework(2, tool_event, Framework::ClaudeCode, &masker)
+        .unwrap();
+    let debug_report = time::timeout(IO_TIMEOUT, debug_runtime.finish())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(debug_report.last_acknowledged_sequence, Some(2));
+    delivered.assert_calls_async(1).await;
 }

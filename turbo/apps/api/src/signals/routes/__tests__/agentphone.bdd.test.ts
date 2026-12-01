@@ -2844,24 +2844,29 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
         firstSequence: 1,
         lastSequence: 1,
       });
-      await waitForTyping(sends, [conversationId, conversationId]);
+      await waitForTyping(sends, [conversationId]);
 
-      // Sandbox progress refreshes the typing indicator through the callback.
+      // Main /run/heartbeat is pure liveness; typing refreshes via dedicated integration heartbeat.
       mockNow(now() + 4000);
-      const heartbeat = await webhooks.requestAgentHeartbeat(
+      const mainHeartbeat = await webhooks.requestAgentHeartbeat(
+        { runId: run1.runId },
+        { authorization: `Bearer ${run1.sandboxToken}` },
+        [200],
+      );
+      expect(mainHeartbeat.body).toStrictEqual({ ok: true });
+      await waitForTyping(sends, [conversationId]);
+
+      const heartbeat = await webhooks.requestIntegrationHeartbeat(
+        "agentphone",
         { runId: run1.runId },
         { authorization: `Bearer ${run1.sandboxToken}` },
         [200],
       );
       expect(heartbeat.body).toStrictEqual({
         ok: true,
-        typingRefreshIntervalSeconds: 4,
+        active: true,
       });
-      await waitForTyping(sends, [
-        conversationId,
-        conversationId,
-        conversationId,
-      ]);
+      await waitForTyping(sends, [conversationId, conversationId]);
 
       // Completion converts markdown output to iMessage plain text.
       const beforeCompletion = sends.messages.length;
@@ -2952,7 +2957,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     await ap.postAgentPhoneInboundMessage({
       channel: "imessage",
       from: phone,
-      body: "Keep typing through progress updates",
+      body: "Keep typing through integration heartbeats",
       conversationId,
     });
     const run = await readDispatchedRun(runnerGroup);
@@ -2964,19 +2969,21 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       { authorization: `Bearer ${run.sandboxToken}` },
       [200],
     );
-    const earlyHeartbeat = await webhooks.requestAgentHeartbeat(
+    const earlyHeartbeat = await webhooks.requestIntegrationHeartbeat(
+      "agentphone",
       { runId: run.runId },
       { authorization: `Bearer ${run.sandboxToken}` },
       [200],
     );
     expect(earlyHeartbeat.body).toStrictEqual({
       ok: true,
-      typingRefreshIntervalSeconds: 4,
+      active: true,
     });
     await waitForTyping(sends, [conversationId]);
 
     mockNow(now() + 4000);
-    await webhooks.requestAgentHeartbeat(
+    await webhooks.requestIntegrationHeartbeat(
+      "agentphone",
       { runId: run.runId },
       { authorization: `Bearer ${run.sandboxToken}` },
       [200],
@@ -2987,7 +2994,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
   });
 
   it.each(["server", "network", "timeout"] as const)(
-    "recovers a Phone typing %s failure on the next progress update",
+    "recovers a Phone typing %s failure on the next integration heartbeat",
     async (failure) => {
       const { ap, phone, runnerGroup, sends } = await entitledLinkedActor();
       const webhooks = createWebhookCallbackApi(context);
@@ -3036,7 +3043,8 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       });
       const run = await readDispatchedRun(runnerGroup);
       failTyping = false;
-      await webhooks.requestAgentHeartbeat(
+      await webhooks.requestIntegrationHeartbeat(
+        "agentphone",
         { runId: run.runId },
         { authorization: `Bearer ${run.sandboxToken}` },
         [200],
@@ -3075,14 +3083,15 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       ),
     );
     mockNow(now() + 4000);
-    const heartbeat = await webhooks.requestAgentHeartbeat(
+    const heartbeat = await webhooks.requestIntegrationHeartbeat(
+      "agentphone",
       { runId: run.runId },
       { authorization: `Bearer ${run.sandboxToken}` },
       [200],
     );
     expect(heartbeat.body).toStrictEqual({
       ok: true,
-      typingRefreshIntervalSeconds: 4,
+      active: true,
     });
     await flushWaitUntilForTest();
 
@@ -5774,22 +5783,19 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       { authorization: `Bearer ${run1.sandboxToken}` },
       [200],
     );
-    await waitForTyping(sends, [conversationId, conversationId]);
+    await waitForTyping(sends, [conversationId]);
     mockNow(now() + 4000);
-    const heartbeat = await webhooks.requestAgentHeartbeat(
+    const heartbeat = await webhooks.requestIntegrationHeartbeat(
+      "agentphone",
       { runId: run1.runId },
       { authorization: `Bearer ${run1.sandboxToken}` },
       [200],
     );
     expect(heartbeat.body).toStrictEqual({
       ok: true,
-      typingRefreshIntervalSeconds: 4,
+      active: true,
     });
-    await waitForTyping(sends, [
-      conversationId,
-      conversationId,
-      conversationId,
-    ]);
+    await waitForTyping(sends, [conversationId, conversationId]);
 
     // The provider's unfiltered group history is not trusted as local context.
     expect(run1.appendSystemPrompt).not.toContain("Earlier group context");

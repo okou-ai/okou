@@ -84,6 +84,7 @@ fn runtime(
     let mut config = GuestConfig::from_raw(GuestConfigRaw {
         run_id: RUN.into(),
         cli_agent_type: "antigravity".into(),
+        debug_run: "1".into(),
         api_url: server.into(),
         api_token: "fixture-token".into(),
         sandbox_id: THREAD.into(),
