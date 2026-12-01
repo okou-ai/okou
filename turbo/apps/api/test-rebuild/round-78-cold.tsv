@@ -47,3 +47,7 @@ src/signals/routes/__tests__/runner-content-export.test.ts	user-export-publicati
 src/signals/routes/__tests__/runner-content-export.test.ts	user-export-publication-003	first-accepted	866.7,873.7,864.9	866.7	873.7	1000	0
 src/signals/routes/__tests__/vnc-gateway-recovery-public-run.test.ts	vnc-needs-rebind-002	first-accepted	894.9,843.6,862.9	862.9	894.9	1000	0
 src/signals/routes/__tests__/vnc-gateway-recovery-public-run.test.ts	vnc-needs-rebind-003	first-accepted	857.6,869.5,849.2	857.6	869.5	1000	0
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (1/2)	first-sweep-original-shape	1062.4,1001.2,1016.7	1016.7	1062.4	split-or-slow-setup	0
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (2/2)	first-sweep-original-shape	676.7,702.0,737.5	702.0	737.5	800	0
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (1/2)	first-overlimit-held	971.2,1019.4,953.2	971.2	1019.4	split-or-slow-setup	0
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-007 (2/2)	first-overlimit-held	839.9,815.9,710.4	815.9	839.9	1000	0
