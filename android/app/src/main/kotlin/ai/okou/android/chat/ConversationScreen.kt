@@ -867,19 +867,24 @@ internal fun ConversationRoute(
                     }
                 }
                 if (positioned && (paneFeedbackVisible || !atEnd && position.canScrollBackward)) {
-                    Box(
-                        contentWidth
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(bottom = feedbackInset)
-                            .height(ReadingEdgeFadeHeight)
-                            .testTag("conversation_reading_fade")
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, MaterialTheme.colorScheme.background),
+                    val background = MaterialTheme.colorScheme.background
+                    Column(contentWidth.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(ReadingEdgeFadeHeight)
+                                .testTag("conversation_reading_fade")
+                                .background(
+                                    Brush.verticalGradient(listOf(Color.Transparent, background)),
                                 ),
-                            ),
-                    )
+                        )
+                        if (feedbackInset > 0.dp) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(feedbackInset)
+                                    .background(background),
+                            )
+                        }
+                    }
                 }
                 // The jump and feedback float over the transcript to preserve its reading viewport.
                 Column(
