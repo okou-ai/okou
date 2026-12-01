@@ -3610,6 +3610,65 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun browserReturnFocusesTheTitleWhenWebsiteAccessIsLost() =
+        verifyBrowserReturnAfterAccessLoss(moveFocus = false)
+
+    @Test
+    fun browserReturnKeepsManualFocusWhenWebsiteAccessIsLost() =
+        verifyBrowserReturnAfterAccessLoss(moveFocus = true)
+
+    private fun verifyBrowserReturnAfterAccessLoss(moveFocus: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val release = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fixture = ArtifactApiFixture(app.fixture, includeCoverlessSite = true)
+            fixture.install()
+            openWebsite(fixture)
+            val browser = compose.onNodeWithText("Open in browser")
+            browser.performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, launch.action)
+
+            val respond = app.fixture.commandResponse
+            app.fixture.commandResponse = { request ->
+                if (
+                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.site.id}"
+                ) {
+                    check(release.await(10, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(403)
+                } else respond(request)
+            }
+            resumeArtifactRoute()
+            browser.assertIsFocused()
+            val back = compose.onNodeWithContentDescription("Back to artifacts")
+            if (moveFocus) {
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
+            }
+
+            release.countDown()
+            compose.waitUntilDoesNotExist(hasText("Open in browser"), 10_000)
+            awaitText("You don’t have access to this artifact")
+            val title = compose.onNodeWithTag("artifact_preview_title")
+            title.assertTextContains(fixture.site.title)
+            if (moveFocus) back.assertIsFocused()
+            else {
+                title.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+                compose.waitUntilExactlyOneExists(
+                    hasTestTag("artifact_preview_title") and hasText(fixture.coverlessSite.title),
+                    10_000,
+                )
+                awaitText("Open in browser")
+            }
+        } finally {
+            release.countDown()
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     fun chatResourceSourceReturnsToTheSameWebsiteReadingPosition() {
         val bitmap = Bitmap.createBitmap(240, 680, Bitmap.Config.ARGB_8888)
         val cover =
@@ -3760,6 +3819,9 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(1, layouts.single().lineCount)
         assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
         val bounds = compose.onNodeWithTag("artifact_website_cover").getUnclippedBoundsInRoot()
+        val toolbar = compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+        assertEquals(64.dp, toolbar.height)
+        assertEquals(20.dp, bounds.left)
         assertEquals(bounds.width.value * 4f / 3f, bounds.height.value, 1f)
         assertNull(websiteView())
         assertTrue(fixture.requestedSiteGrants.isEmpty())
