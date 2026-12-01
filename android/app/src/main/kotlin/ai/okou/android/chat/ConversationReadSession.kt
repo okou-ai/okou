@@ -28,8 +28,11 @@ internal class AutomaticReadQueue(val job: Job) {
     var next: DisplayedRead? = null
 
     fun stop() {
-        active?.stopped = true
-        next?.stopped = true
+        active?.let {
+            it.stopped = true
+            it.discardProjection?.invoke()
+        }
+        discardNext()
     }
 
     fun observeHistory(terminalAt: String?) {
@@ -47,6 +50,7 @@ internal class AutomaticReadQueue(val job: Job) {
 internal class DisplayedRead(
     val visit: ConversationReadSession,
     val confirmation: HistoryConfirmation,
+    val precedingWrite: Job?,
     val discardProjection: (() -> Unit)?,
 ) {
     var stopped = false
@@ -77,10 +81,8 @@ internal constructor(
     private var activityRequest: Job? = null
     private var closed = false
     private var automaticRead = true
-    private var displayed: HistoryConfirmation? = null
     private var attempted: HistoryConfirmation? = null
     private var lastMarked: HistoryCursor? = null
-    private var admission: Job? = null
     // Explicit unread waits for a submission already in flight. A retry delay must leave it free.
     internal val pendingAutomaticRead: Job?
         get() = readQueues[threadId]?.submission
@@ -93,9 +95,27 @@ internal constructor(
     }
 
     fun confirmDisplayed(confirmation: HistoryConfirmation) {
-        if (!current() || confirmation != currentConfirmation()) return
-        displayed = confirmation
-        markDisplayedRead()
+        if (
+            !current() ||
+                !automaticRead ||
+                confirmation != currentConfirmation() ||
+                lastMarked == confirmation.cursor ||
+                attempted == confirmation
+        )
+            return
+        val queue = readQueues[threadId]
+        val outstanding = queue?.next ?: queue?.active
+        // An unchanged terminal in this visit keeps its current projection and retry budget.
+        if (
+            outstanding != null &&
+                !outstanding.stopped &&
+                outstanding.visit === this &&
+                confirmation.readThrough != null &&
+                outstanding.confirmation.readThrough == confirmation.readThrough
+        )
+            return
+        attempted = confirmation
+        enqueueRead(confirmation)
     }
 
     internal fun stopAutomaticRead() {
@@ -130,52 +150,12 @@ internal constructor(
         }
     }
 
-    private fun markDisplayedRead() {
-        val confirmation = displayed ?: return
-        if (
-            !current() ||
-                !automaticRead ||
-                confirmation != currentConfirmation() ||
-                admission?.isActive == true ||
-                lastMarked == confirmation.cursor ||
-                attempted == confirmation
-        )
-            return
-        attempted = confirmation
-        // An explicit action already in progress takes precedence over the display.
-        val preceding = precedingReadWrite()?.takeIf { it.isActive }
-        if (preceding == null) {
-            enqueueRead(confirmation)
-            return
-        }
-        val next =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    preceding.join()
-                    requireCurrent()
-                    if (
-                        confirmation != currentConfirmation() ||
-                            !automaticRead ||
-                            precedingReadWrite()?.isActive == true
-                    )
-                        return@launch
-                    enqueueRead(confirmation)
-                } finally {
-                    if (current() && admission === currentCoroutineContext()[Job]) {
-                        admission = null
-                        markDisplayedRead()
-                    }
-                }
-            }
-        admission = next
-        next.start()
-    }
-
     private fun enqueueRead(confirmation: HistoryConfirmation) {
         val queue = readQueues[threadId] ?: createReadQueue()
         // Project the latest displayed history immediately while submissions stay ordered.
         val previous = queue.next
-        queue.next = DisplayedRead(this, confirmation, projectRead(confirmation))
+        queue.next =
+            DisplayedRead(this, confirmation, precedingReadWrite(), projectRead(confirmation))
         previous?.discardProjection?.invoke()
         queue.job.start()
     }
@@ -211,13 +191,13 @@ internal constructor(
             return
         }
         try {
+            displayed.precedingWrite?.join()
             val marked =
                 ChatWriteRetries().run {
                     currentCoroutineContext().ensureActive()
                     if (
                         displayed.stopped ||
                             queue.next != null ||
-                            current() && confirmation != currentConfirmation() ||
                             precedingReadWrite()?.isActive == true
                     )
                         return@run false
@@ -253,7 +233,6 @@ internal constructor(
 
     override fun close() {
         closed = true
-        displayed = null
         scope.cancel()
     }
 }

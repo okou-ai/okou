@@ -47,6 +47,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
         var markExplicitlyUnread: suspend () -> ReadState = { ReadState(null) }
         var firstEventType = "run.completed"
         var followingTerminal: String? = null
+        var beforeHistoryRows: suspend () -> Unit = {}
 
         init {
             listRead = {
@@ -69,6 +70,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
+            beforeHistoryRows()
             val first = historyEventWire(thread = threadId, type = firstEventType)
             val following = followingTerminal?.let { at ->
                 historyEventWire(
@@ -220,6 +222,87 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun refreshingTheSameHistoryKeepsOneAutomaticReadRetryBudget() = runTest {
+        val historyRows = CompletableDeferred<Unit>()
+        var submissions = 0
+        val service =
+            HistoryService().apply {
+                mark = {
+                    submissions++
+                    throw ApiFailure.Network(ConnectException())
+                }
+            }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            val visit = displayLatest(model)
+            runCurrent()
+            assertEquals(1, submissions)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            service.beforeHistoryRows = { historyRows.await() }
+            model.history.refresh()
+            runCurrent()
+            assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(2, submissions)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            historyRows.complete(Unit)
+            val refreshed = model.history.uiState.first { it.confirmation != null }
+            visit.confirmDisplayed(checkNotNull(refreshed.confirmation))
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(3, submissions)
+            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+        }
+    }
+
+    @Test
+    fun losingHistoryAccessWithdrawsTheProjectionUntilAReadableDisplayReturns() = runTest {
+        var submissions = 0
+        val service =
+            HistoryService().apply {
+                mark = {
+                    submissions++
+                    throw ApiFailure.Network(ConnectException())
+                }
+            }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            val visit = displayLatest(model)
+            runCurrent()
+            assertEquals(1, submissions)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            service.beforeHistoryRows = { throw ApiFailure.Http(403, null, null, null) }
+            model.history.refresh()
+            model.history.uiState.first { it.phase == HistoryPhase.Missing }
+            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            service.beforeHistoryRows = {}
+            service.mark = {
+                submissions++
+                service.statusRead = { read }
+                ReadState(CHAT_DATE)
+            }
+            model.history.refresh()
+            val authorized = model.history.uiState.first { it.confirmation != null }
+            visit.confirmDisplayed(checkNotNull(authorized.confirmation))
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertEquals(1, submissions)
+
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(2, submissions)
+            assertEquals(emptyMap<String, String>(), model.uiState.value.displayUnreadAt)
+        }
+    }
+
+    @Test
     fun aNewTerminalSynchronizedAfterBackStopsTheOlderReadFromRetrying() = runTest {
         var submissions = 0
         val service =
@@ -317,6 +400,56 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
 
             assertEquals(HistoryReadState.Failed, visit.readState.value)
             assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+        }
+    }
+
+    @Test
+    fun anOlderManualReadDoesNotDelayTheAutomaticProjectionOfNewlyDisplayedContent() = runTest {
+        val manualReceipt = CompletableDeferred<ReadState>()
+        val automaticReceipt = CompletableDeferred<ReadState>()
+        val readbackStarted = CompletableDeferred<Unit>()
+        val readback = CompletableDeferred<Indicators>()
+        var submissions = 0
+        val service =
+            HistoryService().apply {
+                mark = {
+                    if (++submissions == 1) manualReceipt.await() else automaticReceipt.await()
+                }
+            }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+            runCurrent()
+            assertEquals(1, submissions)
+
+            service.statusRead = { unread(newer) }
+            model.refreshIndicators()
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            service.followingTerminal = newer
+            displayLatest(model)
+            runCurrent()
+            assertEquals(1, submissions)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
+
+            service.statusRead = {
+                readbackStarted.complete(Unit)
+                readback.await()
+            }
+            manualReceipt.complete(ReadState(CHAT_DATE))
+            readbackStarted.await()
+            runCurrent()
+            assertEquals(2, submissions)
+            readback.complete(unread(newer))
+            runCurrent()
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            automaticReceipt.completeExceptionally(ApiFailure.Network(IOException("Response lost")))
+            runCurrent()
+            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
             assertTrue(model.uiState.value.rowActionFailures.isEmpty())
         }
     }

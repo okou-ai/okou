@@ -90,7 +90,6 @@ internal constructor(
     internal val action: ChatRowAction,
     internal val through: String?,
     internal val undoRequest: ChatRowUndo? = null,
-    internal val automatic: Boolean = false,
 ) {
     // Indicators use the server's fixed-width UTC ISO timestamps.
     // A locally marked unread row can still lack a server watermark on the next action.
@@ -224,6 +223,7 @@ data class ChatListUiState(
     internal val markAllReadResults: List<ChatMarkAllReadResult> = emptyList(),
     internal val cachedUnread: CachedUnread? = null,
     internal val readIntents: Map<String, ChatReadIntent> = emptyMap(),
+    internal val automaticReadIntents: Map<String, ChatReadIntent> = emptyMap(),
     internal val confirmedThreads: List<ConfirmedChat> = emptyList(),
     internal val threadsByRecency: List<ConfirmedChat> = emptyList(),
     internal val acceptedNewChats: List<ProvisionalChat> = emptyList(),
@@ -356,14 +356,17 @@ private fun ChatListUiState.clearRefreshFailures() =
 
 internal fun ChatListUiState.isUnread(threadId: String): Boolean {
     val serverUnreadAt = displayUnreadAt?.get(threadId)
-    return readIntents[threadId]?.isUnread(serverUnreadAt) ?: (serverUnreadAt != null)
+    val manual = readIntents[threadId]
+    if (manual?.action == ChatRowAction.MarkUnread) return true
+    val unread = manual?.isUnread(serverUnreadAt) ?: (serverUnreadAt != null)
+    return unread && automaticReadIntents[threadId]?.isUnread(serverUnreadAt) != false
 }
 
 internal fun ChatListUiState.unreadChatIds(): Set<String> {
     val serverUnread = displayUnreadAt.orEmpty().keys
-    if (readIntents.isEmpty()) return serverUnread
+    if (readIntents.isEmpty() && automaticReadIntents.isEmpty()) return serverUnread
     return serverUnread.toMutableSet().apply {
-        for (id in readIntents.keys) {
+        for (id in readIntents.keys + automaticReadIntents.keys) {
             if (isUnread(id)) add(id) else remove(id)
         }
     }
@@ -1604,10 +1607,16 @@ class ChatListModel(
     ): (() -> Unit)? {
         val through = confirmation.readThrough ?: return null
         val state = mutable.value
-        if (state.readIntents[threadId]?.automatic == false) return null
-        val intent = ChatReadIntent(ChatRowAction.MarkRead, through, automatic = true)
-        mutable.value = state.copy(readIntents = state.readIntents + (threadId to intent))
-        return { mutable.value = mutable.value.discardReadIntent(threadId, intent, null) }
+        val intent = ChatReadIntent(ChatRowAction.MarkRead, through)
+        mutable.value =
+            state.copy(automaticReadIntents = state.automaticReadIntents + (threadId to intent))
+        return {
+            val latest = mutable.value
+            if (latest.automaticReadIntents[threadId] === intent) {
+                mutable.value =
+                    latest.copy(automaticReadIntents = latest.automaticReadIntents - threadId)
+            }
+        }
     }
 
     private suspend fun acknowledgeDisplayedRead(

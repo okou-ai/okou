@@ -425,6 +425,7 @@ class ConversationHistoryModel(
     }
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
+        readQueues[threadId]?.stop()
         confirmed = null
         recent.remove(threadId)
         dirty.remove(threadId)
