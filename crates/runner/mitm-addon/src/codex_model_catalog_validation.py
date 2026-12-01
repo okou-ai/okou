@@ -227,12 +227,12 @@ def parse_content_length(headers: http.Headers) -> content_length.ContentLengthR
     )
 
 
-def response_headers_bypass_reason(
+def _validate_response_headers(
     status_code: int,
     headers: http.Headers,
     *,
     allow_brotli: bool = False,
-) -> str | None:
+) -> tuple[str, str, content_length.ContentLengthResult] | str:
     if status_code != _HTTP_STATUS_OK:
         return "response_status"
     encoding_values = content_encoding.read_values(headers)
@@ -249,7 +249,8 @@ def response_headers_bypass_reason(
     for name, _ in headers.fields:
         if len(name) == len(b"vary") and name.lower() == b"vary":
             return "response_vary"
-    if _single_usable_etag(headers) is None:
+    etag = _single_usable_etag(headers)
+    if etag is None:
         return "response_etag"
     parsed_content_length = parse_content_length(headers)
     if parsed_content_length.kind not in ("missing", "valid") or (
@@ -260,7 +261,17 @@ def response_headers_bypass_reason(
         )
     ):
         return "response_size"
-    return None
+    return content_type, etag, parsed_content_length
+
+
+def response_headers_bypass_reason(
+    status_code: int,
+    headers: http.Headers,
+    *,
+    allow_brotli: bool = False,
+) -> str | None:
+    result = _validate_response_headers(status_code, headers, allow_brotli=allow_brotli)
+    return result if isinstance(result, str) else None
 
 
 def validate_response_snapshot(
@@ -284,17 +295,17 @@ def validate_response_snapshot(
         if decode_error is not None:
             return "response_encoding"
 
-    bypass_reason = response_headers_bypass_reason(
+    validated_headers = _validate_response_headers(
         snapshot.status_code,
         headers,
         allow_brotli=snapshot.upstream_encoding == BROTLI_ENCODING,
     )
-    if bypass_reason is not None:
-        return bypass_reason
+    if isinstance(validated_headers, str):
+        return validated_headers
     if snapshot.has_trailers:
         return "response_body"
 
-    parsed_content_length = parse_content_length(headers)
+    content_type, etag, parsed_content_length = validated_headers
     if (
         snapshot.upstream_encoding == IDENTITY_ENCODING
         and parsed_content_length.kind == "valid"
@@ -317,10 +328,4 @@ def validate_response_snapshot(
         return "response_json"
     if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
         return "response_shape"
-    content_type = _bounded_content_type(headers)
-    if content_type is None:
-        return "response_content_type"
-    etag = _single_usable_etag(headers)
-    if etag is None:
-        return "response_etag"
     return ValidatedResponse(body=body, content_type=content_type, etag=etag)
