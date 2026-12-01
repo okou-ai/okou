@@ -394,7 +394,7 @@ struct ForYouView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       } actions: {
-        Button("Dismiss") { run { await store.dismissEvent(card) } }
+        Button("Got it", okouSymbol: "circle-check") { run { await store.dismissEvent(card) } }
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
           .accessibilityIdentifier("for-you-event-dismiss")
       }

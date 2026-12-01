@@ -306,28 +306,33 @@ test("platform-feed-events-003 a pending retry resolves to the original disabled
   );
 });
 
-test("shows the purchased balance and deadline and dismisses the credit reminder", async () => {
-  const item: PlatformEvent = {
-    ...pausedEvent(),
-    content: {
-      eventType: "purchased-credit-expiry",
-      daysBeforeExpiry: 1,
-      remainingCredits: 1250,
-      creditExpiresAt: "2026-11-06T03:00:00Z",
-    },
-  };
-  context.mocks.data.userPreferences({ timezone: "Asia/Shanghai" });
-  context.mocks.api(feedContract.dismiss, ({ params, respond }) => {
-    return params.id === item.id
-      ? respond(204)
-      : respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
-  });
-  await showEvent(item);
-  const card = await screen.findByRole("article", {
-    name: "Purchased credits expire within 24 hours",
-  });
-  expect(card).toHaveTextContent(/1,250.*Nov 6, 2026.*11:00 AM/);
-  expect(queryFastControl("button", "Enable", card)).toBeNull();
-  click(await findFastControl("button", "Dismiss", card));
-  await screen.findByText("All caught up");
-});
+test.each([
+  { daysBeforeExpiry: 7, title: "Purchased credits expire within 7 days" },
+  { daysBeforeExpiry: 1, title: "Purchased credits expire within 24 hours" },
+] as const)(
+  "acknowledges the $daysBeforeExpiry-day purchased credit system update",
+  async ({ daysBeforeExpiry, title }) => {
+    const item: PlatformEvent = {
+      ...pausedEvent(),
+      content: {
+        eventType: "purchased-credit-expiry",
+        daysBeforeExpiry,
+        remainingCredits: 1250,
+        creditExpiresAt: "2026-11-06T03:00:00Z",
+      },
+    };
+    context.mocks.data.userPreferences({ timezone: "Asia/Shanghai" });
+    context.mocks.api(feedContract.dismiss, ({ params, respond }) => {
+      return params.id === item.id
+        ? respond(204)
+        : respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
+    });
+    await showEvent(item);
+    const card = await screen.findByRole("article", { name: title });
+    expect(card).toHaveTextContent(/1,250.*Nov 6, 2026.*11:00 AM/);
+    expect(within(card).getByText("System updates")).toBeInTheDocument();
+    expect(queryFastControl("button", "Enable", card)).toBeNull();
+    click(await findFastControl("button", "Got it", card));
+    await screen.findByText("All caught up");
+  },
+);

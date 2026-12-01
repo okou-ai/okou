@@ -4036,6 +4036,7 @@
       "workspaceFallback": "Ursprünglicher Arbeitsbereich"
     },
     "creditExpiry": {
+      "acknowledge": "Verstanden",
       "balance": "Dein verfallendes Guthaben beträgt {{amount}} Credits. Nutze es bis {{time}}.",
       "dismissFailed": "Die Erinnerung konnte nicht geschlossen werden. Versuche es erneut.",
       "lastDay": "Gekaufte Credits verfallen innerhalb von 24 Stunden",

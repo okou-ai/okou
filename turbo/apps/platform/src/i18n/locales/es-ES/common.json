@@ -4094,6 +4094,7 @@
       "workspaceFallback": "Espacio de trabajo original"
     },
     "creditExpiry": {
+      "acknowledge": "Entendido",
       "balance": "Tu saldo a punto de caducar es de {{amount}} créditos. Úsalo antes de {{time}}.",
       "dismissFailed": "No se pudo descartar el recordatorio. Inténtalo de nuevo.",
       "lastDay": "Tus créditos comprados caducan en las próximas 24 horas",

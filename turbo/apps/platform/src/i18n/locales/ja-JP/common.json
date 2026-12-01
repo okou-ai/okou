@@ -4018,6 +4018,7 @@
       "workspaceFallback": "元のワークスペース"
     },
     "creditExpiry": {
+      "acknowledge": "わかりました",
       "balance": "{{amount}} クレジットが {{time}} に失効します。それまでにご利用ください。",
       "dismissFailed": "リマインダーを閉じられませんでした。もう一度お試しください。",
       "lastDay": "購入したクレジットの有効期限は24時間以内です",

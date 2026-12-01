@@ -40,5 +40,6 @@
     <plurals name="for_you_automation_failures"><item quantity="other">Dijeda setelah %d kegagalan berturut-turut.</item></plurals>
     <string name="for_you_credit_expiry_week">Kredit yang dibeli akan kedaluwarsa dalam 7 hari</string>
     <string name="for_you_credit_expiry_last_day">Kredit yang dibeli akan kedaluwarsa dalam 24 jam</string>
+    <string name="for_you_credit_expiry_acknowledge">Mengerti</string>
     <string name="for_you_credit_expiry_balance">Saldo yang akan kedaluwarsa sebesar %1$s kredit. Gunakan sebelum %2$s.</string>
 </resources>

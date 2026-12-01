@@ -40,5 +40,6 @@
     <plurals name="for_you_automation_failures"><item quantity="one">Nach %d Fehler in Folge pausiert.</item><item quantity="other">Nach %d Fehlern in Folge pausiert.</item></plurals>
     <string name="for_you_credit_expiry_week">Gekaufte Credits verfallen innerhalb von 7 Tagen</string>
     <string name="for_you_credit_expiry_last_day">Gekaufte Credits verfallen innerhalb von 24 Stunden</string>
+    <string name="for_you_credit_expiry_acknowledge">Verstanden</string>
     <string name="for_you_credit_expiry_balance">Dein verfallendes Guthaben beträgt %1$s Credits. Nutze es bis %2$s.</string>
 </resources>

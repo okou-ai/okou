@@ -40,5 +40,6 @@
     <plurals name="for_you_automation_failures"><item quantity="other">%d회 연속으로 실패하여 일시 중지되었어요.</item></plurals>
     <string name="for_you_credit_expiry_week">구매한 크레딧이 7일 이내에 만료됩니다</string>
     <string name="for_you_credit_expiry_last_day">구매한 크레딧이 24시간 이내에 만료됩니다</string>
+    <string name="for_you_credit_expiry_acknowledge">확인</string>
     <string name="for_you_credit_expiry_balance">%1$s크레딧이 %2$s에 만료됩니다. 만료 전에 사용하세요.</string>
 </resources>

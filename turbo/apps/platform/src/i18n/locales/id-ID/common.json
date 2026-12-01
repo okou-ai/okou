@@ -4018,6 +4018,7 @@
       "workspaceFallback": "Ruang kerja asal"
     },
     "creditExpiry": {
+      "acknowledge": "Mengerti",
       "balance": "Saldo yang akan kedaluwarsa sebesar {{amount}} kredit. Gunakan sebelum {{time}}.",
       "dismissFailed": "Pengingat tidak dapat ditutup. Coba lagi.",
       "lastDay": "Kredit yang dibeli akan kedaluwarsa dalam 24 jam",

@@ -175,7 +175,7 @@ class ForYouRootTest {
     }
 
     @Test
-    fun purchasedCreditReminderKeepsItsDeckPositionAndCanBeDismissed() {
+    fun purchasedCreditReminderKeepsItsDeckPositionAndCanBeAcknowledged() {
         feed.showCreditReminder = true
         openFeed()
         compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
@@ -183,7 +183,7 @@ class ForYouRootTest {
         compose.onNodeWithText(label(R.string.for_you_enable)).assertDoesNotExist()
         compose.waitUntil(10_000) { EXPIRING_CREDITS in feed.reads }
         compose
-            .onNodeWithText(label(R.string.for_you_dismiss_reminder))
+            .onNodeWithText(label(R.string.for_you_credit_expiry_acknowledge))
             .performScrollTo()
             .performClick()
         awaitText(NEXT_SUGGESTION_TITLE)

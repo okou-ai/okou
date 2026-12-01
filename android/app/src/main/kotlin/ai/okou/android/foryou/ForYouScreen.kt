@@ -34,22 +34,26 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -332,7 +336,20 @@ private fun ForYouCardBody(
                 ForYouParagraph(
                     stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
                 )
-                DismissEventButton(model, state, card.id)
+                OutlinedButton(
+                    onClick = { model.act(card.id, ForYouAction.DismissEvent) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.busy,
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_check_circle),
+                        null,
+                        Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.for_you_credit_expiry_acknowledge))
+                }
             }
             is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
@@ -464,14 +481,12 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
         ) {
             Text(stringResource(R.string.for_you_enable))
         }
-        DismissEventButton(model, state, card.id)
-    }
-}
-
-@Composable
-private fun DismissEventButton(model: ForYouModel, state: ForYouState, cardId: String) {
-    TextButton(onClick = { model.act(cardId, ForYouAction.DismissEvent) }, enabled = !state.busy) {
-        Text(stringResource(R.string.for_you_dismiss_reminder))
+        TextButton(
+            onClick = { model.act(card.id, ForYouAction.DismissEvent) },
+            enabled = !state.busy,
+        ) {
+            Text(stringResource(R.string.for_you_dismiss_reminder))
+        }
     }
 }
 

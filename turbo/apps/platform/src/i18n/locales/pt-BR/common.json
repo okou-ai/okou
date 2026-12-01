@@ -4094,6 +4094,7 @@
       "workspaceFallback": "Espaço de trabalho original"
     },
     "creditExpiry": {
+      "acknowledge": "Entendi",
       "balance": "Seu saldo a expirar é de {{amount}} créditos. Use-o até {{time}}.",
       "dismissFailed": "Não foi possível dispensar o lembrete. Tente novamente.",
       "lastDay": "Os créditos comprados expiram em até 24 horas",

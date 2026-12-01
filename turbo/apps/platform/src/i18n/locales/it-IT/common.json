@@ -4094,6 +4094,7 @@
       "workspaceFallback": "Area di lavoro originale"
     },
     "creditExpiry": {
+      "acknowledge": "Capito",
       "balance": "Il saldo in scadenza è di {{amount}} crediti. Utilizzalo entro {{time}}.",
       "dismissFailed": "Impossibile chiudere il promemoria. Riprova.",
       "lastDay": "I crediti acquistati scadono entro 24 ore",

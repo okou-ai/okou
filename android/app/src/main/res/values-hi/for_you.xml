@@ -40,5 +40,6 @@
     <plurals name="for_you_automation_failures"><item quantity="one">लगातार %d बार विफल होने पर रोका गया।</item><item quantity="other">लगातार %d बार विफल होने पर रोका गया।</item></plurals>
     <string name="for_you_credit_expiry_week">खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे</string>
     <string name="for_you_credit_expiry_last_day">खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे</string>
+    <string name="for_you_credit_expiry_acknowledge">ठीक है</string>
     <string name="for_you_credit_expiry_balance">आपके %1$s क्रेडिट की अवधि समाप्त होने वाली है। इन्हें %2$s तक इस्तेमाल करें।</string>
 </resources>

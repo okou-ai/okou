@@ -1186,6 +1186,43 @@
         }
       }
     },
+    "Got it": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verstanden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Entendido" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Compris" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ठीक है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Mengerti" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Capito" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "わかりました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "확인" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Entendi" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "知道了" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "知道了" }
+        }
+      }
+    },
     "Purchased credits expire within 24 hours": {
       "localizations": {
         "de": {
