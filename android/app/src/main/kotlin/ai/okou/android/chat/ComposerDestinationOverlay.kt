@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -152,6 +153,7 @@ private fun DestinationLabel(
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     val action = destination.onSelect
+    val sendTo = stringResource(R.string.composer_send_to)
     val contentAlpha = if (destination.selectionEnabled) 1f else 0.38f
     fun Color.contentColor() = copy(alpha = alpha * contentAlpha)
     Row(
@@ -165,7 +167,8 @@ private fun DestinationLabel(
                             enabled = visible && destination.selectionEnabled,
                             role = Role.Button,
                             onClick = action,
-                        ),
+                        )
+                        .semantics { contentDescription = "$sendTo ${destination.name}" },
             )
             .background(colors.surfaceContainerLow, shape)
             .padding(horizontal = 8.dp, vertical = DestinationVerticalPadding),
@@ -173,7 +176,7 @@ private fun DestinationLabel(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.composer_send_to),
+            sendTo,
             color = colors.onSurfaceVariant.contentColor(),
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 1,
