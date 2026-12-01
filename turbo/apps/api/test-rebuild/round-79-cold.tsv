@@ -54,3 +54,5 @@ src/signals/routes/__tests__/browser-public-run.test.ts	browser-reuse-001	r79-re
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-lifecycle-006	r79-held: Slack and web shared the Browser and the window survived the Slack failure, but the combined two-run journey exceeded 1000 ms in cold processes	1077.8,1041.2,957.0	1041.2	1077.8	1000	1
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-001 (1/2)	r79-revisit-accepted: both independent paths settle one canonical ID	823.7,749.6,762.6	762.6	823.7	1000	0
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-reclaim-001 (2/2)	r79-revisit-accepted: both independent paths settle one canonical ID	898.6,984.2,958.2	958.2	984.2	1000	0
+src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-004	r79-held: channel move and replay were verified in the probe, but the optimized two-Run cold journey exceeded its 1000 ms budget in one sample	990.5,1003.5,948.8	990.5	1003.5	1000	0
+src/signals/routes/__tests__/discord-active-input-public-run.test.ts	discord-ingress-054	r79-revisit-accepted	884.0,878.1,858.7	878.1	884.0	1000	0
