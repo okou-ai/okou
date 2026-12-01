@@ -5,20 +5,8 @@ import {
   ChevronRight,
   ExternalLink,
   CircleHelp,
-  X,
 } from "lucide-react";
-import {
-  Button,
-  CopyButton,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogBody,
-  DialogClose,
-  IconButton,
-} from "@okouai/ui";
+import { Button, CopyButton, DialogDescription, DialogBody } from "@okouai/ui";
 import { searchParams$ } from "../../signals/route.ts";
 import {
   remoteNetworkGuide$,
@@ -458,7 +446,7 @@ function GuideFooter({
   const close = useSet(closeRemoteNetworkGuide$);
   const lastStep = step === count - 1;
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-divider px-6 py-4">
+    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
       {step > 0 ? (
         <Button
           type="button"
@@ -528,107 +516,89 @@ export function RemoteNetworkCredentialHelp({
   readonly provider: NetworkGuideProvider;
 }) {
   const { t } = useTranslation();
-  const current = useGet(remoteNetworkGuide$);
   const open = useSet(openRemoteNetworkGuide$);
+  return (
+    <div className="mt-2 grid gap-1 border-t border-divider pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 className="text-base font-semibold">
+          {t(($) => {
+            return $.remoteNetworkGuide.credentialsTitle;
+          })}
+        </h3>
+        <Button
+          type="button"
+          variant="quiet"
+          className="h-auto min-h-9 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
+          aria-label={t(($) => {
+            return $.remoteNetworkGuide.open;
+          })}
+          onClick={(event) => {
+            const field = event.currentTarget
+              .closest("form")
+              ?.elements.namedItem("tailscaleTags");
+            open(
+              provider,
+              field instanceof HTMLInputElement ? field.value.trim() : "",
+            );
+          }}
+        >
+          <CircleHelp size={14} aria-hidden />
+          {t(($) => {
+            return $.remoteNetworkGuide.helpLink;
+          })}
+        </Button>
+      </div>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        {t(($) => {
+          return provider === "tailscale"
+            ? $.remoteNetworkGuide.tailscaleCredentialSource
+            : $.remoteNetworkGuide.cloudflareCredentialSource;
+        })}
+      </p>
+    </div>
+  );
+}
+
+export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
+  const { t } = useTranslation();
+  const current = useGet(remoteNetworkGuide$);
   const close = useSet(closeRemoteNetworkGuide$);
   const steps = useGuideSteps(provider, current?.tags ?? "");
-  const index = current?.provider === provider ? current.step : 0;
-  const step = steps[index];
-  return (
-    <>
-      <div className="mt-2 grid gap-1 border-t border-divider pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h3 className="text-base font-semibold">
-            {t(($) => {
-              return $.remoteNetworkGuide.credentialsTitle;
-            })}
-          </h3>
-          <Button
-            type="button"
-            variant="quiet"
-            className="h-auto min-h-9 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
-            aria-label={t(($) => {
-              return $.remoteNetworkGuide.open;
-            })}
-            onClick={(event) => {
-              const field = event.currentTarget
-                .closest("form")
-                ?.elements.namedItem("tailscaleTags");
-              open(
-                provider,
-                field instanceof HTMLInputElement ? field.value.trim() : "",
-              );
-            }}
-          >
-            <CircleHelp size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteNetworkGuide.helpLink;
-            })}
-          </Button>
-        </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {t(($) => {
-            return provider === "tailscale"
-              ? $.remoteNetworkGuide.tailscaleCredentialSource
-              : $.remoteNetworkGuide.cloudflareCredentialSource;
-          })}
-        </p>
-      </div>
-      <Dialog
-        open={current?.provider === provider && current.open}
-        onOpenChange={(value) => {
-          if (!value) {
-            close();
-          }
-        }}
+  if (!current?.open || current.provider !== provider) {
+    return undefined;
+  }
+  const step = steps[current.step];
+  return {
+    title: step?.title,
+    aside: (
+      <span
+        className="shrink-0 text-xs tabular-nums text-muted-foreground"
+        aria-live="polite"
       >
-        <DialogContent
-          maxWidth="lg"
-          position="top"
-          contentClassName="flex flex-col gap-0 p-0"
-          showCloseButton={false}
-        >
-          <DialogHeader className="px-6 pt-6 text-left">
-            <div className="flex items-center justify-between gap-4">
-              <DialogTitle
-                className="min-w-0 flex-1 text-xl font-semibold leading-7"
-                aria-live="polite"
-              >
-                {step?.title}
-              </DialogTitle>
-              <span
-                className="shrink-0 text-xs leading-5 tabular-nums text-muted-foreground"
-                aria-live="polite"
-              >
-                {index + 1} / {steps.length}
-              </span>
-              <DialogClose
-                render={
-                  <IconButton
-                    aria-label={t(($) => {
-                      return $.workflows.common.close;
-                    })}
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                  />
-                }
-              >
-                <X size={18} aria-hidden />
-              </DialogClose>
-            </div>
-            <DialogDescription className="sr-only">
-              {t(($) => {
-                return provider === "cloudflare"
-                  ? $.remoteNetworkGuide.cloudflareTitle
-                  : $.remoteNetworkGuide.tailscaleTitle;
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="min-h-0 flex-1 px-6 pb-6 pt-5">
-            {step && <GuideActions step={step} />}
-          </DialogBody>
-          <GuideFooter step={index} count={steps.length} provider={provider} />
-        </DialogContent>
-      </Dialog>
-    </>
-  );
+        {current.step + 1} / {steps.length}
+      </span>
+    ),
+    content: (
+      <>
+        <DialogDescription className="sr-only">
+          {t(($) => {
+            return provider === "cloudflare"
+              ? $.remoteNetworkGuide.cloudflareTitle
+              : $.remoteNetworkGuide.tailscaleTitle;
+          })}
+        </DialogDescription>
+        <DialogBody key={current.step}>
+          {step && <GuideActions step={step} />}
+        </DialogBody>
+        <GuideFooter
+          step={current.step}
+          count={steps.length}
+          provider={provider}
+        />
+      </>
+    ),
+    onClose: () => {
+      return close();
+    },
+  };
 }

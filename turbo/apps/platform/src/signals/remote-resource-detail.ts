@@ -1,3 +1,4 @@
+import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { onRef } from "./utils.ts";
 import { closeSshDialog$, openSshDialog$ } from "./ssh.ts";
@@ -38,7 +39,8 @@ export const privateNetworkDirectorySummary$ = computed(async (get) => {
   };
 });
 
-export type RemoteResourceKind = "ssh" | "vnc" | "tailscale" | "cloudflare";
+export type RemoteResourceKind =
+  RemoteDeviceConnectionKind | "tailscale" | "cloudflare";
 export type RemoteConnectionEditor =
   | { readonly kind: "ssh"; readonly connection: SshConnectionResponse }
   | { readonly kind: "vnc"; readonly connection: VncConnectionResponse };
@@ -130,10 +132,8 @@ export function remoteResourceSearchParams(
   id: string,
 ) {
   const next = new URLSearchParams(params);
-  if (
-    (kind === "ssh" || kind === "vnc") &&
-    params.get("scope") === "private-network"
-  ) {
+  const network = kind === "tailscale" || kind === "cloudflare";
+  if (!network && params.get("scope") === "private-network") {
     const detail = params.get("remoteResource");
     const usage = params.get("networkConnections");
     if (detail || usage) {
@@ -151,10 +151,7 @@ export function remoteResourceSearchParams(
   clearRemoteSetupParams(next);
   clearRemoteNetworkParams(next);
   next.delete("networkConnections");
-  next.set(
-    "scope",
-    kind === "ssh" || kind === "vnc" ? "remote-control" : "private-network",
-  );
+  next.set("scope", network ? "private-network" : "remote-control");
   next.set("remoteResource", `${kind}:${id}`);
   return next;
 }
@@ -176,9 +173,12 @@ export const closeRemoteNetworkConnections$ = command(({ get, set }) => {
 export const remoteResource$ = computed((get) => {
   const params = get(searchParams$);
   const [kind, id] = (params.get("remoteResource") ?? "").split(":");
+  const paired = kind === "desktop" || kind === "ios";
   if (
     !id ||
-    (kind !== "ssh" &&
+    (paired && !params.has("remoteDevice")) ||
+    (!paired &&
+      kind !== "ssh" &&
       kind !== "vnc" &&
       kind !== "tailscale" &&
       kind !== "cloudflare")

@@ -32,6 +32,8 @@ import {
 } from "../../signals/remote-control-setup.ts";
 import {
   remoteDeviceDirectory$,
+  mountRemoteDeviceCreation$,
+  setRemoteDeviceCreationOpen$,
   remoteDevicesEnabled$,
 } from "../../signals/remote-devices.ts";
 import { privateNetworkDirectorySummary$ } from "../../signals/remote-resource-detail.ts";
@@ -49,7 +51,6 @@ import {
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
 import { RemoteCredentialsPanel } from "./remote-credentials-page.tsx";
-import { RemoteDirectoryTypeFilter } from "./remote-directory-type-filter.tsx";
 
 function Count({ value }: { readonly value?: number }) {
   return value === undefined ? null : (
@@ -154,17 +155,16 @@ function ResourceControls({ network }: { readonly network: boolean }) {
   const devices = flag.state === "hasData" && flag.data;
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
-  const addDevice = useSet(enterRemoteSetup$);
+  const addDevice = useSet(setRemoteDeviceCreationOpen$);
+  const mountCreation = useSet(mountRemoteDeviceCreation$);
+  const addConnection = useSet(enterRemoteSetup$);
   const addNetwork = useSet(setRemoteNetworkPicker$);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div
-        className={
-          network
-            ? "min-w-0 basis-full @sm:basis-0 @sm:flex-1"
-            : "min-w-0 flex-1"
-        }
-      >
+    <div
+      ref={devices && !network ? mountCreation : undefined}
+      className="flex flex-wrap items-center gap-2"
+    >
+      <div className="min-w-0 flex-1">
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
@@ -178,12 +178,12 @@ function ResourceControls({ network }: { readonly network: boolean }) {
           onChange={setSearch}
         />
       </div>
-      {network && <RemoteDirectoryTypeFilter networks />}
       {!network && flag.state === "loading" ? (
         <Skeleton className="h-8 w-28" />
       ) : (
         <div className="ml-auto">
           <DirectoryAddButton
+            id="remote-directory-add"
             label={t(($) => {
               return network
                 ? $.remoteControlSetup.addNetwork
@@ -194,8 +194,10 @@ function ResourceControls({ network }: { readonly network: boolean }) {
             onClick={() => {
               if (network) {
                 addNetwork(true);
+              } else if (devices) {
+                addDevice(true);
               } else {
-                addDevice();
+                addConnection();
               }
             }}
           />

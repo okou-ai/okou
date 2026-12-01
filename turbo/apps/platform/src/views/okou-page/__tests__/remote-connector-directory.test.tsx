@@ -253,9 +253,8 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
   await expect(findFastControl("link", "Build login")).resolves.toBeVisible();
   expect(queryFastControl("link", "Lab screen")).toBeNull();
   await user.click(await findFastControl("button", "Clear search"));
-  await user.click(screen.getByRole("combobox", { name: "Type" }));
-  await user.click(screen.getByRole("option", { name: "VNC" }));
-  expect(queryFastControl("link", "Build login")).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Type" })).toBeNull();
+  await expect(findFastControl("link", "Build login")).resolves.toBeVisible();
   await user.click(await findFastControl("link", "Lab screen"));
   const detail = await screen.findByRole("dialog", { name: "Lab screen" });
   expect(within(detail).getByText("Not used by any connections")).toBeVisible();
@@ -264,9 +263,7 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
     await findFastControl("link", /^Private networks/, navigation),
   );
   await expect(findFastControl("button", "Add network")).resolves.toBeEnabled();
-  expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent(
-    "All types",
-  );
+  expect(screen.queryByRole("combobox", { name: "Type" })).toBeNull();
   expect(remote).toHaveAttribute("aria-checked", "true");
   inventory.vncCredentials = inventory.vncCredentials.map((credential) => {
     return { ...credential, name: "Renamed screen login" };
@@ -282,4 +279,46 @@ test("one Remote access tab keeps each resource's search, protocol and actions i
     findFastControl("link", "Renamed screen login"),
   ).resolves.toBeVisible();
   subscription.attach();
+});
+
+test("switching credential protocols keeps one dialog, keyboard focus and each draft until dismissal", async () => {
+  mockRemoteInventory(context);
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control&remoteView=credentials",
+  });
+  const user = userEvent.setup({ delay: null });
+  click(await findFastControl("button", "Add credential"));
+  const dialog = await screen.findByRole("dialog", { name: "Add credential" });
+  const sshName = await within(dialog).findByRole("textbox", {
+    name: "Credential name",
+  });
+  await fill(sshName, "Build login");
+  const vnc = await findFastControl("radio", "VNC", dialog);
+  await user.click(vnc);
+  const password = await within(dialog).findByLabelText("VNC password");
+  await fill(password, "fixture");
+  const ssh = await findFastControl("radio", "SSH", dialog);
+  await user.click(ssh);
+  await expect(
+    within(dialog).findByRole("textbox", { name: "Credential name" }),
+  ).resolves.toHaveValue("Build login");
+  expect(ssh).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  await within(dialog).findByRole("radio", { name: "VNC", checked: true });
+  expect(password).toHaveValue("fixture");
+  expect(vnc).toHaveFocus();
+  await expect(
+    screen.findByRole("dialog", { name: "Add credential" }),
+  ).resolves.toBe(dialog);
+  await user.keyboard("{Escape}");
+  click(await findFastControl("button", "Add credential"));
+  const fresh = await screen.findByRole("dialog", { name: "Add credential" });
+  await expect(
+    within(fresh).findByRole("textbox", { name: "Credential name" }),
+  ).resolves.toHaveValue("");
+  click(await findFastControl("radio", "VNC", fresh));
+  await expect(
+    within(fresh).findByLabelText("VNC password"),
+  ).resolves.toHaveValue("");
 });

@@ -52,16 +52,19 @@ export function ConnectorDirectorySearch({
 }
 
 export function DirectoryAddButton({
+  id,
   label,
   onClick,
   disabled,
 }: {
   readonly label: string;
   readonly onClick: () => void;
+  readonly id?: string;
   readonly disabled?: boolean;
 }) {
   return (
     <Button
+      id={id}
       type="button"
       variant="outline"
       size="sm"

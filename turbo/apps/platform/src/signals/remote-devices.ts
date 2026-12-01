@@ -15,11 +15,7 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
-import {
-  searchParams$,
-  updateSearchParams$,
-  replaceSearchParams$,
-} from "./route.ts";
+import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
 const revision$ = state(0);
@@ -157,23 +153,10 @@ export const selectedRemoteDeviceId$ = computed((get) => {
   return selected.success ? selected.data : undefined;
 });
 
-export const deviceConnectionSearch$ = computed((get) => {
-  return get(searchParams$).get("connectionSearch") ?? "";
-});
-export const setDeviceConnectionSearch$ = command(
-  ({ get, set }, value: string) => {
-    const params = new URLSearchParams(get(searchParams$));
-    if (value.trim()) {
-      params.set("connectionSearch", value);
-    } else {
-      params.delete("connectionSearch");
-    }
-    set(replaceSearchParams$, params);
-  },
-);
 export const closeDeviceDetails$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteDevice");
+  params.delete("remoteResource");
   params.delete("connectionSearch");
   set(updateSearchParams$, params);
 });
@@ -233,6 +216,10 @@ export const createRemoteDevice$ = command(
       signal,
     );
     set(invalidateRemoteDeviceDirectory$);
+    // Keep the creation form in its pending state until the detail can render.
+    // The detail owns the retry if the directory read fails after a successful create.
+    await Promise.allSettled([get(remoteDeviceDirectory$)]);
+    signal.throwIfAborted();
     if (get(creation$)?.id === draft.id) {
       set(creation$, null);
       const params = new URLSearchParams(get(searchParams$));

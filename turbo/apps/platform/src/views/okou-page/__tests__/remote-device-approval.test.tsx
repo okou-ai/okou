@@ -106,10 +106,14 @@ test("creates an empty device and moves an existing connection from the director
     connections: [connection],
   };
   let devices = [source];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+  const createdIds: string[] = [];
+  const directoryRefresh = context.mocks.deferred<void>();
+  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+    if (createdIds.length) {
+      await directoryRefresh.promise;
+    }
     return respond(200, { devices });
   });
-  const createdIds: string[] = [];
   context.mocks.api(remoteDevicesContract.create, ({ body, respond }) => {
     createdIds.push(body.id);
     const device = { ...emptyDevice, ...body };
@@ -137,24 +141,31 @@ test("creates an empty device and moves an existing connection from the director
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   const user = userEvent.setup({ delay: null });
   click(await findFastControl("button", "Add device"));
-  await screen.findByText("Computer use");
-  click(await findFastControl("button", "Create empty device"));
   const createDialog = await screen.findByRole("dialog", {
-    name: "Create empty device",
+    name: "Add device",
   });
+  expect(within(createDialog).queryByText("SSH")).toBeNull();
   await user.type(
     within(createDialog).getByRole("textbox", { name: "Device name" }),
     "Personal Mac",
   );
-  click(await findFastControl("button", "Create device", createDialog));
+  const create = await findFastControl("button", "Create device", createDialog);
+  click(create);
+  await waitFor(() => {
+    expect(createdIds).toHaveLength(1);
+  });
+  expect(create).toHaveAttribute("aria-busy", "true");
+  directoryRefresh.resolve();
   const personal = await screen.findByRole("dialog", { name: "Personal Mac" });
+  expect(personal).toBe(createDialog);
   click(await findFastControl("button", "Add connection", personal));
   const attach = await screen.findByRole("dialog", {
     name: "Add a connection to Personal Mac",
   });
   expect(within(attach).getByText("SSH")).toBeInTheDocument();
   expect(within(attach).getByText("VNC")).toBeInTheDocument();
-  expect(within(attach).queryByText("Computer use")).toBeNull();
+  expect(attach).toBe(personal);
+  expect(within(attach).getByText("Computer use")).toBeInTheDocument();
   click(await findFastControl("button", "Back", attach));
   const returned = await screen.findByRole("dialog", { name: "Personal Mac" });
   click(await findFastControl("button", "Close", returned));
@@ -164,14 +175,10 @@ test("creates an empty device and moves an existing connection from the director
   expect(queryFastControl("link", "Personal Mac")).toBeNull();
   click(await findFastControl("link", "Build Mac"));
   const sourceDialog = await screen.findByRole("dialog", { name: "Build Mac" });
-  const searchConnections = within(sourceDialog).getByRole("textbox", {
-    name: "Find connections",
-  });
-  await fill(searchConnections, "VNC");
   expect(
-    within(sourceDialog).getByText("No matching connections"),
-  ).toBeVisible();
-  await fill(searchConnections, "ssh");
+    within(sourceDialog).queryByRole("textbox", { name: "Find connections" }),
+  ).toBeNull();
+  expect(within(sourceDialog).getByText("Build login")).toBeVisible();
   await user.click(
     await findFastControl(
       "button",
@@ -203,6 +210,94 @@ test("creates an empty device and moves an existing connection from the director
   expect(
     screen.queryByRole("heading", { name: "Connections" }),
   ).not.toBeInTheDocument();
+});
+
+test("a Mac that signs in during setup can be explicitly attached to the selected device", async () => {
+  enableRemoteDevices();
+  const target = {
+    id: deviceId,
+    displayName: "Personal Mac",
+    accessAllowed: true,
+    accessExpiresAt: null,
+  };
+  const source = {
+    ...target,
+    id: crypto.randomUUID(),
+    displayName: "MacBook",
+    accessAllowed: false,
+  };
+  const desktop = {
+    id: crypto.randomUUID(),
+    kind: "desktop" as const,
+    displayName: "Desktop app",
+    lastSeenAt: null,
+    sshDependencyIds: [],
+  };
+  let paired = false;
+  let attached:
+    { deviceId: string; kind: string; connectionId: string } | undefined;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        { ...target, connections: attached ? [desktop] : [] },
+        ...(paired
+          ? [{ ...source, connections: attached ? [] : [desktop] }]
+          : []),
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.moveConnection,
+    ({ params, respond }) => {
+      attached = {
+        deviceId: params.deviceId,
+        kind: params.kind,
+        connectionId: params.connectionId,
+      };
+      return respond(204);
+    },
+  );
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control&remoteDevice=" + deviceId,
+  });
+  const user = userEvent.setup({ delay: null });
+  const dialog = await screen.findByRole("dialog", {
+    name: target.displayName,
+  });
+  click(await findFastControl("button", "Add connection", dialog));
+  click(await findFastControl("button", /Computer use/, dialog));
+  click(await findFastControl("button", "Install and sign in", dialog));
+  await within(dialog).findByText(/requires an Apple silicon Mac/i);
+  await user.keyboard("{Escape}");
+  await within(dialog).findByText(/Sign in to Okou Desktop/);
+  paired = true;
+  context.mocks.ably.trigger("computerUseHostsChanged", {});
+  await user.click(
+    await within(dialog).findByRole("combobox", {
+      name: "Choose a paired connection",
+    }),
+  );
+  await user.click(
+    await screen.findByRole("option", { name: "Desktop app · MacBook" }),
+  );
+  expect(attached).toBeUndefined();
+  expect(
+    within(dialog).getByText(/Access for Personal Mac, Always/i),
+  ).toBeInTheDocument();
+  click(await findFastControl("button", "Add connection", dialog));
+  await within(dialog).findByRole("heading", { name: target.displayName });
+  click(await findFastControl("link", /Desktop app/, dialog));
+  await expect(
+    screen.findByRole("dialog", { name: desktop.displayName }),
+  ).resolves.toBe(dialog);
+  click(await findFastControl("button", "Back", dialog));
+  await within(dialog).findByRole("heading", { name: target.displayName });
+  expect(attached).toStrictEqual({
+    deviceId,
+    kind: "desktop",
+    connectionId: desktop.id,
+  });
 });
 
 test("renames a device from the detail header and retains the draft after a failed save", async () => {

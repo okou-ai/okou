@@ -1,4 +1,3 @@
-import { remoteDirectoryType$ } from "../../signals/okou-page/settings/remote-control-directory.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -599,7 +598,6 @@ function PrivateNetworkRows({
   readonly cf: readonly ScopedCloudflareAccessConfig[] | null;
 }) {
   const { t } = useTranslation();
-  const type = useGet(remoteDirectoryType$);
   const search = useGet(connectorsSearch$).trim().toLowerCase();
   const groupTitle = (scope: "personal" | "organization") => {
     return t(($) => {
@@ -619,32 +617,26 @@ function PrivateNetworkRows({
   };
   const tailscale =
     ts?.filter((n) => {
-      return (
-        type !== "cloudflare" &&
-        matches(
-          n.name,
-          n.scope,
-          t(($) => {
-            return $.tailscale.title;
-          }),
-        )
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.tailscale.title;
+        }),
       );
     }) ?? [];
   const cloudflare =
     cf?.filter((n) => {
-      return (
-        type !== "tailscale" &&
-        matches(
-          n.name,
-          n.scope,
-          t(($) => {
-            return $.cloudflareAccess.title;
-          }),
-        )
+      return matches(
+        n.name,
+        n.scope,
+        t(($) => {
+          return $.cloudflareAccess.title;
+        }),
       );
     }) ?? [];
   if (
-    (search || type === "tailscale" || type === "cloudflare") &&
+    search &&
     !tailscale.length &&
     !cloudflare.length &&
     ts &&

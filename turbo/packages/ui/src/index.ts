@@ -46,6 +46,8 @@ export { Input } from "./components/ui/input";
 export { Kbd, KbdGroup } from "./components/ui/kbd";
 export {
   useDialogActionsRef,
+  DialogFlow,
+  DialogStep,
   Dialog,
   DialogClose,
   DialogTrigger,

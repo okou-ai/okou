@@ -1,6 +1,5 @@
 import { requestRemoteLoginSave$ } from "../../signals/remote-login.ts";
 import { sshCloudflareConfigId } from "../../signals/remote-resource-detail.ts";
-import { RemoteCredentialProtocol } from "./remote-credential-protocol.tsx";
 import {
   RemoteSetupCaption,
   RemoteSetupNavigation,
@@ -652,7 +651,7 @@ function SshAuthenticationReplacement({
   );
 }
 
-function CredentialFields({
+export function SshCredentialFields({
   credential,
   disabled,
   connectionLogin = false,
@@ -889,7 +888,7 @@ function CredentialSelection({ disabled }: { readonly disabled: boolean }) {
         </p>
       )}
       {login && (
-        <CredentialFields
+        <SshCredentialFields
           credential={login}
           disabled={disabled}
           connectionLogin
@@ -900,7 +899,7 @@ function CredentialSelection({ disabled }: { readonly disabled: boolean }) {
       )}
       {editor.selection === "new" && (
         <div className="grid gap-4">
-          <CredentialFields
+          <SshCredentialFields
             credential={null}
             disabled={disabled}
             connectionLogin
@@ -1083,7 +1082,7 @@ interface SshFormProps {
   readonly initialPort?: string;
 }
 
-function SshSaveNotice() {
+export function SshSaveNotice() {
   const { t } = useTranslation();
   const uncertain = useGet(sshSaveUncertain$);
   const message = useGet(sshSaveMessage$);
@@ -1455,7 +1454,9 @@ function SshHostForm({
         ref={mountForm}
         id="remote-ssh-edit-form"
         hidden={Boolean(entry)}
-        className={entry ? "hidden" : "flex min-h-0 min-w-0 flex-col gap-4"}
+        className={
+          entry ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+        }
         autoComplete="off"
         aria-busy={isSaving}
         onSubmit={(event) => {
@@ -1464,12 +1465,6 @@ function SshHostForm({
         }}
       >
         <DialogBody className="-m-1 grid gap-4 p-1">
-          {dialog.kind === "create-credential" && (
-            <RemoteCredentialProtocol
-              protocol="ssh"
-              disabled={fieldsDisabled}
-            />
-          )}
           {!destructive && (
             <fieldset
               disabled={fieldsDisabled}
@@ -1485,7 +1480,7 @@ function SshHostForm({
                   fieldsDisabled={fieldsDisabled}
                 />
               ) : (
-                <CredentialFields
+                <SshCredentialFields
                   credential={dialog.credential}
                   disabled={fieldsDisabled}
                 />

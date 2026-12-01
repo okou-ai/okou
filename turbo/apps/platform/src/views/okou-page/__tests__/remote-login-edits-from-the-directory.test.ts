@@ -198,10 +198,10 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
   expect(queryFastControl("button", /^(Back|Previous)$/, dialog)).toBeNull();
   expect(within(dialog).queryByText(/Cloudflare Access/)).toBeNull();
   await press("Close", dialog);
-  await waitFor(() => {
-    return expect(dialog).not.toBeInTheDocument();
-  });
-  await press("Close");
+  await expect(
+    screen.findByRole("dialog", { name: "Add a Tailscale network" }),
+  ).resolves.toBe(dialog);
+  await press("Close", dialog);
   await screen.findByText("Step 1 · Prepare the connection");
   await press("Back");
   await screen.findByText("Add remote connection");
