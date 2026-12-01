@@ -1313,6 +1313,43 @@ describe("Agent suggestions", () => {
     await accept(sends.send({ headers: humanHeaders, body: retry }), [201]);
     await expectPresetChat(retry);
   });
+
+  it("keeps a separately consumed option eligible for Undo", async () => {
+    const fixture = await primaryRun();
+    const api = client();
+    const created = await accept(
+      api.create({ headers: fixture.headers, body: input() }),
+      [200],
+    );
+    const params = { id: created.body.id };
+    const selected = await accept(
+      api.consume({
+        headers: humanHeaders,
+        params,
+        body: { optionId: "review" },
+      }),
+      [200],
+    );
+    const [receipt] = selected.body.state.feedbacks;
+    if (receipt?.kind !== "option_selected") {
+      throw new Error("Expected an option selection receipt");
+    }
+    const undo = await accept(
+      api.feedback({
+        headers: humanHeaders,
+        params,
+        body: {
+          id: randomUUID(),
+          kind: "undo",
+          targetId: receipt.id,
+          snapshot: created.body,
+        },
+      }),
+      [200],
+    );
+    expect(undo.body.restored).toBeTruthy();
+  });
+
   it("rejects a removed option without consuming the card, then accepts dismissal with no selected option", async () => {
     const fixture = await primaryRun();
     const suggestion = input();

@@ -22,7 +22,10 @@ export async function sendChatEvent(
     signal,
   );
   if (result.status === 409) {
-    return false;
+    if (result.body.error.code === "SUGGESTION_PRESET_UNAVAILABLE") {
+      return false;
+    }
+    return accept(Promise.resolve(result), [201], signal);
   }
   if (
     direction &&

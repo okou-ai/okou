@@ -1358,72 +1358,80 @@ test("agent-suggestions-012 a suggested dispatch goes into the running conversat
   expect(composer).not.toHaveTextContent("Draft Schedule a dispatch");
 });
 
-test("agent-suggestions-013 an unconfirmed new-chat preset retries the same input and chat identity", async () => {
-  const item = proposal("Confirm the Baltic crossing");
-  const file = {
-    id: crypto.randomUUID(),
-    url: "https://files.example.test/manifest.txt",
-    filename: "manifest.txt",
-    contentType: "text/plain",
-    size: 24,
-  };
-  const part = {
-    type: "file" as const,
-    fileId: file.id,
-    filenameSnapshot: file.filename,
-    contentType: file.contentType,
-  };
-  const option = item.content.options[0]!;
-  option.draft.draftAttachments = [file];
-  option.draft.draftUserMessage!.parts.push(part);
-  feed([item]);
-  const requests: unknown[] = [];
-  createChatRunFixtures(context).installRunChat({
-    onThreadCreate: () => {
-      throw new Error("A preset must send its first input to create the chat");
-    },
-  });
-  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
-    if (
-      !body.clientThreadId ||
-      !("suggestionPreset" in body && body.suggestionPreset)
-    ) {
-      throw new Error("Expected a guarded new-chat input");
-    }
-    requests.push(body);
-    if (requests.length === 1) {
-      return respond(503, {
-        error: {
-          code: "SERVICE_UNAVAILABLE",
-          message: "Input delivery is unconfirmed",
-        },
-      });
-    }
-    return respond(201, { threadId: body.clientThreadId });
-  });
-  await openDeck();
-  click(
-    await findFastControl(
-      "button",
-      "Prepare Confirm the Baltic crossing",
-      await activeCard(item),
-    ),
-  );
-  const retry = await findFastControl("button", "Try again");
-  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "File removed" },
+test.each([
+  { status: 503, code: "SERVICE_UNAVAILABLE" },
+  { status: 409, code: "CONFLICT" },
+] as const)(
+  "agent-suggestions-013 a preset send returning $status can retry the same input and chat identity",
+  async ({ status, code }) => {
+    const item = proposal("Confirm the Baltic crossing");
+    const file = {
+      id: crypto.randomUUID(),
+      url: "https://files.example.test/manifest.txt",
+      filename: "manifest.txt",
+      contentType: "text/plain",
+      size: 24,
+    };
+    const part = {
+      type: "file" as const,
+      fileId: file.id,
+      filenameSnapshot: file.filename,
+      contentType: file.contentType,
+    };
+    const option = item.content.options[0]!;
+    option.draft.draftAttachments = [file];
+    option.draft.draftUserMessage!.parts.push(part);
+    feed([item]);
+    const requests: unknown[] = [];
+    createChatRunFixtures(context).installRunChat({
+      onThreadCreate: () => {
+        throw new Error(
+          "A preset must send its first input to create the chat",
+        );
+      },
     });
-  });
-  click(retry);
-  await screen.findByText("Sent to a new chat");
-  expect(requests).toHaveLength(2);
-  expect(requests[0]).toMatchObject({
-    userMessage: { parts: expect.arrayContaining([part]) },
-  });
-  expect(requests[1]).toStrictEqual(requests[0]);
-  expect(location.pathname).toBe("/for-you");
-});
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      if (
+        !body.clientThreadId ||
+        !("suggestionPreset" in body && body.suggestionPreset)
+      ) {
+        throw new Error("Expected a guarded new-chat input");
+      }
+      requests.push(body);
+      if (requests.length === 1) {
+        return respond(status, {
+          error: {
+            code,
+            message: "Input delivery failed",
+          },
+        });
+      }
+      return respond(201, { threadId: body.clientThreadId });
+    });
+    await openDeck();
+    click(
+      await findFastControl(
+        "button",
+        "Prepare Confirm the Baltic crossing",
+        await activeCard(item),
+      ),
+    );
+    const retry = await findFastControl("button", "Try again");
+    context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "File removed" },
+      });
+    });
+    click(retry);
+    await screen.findByText("Sent to a new chat");
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({
+      userMessage: { parts: expect.arrayContaining([part]) },
+    });
+    expect(requests[1]).toStrictEqual(requests[0]);
+    expect(location.pathname).toBe("/for-you");
+  },
+);
 
 test("For you keeps the first and second cards in order when the model list is empty", async () => {
   const first = proposal("Tidal survey", 20);

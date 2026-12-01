@@ -104,6 +104,22 @@ function storedFeedback(feedback: NewFeedback, optionId?: string | null) {
   return sql`(${sql.param(JSON.stringify(feedback))}::jsonb || jsonb_build_object('context', ${context}))`;
 }
 
+// This persisted marker distinguishes atomic acceptance from a separate feed consume.
+const presetInputFeedback = {
+  kind: "option_selected",
+  acceptedWithFirstInput: true,
+} as const;
+
+function hasPresetInputFeedback(eventId?: string) {
+  const feedback = eventId
+    ? { ...presetInputFeedback, id: eventId.toLowerCase() }
+    : presetInputFeedback;
+  return arrayContains(
+    suggestionFeedbackEvents,
+    sql`${sql.param(JSON.stringify([feedback]))}::jsonb`,
+  );
+}
+
 /** A successful selection is the prerequisite of the chat's first input. */
 export function selectSuggestionPresetSql(
   owner: Owner,
@@ -111,7 +127,10 @@ export function selectSuggestionPresetSql(
   eventId: string,
 ) {
   const at = nowDate();
-  const feedback = feedbackInput("option_selected", eventId);
+  const feedback = {
+    ...feedbackInput(presetInputFeedback.kind, eventId),
+    ...presetInputFeedback,
+  };
   const currentOption = sql`${feedItems.content}->'options' @> ${JSON.stringify(
     [{ id: optionId, threadId: null }],
   )}::jsonb`;
@@ -151,9 +170,7 @@ export function suggestionPresetReceipt(
           chatThreadOrganizationPredicate(owner.orgId),
           eq(suggestionStatus, "consumed"),
           sql`${feedItems.state}->>'selectedOptionId' = ${preset.optionId}`,
-          sql`${suggestionFeedbackEvents} @> ${JSON.stringify([
-            { id: eventId.toLowerCase(), kind: "option_selected" },
-          ])}::jsonb`,
+          hasPresetInputFeedback(eventId),
         ),
       )
       .limit(1);
@@ -692,8 +709,7 @@ const reviseSuggestionFeedback$ = command(
       getSuggestionExpiresAt(snapshot) > nowDate().getTime();
     // The preset already started a chat. Undoing feedback cannot reopen it.
     const restore = canRestore
-      ? sql`${eq(suggestionStatus, "consumed")}
-        AND coalesce(${feedItems.state}->>'selectedOptionId', 'custom') = 'custom'`
+      ? and(eq(suggestionStatus, "consumed"), not(hasPresetInputFeedback()))
       : sql`false`;
     const at = nowDate();
     const [row] = await set(writeDb$)
