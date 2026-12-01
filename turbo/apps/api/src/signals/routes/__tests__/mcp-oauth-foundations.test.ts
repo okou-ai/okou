@@ -348,6 +348,63 @@ describe("MCP OAuth foundations", () => {
     expect(provider.tokenBodies).toHaveLength(0);
   });
 
+  it.each([
+    {
+      id: "pf-303",
+      kind: "loopback hostname",
+      origin: "https://localhost",
+      status: 400,
+      code: "MCP_OAUTH_UNSAFE_URL",
+    },
+    {
+      id: "pf-304",
+      kind: "private IPv4 hostname",
+      origin: "https://10.0.0.1",
+      status: 502,
+      code: "MCP_OAUTH_PROVIDER_UNAVAILABLE",
+    },
+    {
+      id: "pf-305",
+      kind: "private IPv6 hostname",
+      origin: "https://[fd00::1]",
+      status: 502,
+      code: "MCP_OAUTH_PROVIDER_UNAVAILABLE",
+    },
+  ] as const)(
+    "$id refuses $kind metadata without fetching it or adding an OAuth account",
+    async ({ origin, status, code }) => {
+      const marker = "unavailable-provider-metadata";
+      const provider = installProvider({
+        registration: "cimd",
+        authentication: "oauth",
+        challengeHeader: `Bearer resource_metadata="${origin}/${marker}"`,
+      });
+      let metadataReads = 0;
+      server.use(
+        http.get(`*/${marker}`, () => {
+          metadataReads += 1;
+          return HttpResponse.json({});
+        }),
+      );
+      const owner = bdd.user();
+      const connector = await createAutomaticConnector(
+        owner,
+        provider.endpoint,
+      );
+      const result = await connectors.requestStartCustomConnectorOAuth2(
+        owner,
+        connector.id,
+        [status],
+      );
+      expect(result.body).toMatchObject({ error: { code } });
+      expect(metadataReads).toBe(0);
+      expect(provider.tokenBodies).toStrictEqual([]);
+      await expect(
+        connectors.listCustomConnectorAccounts(owner, connector.id),
+      ).resolves.toStrictEqual([]);
+    },
+  );
+
   it("mcp-oauth-foundations-020 follows three same-origin metadata redirects", async () => {
     const issuer = uniqueIssuer();
     const endpoint = uniqueEndpoint();
