@@ -711,7 +711,6 @@ async fn split_decoded_batches_clean_once_and_preserve_real_files_and_metadata()
     manifest.instruction_cleanups.push(
         guest_contracts::storage_manifest::InstructionCleanupEntry {
             mount_path: framework_home.to_string_lossy().into_owned(),
-            target_filename: None,
         },
     );
     std::fs::write(guest_root.join("stale"), b"stale").unwrap();
