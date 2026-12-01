@@ -570,6 +570,7 @@ private fun String.restorableArtifactLink() =
 internal data class ArtifactsDestination(
     val sourceId: String? = null,
     val searchResultId: String? = null,
+    val searchResultIsImage: Boolean = false,
 )
 
 internal data class ConversationLinkReturn(
@@ -615,6 +616,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
         searchMessageAnchor?.range?.first ?: -1,
         searchMessageAnchor?.range?.last ?: -1,
         forYouReturnThread.orEmpty(),
+        artifacts?.searchResultIsImage == true,
     )
 }
 
@@ -637,6 +639,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
             ArtifactsDestination(
                 sourceId = (fields.getOrNull(5) as? String)?.ifEmpty { null },
                 searchResultId = (fields.getOrNull(10) as? String)?.ifEmpty { null },
+                searchResultIsImage = fields.getOrNull(14) == true,
             )
         } else null
     val searchMessageAnchor =
