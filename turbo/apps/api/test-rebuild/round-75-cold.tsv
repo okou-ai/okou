@@ -9,3 +9,10 @@ src/signals/routes/__tests__/chat-pdf-and-activity-content-public-run.test.ts	ru
 src/signals/routes/__tests__/artifact-drive-view-authorization.test.ts	artifact-catalog-drive-004	first-sweep	698.5,845.0,729.5	729.5	845.0	1000	0
 src/signals/routes/__tests__/departing-members-workflow-webhooks.test.ts	org-member-cleanup-automations.bdd-003	first-sweep	727.8,703.3,696.5	703.3	727.8	800	0
 src/signals/routes/__tests__/departing-members-workflow-webhooks.test.ts	org-member-cleanup-automations.bdd-002	first-sweep	947.7,913.0,919.6	919.6	947.7	-	3
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-005	first-sweep	548.1,560.5,547.2	548.1	560.5	600	0
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-004	first-sweep	543.4,553.1,564.7	553.1	564.7	600	0
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-006	first-sweep	644.6,559.0,578.1	578.1	644.6	800	0
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (1/3)	first-sweep	795.3,1009.3,981.7	981.7	1009.3	-	3
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (2/3)	first-sweep	831.1,911.6,886.7	886.7	911.6	-	0
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (3/3)	first-sweep	433.2,500.7,435.8	435.8	500.7	-	0
+src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (1/3)	first-sweep	488.8,473.4,486.1	486.1	488.8	-	3
