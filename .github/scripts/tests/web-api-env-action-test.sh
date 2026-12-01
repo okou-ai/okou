@@ -367,6 +367,8 @@ integration_doppler_json="$(
       DISCORD_APPLICATION_ID: "123456789012345678",
       DISCORD_PUBLIC_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       GITHUB_APP_SLUG: " doppler-integration-slug ",
+      ATOM_WORKFLOW_EVENTS_ORIGIN: "https://atom-events.example.test",
+      ATOM_WORKFLOW_EVENTS_SECRET: "doppler-atom-workflow-events-secret",
       LINK_APPROVAL_WORKER_URL: "https://link-approval.example.test",
       WECHAT_GATEWAY_URL: "https://wechat.example.test"
     }
@@ -415,6 +417,8 @@ for integration_app in api web; do
       assert_env_value "$integration_env_file" "$integration_key" "$integration_value"
     done <<< "$integration_rows"
     assert_github_app_source_keys_absent "$integration_env_file"
+    assert_env_value "$integration_env_file" ATOM_WORKFLOW_EVENTS_ORIGIN "https://atom-events.example.test"
+    assert_env_value "$integration_env_file" ATOM_WORKFLOW_EVENTS_SECRET "doppler-atom-workflow-events-secret"
     assert_env_value "$integration_env_file" MARKETING_REWARDS_EVENTS_SECRET "github-marketing-events-secret"
     assert_env_value "$integration_env_file" MARKETING_REWARDS_EVENTS_ORIGIN "https://events.example.test"
     assert_env_value "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES "+1,+49"
@@ -434,6 +438,8 @@ for integration_app in api web; do
     assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
     assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
     assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_EVENTS_SECRET
+    assert_env_key_absent "$integration_env_file" ATOM_WORKFLOW_EVENTS_ORIGIN
+    assert_env_key_absent "$integration_env_file" ATOM_WORKFLOW_EVENTS_SECRET
     assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_EVENTS_ORIGIN
     assert_env_key_absent "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
     assert_api_backend_url_absent "$integration_env_file"

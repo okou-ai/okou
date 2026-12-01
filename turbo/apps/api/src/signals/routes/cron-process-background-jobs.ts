@@ -12,7 +12,10 @@ import {
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
 import { cleanupWorkflowAttachments$ } from "../services/workflow-attachment-cleanup.service";
 import { deliverMarketingRewardProjections$ } from "../services/marketing-reward-projection.service";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import {
+  deliverAtomWorkflowEvents$,
+  deliverMarketingRewardEvents$,
+} from "../services/marketing-reward-event-delivery.service";
 import { captureMarketingInvitationAuthority$ } from "../services/marketing-invitation-observation.service";
 import { prepareMarketingRewardSources$ } from "../services/marketing-reward-source-preparation.service";
 import { queryOf } from "../context/request";
@@ -56,6 +59,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     approvals,
     attachments,
     rewardEvents,
+    atomEvents,
     rewardProjections,
     invitationObservations,
     domainChecks,
@@ -65,6 +69,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(recoverLinkApprovalWorkflows$, workSignal),
     set(cleanupWorkflowAttachments$, workSignal),
     set(deliverMarketingRewardEvents$, {}, workSignal),
+    set(deliverAtomWorkflowEvents$, {}, workSignal),
     set(deliverMarketingRewardProjections$, workSignal),
     set(captureMarketingInvitationAuthority$, {}, workSignal),
     set(processHostedDomainChecks$, workSignal),
@@ -79,6 +84,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
         approvals +
         attachments +
         rewardEvents.processed +
+        atomEvents.processed +
         rewardProjections +
         invitationObservations.processed +
         domainChecks,

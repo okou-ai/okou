@@ -982,13 +982,15 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
     let memory_mount = "/home/user/.codex/memories";
     let workflow_mount = "/home/user/.codex/skills/copy--wf-source";
     let workflow_skill = b"---\nname: copy--wf-source\n---\n\nWorkflow instructions.\n";
-    for (present, start) in [
-        (true, HomeStart::Fresh),
-        (false, HomeStart::Fresh),
-        (true, HomeStart::Prewarmed),
-        (false, HomeStart::Prewarmed),
-        (true, HomeStart::PrewarmedWithRestore),
-        (false, HomeStart::PrewarmedWithRestore),
+    for (present, empty, start) in [
+        (true, false, HomeStart::Fresh),
+        (false, false, HomeStart::Fresh),
+        (true, false, HomeStart::Prewarmed),
+        (false, false, HomeStart::Prewarmed),
+        (true, false, HomeStart::PrewarmedWithRestore),
+        (false, false, HomeStart::PrewarmedWithRestore),
+        (true, true, HomeStart::PrewarmedWithRestore),
+        (false, true, HomeStart::Fresh),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let mut config = super::support::test_executor_config(directory.path()).await;
@@ -1008,9 +1010,9 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
                 vas_storage_name: "memory".into(),
                 vas_storage_id: "member-memory".into(),
                 vas_version_id: "version-1".into(),
-                archive_url: Some("file:///tmp/memory.tar.gz".into()),
+                archive_url: (!empty).then(|| "file:///tmp/memory.tar.gz".into()),
                 archive_size: None,
-                empty: None,
+                empty: empty.then_some(true),
                 missing_root_policy: Some(ArtifactEntryMissingRootPolicy::PreserveParentVersion),
             });
         current
@@ -1039,7 +1041,7 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         if present {
             fs::create_dir(&memory).unwrap();
             fs::write(memory.join("MEMORY.md"), b"local memory").unwrap();
-        } else {
+        } else if !empty {
             let source = guest_path(root, "/tmp/memory.tar.gz");
             fs::create_dir_all(source.parent().unwrap()).unwrap();
             fs::write(source, archive(&[("MEMORY.md", b"published memory")])).unwrap();
@@ -1153,12 +1155,20 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
             usize::from(!present)
         );
         apply_guest_storage(&overrides, root, 0, None);
-        let expected: &[u8] = if present {
-            b"local memory"
-        } else {
-            b"published memory"
-        };
-        assert_eq!(fs::read(memory.join("MEMORY.md")).unwrap(), expected);
+        match (present, empty) {
+            (true, _) => {
+                assert_eq!(fs::read(memory.join("MEMORY.md")).unwrap(), b"local memory");
+            }
+            (false, false) => {
+                assert_eq!(
+                    fs::read(memory.join("MEMORY.md")).unwrap(),
+                    b"published memory"
+                );
+            }
+            (false, true) => {
+                assert!(fs::read_dir(memory).unwrap().next().is_none());
+            }
+        }
         assert_eq!(fs::read(&target).unwrap(), b"local instructions");
         assert_eq!(fs::read(workflow.join("SKILL.md")).unwrap(), workflow_skill);
         config.background_fill.shutdown().await;

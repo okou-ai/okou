@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.WorkflowAutomationVariant11Warning
 import ai.okou.android.api.generated.WorkflowRunHistory
 import ai.okou.android.api.generated.WorkflowRunHistoryEntryStatus
 import ai.okou.android.api.generated.Workflows
@@ -1913,10 +1914,15 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     fun returningWithAConnectedAccountKeepsFocusOnTheSameRule() = withHardwareKeyboard {
         app.fixture.gmailEnabled.set(true)
+        app.fixture.gmailSenderContains = "release@example.test"
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
+        val condition = compose.onNodeWithText("Sender contains release@example.test")
+        val guidance = compose.onNodeWithText("Connect Gmail to resume this rule.")
         waitFor("Enabled · Needs connection")
-        compose.onNodeWithTag("workflow_toggle_gmail").assertIsEnabled()
+        condition.assertIsDisplayed()
+        guidance.assertIsDisplayed()
+        compose.onNodeWithTag("workflow_toggle_gmail").assertIsEnabled().assertTextContains("Pause")
         compose
             .onNodeWithText("View connections")
             .performSemanticsAction(SemanticsActions.RequestFocus)
@@ -1927,6 +1933,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         waitFor("Connect account")
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor("Enabled · Needs connection")
+        condition.assertIsDisplayed()
         compose.onNodeWithText("View connections").assertIsFocused().performClick()
         waitFor("Connect account")
 
@@ -1939,6 +1946,43 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         }
         compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
         compose.onNodeWithTag("workflow_toggle_gmail").assertIsFocused()
+        condition.assertIsDisplayed()
+        guidance.assertDoesNotExist()
+    }
+
+    @Test
+    fun disconnectedGmailRuleKeepsItsSenderConditionWhenPaused() {
+        app.fixture.gmailEnabled.set(true)
+        app.fixture.gmailSenderContains = "release@example.test"
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+
+        waitFor("Enabled · Needs connection")
+        compose.onNodeWithTag("workflow_toggle_gmail").assertTextContains("Pause").performClick()
+
+        waitFor("Paused · Needs connection")
+        compose.onNodeWithText("Sender contains release@example.test").assertIsDisplayed()
+        compose.onNodeWithText("Connect Gmail to enable this rule.").assertIsDisplayed()
+        compose.onNodeWithText("View connections").assertIsEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun calendarRuleRetainsItsCalendarIdWhenTheServiceRequiresReconnection() {
+        app.fixture.gmailConnected.set(true)
+        app.fixture.calendarId = "launches@example.test"
+        app.fixture.calendarWarning = WorkflowAutomationVariant11Warning.RECONNECT_REQUIRED
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+
+        waitFor("Paused · Needs connection")
+        val inCalendarRow = hasAnyAncestor(hasTestTag("workflow_rule_calendar-created"))
+        compose.onNode(hasText("launches@example.test") and inCalendarRow).assertIsDisplayed()
+        compose
+            .onNode(hasText("Connect Google Calendar to enable this rule.") and inCalendarRow)
+            .assertIsDisplayed()
+        compose.onNode(hasText("View connections") and inCalendarRow).assertIsEnabled()
+        compose.onNodeWithTag("workflow_toggle_calendar-created").assertDoesNotExist()
     }
 
     @Test

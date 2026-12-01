@@ -20,6 +20,12 @@ export function workflowRewardSourceEventId(
   );
 }
 
+export const ATOM_WORKFLOW_EVENT_JOB_KIND = "atom-workflow-completion";
+
+export function atomWorkflowEventJobId(eventId: string) {
+  return uuidv5("atom-workflow-completion", eventId);
+}
+
 interface WorkflowSourceOwner {
   readonly orgId: string;
   readonly userId: string;
@@ -113,5 +119,16 @@ function linkedFactInsert(
       timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
     FROM ${backgroundJobs} WHERE ${and(eq(backgroundJobs.id, args.sourceId), eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND), eq(backgroundJobs.handlerVersion, MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION), eq(backgroundJobs.orgId, args.orgId), eq(backgroundJobs.userId, args.userId))}
       AND ${backgroundJobs.input}->>'environment' = ${args.environment}
-      AND ${accepted} RETURNING ${backgroundJobs.id}`;
+      AND ${accepted} RETURNING ${backgroundJobs.id}, ${backgroundJobs.orgId}, ${backgroundJobs.userId}, ${backgroundJobs.input}`;
+}
+
+/** Copy the admitted completion payload, with a distinct lease and receipt for Atom. */
+export function atomWorkflowCompletedEventInsert(runId: string) {
+  const jobId = atomWorkflowEventJobId(
+    workflowRewardSourceEventId("completed", runId),
+  );
+  return sql`INSERT INTO ${backgroundJobs}
+    (id, kind, handler_version, user_id, org_id, input)
+    SELECT ${jobId}::uuid, ${ATOM_WORKFLOW_EVENT_JOB_KIND}, ${MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION},
+      user_id, org_id, input FROM completion_workflow_source`;
 }

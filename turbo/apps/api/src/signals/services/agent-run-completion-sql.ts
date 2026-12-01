@@ -21,7 +21,10 @@ import {
   type infer as zInfer,
 } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
-import { workflowRewardCompletedEventInsert } from "./workflow-reward-source-publication";
+import {
+  atomWorkflowCompletedEventInsert,
+  workflowRewardCompletedEventInsert,
+} from "./workflow-reward-source-publication";
 import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
@@ -32,6 +35,7 @@ interface CompletionPublicationInput {
   readonly expectedChatThreadId: string | null;
   readonly at: Date;
   readonly environment: MarketingRewardSourceEvent["environment"];
+  readonly publishAtomWorkflowEvents: boolean;
 }
 
 const completionRunColumns = Object.freeze({
@@ -327,6 +331,13 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
+      ...(input.publishAtomWorkflowEvents && terminalStatus === "completed"
+        ? [
+            qb
+              .$with("completion_atom_workflow_event", {})
+              .as(atomWorkflowCompletedEventInsert(input.body.runId)),
+          ]
+        : []),
       qb
         .$with("completion_terminal_runs", {})
         .as(
@@ -349,7 +360,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     ],
     from: locked,
     fields: {
-      marketingRewardEventId:
+      workflowCompletionEventId:
         sql`(SELECT id FROM completion_workflow_source)`.mapWith(
           zodDriverValueDecoder(uuid().nullable()),
         ),

@@ -19,6 +19,11 @@ import { singleton } from "./singleton";
  */
 export const VALIDATED_API_ENV = "API_VALIDATED_ENV";
 
+const httpsOrigin = url().refine((value) => {
+  const origin = new URL(value);
+  return origin.protocol === "https:" && value === origin.origin;
+}, "Expected an HTTPS origin without a path or credentials");
+
 // Split by concern only to keep each schema builder readable.
 function coreEnvSchema() {
   return {
@@ -106,12 +111,9 @@ function serviceEnvSchema() {
     MARKETING_REWARDS_PROJECTION_SECRET: string().min(32).optional(),
     MARKETING_REWARDS_CAMPAIGN_SECRET: string().min(32).optional(),
     MARKETING_REWARDS_EVENTS_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_EVENTS_ORIGIN: url()
-      .refine((value) => {
-        const origin = new URL(value);
-        return origin.protocol === "https:" && value === origin.origin;
-      }, "Expected an HTTPS origin without a path or credentials")
-      .optional(),
+    ATOM_WORKFLOW_EVENTS_SECRET: string().min(32).optional(),
+    ATOM_WORKFLOW_EVENTS_ORIGIN: httpsOrigin.optional(),
+    MARKETING_REWARDS_EVENTS_ORIGIN: httpsOrigin.optional(),
     // Enable only after Stage 1 API writers have drained and cannot be rolled back.
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
       "false",

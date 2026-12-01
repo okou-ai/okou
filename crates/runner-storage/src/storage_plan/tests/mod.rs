@@ -400,6 +400,10 @@ fn only_current_memory_without_other_storage_work_uses_root_observation() {
     empty.artifacts[0].empty = Some(true);
     let empty_previous = StorageFingerprints::from_manifest(&empty);
     let plan = build_storage_plan(&empty, Some(&empty_previous)).unwrap();
+    assert!(plan.needs_only_memory_root_check(memory));
+
+    empty.artifacts[0].vas_version_id = "v2".into();
+    let plan = build_storage_plan(&empty, Some(&empty_previous)).unwrap();
     assert!(!plan.needs_only_memory_root_check(memory));
 
     let mut workflow = manifest;
