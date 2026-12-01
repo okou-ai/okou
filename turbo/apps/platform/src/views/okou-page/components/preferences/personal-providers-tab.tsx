@@ -92,6 +92,7 @@ function PersonalModelsHeading() {
 type PersonalProviderAccountGroup = {
   readonly type: PersonalSubscriptionProviderType;
   readonly title: string;
+  readonly canAdd: boolean;
   readonly accounts: readonly ModelProviderResponse[];
 };
 
@@ -104,6 +105,8 @@ function OAuthAccountGroupsSection() {
   const openCodexDeviceAuthDialog = useSet(openCodexDeviceAuthDialogPersonal$);
   const openAntigravitySignIn = useSet(openAntigravitySignIn$);
   const antigravityEnabled = useLastLoadable(antigravitySignInEnabled$);
+  const canAddAntigravity =
+    antigravityEnabled.state === "hasData" && antigravityEnabled.data;
   const setDisconnectDialog = useSet(setPersonalAccountDisconnectDialog$);
   const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const pageSignal = useGet(pageSignal$);
@@ -111,10 +114,8 @@ function OAuthAccountGroupsSection() {
   const isLoading = providersLoadable.state === "loading";
   const providers =
     providersLoadable.state === "hasData" ? providersLoadable.data : [];
-  // The staff pilot lists Google AI accounts while opted in, and keeps any
-  // connected account visible so it can still be disconnected.
   const groupTypes: readonly PersonalSubscriptionProviderType[] =
-    (antigravityEnabled.state === "hasData" && antigravityEnabled.data) ||
+    canAddAntigravity ||
     providers.some((provider) => {
       return provider.type === "antigravity";
     })
@@ -138,6 +139,7 @@ function OAuthAccountGroupsSection() {
       return {
         type,
         title: groupTitles[type],
+        canAdd: type !== "antigravity" || canAddAntigravity,
         accounts: providers.filter((provider) => {
           return provider.type === type;
         }),
@@ -361,11 +363,13 @@ function PersonalProviderAccountTable({
               </p>
             )}
           </div>
-          <ConnectPersonalAccountAction
-            group={group}
-            isLoading={isLoading}
-            onAdd={onConnect}
-          />
+          {group.canAdd && (
+            <ConnectPersonalAccountAction
+              group={group}
+              isLoading={isLoading}
+              onAdd={onConnect}
+            />
+          )}
         </div>
         {!empty && (
           <div role="table" aria-labelledby={headingId}>

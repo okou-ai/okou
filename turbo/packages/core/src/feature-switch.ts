@@ -351,8 +351,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.GeminiAntigravity]: {
     maintainer: "lancy@okou.ai",
-    description:
-      "Opt into Neon, Carbon, and Hydrogen with a personal Google AI subscription.",
+    description: "Allow adding a personal Google AI subscription.",
     enabled: false,
     staffOptInOnly: true,
   },
@@ -392,7 +391,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show the Feishu direct-message integration and Works page entry point.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.GoogleSlidesConversion]: {
     maintainer: "bingjie@okou.ai",
