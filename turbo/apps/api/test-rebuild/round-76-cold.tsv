@@ -23,3 +23,8 @@ src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-ca
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-038	prior-revisit	863.5,886.7,873.2	873.2	886.7	1000	0
 src/signals/routes/__tests__/run-usage-settlement-public.test.ts	billing-model-reporting-001	first-sweep	702.1,673.2,668.0	673.2	702.1	800	0
 src/signals/routes/__tests__/run-usage-settlement-public.test.ts	data-router-004	first-sweep	676.9,656.5,655.0	656.5	676.9	800	0
+src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connectors-search-012	first-sweep	595.5,596.2,610.4	596.2	610.4	800	0
+src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connector-catalog-009	first-sweep	624.6,577.2,587.7	587.7	624.6	800	0
+src/signals/routes/__tests__/connector-chat-run-authority.test.ts	chat-connector-access-006	first-sweep	663.7,687.1,701.2	687.1	701.2	800	0
+src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connector-check-024	first-sweep	656.5,668.2,631.0	656.5	668.2	800	0
+src/signals/routes/__tests__/connector-chat-run-authority.test.ts	connector-permissions-005	first-sweep	673.8,675.9,738.9	675.9	738.9	800	0
