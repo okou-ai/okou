@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.79.0](https://github.com/okou-ai/okou/compare/ios-v0.78.0...ios-v0.79.0) (2026-12-01)
+
+
+### Features
+
+* remind members before purchased credits expire ([#52247](https://github.com/okou-ai/okou/issues/52247)) ([bbd698a](https://github.com/okou-ai/okou/commit/bbd698a55c0f97acdc100e3c0dc614334bf20a14))
+
 ## [0.78.0](https://github.com/okou-ai/okou/compare/ios-v0.77.0...ios-v0.78.0) (2026-12-01)
 
 

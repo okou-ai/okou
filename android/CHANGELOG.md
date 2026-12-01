@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.78.0](https://github.com/okou-ai/okou/compare/android-v0.77.2...android-v0.78.0) (2026-12-01)
+
+
+### Features
+
+* remind members before purchased credits expire ([#52247](https://github.com/okou-ai/okou/issues/52247)) ([bbd698a](https://github.com/okou-ai/okou/commit/bbd698a55c0f97acdc100e3c0dc614334bf20a14))
+
+
+### Bug Fixes
+
+* **android:** restore website focus after browser access loss ([#52282](https://github.com/okou-ai/okou/issues/52282)) ([22a0190](https://github.com/okou-ai/okou/commit/22a0190c2e3cf4792ea38f06cdc847f6f052eb29))
+* **android:** show for you when the inbox first becomes usable ([#52340](https://github.com/okou-ai/okou/issues/52340)) ([0f45e0a](https://github.com/okou-ai/okou/commit/0f45e0acc8045f2cc85dc81c97720a7e099e2f13))
+
 ## [0.77.2](https://github.com/okou-ai/okou/compare/android-v0.77.1...android-v0.77.2) (2026-12-01)
 
 
