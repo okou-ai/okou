@@ -35,3 +35,4 @@ src/signals/routes/__tests__/ssh-host-authority-public-run.test.ts	runner-ssh-00
 src/signals/routes/__tests__/ssh-host-authority-public-run.test.ts	runner-ssh-005	first-sweep	784.8,780.8,826.1	784.8	826.1	1000	0
 src/signals/routes/__tests__/ssh-host-authority-public-run.test.ts	runner-ssh-009 (1/2)	first-sweep	718.1,702.9,704.4	704.4	718.1	800	0
 src/signals/routes/__tests__/ssh-host-authority-public-run.test.ts	runner-ssh-009 (2/2)	first-sweep	869.5,814.0,820.6	820.6	869.5	1000	0
+src/signals/routes/__tests__/proactive-preferences-from-chat-public-run.test.ts	proactive-preferences-001	first-sweep	758.3,749.9,757.3	757.3	758.3	800	0
