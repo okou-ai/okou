@@ -1229,6 +1229,7 @@ fn app_server_malformed_stdout_scenario_exits_after_invalid_line() -> std::io::R
 
     let error = server.read_required().unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(server.read_message()?.is_none());
     assert_eq!(server.close_and_wait()?, 0);
     Ok(())
 }
