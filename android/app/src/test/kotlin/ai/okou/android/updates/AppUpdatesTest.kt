@@ -215,7 +215,7 @@ class AppUpdatesTest {
     }
 
     @Test
-    fun automaticChecksRespectTheLastServerDelayAndDownloadsKeepTheirRetryBudget() = runTest {
+    fun requiredDiscoveryRespectsTheLastServerDelayAndDownloadsKeepTheirRetryBudget() = runTest {
         val service =
             ControlledUpdates().apply { checkRejection = ApiFailure.Http(429, null, null, 1) }
         AppUpdates(
@@ -237,13 +237,13 @@ class AppUpdatesTest {
                 assertEquals(UpdateCheck.Failed, owner.state.value.check)
 
                 service.checkRejection = null
-                owner.check(manual = false)
+                owner.requireUpdate(RequiredUpdate(updateRelease().version))
                 advanceTimeBy(7_999)
-                owner.check(manual = false)
+                owner.requireUpdate(RequiredUpdate(updateRelease().version))
                 runCurrent()
                 assertEquals(3, service.checks)
                 advanceTimeBy(1)
-                owner.check(manual = false)
+                owner.requireUpdate(RequiredUpdate(updateRelease().version))
                 runCurrent()
                 assertEquals(4, service.checks)
                 assertEquals(UpdateCheck.Checked, owner.state.value.check)
@@ -268,10 +268,11 @@ class AppUpdatesTest {
                 StandardTestDispatcher(testScheduler),
             )
             .use { owner ->
-                owner.check()
+                owner.windowStarted()
                 runCurrent()
                 assertEquals(UpdateCheck.Waiting, owner.state.value.check)
-                owner.check(manual = false)
+                owner.windowStopped()
+                owner.windowStarted()
                 runCurrent()
                 assertEquals(1, service.checks)
 
@@ -510,7 +511,7 @@ class AppUpdatesTest {
     }
 
     @Test
-    fun checksAreNonblockingAndOnlyManualRequestsBypassTheCooldown() = runTest {
+    fun checksAreNonblockingAndManualRequestsBypassThePeriodicDeadline() = runTest {
         val service = ControlledUpdates().apply { heldCheck = CompletableDeferred() }
         val store = MemoryUpdateStore()
         val owner =
@@ -521,25 +522,27 @@ class AppUpdatesTest {
                 35,
                 StandardTestDispatcher(testScheduler),
                 { 100_000 },
+                clock = testScheduler.timeSource,
             )
         try {
-            owner.check(false)
+            owner.windowStarted()
             runCurrent()
             assertEquals(UpdateCheck.Checking, owner.state.value.check)
             assertFalse(owner.state.value.required)
             assertFalse(owner.state.value.available)
             service.heldCheck!!.complete(Unit)
-            advanceUntilIdle()
+            runCurrent()
             assertTrue(owner.state.value.canDownload)
-            owner.check(false)
-            advanceUntilIdle()
+            owner.windowStopped()
+            owner.windowStarted()
+            runCurrent()
             assertEquals(1, service.checks)
             owner.check()
-            advanceUntilIdle()
+            runCurrent()
             assertEquals(2, service.checks)
             service.response = AndroidUpdates(null, updateRelease("0.14.0"))
             owner.check()
-            advanceUntilIdle()
+            runCurrent()
             assertEquals("0.14.0", owner.state.value.candidate?.version)
             assertEquals("0.14.0", store.record?.info?.release?.version)
         } finally {
