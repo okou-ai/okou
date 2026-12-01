@@ -18,3 +18,7 @@ src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrat
 src/signals/routes/__tests__/slack-upload-allocation-public-run.test.ts	integrations-slack-upload-init-001 (1/3)	first-sweep	488.8,473.4,486.1	486.1	488.8	-	3
 src/signals/routes/__tests__/hosted-site-publication-public-run.test.ts	hosted-site-scope-001	first-sweep	821.7,832.1,885.7	832.1	885.7	1000	0
 src/signals/routes/__tests__/hosted-site-publication-public-run.test.ts	host.bdd-006	first-sweep	636.4,639.0,638.5	638.5	639.0	800	0
+src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-001	first-sweep	613.8,643.7,595.4	613.8	643.7	800	0
+src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-002	first-sweep	585.5,595.3,635.6	595.3	635.6	800	0
+src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-003	first-sweep	840.5,708.4,726.9	726.9	840.5	1000	0
+src/signals/routes/__tests__/vnc-chat-host-inventory-public-run.test.ts	vnc-access-004	first-sweep	636.5,639.5,623.0	636.5	639.5	800	0
