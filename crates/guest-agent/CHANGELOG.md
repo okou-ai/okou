@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.116.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.18...guest-agent-v0.116.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.115.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.17...guest-agent-v0.115.18) (2026-12-01)
 
 

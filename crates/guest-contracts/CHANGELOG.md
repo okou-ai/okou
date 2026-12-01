@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.8...guest-contracts-v0.35.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
 ## [0.34.8](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.7...guest-contracts-v0.34.8) (2026-12-01)
 
 ## [0.34.7](https://github.com/okou-ai/okou/compare/guest-contracts-v0.34.6...guest-contracts-v0.34.7) (2026-12-01)

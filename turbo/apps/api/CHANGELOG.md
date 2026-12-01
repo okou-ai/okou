@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.157.0](https://github.com/okou-ai/okou/compare/api-v2.156.0...api-v2.157.0) (2026-12-01)
+
+
+### Features
+
+* implement release 1 run events, activity pull, and integration heartbeat ([#52348](https://github.com/okou-ai/okou/issues/52348)) ([a5bfba1](https://github.com/okou-ai/okou/commit/a5bfba1551a7147bfbec409df8e2fff9fbf3fc0b))
+
+
+### Refactoring
+
+* **api:** retire the storage prepare force flag ([#52369](https://github.com/okou-ai/okou/issues/52369)) ([bca617f](https://github.com/okou-ai/okou/commit/bca617fb5e4249ed933f68a1821f73567f219848))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.152.0
+    * @okouai/core bumped to 8.895.1
+    * @okouai/db bumped to 2.77.0
+    * @okouai/pi-agent-runtime bumped to 1.52.135
+
 ## [2.156.0](https://github.com/okou-ai/okou/compare/api-v2.155.0...api-v2.156.0) (2026-12-01)
 
 
