@@ -1,8 +1,10 @@
 use super::registry_observation::accept_application;
 use super::*;
+use crate::executor::tests::support::RUN_IN_SANDBOX_TEST_TIMEOUT;
 use crate::idle_pool::{
     IdlePool, IdlePoolConfig, IdleUnparkResult, ParkResult, ParkedIdleCandidate,
 };
+use crate::test_fixtures::raw_http::{RawHttpAction, RawHttpTestServer, http_response};
 use httpmock::prelude::*;
 use runner_types::types::HomeReuseResult;
 use std::os::unix::fs::PermissionsExt;
@@ -15,7 +17,7 @@ async fn blank_reuses_selected_home_and_preserves_vm_identity() {
 }
 
 #[tokio::test]
-async fn failed_blank_home_replacement_retires_proxy_registration() {
+async fn failed_blank_home_replacement_cancels_delivery_and_retires_proxy() {
     exercise(true, false).await;
 }
 
@@ -38,7 +40,7 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
             then.status(500);
         })
         .await;
-    let manifest = StorageManifest {
+    let mut manifest = StorageManifest {
         storages: vec![api_storage(
             "retained-storage",
             "/home/user/workspace/data",
@@ -53,7 +55,7 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
     let metadata = seed.parent().unwrap().join("metadata.json");
     let original_metadata = tokio::fs::read(&metadata).await.unwrap();
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
-    let registration = fail_replacement.then(|| {
+    let registration = if fail_replacement {
         overrides.push_home_drive_mount_result(Ok(ExecResult::new(
             64,
             Vec::new(),
@@ -70,8 +72,22 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
             control_dir.path().to_path_buf(),
             "blank-home-rebind".into(),
         );
-        (gate, control_dir, listener)
-    });
+        let body = storage_archive(b"fresh Storage awaiting application");
+        let delivery =
+            RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response("200 OK", &body))])
+                .await;
+        let mut storage = api_storage(
+            "fresh-storage",
+            "/home/user/workspace/fresh",
+            "v1",
+            &format!("{}/fresh-storage.tar.gz", delivery.url()),
+        );
+        storage.archive_size = Some(body.len() as u64);
+        manifest.storages.push(storage);
+        Some((gate, control_dir, listener, delivery))
+    } else {
+        None
+    };
     let factory = Arc::new(
         Box::new(MockSandboxFactory::with_overrides(overrides.clone())) as Box<dyn SandboxFactory>,
     );
@@ -132,11 +148,37 @@ async fn exercise(fail_replacement: bool, invalid_storage: bool) {
         CancellationToken::new(),
     );
     let ((outcome, telemetry), ()) = tokio::join!(execute, async {
-        if let Some((gate, _control_dir, listener)) = registration {
+        if let Some((gate, _control_dir, listener, mut delivery)) = registration {
             gate.wait_entered(1, Duration::from_secs(2)).await.unwrap();
             drop(accept_application(&listener).await);
             assert!(overrides.start_agent_process_calls().is_empty());
+            let request = delivery
+                .next_request("fresh Storage request before rebind failure")
+                .await;
+            assert!(request.starts_with("GET /fresh-storage.tar.gz HTTP/1.1\r\n"));
+            delivery.assert_finished().await;
+            let storage_lock = config.home.storage_lock("fresh-storage", "v1");
+            assert!(matches!(
+                runner_host::lock::try_acquire_or_busy(storage_lock.clone())
+                    .await
+                    .unwrap(),
+                runner_host::lock::TryLock::Busy
+            ));
+            let registry_lock =
+                runner_host::lock::acquire(dir.path().join("proxy-registry.json.lock"))
+                    .await
+                    .unwrap();
             gate.release_one();
+            drop(
+                tokio::time::timeout(
+                    RUN_IN_SANDBOX_TEST_TIMEOUT,
+                    runner_host::lock::acquire(storage_lock),
+                )
+                .await
+                .expect("Storage must release its cache lock before proxy cleanup can finish")
+                .unwrap(),
+            );
+            drop(registry_lock);
             drop(accept_application(&listener).await);
         }
     });
