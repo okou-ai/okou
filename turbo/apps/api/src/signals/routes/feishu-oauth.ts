@@ -43,7 +43,7 @@ import {
   customConnectorOAuthStateMatchesDefinition,
   isCustomConnectorCustomOAuthStateContext,
   decryptCustomConnectorOAuth2Credentials,
-  exchangeCustomConnectorOAuth2Code,
+  exchangeCustomConnectorFeishuOAuthCode,
   parseValidCustomConnectorOAuthState,
   startCustomConnectorOAuth2$,
   encryptTokenValues,
@@ -252,7 +252,6 @@ async function exchangeOAuthTokenAndUserInfo(
     readonly connector: CustomConnectorHttpRow;
     readonly clientSecret: string;
     readonly code: string;
-    readonly codeVerifier: string | null;
     readonly redirectUri: string;
     readonly installationId: string;
   },
@@ -270,12 +269,13 @@ async function exchangeOAuthTokenAndUserInfo(
   }
   return await tapError(
     (async () => {
-      const token = await exchangeCustomConnectorOAuth2Code(
+      const platform = feishuPlatformFromTokenUrl(oauthConfig.tokenUrl);
+      const token = await exchangeCustomConnectorFeishuOAuthCode(
         {
-          config: oauthConfig,
-          clientSecret: args.clientSecret,
+          appId: oauthConfig.clientId,
+          platform,
+          appSecret: args.clientSecret,
           code: args.code,
-          codeVerifier: args.codeVerifier,
           redirectUri: args.redirectUri,
         },
         signal,
@@ -284,7 +284,7 @@ async function exchangeOAuthTokenAndUserInfo(
       const userInfo = await fetchFeishuUserInfo(
         {
           userAccessToken: token.accessToken,
-          platform: feishuPlatformFromTokenUrl(oauthConfig.tokenUrl),
+          platform,
         },
         signal,
       );
@@ -741,7 +741,6 @@ function legacyTokenInput(
     connector,
     clientSecret,
     code,
-    codeVerifier: null,
     redirectUri: legacyOAuthRedirectUri(state.oauthRedirectTarget),
     installationId: state.installationId,
   };
@@ -990,7 +989,6 @@ const completeClaimedCustomFeishuOAuth$ = command(
         connector,
         clientSecret: credentials.clientSecret,
         code: query.code,
-        codeVerifier: state.codeVerifier,
         redirectUri: state.redirectUri,
         installationId: installation.installationId,
       },

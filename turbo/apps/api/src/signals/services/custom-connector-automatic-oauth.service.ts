@@ -543,7 +543,7 @@ export const prepareCustomConnectorAutomaticOAuthAuthorization$ = command(
   async (
     { set },
     args: {
-      readonly fetchFn?: FetchLike;
+      readonly fetchFn: FetchLike;
       readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
       readonly orgId: string;
       readonly customConnectorId: string;
@@ -616,7 +616,7 @@ export const prepareCustomConnectorAutomaticOAuthReauthorization$ = command(
   async (
     { set },
     args: {
-      readonly fetchFn?: FetchLike;
+      readonly fetchFn: FetchLike;
       readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
       readonly binding: CustomConnectorAutomaticOAuthBinding;
       readonly storageVersion: number;
@@ -664,8 +664,7 @@ export const exchangeCustomConnectorAutomaticOAuthCode$ = command(
   async (
     { set },
     args: {
-      readonly fetchFn?: FetchLike;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
+      readonly fetchFn: FetchLike;
       readonly context: CustomConnectorAutomaticOAuthStateContext;
       readonly redirectUri: string;
       readonly cimdClientId: string;
@@ -698,8 +697,7 @@ export const refreshCustomConnectorAutomaticOAuthToken$ = command(
   async (
     { set },
     args: {
-      readonly fetchFn?: FetchLike;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
+      readonly fetchFn: FetchLike;
       readonly binding: CustomConnectorAutomaticOAuthBinding;
       readonly endpoint: string;
       readonly redirectUri: string;
