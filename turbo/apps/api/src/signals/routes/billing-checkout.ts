@@ -9,6 +9,10 @@ import {
   type UsagePackCatalogItem,
   type UsagePackSubscriptionChangePreviewResponse,
 } from "@okouai/api-contracts/contracts/billing";
+import {
+  hasPaidMemberUsagePack,
+  PAID_USAGE_PACK_REQUIRED_MESSAGE,
+} from "@okouai/api-contracts/validators/billing";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
 import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
@@ -154,14 +158,6 @@ function billingPreviewReturnUrlAllowed(
     !previewEnabled ||
     (returnUrl !== undefined && billingRedirectAllowed(returnUrl))
   );
-}
-
-function hasPaidUsagePack(
-  memberUsagePacks: readonly MemberUsagePack[],
-): boolean {
-  return memberUsagePacks.some((selection) => {
-    return selection.usagePackUsd !== 0;
-  });
 }
 
 async function validateUsagePackSubscriptionMembers(
@@ -652,10 +648,8 @@ const usagePackCheckoutAuthed$ = command(
       return bodyResult.response;
     }
     const body = bodyResult.data;
-    if (!hasPaidUsagePack(body.memberUsagePacks)) {
-      return badRequestMessage(
-        "At least one member must have a paid usage pack",
-      );
+    if (!hasPaidMemberUsagePack(body.memberUsagePacks)) {
+      return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
     }
     if (body.previewToken) {
       return await set(
@@ -1213,6 +1207,9 @@ const usagePackMigrationConfirmAuthed$ = command(
     if (result.status === "not_found") {
       return notFound("Usage pack migration not found");
     }
+    if (result.status === "paid_pack_required") {
+      return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
+    }
     if (result.status === "expired") {
       return badRequestMessage("Usage pack migration preview expired");
     }
@@ -1403,10 +1400,8 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    if (!hasPaidUsagePack(bodyResult.data.memberUsagePacks)) {
-      return badRequestMessage(
-        "At least one member must have a paid usage pack",
-      );
+    if (!hasPaidMemberUsagePack(bodyResult.data.memberUsagePacks)) {
+      return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
     }
     const previewEnabled = bodyResult.data.supportsInAppPreview === true;
     if (

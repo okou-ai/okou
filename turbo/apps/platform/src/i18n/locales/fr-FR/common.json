@@ -3325,12 +3325,25 @@
         "open": "Ouvrir la connexion {{connector}}",
         "start": "Commencer la connexion {{connector}}"
       },
+      "methods": {
+        "accessToken": "Jeton d’accès",
+        "authorizeOn": "Autoriser sur {{connector}}",
+        "continueTo": "Continuer vers {{connector}}",
+        "getToken": "Comment obtenir un jeton",
+        "instructions": "Instructions de configuration",
+        "label": "Méthode de connexion",
+        "pasteToken": "Collez un jeton d’accès existant.",
+        "saveToken": "Enregistrer le jeton",
+        "signIn": "Connectez-vous et autorisez l’accès de {{brandName}}.",
+        "tokenPlaceholder": "Collez votre jeton d’accès",
+        "useToken": "Utiliser un jeton d’accès",
+        "via": "Via {{connector}}"
+      },
       "noAuth": {
         "enable": "Activer {{connector}}",
         "enabling": "Activation..."
       },
       "noMethod": "Aucune méthode de connexion n'est disponible.",
-      "or": "ou",
       "progress": {
         "connecting": "Connexion..."
       },

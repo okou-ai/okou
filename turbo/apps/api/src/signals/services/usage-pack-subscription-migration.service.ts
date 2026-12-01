@@ -195,6 +195,7 @@ type MigrationConfirmResult =
       readonly response: UsagePackMigrationConfirmResponse;
     }
   | { readonly status: "not_found" }
+  | { readonly status: "paid_pack_required" }
   | { readonly status: "expired" }
   | { readonly status: "owners_changed" }
   | { readonly status: "conflict" };
@@ -3751,6 +3752,7 @@ const claimPreviewedMigration$ = command(
     ownerIds: readonly string[],
   ): Promise<
     | { readonly status: "ready"; readonly migration: MigrationRow }
+    | { readonly status: "paid_pack_required" }
     | { readonly status: "expired" }
     | { readonly status: "owners_changed" }
     | { readonly status: "conflict" }
@@ -3770,6 +3772,10 @@ const claimPreviewedMigration$ = command(
       .where(
         eq(usagePackSubscriptionMigrationSelections.migrationId, migration.id),
       );
+    // Older previews can have no paid selections. A new preview supersedes them.
+    if (selections.length === 0) {
+      return { status: "paid_pack_required" };
+    }
     if (!paidOwnersStillPresent(selections, ownerIds)) {
       const completedAt = nowDate();
       const [failed] = await db
@@ -3826,6 +3832,7 @@ const claimMigrationConfirmation$ = command(
   ): Promise<
     | { readonly status: "ready"; readonly migration: MigrationRow }
     | { readonly status: "not_found" }
+    | { readonly status: "paid_pack_required" }
     | { readonly status: "expired" }
     | { readonly status: "owners_changed" }
     | { readonly status: "conflict" }

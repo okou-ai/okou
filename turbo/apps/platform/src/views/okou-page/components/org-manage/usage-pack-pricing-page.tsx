@@ -19,6 +19,7 @@ import {
   IconButton,
   cn,
 } from "@okouai/ui";
+import { hasPaidMemberUsagePack } from "@okouai/api-contracts/validators/billing";
 import type {
   MemberUsagePack,
   UsagePackManagementResponse,
@@ -265,6 +266,12 @@ function usagePackCatalogItem(
   return item;
 }
 
+function defaultMemberUsagePack(
+  isNewConfiguration: boolean,
+): MemberUsageSelection {
+  return isNewConfiguration ? MINIMUM_USAGE_PACK_USD : 0;
+}
+
 function memberUsageSelection(
   selections: Readonly<Record<string, MemberUsageSelection>>,
   memberId: string,
@@ -283,8 +290,7 @@ function memberUsageTotals(
   members: readonly MemberDisplay[],
   selections: Readonly<Record<string, MemberUsageSelection>>,
   catalog: readonly MemberUsagePackOption[],
-  defaultUsage: MemberUsageSelection = catalog[0]?.usagePackUsd ??
-    MINIMUM_USAGE_PACK_USD,
+  defaultUsage: MemberUsageSelection,
 ): MemberUsageTotals {
   return members.reduce<MemberUsageTotals>(
     (totals, member) => {
@@ -382,9 +388,7 @@ function managedMemberUsageTotals(
 function checkoutMemberUsagePacks(
   members: readonly MemberDisplay[],
   selections: Readonly<Record<string, MemberUsageSelection>>,
-  catalog: readonly MemberUsagePackOption[] | null,
-  defaultUsage: MemberUsageSelection = catalog?.[0]?.usagePackUsd ??
-    MINIMUM_USAGE_PACK_USD,
+  defaultUsage: MemberUsageSelection,
 ): readonly MemberUsagePack[] {
   return members.map((member) => {
     return {
@@ -397,7 +401,6 @@ function checkoutMemberUsagePacks(
 function checkoutMemberUsagePackState(
   members: readonly MemberDisplay[] | undefined,
   selections: Readonly<Record<string, MemberUsageSelection>>,
-  catalog: readonly MemberUsagePackOption[] | null,
   defaultUsage: MemberUsageSelection,
 ): {
   readonly hasPaidUsagePack: boolean;
@@ -409,13 +412,10 @@ function checkoutMemberUsagePackState(
   const memberUsagePacks = checkoutMemberUsagePacks(
     members,
     selections,
-    catalog,
     defaultUsage,
   );
   return {
-    hasPaidUsagePack: memberUsagePacks.some((selection) => {
-      return selection.usagePackUsd !== 0;
-    }),
+    hasPaidUsagePack: hasPaidMemberUsagePack(memberUsagePacks),
     memberUsagePacks,
   };
 }
@@ -760,7 +760,7 @@ function MemberUsageConfiguration({
 }: {
   readonly catalog: readonly MemberUsagePackOption[];
   readonly comparisonRows?: readonly SubscriptionComparisonRow[];
-  readonly defaultUsage?: MemberUsageSelection;
+  readonly defaultUsage: MemberUsageSelection;
   readonly management: UsagePackManagementResponse | null;
   readonly members: readonly MemberDisplay[] | undefined;
   readonly onSelectionChange?: () => void;
@@ -778,8 +778,6 @@ function MemberUsageConfiguration({
     return $.billing.plans.usagePacks.memberUsage;
   });
   const displayedMembers = [...members, ...pendingMembers];
-  const fallbackUsage =
-    defaultUsage ?? catalog[0]?.usagePackUsd ?? MINIMUM_USAGE_PACK_USD;
 
   return (
     <section
@@ -793,7 +791,7 @@ function MemberUsageConfiguration({
         const pendingUsagePack = pendingMemberUsagePack(management, member);
         const selection =
           pendingUsagePack ??
-          memberUsageSelection(selections, member.id, fallbackUsage);
+          memberUsageSelection(selections, member.id, defaultUsage);
         const allocation = management?.allocations.find((candidate) => {
           return candidate.memberId === member.id;
         });
@@ -1354,14 +1352,12 @@ function OrderSummary({
 }
 
 function CheckoutOrderSummary({
-  catalog,
   configuresGrantedPlan,
   defaultUsage,
   members,
   plan,
   selections,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuresGrantedPlan: boolean;
   readonly defaultUsage: MemberUsageSelection;
   readonly members: readonly MemberDisplay[] | undefined;
@@ -1378,7 +1374,6 @@ function CheckoutOrderSummary({
   const { hasPaidUsagePack, memberUsagePacks } = checkoutMemberUsagePackState(
     members,
     selections,
-    catalog,
     defaultUsage,
   );
 
@@ -2463,7 +2458,6 @@ function ManagedSubscriptionActionBar({
 }
 
 function ManagedSubscriptionOrderSummary({
-  catalog,
   dataReady,
   defaultUsage,
   management,
@@ -2471,7 +2465,6 @@ function ManagedSubscriptionOrderSummary({
   plan,
   selections,
 }: ManagedSubscriptionOrderSummaryProps & {
-  readonly catalog: readonly MemberUsagePackOption[];
   readonly dataReady: boolean;
   readonly defaultUsage: MemberUsageSelection;
 }) {
@@ -2499,7 +2492,6 @@ function ManagedSubscriptionOrderSummary({
   const { hasPaidUsagePack, memberUsagePacks } = checkoutMemberUsagePackState(
     members,
     selections,
-    catalog,
     defaultUsage,
   );
   const scheduledDowngradeEffectiveAt =
@@ -2603,7 +2595,7 @@ function PackageConfigurationStep({
           )
         : undefined
     : allMembers;
-  const defaultUsage = management ? 0 : MINIMUM_USAGE_PACK_USD;
+  const defaultUsage = defaultMemberUsagePack(management === null);
   const totals = memberUsageTotals(
     members ?? [],
     selections,
@@ -2652,7 +2644,6 @@ function PackageConfigurationStep({
       <div className="sticky bottom-0 mt-auto">
         {management ? (
           <ManagedSubscriptionOrderSummary
-            catalog={catalog}
             dataReady={dataReady}
             defaultUsage={defaultUsage}
             management={management}
@@ -2662,7 +2653,6 @@ function PackageConfigurationStep({
           />
         ) : (
           <CheckoutOrderSummary
-            catalog={catalog}
             configuresGrantedPlan={configuresGrantedPlan}
             defaultUsage={defaultUsage}
             members={members}
@@ -2676,17 +2666,15 @@ function PackageConfigurationStep({
 }
 
 function MigrationOrderSummary({
-  catalog,
   effectiveAt,
-  members,
+  canReview,
   plan,
-  selections,
+  requested,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly effectiveAt: string;
-  readonly members: readonly MemberDisplay[] | undefined;
+  readonly canReview: boolean;
   readonly plan: UsagePackPlan;
-  readonly selections: Readonly<Record<string, MemberUsageSelection>>;
+  readonly requested: readonly MemberUsagePack[];
 }) {
   const pageSignal = useGet(pageSignal$);
   const [previewLoadable, previewMigration] = useLoadableSet(
@@ -2719,20 +2707,16 @@ function MigrationOrderSummary({
         <Button
           type="button"
           className="h-10 w-full text-sm font-medium"
-          disabled={!members || previewing}
+          disabled={!canReview || previewing}
           onClick={() => {
-            if (!members) {
+            if (!canReview) {
               return;
             }
             detach(
               previewMigration(
                 {
                   targetTier: plan.tier,
-                  memberUsagePacks: checkoutMemberUsagePacks(
-                    members,
-                    selections,
-                    catalog,
-                  ),
+                  memberUsagePacks: requested,
                 },
                 pageSignal,
               ),
@@ -2752,14 +2736,14 @@ function MigrationOrderSummary({
 function MigrationRevisionOrderSummary({
   effectiveAt,
   hasConfigurationChange,
-  members,
+  canReview,
   migrationId,
   plan,
   requested,
 }: {
   readonly effectiveAt: string;
   readonly hasConfigurationChange: boolean;
-  readonly members: readonly MemberDisplay[] | undefined;
+  readonly canReview: boolean;
   readonly migrationId: string;
   readonly plan: UsagePackPlan;
   readonly requested: readonly MemberUsagePack[];
@@ -2804,9 +2788,9 @@ function MigrationRevisionOrderSummary({
           <Button
             type="button"
             className="h-10 w-full text-sm font-medium"
-            disabled={!members || previewing}
+            disabled={!canReview || previewing}
             onClick={() => {
-              if (!members) {
+              if (!canReview) {
                 return;
               }
               detach(
@@ -2862,16 +2846,12 @@ function MigrationReviewDialog({
 }
 
 function MigrationRevisionReviewDialog({
-  catalog,
-  members,
+  memberUsagePacks,
   migrationId,
-  selections,
   totals,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[] | null;
-  readonly members: readonly MemberDisplay[] | undefined;
+  readonly memberUsagePacks: readonly MemberUsagePack[] | undefined;
   readonly migrationId: string;
-  readonly selections: Readonly<Record<string, MemberUsageSelection>>;
   readonly totals: MemberUsageTotals;
 }) {
   const pageSignal = useGet(pageSignal$);
@@ -2882,23 +2862,19 @@ function MigrationRevisionReviewDialog({
   const confirming = confirmLoadable.state === "loading";
   const error = confirmLoadable.state === "hasError";
   const handleConfirm = async (): Promise<void> => {
-    if (!preview || !members) {
+    if (!preview || !memberUsagePacks) {
       return;
     }
     await confirmRevision(
       {
         migrationId,
         targetTier: preview.targetTier,
-        memberUsagePacks: checkoutMemberUsagePacks(
-          members,
-          selections,
-          catalog,
-        ),
+        memberUsagePacks,
       },
       pageSignal,
     );
   };
-  return preview && members ? (
+  return preview && memberUsagePacks ? (
     <MigrationReviewStepContent
       confirming={confirming}
       error={error}
@@ -3070,20 +3046,24 @@ function migrationPlanComparisonRows({
 }
 
 function UsagePackMigrationPlanSelectionPage({
-  configuration,
+  migration,
   onSelect,
 }: {
-  readonly configuration: UsagePackMigrationConfiguration | null;
+  readonly migration: UsagePackMigrationStateResponse;
   readonly onSelect: (tier: UsagePackPlanTier) => void;
 }) {
+  const { configuration } = migration;
   const setMemberUsageSelections = useSet(setMemberUsageSelections$);
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
+  if (!catalog) {
+    return <div className="m-5 flex-1 animate-pulse rounded-xl bg-muted/40" />;
+  }
   const resolveAction = (
     targetTier: UsagePackPlanTier,
   ): PlanSelectionAction => {
-    return configuration
+    return migration.status === "scheduled" && configuration
       ? usagePackPlanAction(
           false,
           false,
@@ -3100,14 +3080,12 @@ function UsagePackMigrationPlanSelectionPage({
     onSelect(targetTier);
   };
 
-  return catalog ? (
+  return (
     <PlanSelectionStep
       catalog={catalog}
       onAction={selectPlan}
       resolveAction={resolveAction}
     />
-  ) : (
-    <div className="m-5 flex-1 animate-pulse rounded-xl bg-muted/40" />
   );
 }
 
@@ -3121,6 +3099,7 @@ interface MigrationConfigurationViewState {
 function migrationConfigurationViewState({
   catalog,
   configuration,
+  defaultUsage,
   members,
   migrationId,
   plan,
@@ -3130,6 +3109,7 @@ function migrationConfigurationViewState({
 }: {
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuration: UsagePackMigrationConfiguration | null;
+  readonly defaultUsage: MemberUsageSelection;
   readonly members: readonly MemberDisplay[] | undefined;
   readonly migrationId: string | null;
   readonly plan: UsagePackPlan;
@@ -3138,7 +3118,7 @@ function migrationConfigurationViewState({
   readonly totals: MemberUsageTotals;
 }): MigrationConfigurationViewState {
   const requested = members
-    ? checkoutMemberUsagePacks(members, selections, catalog)
+    ? checkoutMemberUsagePacks(members, selections, defaultUsage)
     : [];
   if (!configuration || !migrationId) {
     return {
@@ -3176,25 +3156,26 @@ function migrationConfigurationViewState({
 function UsagePackMigrationConfigurationStep({
   catalog,
   configuration,
+  defaultUsage,
   effectiveAt,
   members,
   migrationId,
   plan,
-  selections,
   totals,
   viewState,
 }: {
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuration: UsagePackMigrationConfiguration | null;
+  readonly defaultUsage: MemberUsageSelection;
   readonly effectiveAt: string;
   readonly members: readonly MemberDisplay[] | undefined;
   readonly migrationId: string | null;
   readonly plan: UsagePackPlan;
-  readonly selections: Readonly<Record<string, MemberUsageSelection>>;
   readonly totals: MemberUsageTotals;
   readonly viewState: MigrationConfigurationViewState;
 }) {
   const usagePackPricingPageRef = useSet(usagePackPricingPageRef$);
+  const canReview = hasPaidMemberUsagePack(viewState.requested);
   return (
     <div
       className="flex flex-col gap-5 outline-none flex-1"
@@ -3209,28 +3190,35 @@ function UsagePackMigrationConfigurationStep({
           <MemberUsageConfiguration
             catalog={catalog}
             comparisonRows={viewState.comparisonRows}
+            defaultUsage={defaultUsage}
             management={null}
             members={members}
             plan={plan}
             totals={totals}
           />
           <div className="mt-auto">
+            {members && !canReview && (
+              <p className="text-sm text-muted-foreground">
+                {i18n.t(($) => {
+                  return $.billing.plans.usagePacks.paidPackageRequired;
+                })}
+              </p>
+            )}
             {configuration && migrationId ? (
               <MigrationRevisionOrderSummary
                 effectiveAt={effectiveAt}
                 hasConfigurationChange={viewState.hasConfigurationChange}
-                members={members}
+                canReview={canReview}
                 migrationId={migrationId}
                 plan={plan}
                 requested={viewState.requested}
               />
             ) : (
               <MigrationOrderSummary
-                catalog={catalog}
                 effectiveAt={effectiveAt}
-                members={members}
+                canReview={canReview}
                 plan={plan}
-                selections={selections}
+                requested={viewState.requested}
               />
             )}
           </div>
@@ -3242,12 +3230,14 @@ function UsagePackMigrationConfigurationStep({
 
 function UsagePackMigrationPage({
   configuration,
+  defaultUsage,
   effectiveAt,
   migrationId,
   sourceTier,
   targetTier,
 }: {
   readonly configuration: UsagePackMigrationConfiguration | null;
+  readonly defaultUsage: MemberUsageSelection;
   readonly effectiveAt: string;
   readonly migrationId: string | null;
   readonly sourceTier: UsagePackPlanTier;
@@ -3267,11 +3257,12 @@ function UsagePackMigrationPage({
     throw new Error(`Usage pack migration plan is missing for ${targetTier}`);
   }
   const totals = catalog
-    ? memberUsageTotals(members ?? [], selections, catalog)
+    ? memberUsageTotals(members ?? [], selections, catalog, defaultUsage)
     : { bonusCredits: 0, totalCredits: 0, totalUsd: 0 };
   const viewState = migrationConfigurationViewState({
     catalog,
     configuration,
+    defaultUsage,
     members,
     migrationId,
     plan,
@@ -3282,10 +3273,8 @@ function UsagePackMigrationPage({
   if (viewState.revising && migrationId && migrationRevisionPreview) {
     return (
       <MigrationRevisionReviewDialog
-        catalog={catalog}
-        members={members}
+        memberUsagePacks={members ? viewState.requested : undefined}
         migrationId={migrationId}
-        selections={selections}
         totals={totals}
       />
     );
@@ -3297,11 +3286,11 @@ function UsagePackMigrationPage({
     <UsagePackMigrationConfigurationStep
       catalog={catalog}
       configuration={configuration}
+      defaultUsage={defaultUsage}
       effectiveAt={effectiveAt}
       members={members}
       migrationId={migrationId}
       plan={plan}
-      selections={selections}
       totals={totals}
       viewState={viewState}
     />
@@ -3337,9 +3326,10 @@ export function UsagePackMigrationContent({
         }
       : null;
   const configuring = configurationStep !== null;
+  const scheduledConfiguration =
+    migration.status === "scheduled" ? (migration.configuration ?? null) : null;
   const revising =
-    (migration.configuration ?? null) !== null &&
-    migration.migrationId !== null;
+    scheduledConfiguration !== null && migration.migrationId !== null;
   const reviewing =
     configuring &&
     (revising ? migrationRevisionPreview !== null : migrationPreview !== null);
@@ -3367,7 +3357,8 @@ export function UsagePackMigrationContent({
     >
       {configurationStep ? (
         <UsagePackMigrationPage
-          configuration={migration.configuration ?? null}
+          configuration={scheduledConfiguration}
+          defaultUsage={defaultMemberUsagePack(migration.status === "eligible")}
           effectiveAt={configurationStep.effectiveAt}
           migrationId={migration.migrationId}
           sourceTier={migration.tier}
@@ -3375,7 +3366,7 @@ export function UsagePackMigrationContent({
         />
       ) : (
         <UsagePackMigrationPlanSelectionPage
-          configuration={migration.configuration ?? null}
+          migration={migration}
           onSelect={onSelect}
         />
       )}

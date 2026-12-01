@@ -17,7 +17,11 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { usagePackUsdSchema } from "../validators/billing";
+import {
+  hasPaidMemberUsagePack,
+  PAID_USAGE_PACK_REQUIRED_MESSAGE,
+  usagePackUsdSchema,
+} from "../validators/billing";
 
 export {
   USAGE_PACKS_USD,
@@ -392,7 +396,10 @@ const usagePackMigrationStateResponseSchema = object({
 
 const usagePackMigrationPreviewRequestSchema = object({
   targetTier: zEnum(["pro", "team"]),
-  memberUsagePacks: array(memberUsagePackSchema).min(1).max(1000),
+  memberUsagePacks: array(memberUsagePackSchema)
+    .min(1)
+    .max(1000)
+    .refine(hasPaidMemberUsagePack, PAID_USAGE_PACK_REQUIRED_MESSAGE),
 });
 
 const usagePackMigrationPreviewResponseSchema = object({

@@ -3325,12 +3325,25 @@
         "open": "Abrir inicio de sesión de {{connector}}",
         "start": "Iniciar sesión en {{connector}}"
       },
+      "methods": {
+        "accessToken": "Token de acceso",
+        "authorizeOn": "Autorizar en {{connector}}",
+        "continueTo": "Continuar a {{connector}}",
+        "getToken": "Cómo obtener un token",
+        "instructions": "Instrucciones de configuración",
+        "label": "Método de conexión",
+        "pasteToken": "Pega un token de acceso que ya tengas.",
+        "saveToken": "Guardar token",
+        "signIn": "Inicia sesión y autoriza el acceso de {{brandName}}.",
+        "tokenPlaceholder": "Pega tu token de acceso",
+        "useToken": "Usar un token de acceso",
+        "via": "A través de {{connector}}"
+      },
       "noAuth": {
         "enable": "Habilitar {{connector}}",
         "enabling": "Habilitando..."
       },
       "noMethod": "No hay método de conexión disponible.",
-      "or": "o",
       "progress": {
         "connecting": "Conectando..."
       },

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.254.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.19...runner-rs-v0.254.20) (2026-12-01)
+
+
+### Refactoring
+
+* **python:** share definition expression alias restoration ([#52232](https://github.com/okou-ai/okou/issues/52232)) ([6a0ff08](https://github.com/okou-ai/okou/commit/6a0ff08a51a4657a64d579f4d583961cf5f18b6f))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.254.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.254.18...runner-rs-v0.254.19) (2026-12-01)
 
 ### Release Dependencies
