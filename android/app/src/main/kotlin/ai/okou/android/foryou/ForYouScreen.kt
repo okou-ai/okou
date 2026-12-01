@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -542,7 +543,7 @@ private fun SuggestionActions(
             }
         }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ForYouActionRow {
         TextButton(
             onClick = openDirection,
             enabled = !state.busy,
@@ -584,8 +585,7 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
     )
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
-    val actionSpacing = Arrangement.spacedBy(8.dp)
-    FlowRow(horizontalArrangement = actionSpacing, verticalArrangement = actionSpacing) {
+    ForYouActionRow {
         Button(
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
@@ -601,6 +601,12 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
             Text(stringResource(R.string.for_you_dismiss_reminder))
         }
     }
+}
+
+@Composable
+private fun ForYouActionRow(content: @Composable FlowRowScope.() -> Unit) {
+    val spacing = Arrangement.spacedBy(8.dp)
+    FlowRow(horizontalArrangement = spacing, verticalArrangement = spacing, content = content)
 }
 
 @Composable
