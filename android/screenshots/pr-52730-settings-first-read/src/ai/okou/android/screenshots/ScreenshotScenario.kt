@@ -16,7 +16,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.util.UUID
@@ -57,13 +56,15 @@ class ScreenshotScenario {
                     )
                 for ((destination, screenshot) in cases) {
                     val title = app.getString(destination)
-                    if (!device.hasObject(label(title))) {
-                        val scroll = checkNotNull(device.wait(
-                            Until.findObject(By.pkg(app.packageName).scrollable(true)), 10_000,
-                        ))
-                        scroll.scrollUntil(Direction.DOWN, Until.findObject(label(title)))
+                    if (destination == R.string.settings_proactive_services) {
+                        // Advance from the restored Built-in tools row and let native focus scroll.
+                        for (row in listOf(R.string.instructions_title, destination)) {
+                            check(device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN))
+                            device.awaitKeyboardFocus(label(app.getString(row)))
+                        }
+                    } else {
+                        focus(title)
                     }
-                    focus(title)
                     val origin = await(title).visibleBounds
                     check(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
                     await(title)
