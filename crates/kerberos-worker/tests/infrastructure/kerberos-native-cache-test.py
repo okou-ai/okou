@@ -22,7 +22,8 @@ LIBRARIES = ["gssapi_krb5", "krb5", "k5crypto", "com_err", "krb5support"]
 
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 @cache
