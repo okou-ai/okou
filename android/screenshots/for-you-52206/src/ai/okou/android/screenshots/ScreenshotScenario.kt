@@ -24,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.util.UUID
@@ -53,9 +54,7 @@ class ScreenshotScenario {
         app.chatService = fixture.composer.service
         app.composerService = fixture.composer.service
         app.forYouService = fixture.service
-        auth.state.value = testAuthenticationState(user = "for-you-target-${UUID.randomUUID()}")
         var scenario: ActivityScenario<MainActivity>? = null
-        var jobs: List<Job> = emptyList()
         fun label(id: Int, vararg args: Any) = app.getString(id, *args)
         fun node(selector: BySelector) =
             checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing $selector" }
@@ -92,8 +91,38 @@ class ScreenshotScenario {
                 workspace.composer.uiState.value
                     .entry(ComposerTarget(suggestionId = direction.cardId)).text == SUGGESTION_NOTE
         }
+        fun openForYou() {
+            auth.state.value = testAuthenticationState(user = "for-you-target-${UUID.randomUUID()}")
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            device.awaitChatList(app)
+            text(label(R.string.for_you)).click()
+            text(FIRST_SUGGESTION_TITLE)
+        }
+        fun closeActivity() {
+            val active = scenario ?: return
+            var jobs: List<Job> = emptyList()
+            active.onActivity { activity ->
+                jobs = ready(activity)?.let {
+                    listOfNotNull(
+                        it.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                        it.composer.viewModelScope.coroutineContext[Job],
+                        it.chats.viewModelScope.coroutineContext[Job],
+                    )
+                }.orEmpty()
+            }
+            active.close()
+            scenario = null
+            runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } }
+        }
         fun openDirection(name: String) {
-            text(label(R.string.for_you_write)).click()
+            val action = By.pkg(app.packageName).text(label(R.string.for_you_write))
+            if (!device.hasObject(action)) {
+                val card = node(By.pkg(app.packageName).scrollable(true))
+                repeat(5) {
+                    if (!device.hasObject(action)) card.scroll(Direction.DOWN, .7f)
+                }
+            }
+            node(action).click()
             waitForActivity { activity ->
                 val direction = ready(activity)?.forYou?.state?.value?.direction
                 direction != null && (direction.chat?.title ?: label(R.string.composer_new)) == name
@@ -101,12 +130,16 @@ class ScreenshotScenario {
             editor().click()
             ime(true)
         }
+        fun isDark(activity: MainActivity) =
+            activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+        fun checkEditorBelowClose() {
+            check(button(R.string.for_you_hide_editor).visibleBounds.bottom <=
+                editor().visibleBounds.top)
+        }
         try {
             device.executeShellCommand("cmd uimode night no")
-            scenario = ActivityScenario.launch(MainActivity::class.java)
-            device.awaitChatList(app)
-            text(label(R.string.for_you)).click()
-            text(FIRST_SUGGESTION_TITLE)
+            openForYou()
             openDirection("Personal chat")
             val viewport = device.displayWidth to device.displayHeight
             var keyboardInset = 0
@@ -114,8 +147,7 @@ class ScreenshotScenario {
                 keyboardInset = imeBottom(it)
                 keyboardInset > 0
             }
-            check(button(R.string.for_you_hide_editor).visibleBounds.bottom <=
-                editor().visibleBounds.top)
+            checkEditorBelowClose()
             ScreenshotCapture.capture("with-source.png")
 
             editor().text = SUGGESTION_NOTE
@@ -135,42 +167,41 @@ class ScreenshotScenario {
             check((device.displayWidth to device.displayHeight) == viewport)
             waitForActivity { imeBottom(it) == keyboardInset }
             ScreenshotCapture.capture("without-source.png")
-
-            editor().text = SUGGESTION_NOTE
-            awaitNote()
-
             device.pressBack()
             ime(false)
+            closeActivity()
+
             device.executeShellCommand("cmd uimode night yes")
             device.executeShellCommand("settings put system font_scale 2.0")
-            val width = device.displayWidth
+            openForYou()
+            waitForActivity { it.resources.configuration.fontScale == 2f && isDark(it) }
+            openDirection("Personal chat")
+            checkEditorBelowClose()
+            ScreenshotCapture.capture("dark-large.png")
+            device.pressBack()
+            ime(false)
+            closeActivity()
+
+            device.executeShellCommand("settings put system font_scale 1.0")
+            val width = viewport.first
             val height = (470 * app.resources.displayMetrics.density).toInt()
             device.executeShellCommand("wm size ${width}x$height")
+            openForYou()
             waitForActivity {
                 val config = it.resources.configuration
-                config.fontScale == 2f &&
-                    config.screenHeightDp < 480 &&
-                    config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                config.fontScale == 1f && config.screenHeightDp < 480 && isDark(it)
             }
-            editor().click()
-            ime(true)
-            awaitNote()
-            button(R.string.for_you_hide_editor)
-            ScreenshotCapture.capture("dark-large-short.png")
+            openDirection("Personal chat")
+            checkEditorBelowClose()
+            ScreenshotCapture.capture("short.png")
+            device.pressBack()
+            ime(false)
+        } catch (failure: Throwable) {
+            runCatching { ScreenshotCapture.capture("diagnostic.png") }
+            throw failure
         } finally {
-            scenario?.onActivity { activity ->
-                jobs =
-                    ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready?.let {
-                        listOfNotNull(
-                            it.forYou?.viewModelScope?.coroutineContext?.get(Job),
-                            it.composer.viewModelScope.coroutineContext[Job],
-                            it.chats.viewModelScope.coroutineContext[Job],
-                        )
-                    }.orEmpty()
-            }
-            scenario?.close()
             try {
-                runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } }
+                closeActivity()
             } finally {
                 fixture.close()
                 app.chatService = oldChat
