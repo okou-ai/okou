@@ -1397,6 +1397,22 @@ if ! git merge-base --is-ancestor "$connector_skill_view_floor" "$TARGET_COMMIT"
   fail "Rollback target predates direct Custom Connector Skill publication reads: ${connector_skill_view_floor}."
 fi
 
+# #52321 stopped reading and writing Chat-specific connector access overrides.
+# Earlier artifacts cannot use the contracted account storage.
+member_connector_policy_floor_path=.github/rollback-floors/member-connector-account-policy
+if ! member_connector_policy_floor=$(git show "origin/main:${member_connector_policy_floor_path}"); then
+  fail "Cannot read the member Connector account policy rollback floor from main."
+fi
+if [[ ! "$member_connector_policy_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid member Connector account policy rollback floor."
+fi
+if ! git merge-base --is-ancestor "$member_connector_policy_floor" origin/main; then
+  fail "Member Connector account policy rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$member_connector_policy_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates member Connector account policy: ${member_connector_policy_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \

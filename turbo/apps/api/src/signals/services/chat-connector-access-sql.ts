@@ -59,12 +59,9 @@ export function approveMemberConnectorAccountSql(
 ) {
   return sql`WITH approved AS (
     UPDATE ${connectors}
-    SET chat_access_allowed = CASE
-          WHEN chat_access_allowed IS NULL AND default_enabled_for_chats THEN NULL
-          ELSE true
-        END,
+    SET chat_access_allowed = true,
         chat_access_expires_at = CASE
-          WHEN coalesce(chat_access_allowed, default_enabled_for_chats)
+          WHEN chat_access_allowed
             THEN CASE WHEN chat_access_expires_at IS NULL THEN NULL
               ELSE greatest(chat_access_expires_at, ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}) END
           ELSE ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}
