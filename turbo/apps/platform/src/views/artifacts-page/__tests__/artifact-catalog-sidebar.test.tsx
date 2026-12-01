@@ -289,26 +289,26 @@ test("Switching catalog websites cancels the previous domain read and shows the 
 test("Binary artifacts open a download-capable sidebar instead of downloading on click", async () => {
   const summary = artifact({
     id: "a0000000-0000-4000-a000-000000000e21",
-    title: "release-bundle.zip",
+    title: "release-bundle.bin",
   });
   serveCatalog(summary);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(
       200,
-      storedFile(summary, "release-bundle.zip", "application/zip").detail,
+      storedFile(summary, summary.title, "application/octet-stream").detail,
     );
   });
   const browser = context.mocks.browser.blobDownload();
   await openCatalog();
 
-  click(await findArtifactAction("release-bundle.zip"));
+  click(await findArtifactAction(summary.title));
 
   await waitFor(() => {
     expect(sidebar()).toBeInTheDocument();
   });
   const panel = sidebar() as HTMLElement;
   await expect(
-    within(panel).findAllByText("release-bundle.zip"),
+    within(panel).findAllByText(summary.title),
   ).resolves.not.toHaveLength(0);
   expect(getButtonByName("Download artifact", panel)).toBeEnabled();
   expect(browser.downloads).toStrictEqual([]);
@@ -428,11 +428,7 @@ async function inspectArchive(size: number, bytes: Uint8Array<ArrayBuffer>) {
       headers: { "Content-Type": "application/zip" },
     });
   });
-  await setupPage({
-    context,
-    path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ZipArtifactPreview]: true },
-  });
+  await openCatalog();
   click(await findArtifactAction(summary.title));
   return within(await screen.findByTestId("artifact-sidebar"));
 }

@@ -54,7 +54,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
-    FeatureSwitchKey.ZipArtifactPreview,
     FeatureSwitchKey.FollowupPlaceholder,
     FeatureSwitchKey.PresentationConvert,
   ])("defaults %s to staff and honors Lab overrides", (key) => {

@@ -11,6 +11,7 @@ import {
 } from "./shared-thread-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
+import { strToU8, zipSync } from "fflate";
 import {
   publicConversation,
   promptFiles,
@@ -408,6 +409,25 @@ test("shared-thread-artifact-lightbox-014 a prompt image opens its named viewer 
   expect(within(panel).getByRole("heading", { name: f.name })).toBeVisible();
   expect(location.href).toBe(before);
   expect(opened.calls).toStrictEqual([]);
+});
+test("shared-thread-artifact-lightbox-016 a signed-out reader can preview a ZIP entry", async () => {
+  const bundle = sharedFile("fieldpack1.zip", "application/zip");
+  const archive = zipSync({
+    "survey.txt": strToU8("The survey is complete."),
+  }).slice();
+  context.mocks.http.get(bundle.url, () => {
+    return new HttpResponse(archive.buffer, {
+      headers: { "Content-Type": bundle.contentType },
+    });
+  });
+
+  await publicConversation(context, [bundle], [promptFiles([bundle])]);
+  click(await findAction("link", bundle.name));
+  const panel = await viewer();
+  await press(panel, "survey.txt");
+  await expect(
+    within(panel).findByText("The survey is complete."),
+  ).resolves.toBeInTheDocument();
 });
 test("shared-thread-artifact-lightbox-015 Escape unwinds the diagram then fullscreen then the note", async () => {
   const f = sharedFile("survey0004.md", "text/markdown");
