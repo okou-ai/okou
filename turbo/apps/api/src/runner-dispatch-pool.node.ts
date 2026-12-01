@@ -28,6 +28,7 @@ export function createRunnerDispatchPool() {
       const stats = dispatcher.stats[origin];
       return {
         connected: Number(stats?.connected ?? 0),
+        free: stats && "free" in stats ? stats.free : 0,
         pending: stats?.pending ?? 0,
       };
     },
