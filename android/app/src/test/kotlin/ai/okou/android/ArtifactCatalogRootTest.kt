@@ -364,6 +364,56 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h520dp")
+    fun closingAWidePreviewRestoresTheOpeningRowAndViewport() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fixture = ArtifactApiFixture(app.fixture, extraFiles = 12)
+            fixture.install()
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            compose.onNodeWithContentDescription("Artifacts").performClick()
+            awaitText(fixture.checklist.title)
+
+            val list = compose.onNodeWithTag("artifact_list")
+            val openingItem = fixture.allItems.first { it.title == "Launch reference 6" }
+            val openingRow = hasText(openingItem.title) and hasTestTag("artifact_row")
+            list.performScrollToNode(openingRow)
+            val opened = compose.onNode(openingRow)
+            opened.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            val openingBounds = opened.getUnclippedBoundsInRoot()
+            opened.performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithTag("artifact_preview_title").assertTextContains(openingItem.title)
+
+            list.performScrollToNode(hasText(fixture.checklist.title))
+            opened.assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+
+            opened.assertIsDisplayed().assertIsFocused()
+            assertEquals(openingBounds, opened.getUnclippedBoundsInRoot())
+
+            opened.performKeyInput { pressKey(Key.Enter) }
+            fixture.removedCatalogIds =
+                fixture.allItems.drop(1).takeWhile { it != openingItem }.map { it.id }.toSet()
+            resumeArtifactRoute()
+            compose.waitUntil("catalog refreshed without the removed rows", 10_000) {
+                artifactModel.state.value.page?.items.orEmpty().let { items ->
+                    items.any { it.id == openingItem.id } &&
+                        items.none { it.id in fixture.removedCatalogIds }
+                }
+            }
+            list.performScrollToNode(hasText("Launch reference 12"))
+            opened.assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+            opened.assertIsDisplayed().assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h520dp")
     fun returningToAPartlyVisibleNeighborKeepsTheCatalogPosition() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -1498,6 +1548,16 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             )
             presentations.performKeyInput { pressKey(Key.Enter) }
             awaitText(fixture.slides.title)
+            val query = compose.onNodeWithTag("artifact_query")
+            query.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            query.performTextReplacement("launch")
+            query.assertTextContains("launch")
+            compose.waitUntil("catalog shows the committed presentation search", 10_000) {
+                artifactModel.state.value.let {
+                    it.query.keyword == "launch" &&
+                        it.page?.items?.singleOrNull()?.id == fixture.slides.id
+                }
+            }
 
             val row = compose.onNode(hasText(fixture.slides.title) and hasClickAction())
             row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
@@ -1506,10 +1566,33 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             row.assertIsFocused().assertIsSelected()
 
             val all = compose.onNodeWithText("All")
+            query.performTextReplacement("")
             all.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             all.performKeyInput { pressKey(Key.Enter) }
             awaitText(fixture.checklist.title)
             compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.slides.title)
+
+            repeat(8) { index ->
+                val keyword = "other query $index"
+                query.performTextReplacement(keyword)
+                compose.waitUntil("changed search is confirmed", 10_000) {
+                    artifactModel.state.value.let {
+                        it.query.keyword == keyword && it.page != null && it.reading == null
+                    }
+                }
+            }
+            val refresh = CountDownLatch(1)
+            fixture.beforeCatalog = { request ->
+                if (request.requestUrl?.queryParameter("keyword") == "launch") refresh.await()
+            }
+            try {
+                compose.onNodeWithContentDescription("Back to artifacts").performClick()
+                presentations.assertIsSelected()
+                query.assertTextContains("launch")
+                row.assertIsFocused()
+            } finally {
+                refresh.countDown()
+            }
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
             instrumentation.resetInTouchMode()

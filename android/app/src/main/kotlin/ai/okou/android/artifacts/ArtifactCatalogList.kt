@@ -160,7 +160,8 @@ internal fun ArtifactCatalogList(
     val rowFocus = remember { FocusRequester() }
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
-    val hasReturnRow = restoreRow != null && page?.items?.any { it.id == restoreRow } == true
+    val returnRowIndex = restoreRow?.let(groups::rowIndex)
+    val hasReturnRow = returnRowIndex != null
     val canChooseAlternative =
         restoreRow != null && !hasReturnRow && page?.items?.isNotEmpty() == true
 
@@ -187,6 +188,7 @@ internal fun ArtifactCatalogList(
                 requestMissingRowAlternative = { request ->
                     returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
+                rowIndex = returnRowIndex,
             )
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -289,7 +291,15 @@ internal fun ArtifactCatalogList(
                             val visit =
                                 groups.values
                                     .flatten()
-                                    .artifactVisit(item.id, query, page?.nextCursor)
+                                    .artifactVisit(
+                                        item.id,
+                                        query,
+                                        page?.nextCursor,
+                                        openingRowOffset =
+                                            position.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == item.id }
+                                                ?.offset,
+                                    )
                             onSelect(item, visit)
                         }
                     }
@@ -307,6 +317,17 @@ internal fun ArtifactCatalogList(
             ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
+}
+
+private fun Map<ArtifactDay, List<ArtifactItem>>.rowIndex(id: String): Int? {
+    var firstRowIndex = 0
+    for ((day, rows) in this) {
+        if (day != ArtifactDay.Search) firstRowIndex++
+        val index = rows.indexOfFirst { it.id == id }
+        if (index >= 0) return firstRowIndex + index
+        firstRowIndex += rows.size
+    }
+    return null
 }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.

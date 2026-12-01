@@ -4,6 +4,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ internal class DirectoryReturnFocus {
         val inputMode: InputMode,
         val previousIndex: Int?,
         val revealItemSize: Int?,
+        val rowOffset: Int?,
     )
 
     private val alternativeRows = mutableMapOf<Any, FocusRequester>()
@@ -38,12 +40,13 @@ internal class DirectoryReturnFocus {
         keyboardOnly: Boolean = true,
         previousIndex: Int? = null,
         revealItemSize: Int? = null,
+        rowOffset: Int? = null,
     ) {
         pending =
             rowKey
                 ?.takeIf { !keyboardOnly || inputMode == InputMode.Keyboard }
                 ?.let {
-                    Request(it, inputMode, previousIndex, revealItemSize)
+                    Request(it, inputMode, previousIndex, revealItemSize, rowOffset)
                 }
     }
 
@@ -106,6 +109,7 @@ internal fun Modifier.restoreDirectoryFocus(
     fallback: FocusRequester,
     rowEnabled: Boolean,
     requestMissingRowAlternative: (DirectoryReturnFocus.Request) -> Boolean = { false },
+    rowIndex: Int? = null,
 ): Modifier {
     if (!ready) return observeReturnFocus(returnFocus)
     val request = returnFocus.pending ?: return this
@@ -113,6 +117,17 @@ internal fun Modifier.restoreDirectoryFocus(
     if (input.inputMode != request.inputMode) {
         SideEffect { returnFocus.finish(request) }
         return this
+    }
+    val rowOffset = request.rowOffset
+    if (rowOffset != null && rowIndex != null) {
+        var scrolled by remember(request, rowIndex) { mutableStateOf(false) }
+        if (!scrolled) {
+            LaunchedEffect(request, position, rowIndex) {
+                position.scrollToItem(rowIndex, scrollOffset = -rowOffset)
+                scrolled = true
+            }
+            return this
+        }
     }
     // Attaching a focus group here could immediately report existing focus in a retained list.
     return onGloballyPositioned {
