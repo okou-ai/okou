@@ -116,18 +116,19 @@ class BatchReparkReportTests(batch_test.BatchAbaReportTests):
             lambda:self.physical[0]["evidence"]["cycles"][1].update(repark_completed_ns=1),
             lambda:self.physical[0]["evidence"].update(unexpected=True)))
 
-    def test_raw_policy_and_source_mismatch_are_refused(self):
-        self.collector["metadata"]["native_batch_repark_policy_json"] += " "
-        with self.assertRaises(ValueError): self.validate()
-        self.collector["metadata"]["native_batch_repark_policy_json"] = self.collector["metadata"]["native_batch_repark_policy_json"].rstrip()
-        self.events[0]["evidence"]["artifacts"]["source_sha"] = "0"*40
-        with self.assertRaises(ValueError): self.validate()
-
     def test_complete_original_home_and_raw_policy_identity_remain_required(self):
         self.events[-1]["evidence"]["original_home_restored"] = False
         with self.assertRaises(ValueError): self.validate()
         self.events[-1]["evidence"]["original_home_restored"] = True
-        self.collector["metadata"]["native_batch_repark_policy_json"] += " "
+
+        metadata = self.collector["metadata"]
+        key = "native_batch_repark_policy_json"
+        raw = metadata[key]
+        metadata[key] = raw + " "
+        with self.assertRaises(ValueError): self.validate()
+        metadata[key] = raw
+
+        self.events[0]["evidence"]["artifacts"]["source_sha"] = "0"*40
         with self.assertRaises(ValueError): self.validate()
 
 
