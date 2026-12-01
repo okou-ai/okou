@@ -26,11 +26,11 @@ import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
 import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
@@ -70,14 +72,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,6 +95,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -104,6 +108,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
+import kotlinx.coroutines.flow.collectLatest
 
 internal val ForYouDirectionMinHeight = 144.dp
 
@@ -168,12 +173,6 @@ internal fun ForYouScreen(
                     .distinct()
             else emptyList()
         }
-    LaunchedEffect(card?.id, resumed) {
-        if (card != null && resumed) {
-            withFrameNanos {}
-            model.shown(card.id)
-        }
-    }
     LaunchedEffect(card?.id, sourceIds, resumed) {
         if (resumed) sourceIds.forEach(model::checkSource)
     }
@@ -187,9 +186,7 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(model, state, width)
                 } else {
-                    cardPositions.Content(card.id) {
-                        ForYouCardBody(model, state, card, composer, width)
-                    }
+                    ForYouCardPages(model, state, card, composer, cardPositions, width)
                 }
                 if (state.busy)
                     LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
@@ -211,6 +208,71 @@ internal fun ForYouScreen(
                 )
             } else if (card != null) {
                 ForYouPager(model, state, card.id, width)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForYouCardPages(
+    model: ForYouModel,
+    state: ForYouState,
+    selected: ForYouCard,
+    composer: ChatComposerModel,
+    positions: RecentPageState,
+    cardWidth: Modifier,
+) {
+    val cards = state.cards.orEmpty()
+    val ids = remember(cards) { cards.map { it.id } }
+    val index = ids.indexOf(selected.id)
+    val pager = rememberPagerState(initialPage = index) { ids.size }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val resumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val locked = state.pagingLocked
+
+    LaunchedEffect(pager, ids, selected.id, locked, resumed) {
+        // Selection from buttons and deck reconciliation is authoritative.
+        if (pager.isScrollInProgress) pager.stopScroll(MutatePriority.PreventUserInput)
+        if (pager.currentPage != index || pager.currentPageOffsetFraction != 0f)
+            pager.scrollToPage(index)
+        if (!resumed) return@LaunchedEffect
+
+        fun settledId(): String? {
+            if (pager.isScrollInProgress) return null
+            val layout = pager.layoutInfo
+            if (layout.viewportSize.width == 0 || layout.viewportSize.height == 0) return null
+            return ids.getOrNull(pager.settledPage)?.takeIf { id ->
+                layout.visiblePagesInfo.any { it.key == id && it.offset == 0 }
+            }
+        }
+
+        snapshotFlow { settledId() }
+            .collectLatest { id ->
+                if (id == null) return@collectLatest
+                withFrameNanos {}
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || settledId() != id)
+                    return@collectLatest
+                if (id == selected.id) model.shown(id)
+                else if (!locked) model.selectPage(selected.id, id)
+            }
+    }
+
+    HorizontalPager(
+        state = pager,
+        key = { ids[it] },
+        userScrollEnabled = !locked && ids.size > 1,
+        modifier = Modifier.fillMaxSize().testTag("for_you_card_pager"),
+    ) { page ->
+        val card = cards[page]
+        val active = card.id == selected.id
+        val semantics =
+            if (active) Modifier
+            else
+                Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    .focusProperties { canFocus = false }
+        Box(Modifier.fillMaxSize().then(semantics), contentAlignment = Alignment.TopCenter) {
+            positions.Content(card.id) {
+                ForYouCardBody(model, state, card, composer, cardWidth, active)
             }
         }
     }
@@ -264,6 +326,7 @@ private fun ForYouCardBody(
     card: ForYouCard,
     composer: ChatComposerModel,
     modifier: Modifier,
+    active: Boolean,
 ) {
     val slide = rememberScrollState()
     val titleFocus = remember { FocusRequester() }
@@ -274,11 +337,10 @@ private fun ForYouCardBody(
     val input = LocalInputModeManager.current
     val keyboard = input.inputMode == InputMode.Keyboard
     val direction = state.direction?.cardId == card.id
-    val appearance = remember(card.id) { Animatable(0f) }
-    LaunchedEffect(appearance) { appearance.animateTo(1f, tween(150)) }
     val sourceId =
         (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in state.unavailableSources }
-    LaunchedEffect(card.id) {
+    LaunchedEffect(card.id, active) {
+        if (!active) return@LaunchedEffect
         withFrameNanos {}
         if (keyboard && !direction) {
             when {
@@ -289,15 +351,20 @@ private fun ForYouCardBody(
         }
         if (focusReturn == ForYouFocusReturn.Source) focusReturn = null
     }
-    LaunchedEffect(state.feedbackOpen, state.busy) {
-        if (!state.feedbackOpen && !state.busy && focusReturn == ForYouFocusReturn.Feedback) {
+    LaunchedEffect(active, state.feedbackOpen, state.busy) {
+        if (
+            active &&
+                !state.feedbackOpen &&
+                !state.busy &&
+                focusReturn == ForYouFocusReturn.Feedback
+        ) {
             withFrameNanos {}
             if (input.inputMode == InputMode.Keyboard) feedbackFocus.requestFocus()
             focusReturn = null
         }
     }
-    LaunchedEffect(direction, state.busy) {
-        if (!direction && !state.busy && focusReturn == ForYouFocusReturn.Direction) {
+    LaunchedEffect(active, direction, state.busy) {
+        if (active && !direction && !state.busy && focusReturn == ForYouFocusReturn.Direction) {
             withFrameNanos {}
             if (input.inputMode == InputMode.Keyboard) directionFocus.requestFocus()
             focusReturn = null
@@ -315,16 +382,13 @@ private fun ForYouCardBody(
                 stringResource(R.string.for_you_automation_paused, card.content.automationName)
         }
     Column(
-        modifier
-            .graphicsLayer { alpha = appearance.value }
-            .verticalScroll(slide)
-            .padding(vertical = 20.dp),
+        modifier.verticalScroll(slide).padding(vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             title,
             Modifier.focusRequester(titleFocus)
-                .focusable()
+                .focusable(enabled = active)
                 .testTag("for_you_card_title")
                 .semantics {
                     heading()
@@ -399,7 +463,7 @@ private fun ForYouCardBody(
             is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
     }
-    if (state.feedbackOpen && card is ForYouCard.Suggestion) {
+    if (active && state.feedbackOpen && card is ForYouCard.Suggestion) {
         ForYouFeedbackPanel(model, state, card.id)
     }
 }
@@ -624,7 +688,10 @@ private fun ForYouPager(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = { model.browse(cardId, -1) }, enabled = position > 1 && !state.busy) {
+        IconButton(
+            onClick = { model.browse(cardId, -1) },
+            enabled = position > 1 && !state.pagingLocked,
+        ) {
             Icon(
                 painterResource(R.drawable.ic_arrow_back),
                 stringResource(R.string.for_you_previous),
@@ -639,7 +706,7 @@ private fun ForYouPager(
         }
         IconButton(
             onClick = { model.browse(cardId, 1) },
-            enabled = position < count && !state.busy,
+            enabled = position < count && !state.pagingLocked,
         ) {
             Icon(
                 painterResource(R.drawable.ic_arrow_forward),
