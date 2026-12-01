@@ -749,6 +749,32 @@ describe("thread activity summary", () => {
   );
 
   it(
+    "pf-326 tells the member activity is unavailable when the Runner no longer has a snapshot",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const modelInputs = mockSummaryModel(() => {
+        return vertexTextResponse("Unexpected summary text");
+      });
+      const run = await startTrackedRun("Review the deployment checklist");
+      server.use(
+        http.get(
+          `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+          () => {
+            return new HttpResponse(null, { status: 404 });
+          },
+        ),
+      );
+      const summary = await requestSummary(run.actor, run.threadId, run.runId);
+      expect(summary.body).toStrictEqual({
+        runId: run.runId,
+        messages: [],
+        status: "unavailable",
+      });
+      expect(modelInputs).toHaveLength(0);
+    },
+  );
+
+  it(
     "chat-activity-summary-028 absorbs a rate limit before any summary exists",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
