@@ -79,9 +79,12 @@ class ScreenshotScenario {
                     await(email)
                     check(device.wait(Until.gone(label(checkAddress)), 10_000))
                     ScreenshotCapture.capture("account-email.png")
-                    check(device.pressBack())
+                    val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+                    device.awaitKeyboardFocus(back)
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
                     device.awaitKeyboardFocus(label(title))
-                    check(await(title).visibleBounds == origin)
+                    val returned = await(title).visibleBounds
+                    check(returned == origin) { "Expected email row at $origin, found $returned" }
                     check(!device.hasObject(label(checkAddress)))
                     check(fixture.emailWrites.isEmpty())
                     device.waitForIdle()
