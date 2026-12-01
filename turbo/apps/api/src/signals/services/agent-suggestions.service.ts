@@ -10,6 +10,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
+import type { SuggestionPresetSelection } from "@okouai/api-contracts/contracts/chat-event-send";
 import { serializeFeedbackNote } from "./chat-user-message.service";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
@@ -102,6 +103,67 @@ function storedFeedback(feedback: NewFeedback, optionId?: string | null) {
       : sql`(SELECT previous->'context' FROM jsonb_array_elements(${suggestionFeedbackEvents}) AS previous WHERE previous->>'id' = ${feedback.targetId} LIMIT 1)`;
   return sql`(${sql.param(JSON.stringify(feedback))}::jsonb || jsonb_build_object('context', ${context}))`;
 }
+
+/** A successful selection is the prerequisite of the chat's first input. */
+export function selectSuggestionPresetSql(
+  owner: Owner,
+  { cardId, optionId }: SuggestionPresetSelection,
+  eventId: string,
+) {
+  const at = nowDate();
+  const feedback = feedbackInput("option_selected", eventId);
+  const currentOption = sql`${feedItems.content}->'options' @> ${JSON.stringify(
+    [{ id: optionId, threadId: null }],
+  )}::jsonb`;
+  return sql`UPDATE ${feedItems}
+    SET state = ${feedItems.state} || jsonb_build_object(
+      'status', 'consumed', 'selectedOptionId', ${optionId}::text,
+      'feedbacks', ${suggestionFeedbackEvents} || jsonb_build_array(${storedFeedback(feedback, optionId)})
+    ), updated_at = ${sql.param(at, feedItems.updatedAt)}
+    WHERE ${and(
+      scope(owner, cardId),
+      liveSuggestion(at),
+      currentOption,
+      sql`jsonb_array_length(${suggestionFeedbackEvents}) < 100`,
+      not(feedbackIdentity(eventId)),
+    )}
+    RETURNING ${feedItems.id}`;
+}
+
+export const readSuggestionPresetReceipt$ = command(
+  async (
+    { get },
+    owner: Owner,
+    preset: SuggestionPresetSelection,
+    threadId: string,
+    eventId: string,
+    signal: AbortSignal,
+  ) => {
+    const [event] = await get(db$)
+      .select({ createdAt: chatEvents.createdAt })
+      .from(chatEvents)
+      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
+      .innerJoin(feedItems, scope(owner, preset.cardId))
+      .where(
+        and(
+          eq(chatEvents.id, eventId),
+          eq(chatEvents.chatThreadId, threadId),
+          eq(chatEvents.eventType, "input.prompt"),
+          eq(chatThreads.userId, owner.userId),
+          chatThreadOrganizationPredicate(owner.orgId),
+          eq(suggestionStatus, "consumed"),
+          sql`${feedItems.state}->>'selectedOptionId' = ${preset.optionId}`,
+          sql`${suggestionFeedbackEvents} @> ${JSON.stringify([
+            { id: eventId.toLowerCase(), kind: "option_selected" },
+          ])}::jsonb`,
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return event?.createdAt;
+  },
+);
+
 export const suggestionAccess$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -631,7 +693,11 @@ const reviseSuggestionFeedback$ = command(
       snapshot?.id === id &&
       hasValidSuggestionConsumeToken(owner, snapshot) &&
       getSuggestionExpiresAt(snapshot) > nowDate().getTime();
-    const restore = canRestore ? eq(suggestionStatus, "consumed") : sql`false`;
+    // The preset already started a chat. Undoing feedback cannot reopen it.
+    const restore = canRestore
+      ? sql`${eq(suggestionStatus, "consumed")}
+        AND coalesce(${feedItems.state}->>'selectedOptionId', 'custom') = 'custom'`
+      : sql`false`;
     const at = nowDate();
     const [row] = await set(writeDb$)
       .update(feedItems)

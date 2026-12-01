@@ -16,7 +16,7 @@ import {
   cleanup,
   fireEvent,
 } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import {
   createTestRuntime,
@@ -30,6 +30,7 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import {
+  chatEventsContract,
   chatThreadDraftContract,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -141,28 +142,31 @@ function swipeCard(card: HTMLElement, direction: "next" | "previous") {
   });
 }
 
-test("agent-suggestions-001 a removed feed item sends the choice with its original consume token", async () => {
+test("agent-suggestions-001 a withdrawn new-chat preset refreshes the feed without showing a send", async () => {
   const item = proposal("Vendor renewals");
   const items = [item];
   feed(items);
-  const sent = context.mocks.deferred<string>();
   createChatRunFixtures(context).installRunChat({
-    onSendRequest: ({ prompt }) => {
-      return sent.resolve(prompt);
+    onThreadCreate: () => {
+      throw new Error("A preset must send its first input to create the chat");
     },
   });
-  const consume = context.mocks.deferred<{
-    card: string;
-    choice: string | null;
-    token?: string;
-  }>();
-  context.mocks.api(feedContract.consume, ({ params, body, respond }) => {
-    consume.resolve({
-      card: params.id,
-      choice: body.optionId,
-      token: body.snapshot?.consumeToken,
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    expect(body).toMatchObject({
+      clientThreadId: expect.any(String),
+      suggestionPreset: {
+        cardId: item.id,
+        optionId: "prepare",
+        title: item.content.title,
+      },
     });
-    return respond(200, item);
+    expect(body.threadId).toBeUndefined();
+    return respond(409, {
+      error: {
+        code: "SUGGESTION_PRESET_UNAVAILABLE",
+        message: "No longer available",
+      },
+    });
   });
   await openDeck();
   const button = await findFastControl(
@@ -172,13 +176,12 @@ test("agent-suggestions-001 a removed feed item sends the choice with its origin
   );
   items.splice(0);
   click(button);
-  await expect(consume.promise).resolves.toStrictEqual({
-    card: item.id,
-    choice: "prepare",
-    token: item.consumeToken,
-  });
-  await expect(sent.promise).resolves.toBe("Draft Vendor renewals");
+  await screen.findByText(
+    "That suggestion is no longer available. Suggestions have been refreshed.",
+  );
   await screen.findByText("All caught up");
+  expect(screen.queryByText("Sent to a new chat")).toBeNull();
+  expect(queryFastControl("link", "Open chat")).toBeNull();
   expect(location.pathname).toBe("/for-you");
 });
 
@@ -295,9 +298,6 @@ test("A prepared suggestion sends its task context, explicit formats, source and
       sent.resolve({ prompt, userMessage });
     },
   });
-  context.mocks.api(feedContract.consume, ({ respond }) => {
-    return respond(200, item);
-  });
   await setupPage({
     context,
     path: "/for-you",
@@ -340,11 +340,11 @@ test("agent-suggestions-042 dragging across an option's text selects it instead 
     },
   };
   feed([item]);
-  createChatRunFixtures(context).installRunChat();
-  const choice = context.mocks.deferred<string | null>();
-  context.mocks.api(feedContract.consume, ({ body, respond }) => {
-    choice.resolve(body.optionId);
-    return respond(200, item);
+  const choice = context.mocks.deferred<string | undefined>();
+  createChatRunFixtures(context).installRunChat({
+    onSendRequest: ({ suggestionPreset }) => {
+      choice.resolve(suggestionPreset?.optionId);
+    },
   });
   await openDeck();
   const card = await activeCard(item);
@@ -451,15 +451,10 @@ test("agent-suggestions-008 selecting a referenced action keeps the homepage dra
   let title: string | undefined;
   const sent = context.mocks.deferred<UserMessageDocument | undefined>();
   createChatRunFixtures(context).installRunChat({
-    onThreadCreate: (body) => {
-      title = body.title;
-    },
     onSendRequest: (body) => {
+      title = body.suggestionPreset?.title;
       sent.resolve(body.userMessage);
     },
-  });
-  context.mocks.api(feedContract.consume, ({ respond }) => {
-    return respond(200, item);
   });
   await openDeck("/");
   const home = await screen.findByRole("textbox", { name: /message/i });
@@ -583,9 +578,6 @@ test("agent-suggestions-014 the chat list opens the suggestion just sent", async
     next = proposal("Book courier");
   feed([item, next]);
   createChatRunFixtures(context).installRunChat();
-  context.mocks.api(feedContract.consume, ({ respond }) => {
-    return respond(200, item);
-  });
   await openDeck();
   click(
     await findFastControl(
@@ -653,12 +645,12 @@ test("agent-suggestions-028 the next card is available while the prior choice is
   feed([first, next]);
   const release = context.mocks.deferred<void>(),
     arrived = context.mocks.deferred<void>();
-  context.mocks.api(feedContract.consume, async ({ respond }) => {
-    arrived.resolve();
-    await release.promise;
-    return respond(200, first);
+  createChatRunFixtures(context).installRunChat({
+    sendGate: async () => {
+      arrived.resolve();
+      await release.promise;
+    },
   });
-  createChatRunFixtures(context).installRunChat();
   await openDeck();
   click(
     await findFastControl(
@@ -667,9 +659,14 @@ test("agent-suggestions-028 the next card is available while the prior choice is
       await activeCard(first),
     ),
   );
-  await arrived.promise;
+  try {
+    await arrived.promise;
+    await expect(activeCard(next)).resolves.toBeVisible();
+    expect(screen.queryByText("Sent to a new chat")).toBeNull();
+  } finally {
+    release.resolve();
+  }
   await screen.findByText("Sent to a new chat");
-  await expect(activeCard(next)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
 });
 
@@ -1030,78 +1027,6 @@ test("A previously visited suggestion becomes available again after its fresh fe
   await expect(activeCard(saved)).resolves.toBeInTheDocument();
 });
 
-test.each([
-  ["agent-suggestions-011", 409],
-  ["Rejected consume control", 503],
-] as const)(
-  "%s A loaded option sends its draft when the unavailable suggestion returns %i",
-  async (_label, status) => {
-    const item = proposal("Harbor permits");
-    const pool = [item];
-    feed(pool);
-    const sent = context.mocks.deferred<string>();
-    createChatRunFixtures(context).installRunChat({
-      onSendRequest: ({ prompt }) => {
-        return sent.resolve(prompt);
-      },
-    });
-    const release = context.mocks.deferred<void>();
-    const decoded = context.mocks.deferred<void>();
-    const marker = "Another reviewer handled " + item.id;
-    const read = Response.prototype.json;
-    vi.spyOn(Response.prototype, "json").mockImplementation(async function (
-      this: Response,
-    ) {
-      const body: unknown = await read.call(this);
-      if (
-        this.status === status &&
-        JSON.stringify(body).includes(marker) &&
-        !decoded.settled()
-      ) {
-        decoded.resolve();
-      }
-      return body;
-    });
-    const receipt = context.mocks.deferred<void>();
-    context.mocks.api(feedContract.consume, async ({ respond }) => {
-      receipt.resolve();
-      await release.promise;
-      return status === 409
-        ? respond(409, {
-            error: { code: "CONFLICT", message: marker },
-          })
-        : respond(503, {
-            error: {
-              code: "SERVICE_UNAVAILABLE",
-              message: marker,
-            },
-          });
-    });
-    await openDeck();
-    const choose = await findFastControl(
-      "button",
-      "Prepare Harbor permits",
-      await activeCard(item),
-    );
-    pool.splice(0);
-    click(choose);
-    await expect(sent.promise).resolves.toBe("Draft Harbor permits");
-    await receipt.promise;
-    await screen.findByText("All caught up");
-    expect(location.pathname).toBe("/for-you");
-    expect(screen.queryByRole("alert")).toBeNull();
-    await act(async () => {
-      release.resolve();
-      await decoded.promise;
-    });
-    if (status === 503) {
-      await screen.findByRole("alert");
-    }
-    expect(location.pathname).toBe("/for-you");
-    expect(screen.queryAllByRole("alert")).toHaveLength(status === 503 ? 1 : 0);
-  },
-);
-
 function prefetchReadSummary(firstItem: SuggestionCard | null) {
   const bootstrap = document.createElement("script");
   bootstrap.type = "application/json";
@@ -1432,84 +1357,45 @@ test("agent-suggestions-012 a suggested dispatch goes into the running conversat
   expect(composer).not.toHaveTextContent("Draft Schedule a dispatch");
 });
 
-test("agent-suggestions-013 the new conversation keeps the displayed option after the server returns a changed destination", async () => {
-  const loaded = proposal("Confirm the Baltic crossing");
-  const alternate = crypto.randomUUID();
-  const source = {
-    type: "chat_thread" as const,
-    threadId: alternate,
-    titleSnapshot: "Dispatch archive",
-  };
-  loaded.content.options[0]!.draft.draftUserMessage!.parts.push(source);
-  const later = structuredClone(loaded);
-  const changed = later.content.options[0]!;
-  changed.threadId = alternate;
-  changed.draft.draftUserMessage = {
-    version: 1,
-    parts: [{ type: "text", text: "Divert the shipment to Oslo" }],
-  };
-  later.state = {
-    ...later.state,
-    status: "consumed",
-    selectedOptionId: changed.id,
-  };
-  feed([loaded]);
-
-  const consumed = context.mocks.deferred<unknown>();
-  const read = Response.prototype.json;
-  vi.spyOn(Response.prototype, "json").mockImplementation(async function (
-    this: Response,
-  ) {
-    const result: unknown = await read.call(this);
-    if (
-      this.ok &&
-      this.url.endsWith(`/api/feed/items/${loaded.id}/suggestion/consume`)
-    ) {
-      consumed.resolve(result);
-    }
-    return result;
-  });
-  context.mocks.api(feedContract.consume, ({ respond }) => {
-    return respond(200, later);
-  });
-  const created = context.mocks.deferred<string | undefined>();
-  const submitted = context.mocks.deferred<{
-    thread?: string;
-    message?: UserMessageDocument;
-  }>();
+test("agent-suggestions-013 an unconfirmed new-chat preset retries the same input and chat identity", async () => {
+  const item = proposal("Confirm the Baltic crossing");
+  feed([item]);
+  const requests: unknown[] = [];
   createChatRunFixtures(context).installRunChat({
-    onThreadCreate: ({ clientThreadId }) => {
-      return created.resolve(clientThreadId);
+    onThreadCreate: () => {
+      throw new Error("A preset must send its first input to create the chat");
     },
-    onSendRequest: ({ clientThreadId, threadId, userMessage }) => {
-      return submitted.resolve({
-        thread: clientThreadId ?? threadId,
-        message: userMessage,
+  });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    if (
+      !body.clientThreadId ||
+      !("suggestionPreset" in body && body.suggestionPreset)
+    ) {
+      throw new Error("Expected a guarded new-chat input");
+    }
+    requests.push(body);
+    if (requests.length === 1) {
+      return respond(503, {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Input delivery is unconfirmed",
+        },
       });
-    },
+    }
+    return respond(201, { threadId: body.clientThreadId });
   });
-
   await openDeck();
-  const choice = await findFastControl(
-    "button",
-    loaded.content.options[0]!.label,
-    await activeCard(loaded),
+  click(
+    await findFastControl(
+      "button",
+      "Prepare Confirm the Baltic crossing",
+      await activeCard(item),
+    ),
   );
-  click(choice);
-  await expect(consumed.promise).resolves.toMatchObject({
-    id: loaded.id,
-    content: { options: [changed] },
-  });
-  await screen.findByText("All caught up");
-  const { thread, message } = await submitted.promise;
-  expect(message?.parts).toStrictEqual([
-    { type: "text", text: "Draft Confirm the Baltic crossing" },
-    source,
-  ]);
-  expect(thread).toBeTruthy();
-  expect(thread).not.toBe(alternate);
-  await expect(created.promise).resolves.toBe(thread);
+  click(await findFastControl("button", "Try again"));
   await screen.findByText("Sent to a new chat");
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toStrictEqual(requests[0]);
   expect(location.pathname).toBe("/for-you");
 });
 

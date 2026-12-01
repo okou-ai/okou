@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant1SuggestionPreset
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.connectors.ChatConnectorOverride
 import java.io.File
@@ -84,6 +85,7 @@ data class ComposerEntry(
     val recovery: ComposerRecovery? = null,
     val suggestionOption: String? = null,
     val suggestionDraftThreadId: String? = null,
+    val suggestionPreset: SendRequestVariant1SuggestionPreset? = null,
 )
 
 @Serializable

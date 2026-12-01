@@ -270,39 +270,46 @@ function mockPool(initial: SuggestionCard[] = [makeSuggestion()]) {
   context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(200, { items: items });
   });
-  context.mocks.api(feedContract.consume, ({ params, body, respond }) => {
+  function selectOption(id: string, optionId: string | null) {
     const found = items.find((entry) => {
-      return entry.id === params.id;
+      return entry.id === id;
     });
     if (
       !found ||
-      (body.optionId !== null &&
+      (optionId !== null &&
         !found.content.options.some((option) => {
-          return option.id === body.optionId;
+          return option.id === optionId;
         }))
     ) {
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Already consumed" },
-      });
+      return null;
     }
-    consumed.push(params.id);
-    selections.push({ id: params.id, optionId: body.optionId });
+    consumed.push(id);
+    selections.push({ id, optionId });
     items = items.filter((entry) => {
-      return entry.id !== params.id;
+      return entry.id !== id;
     });
     notifySuggestionsChanged();
-    return respond(200, {
+    return {
       ...found,
       state: {
         ...found.state,
-        status: "consumed",
-        selectedOptionId: body.optionId,
+        status: "consumed" as const,
+        selectedOptionId: optionId,
       },
-    });
+    };
+  }
+  context.mocks.api(feedContract.consume, ({ params, body, respond }) => {
+    const selected = selectOption(params.id, body.optionId);
+    return selected
+      ? respond(200, selected)
+      : respond(409, {
+          error: { code: "CONFLICT", message: "Already consumed" },
+        });
   });
   return {
     consumed,
     selections,
+    selectOption,
     publish: (item: SuggestionCard) => {
       items = [...items, item];
     },
@@ -348,17 +355,27 @@ interface SentInput {
   readonly userMessage?: UserMessageDocument;
 }
 // Resolves with the chat input home sends while the page stays in place.
-function captureSend(): Promise<SentInput> {
+function capturePresetSend(
+  pool: ReturnType<typeof mockPool>,
+): Promise<SentInput> {
   const sent = context.mocks.deferred<SentInput>();
-  let title: string | undefined;
   mockChatLifecycle(context, {
-    onThreadCreate: (body) => {
-      title = body.title;
+    onThreadCreate: () => {
+      throw new Error("A preset must send its first input to create the chat");
     },
-    onSendRequest: ({ threadId: sentThreadId, userMessage }) => {
-      if (!sent.settled()) {
-        sent.resolve({ threadId: sentThreadId, title, userMessage });
+    onSendRequest: ({ clientThreadId, suggestionPreset, userMessage }) => {
+      if (
+        !clientThreadId ||
+        !suggestionPreset ||
+        !pool.selectOption(suggestionPreset.cardId, suggestionPreset.optionId)
+      ) {
+        throw new Error("Expected an available new-chat preset");
       }
+      sent.resolve({
+        threadId: clientThreadId,
+        title: suggestionPreset.title,
+        userMessage,
+      });
     },
   });
   return sent.promise;
@@ -415,7 +432,7 @@ test("Choosing an action sends it to a new thread and keeps the homepage draft",
     },
   };
   const pool = mockPool([suggestion, next]);
-  const sent = captureSend();
+  const sent = capturePresetSend(pool);
   await openSuggestionsWithDraft("My original draft");
   await screen.findByText(suggestion.content.title);
   expect(button("Review decision")).toBeInTheDocument();

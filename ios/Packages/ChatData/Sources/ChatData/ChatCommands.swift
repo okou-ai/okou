@@ -136,6 +136,31 @@ public actor ChatCommands {
   )
     async throws -> SendReceipt
   {
+    try await send(
+      destination: .existing(threadID, sortEventID: chatThreadSortEventID),
+      text: text, attachments: attachments, document: document, clientEventID: clientEventID,
+      modelSelection: modelSelection, reasoningEffort: reasoningEffort,
+      computerAccess: computerAccess,
+      sourceRunID: sourceRunID)
+  }
+
+  public func sendSuggestionPreset(
+    cardID: String, optionID: String, title: String, document: ChatDraftDocument,
+    clientThreadID: String, clientEventID: String, chatThreadEventID: String
+  ) async throws -> SendReceipt {
+    try await send(
+      destination: .preset(
+        clientThreadID, creationEventID: chatThreadEventID,
+        selection: SuggestionPresetSelection(cardId: cardID, optionId: optionID, title: title)),
+      text: document.text, attachments: [], document: document, clientEventID: clientEventID,
+      modelSelection: nil, reasoningEffort: nil, computerAccess: nil, sourceRunID: nil)
+  }
+
+  private func send(
+    destination: SendDestination, text: String, attachments: [ChatAttachment],
+    document: ChatDraftDocument?, clientEventID: String, modelSelection: ChatModelSelection?,
+    reasoningEffort: String?, computerAccess: ChatComputerAccess?, sourceRunID: String?
+  ) async throws -> SendReceipt {
     let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let document = document?.trimmingWhitespace()
     guard !prompt.isEmpty || !attachments.isEmpty || document?.parts.isEmpty == false else {
@@ -144,21 +169,31 @@ public actor ChatCommands {
     guard UUID(uuidString: clientEventID) != nil else {
       throw ChatError.invalidContract("Invalid message identity.")
     }
+    let threadID = destination.threadID
     guard sendingThreads.insert(threadID).inserted else {
       throw ChatError.operationInProgress
     }
     defer { sendingThreads.remove(threadID) }
 
-    let metadata = try await loadThreadSettings(
-      threadID: threadID)
+    let access: ChatComputerAccess?
+    if case .existing = destination {
+      let metadata = try await loadThreadSettings(threadID: threadID)
+      access =
+        computerAccess
+        ?? ChatComputerAccess(
+          computerUseHostId: metadata.computerUseHostId,
+          cloudBrowserEnabled: metadata.cloudBrowserEnabled)
+    } else {
+      access = nil
+    }
     let body = SendBody(
-      threadId: threadID,
+      destination: destination,
       prompt: prompt.isEmpty
         ? (document?.hasFeedback == true
           ? "(see quoted passages)"
           : (document?.hasTextContent == true ? "(see references)" : "(see attached files)"))
         : prompt,
-      clientEventId: clientEventID, chatThreadSortEventId: chatThreadSortEventID,
+      clientEventId: clientEventID,
       userMessage: document
         ?? ChatDraftDocument(
           parts: (prompt.isEmpty
@@ -173,13 +208,13 @@ public actor ChatCommands {
       sourceRunId: sourceRunID,
       modelSelection: modelSelection,
       reasoningEffort: reasoningEffort,
-      computerAccess: computerAccess
-        ?? ChatComputerAccess(
-          computerUseHostId: metadata.computerUseHostId,
-          cloudBrowserEnabled: metadata.cloudBrowserEnabled))
+      computerAccess: access)
     do {
       let result: ChatSendResponse = try await client.request(
         "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
+      if case .preset = destination, result.threadId.lowercased() != threadID.lowercased() {
+        throw APIClientError.incompatibleData
+      }
       return SendReceipt(threadID: result.threadId, clientEventID: clientEventID)
     } catch is CancellationError {
       throw CancellationError()
@@ -382,27 +417,51 @@ public actor ChatCommands {
         composerOptions?.initialRemoteAccessOverrides, forKey: .initialRemoteAccessOverrides)
     }
   }
+  private struct SuggestionPresetSelection: Encodable {
+    let cardId: String
+    let optionId: String
+    let title: String
+  }
+
+  private enum SendDestination {
+    case existing(String, sortEventID: String)
+    case preset(String, creationEventID: String, selection: SuggestionPresetSelection)
+
+    var threadID: String {
+      switch self {
+      case .existing(let id, _), .preset(let id, _, _): id
+      }
+    }
+  }
+
   private struct SendBody: Encodable {
-    let threadId: String
+    let destination: SendDestination
     let prompt: String
     let clientEventId: String
-    let chatThreadSortEventId: String
     let userMessage: ChatDraftDocument
     let hasTextContent: Bool
     let sourceRunId: String?
     let modelSelection: ChatModelSelection?
     let reasoningEffort: String?
-    let computerAccess: ChatComputerAccess
+    let computerAccess: ChatComputerAccess?
     enum Keys: String, CodingKey {
       case threadId, prompt, clientEventId, chatThreadSortEventId, userMessage
+      case clientThreadId, chatThreadEventId, suggestionPreset
       case hasTextContent, sourceRunId, computerUseHostId, cloudBrowserEnabled, model, runOptions
     }
     func encode(to encoder: Encoder) throws {
       var container = encoder.container(keyedBy: Keys.self)
-      try container.encode(threadId, forKey: .threadId)
+      switch destination {
+      case .existing(let id, let sortEventID):
+        try container.encode(id, forKey: .threadId)
+        try container.encode(sortEventID, forKey: .chatThreadSortEventId)
+      case .preset(let id, let creationEventID, let selection):
+        try container.encode(id, forKey: .clientThreadId)
+        try container.encode(creationEventID, forKey: .chatThreadEventId)
+        try container.encode(selection, forKey: .suggestionPreset)
+      }
       try container.encode(prompt, forKey: .prompt)
       try container.encode(clientEventId, forKey: .clientEventId)
-      try container.encode(chatThreadSortEventId, forKey: .chatThreadSortEventId)
       try container.encode(userMessage, forKey: .userMessage)
       try container.encode(hasTextContent, forKey: .hasTextContent)
       try container.encodeIfPresent(sourceRunId, forKey: .sourceRunId)
@@ -413,8 +472,10 @@ public actor ChatCommands {
         if let reasoningEffort { options["reasoningEffort"] = reasoningEffort }
         if !options.isEmpty { try container.encode(options, forKey: .runOptions) }
       }
-      try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
-      try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
+      if let computerAccess {
+        try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
+        try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
+      }
     }
   }
   private struct InterruptBody: Encodable {

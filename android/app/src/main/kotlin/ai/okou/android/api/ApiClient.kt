@@ -127,6 +127,8 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
         ApiFailure("An Android app update is required")
 }
 
+internal const val SuggestionPresetUnavailable = "SUGGESTION_PRESET_UNAVAILABLE"
+
 /** Lazy, origin-bound transport. The auth owner supplies tokens and owns replacement/teardown. */
 class ApiClient(
     private val origin: HttpUrl,

@@ -28,6 +28,8 @@ import {
   type SuggestionDirectionSession,
   suggestionDirectionSession$,
   linkAgentSuggestionThread$,
+  closeSettledSuggestion$,
+  refreshAfterUnavailableSuggestion$,
   restoreAgentSuggestion$,
   settleAgentSuggestion$,
 } from "./agent-suggestion-session.ts";
@@ -295,10 +297,11 @@ export const openSuggestionDirection$ = command(
  */
 const sendAgentSuggestionOption$ = command(
   async (
-    { set },
+    { get, set },
     entry: AgentSuggestionEntry,
     option: SuggestionOption,
     direction: SuggestionDirection,
+    pageSignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<void> => {
     const preparedMessage = option.draft.draftUserMessage;
@@ -329,6 +332,20 @@ const sendAgentSuggestionOption$ = command(
       sendNewThreadWithoutNavigation$,
       {
         title: entry.item.content.title,
+        suggestionPreset: {
+          selection: {
+            cardId: entry.item.id,
+            optionId: option.id,
+            title: entry.item.content.title,
+          },
+          onUnavailable: async () => {
+            set(entry.unavailable$, true);
+            set(closeSettledSuggestion$, entry);
+            if (!pageSignal.aborted) {
+              await set(refreshAfterUnavailableSuggestion$, entry, pageSignal);
+            }
+          },
+        },
         draft,
         preserveWorkspaceDraft: true,
         prompt,
@@ -341,12 +358,53 @@ const sendAgentSuggestionOption$ = command(
       },
       signal,
     );
-    if (!sent) {
+    set(entry.presetRetry$, null);
+    if (!sent && !get(entry.unavailable$)) {
       // Nothing was sent, so the card stays available for another choice.
       set(restoreAgentSuggestion$, entry);
-      return;
     }
-    await set(entry.enqueue$, { type: "consume", optionId: option.id }, signal);
+  },
+);
+
+const sendSuggestionPreset$ = command(
+  (
+    { get, set },
+    entry: AgentSuggestionEntry,
+    option: SuggestionOption,
+    direction: Extract<SuggestionDirection, { direction_type: "preset" }>,
+    pageSignal: AbortSignal,
+  ) => {
+    set(entry.presetRetry$, { option, direction });
+    const sending = set(
+      sendAgentSuggestionOption$,
+      entry,
+      option,
+      direction,
+      pageSignal,
+      get(rootSignal$),
+    );
+    set(entry.sending$, sending);
+    return sending;
+  },
+);
+
+export const retrySuggestionPreset$ = command(
+  async (
+    { get, set },
+    entry: AgentSuggestionEntry,
+    pageSignal: AbortSignal,
+  ) => {
+    pageSignal.throwIfAborted();
+    const retry = get(entry.presetRetry$);
+    if (retry) {
+      await set(
+        sendSuggestionPreset$,
+        entry,
+        retry.option,
+        retry.direction,
+        pageSignal,
+      );
+    }
   },
 );
 
@@ -424,15 +482,7 @@ export const startAgentSuggestion$ = command(
         { type: "sent", threadId: null },
         pageSignal,
       );
-      const sending = set(
-        sendAgentSuggestionOption$,
-        entry,
-        option,
-        direction,
-        signal,
-      );
-      set(entry.sending$, sending);
-      await sending;
+      await set(sendSuggestionPreset$, entry, option, direction, pageSignal);
       return;
     }
     set(entry.hidden$, true);

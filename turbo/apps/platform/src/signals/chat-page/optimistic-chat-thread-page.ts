@@ -1,4 +1,5 @@
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
+import type { SuggestionPresetSelection } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
@@ -88,6 +89,10 @@ interface SendNewThreadMessageRequest {
   /** The Project the new thread starts in. */
   projectId?: string;
   draft?: DraftSignals;
+  suggestionPreset?: {
+    readonly selection: SuggestionPresetSelection;
+    readonly onUnavailable: () => Promise<void>;
+  };
   /** Send from an isolated draft without clearing the Agent's saved composer. */
   preserveWorkspaceDraft?: boolean;
   prompt: string;
@@ -647,7 +652,9 @@ const reserveNewThreadSubmissionIdentity$ = command(
   ) => {
     signal.throwIfAborted();
     const { request, draft, userMessage, modelSelection } = args;
-    const customDirection = suggestionFeedbacks(userMessage).length > 0;
+    const { suggestionPreset } = request;
+    const customDirection =
+      !suggestionPreset && suggestionFeedbacks(userMessage).length > 0;
     const identity = customDirection
       ? await customDirectionIdentity(
           JSON.stringify({
@@ -661,17 +668,20 @@ const reserveNewThreadSubmissionIdentity$ = command(
         )
       : set(
           draft.reserveThreadIdentity$,
-          JSON.stringify({
-            projectId: request.projectId,
-            title: request.title,
-            userMessage,
-            modelSelection,
-            computerUseHostId: request.computerUseHostId,
-            cloudBrowserEnabled: request.cloudBrowserEnabled,
-            initialConnectorAccess: request.initialConnectorAccess,
-            initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
-            initialPhoneUse: request.initialPhoneUse,
-          }),
+          JSON.stringify(
+            suggestionPreset?.selection ?? {
+              projectId: request.projectId,
+              title: request.title,
+              userMessage,
+              modelSelection,
+              computerUseHostId: request.computerUseHostId,
+              cloudBrowserEnabled: request.cloudBrowserEnabled,
+              initialConnectorAccess: request.initialConnectorAccess,
+              initialRemoteAccessOverrides:
+                request.initialRemoteAccessOverrides,
+              initialPhoneUse: request.initialPhoneUse,
+            },
+          ),
         );
     signal.throwIfAborted();
     return { ...identity, customDirection };
@@ -758,7 +768,7 @@ const sendNewThreadMessage$ = command(
     readonly threadId: string;
     readonly sendResult: Promise<void>;
   } | null> => {
-    const { prompt } = request;
+    const { prompt, suggestionPreset } = request;
     const { computerUseHostId, cloudBrowserEnabled } = request;
     const draft = request.draft ?? get(talkDraft$);
     const direction = get(draft.suggestionDirection$);
@@ -811,9 +821,10 @@ const sendNewThreadMessage$ = command(
       resolved,
       codexExecution: features[FeatureSwitchKey.CodexExecution],
     });
-    const createResult = requiresThreadBeforeSend(request, customDirection)
-      ? createNewThreadRecord(creation, signal)
-      : null;
+    const createResult =
+      !suggestionPreset && requiresThreadBeforeSend(request, customDirection)
+        ? createNewThreadRecord(creation, signal)
+        : null;
     // Explicit Chat access must be accepted before publishing an
     // optimistic chat or clearing its composer. A rejected creation leaves the
     // entire draft and its pending access preferences in place.
@@ -833,9 +844,44 @@ const sendNewThreadMessage$ = command(
       cloudBrowserEnabled,
       sourceRunId: request.forward?.runId,
     });
-    // Custom follow-ups keep the complete composer and card until the input is
-    // durably accepted. A failed or unknown delivery can replay the same IDs.
-    if (customDirection) {
+    if (suggestionPreset) {
+      const selectedEffort = requestedNewThreadReasoningEffort(
+        resolvedModelSelection,
+        resolved.models.models.find((entry) => {
+          return entry.model === resolvedModelSelection.selectedModel;
+        }),
+        resolved.catalog,
+        creation.codexExecution,
+      );
+      const accepted = await sendChatEvent(
+        createClient,
+        {
+          ...sendBody,
+          threadId: undefined,
+          clientThreadId: threadId,
+          chatThreadEventId,
+          suggestionPreset: suggestionPreset.selection,
+          model: resolvedModelSelection.selectedModel,
+          ...(selectedEffort === undefined
+            ? {}
+            : {
+                runOptions: {
+                  ...sendBody.runOptions,
+                  reasoningEffort: selectedEffort,
+                },
+              }),
+        },
+        signal,
+        direction,
+      );
+      signal.throwIfAborted();
+      if (!accepted) {
+        await suggestionPreset.onUnavailable();
+        signal.throwIfAborted();
+        return null;
+      }
+    } else if (customDirection) {
+      // A failed or unknown delivery can replay the same custom quote and IDs.
       await sendChatEvent(createClient, sendBody, signal, direction);
       signal.throwIfAborted();
     }
@@ -868,11 +914,13 @@ const sendNewThreadMessage$ = command(
     const sendResult = (async (): Promise<void> => {
       await Promise.all([
         clearDraftResult,
-        createResult ?? createNewThreadRecord(creation, signal),
+        suggestionPreset
+          ? undefined
+          : (createResult ?? createNewThreadRecord(creation, signal)),
       ]);
       signal.throwIfAborted();
       set(draft.confirmThreadIdentity$, threadId);
-      if (!customDirection) {
+      if (!customDirection && !suggestionPreset) {
         await sendChatEvent(createClient, sendBody, signal, direction);
       }
       signal.throwIfAborted();

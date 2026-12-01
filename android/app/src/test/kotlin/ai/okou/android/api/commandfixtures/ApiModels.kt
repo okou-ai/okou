@@ -1811,6 +1811,13 @@ data class SendRequestVariant1UserMessage(
 @Serializable(with = SendRequestSerializer::class) sealed interface SendRequest
 
 @Serializable
+data class SendRequestVariant1SuggestionPreset(
+    val `cardId`: String,
+    val `optionId`: String,
+    val `title`: String,
+)
+
+@Serializable
 data class SendRequestVariant1(
     val `prompt`: String,
     val `threadId`: String? = null,
@@ -1826,6 +1833,7 @@ data class SendRequestVariant1(
     val `hasTextContent`: Boolean,
     val `realAgentInPreview`: Boolean? = null,
     val `captureNetworkBodies`: Boolean? = null,
+    val `suggestionPreset`: SendRequestVariant1SuggestionPreset? = null,
     val `clientEventId`: String? = null,
     val `revokesEventId`: String? = null,
 ) : SendRequest

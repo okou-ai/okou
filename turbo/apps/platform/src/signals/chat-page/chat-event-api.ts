@@ -12,15 +12,18 @@ export async function sendChatEvent(
   body: ChatEventSendBody,
   signal: AbortSignal,
   direction?: SuggestionDirection,
-): Promise<void> {
-  await accept(
+): Promise<boolean> {
+  const result = await accept(
     createClient(chatEventsContract).send({
       body,
       fetchOptions: { signal },
     }),
-    [201],
+    "suggestionPreset" in body && body.suggestionPreset ? [201, 409] : [201],
     signal,
   );
+  if (result.status === 409) {
+    return false;
+  }
   if (
     direction &&
     "userMessage" in body &&
@@ -38,4 +41,5 @@ export async function sendChatEvent(
       body.clientEventId,
     );
   }
+  return true;
 }

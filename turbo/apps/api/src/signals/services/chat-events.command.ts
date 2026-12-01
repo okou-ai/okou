@@ -39,6 +39,8 @@ import {
 } from "./chat-run-preparation-snapshot.signals";
 
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
+import type { SuggestionPresetSelection } from "@okouai/api-contracts/contracts/chat-event-send";
+import { selectSuggestionPresetSql } from "./agent-suggestions.service";
 import {
   presentationPreferenceContextPart,
   withoutPresentationPreferenceContext,
@@ -98,7 +100,12 @@ import {
   type NormalChatInputGuard,
   type NormalChatInputWrite,
 } from "./normal-chat-input-publication-sql";
-import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  badRequestMessage,
+  conflict,
+  notFound,
+  suggestionPresetUnavailable,
+} from "../../lib/error";
 import { remoteDeviceMode } from "./remote-device-access";
 import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
 import { buildGenerationTemplatePrompt } from "../../lib/generation-template-prompt";
@@ -230,6 +237,7 @@ interface NormalSendBody {
   readonly threadId?: string;
   readonly clientThreadId?: string;
   readonly chatThreadEventId?: string;
+  readonly suggestionPreset?: SuggestionPresetSelection;
   readonly chatThreadSortEventId?: string;
   readonly sourceRunId?: string;
   /** Null selects Auto; omission keeps the thread selection. */
@@ -303,6 +311,7 @@ type NormalSendFailure =
   | ReturnType<typeof notFound>
   | ReturnType<typeof forbidden>
   | ReturnType<typeof conflict>
+  | ReturnType<typeof suggestionPresetUnavailable>
   | ReturnType<typeof badRequestMessage>
   | ProjectFirstInputFailure;
 /**
@@ -1411,7 +1420,7 @@ function userModelPreferencePlan(
   args: NormalSendArgs,
   runSettings: ThreadRunSettings,
 ) {
-  if (args.body.model === undefined) {
+  if (args.body.model === undefined || args.body.suggestionPreset) {
     return null;
   }
   // The captured selection: a replaced model is stored as its successor.
@@ -1641,7 +1650,7 @@ function newSendThreadInsertPlan(args: NormalSendArgs, thread: NewSendThread) {
     orgId: args.orgId,
     id: thread.threadId,
     userId: args.userId,
-    title: null,
+    title: args.body.suggestionPreset?.title ?? null,
     projectId: args.projectId,
     selectedModel: thread.runSettings.selectedModel,
     codexServiceTier: thread.runSettings.codexServiceTier,
@@ -1818,7 +1827,7 @@ function normalSendCreatedListEvent(
     chatThreadId: thread.threadId,
     eventId: args.body.chatThreadEventId,
     projectId: args.projectId,
-    title: null,
+    title: values.title ?? null,
     hidden: values.hidden,
     selectedModel: values.selectedModel,
     modelSettings: modelSettingsSchema.parse(values.modelSettings),
@@ -1889,6 +1898,9 @@ function prepareNormalPublicationEvent(
     ? { ok: true, value: result.ok }
     : { ok: false, error: result.error };
 }
+
+const suggestionSelected = sql`EXISTS (SELECT 1 FROM normal_send_suggestion)`;
+
 function normalSendBasePublication(
   args: NormalSendArgs,
   input: NormalInputPlan,
@@ -1898,9 +1910,12 @@ function normalSendBasePublication(
   const prepared = prepareNormalPublicationEvent(event, target);
   const guards: NormalChatInputGuard[] = [];
   const failures: NormalSendPublicationFailure[] = [];
+  const selectionGate = args.body.suggestionPreset
+    ? sql`${suggestionSelected} AND `
+    : sql.empty();
   if (thread.kind === "new") {
     guards.push({
-      condition: sql`NOT EXISTS (SELECT 1 FROM normal_send_thread)`,
+      condition: sql`${selectionGate}NOT EXISTS (SELECT 1 FROM normal_send_thread)`,
       token: normalSendFailureToken("THREAD"),
     });
   }
@@ -1911,7 +1926,7 @@ function normalSendBasePublication(
   }
   if (thread.kind === "new") {
     guards.push({
-      condition: sql`NOT (${normalChatInputWritten})`,
+      condition: sql`${selectionGate}NOT (${normalChatInputWritten})`,
       token: normalSendFailureToken("INPUT"),
     });
   }
@@ -2111,6 +2126,7 @@ function normalSendPreparedPublication(
   const base = normalSendBasePublication(args, input, target);
   const selection = normalSendSelectionWrites(args, input, base.after);
   const assets = normalSendAssetWrites(args, input, selection.after);
+  const preset = args.body.suggestionPreset;
   const source = input.relationSource;
   const relation =
     source && source.threadId !== thread.threadId
@@ -2143,6 +2159,9 @@ function normalSendPreparedPublication(
     plan: {
       orgId: args.orgId,
       userId: args.userId,
+      suggestionSelection: preset
+        ? selectSuggestionPresetSql(args, preset, input.event.id)
+        : undefined,
       row: prompt,
       conflict: target === null ? ("id" as const) : ("any" as const),
       relation,
@@ -2193,7 +2212,8 @@ function normalSendPublicationQuery(
         ? normalChatInputInsertSql(
             chatThreads,
             created.values,
-            project?.gate ?? sql`true`,
+            project?.gate ??
+              (prepared.plan.suggestionSelection ? suggestionSelected : sql`true`),
             sql`DO NOTHING`,
           )
         : undefined,
@@ -3138,7 +3158,7 @@ const resolveFailedNormalSend$ = command(
       return error.response;
     }
     if (thread.kind === "new" && error instanceof NewThreadSendCollision) {
-      if (args.firstInputDestination) {
+      if (args.firstInputDestination || args.body.suggestionPreset) {
         return conflict("First input identity is already in use");
       }
       return await set(
@@ -3327,6 +3347,9 @@ export const sendNormalEvent$ = command(
       );
     }
     const accepted = enqueued.value;
+    if (accepted === null && args.body.suggestionPreset) {
+      return suggestionPresetUnavailable();
+    }
     if (
       accepted === null &&
       args.body.revokesEventId &&

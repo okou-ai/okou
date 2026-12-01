@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.AttachmentStorageRejection
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.api.SuggestionPresetUnavailable
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
@@ -11,6 +12,7 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant1SuggestionPreset
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
@@ -517,6 +519,15 @@ internal class ChatComposerOwner(
         previous.receipt?.let {
             return it
         }
+        val preset =
+            if (previous.pending != null) previous.suggestionPreset
+            else if (threadId == null && option != "custom")
+                SendRequestVariant1SuggestionPreset(
+                    checkNotNull(target.suggestionId),
+                    option,
+                    title,
+                )
+            else null
         val pending =
             previous.pending
                 ?: run {
@@ -527,13 +538,14 @@ internal class ChatComposerOwner(
                             ?: title
                     // A confirmed rejection can leave an empty chat to reuse when there is no
                     // target.
-                    val existing = threadId ?: previous.createdThreadId
+                    val existing =
+                        if (preset == null) threadId ?: previous.createdThreadId else null
                     val destination = existing ?: UUID.randomUUID().toString()
                     val eventId = UUID.randomUUID().toString()
                     PendingText(
                         eventId,
                         destination,
-                        if (existing == null)
+                        if (existing == null && preset == null)
                             CreateThreadRequest(
                                 clientThreadId = destination,
                                 eventId = UUID.randomUUID().toString(),
@@ -562,11 +574,17 @@ internal class ChatComposerOwner(
                                     text = "",
                                     pending = pending,
                                     suggestionOption = option,
+                                    suggestionPreset = preset,
                                 )),
                 ),
             )
-        dispatch(op)
+        var unavailable: ApiFailure.Http? = null
+        dispatch(op) { error ->
+            if (error is ApiFailure.Http && error.code == SuggestionPresetUnavailable)
+                unavailable = error
+        }
         op.job?.join()
+        unavailable?.let { throw it }
         return mutable.value.entry(target).receipt
     }
 
@@ -1561,7 +1579,7 @@ internal class ChatComposerOwner(
         }
     }
 
-    private fun dispatch(op: Operation) {
+    private fun dispatch(op: Operation, onFailure: ((Exception) -> Unit)? = null) {
         op.job =
             op.connection.scope.launch {
                 try {
@@ -1571,6 +1589,7 @@ internal class ChatComposerOwner(
                     throw cancelled
                 } catch (error: Exception) {
                     fail(op, error)
+                    onFailure?.invoke(error)
                 } finally {
                     finish(op)
                 }
@@ -1690,14 +1709,16 @@ internal class ChatComposerOwner(
     ) {
         val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
         var pending = checkNotNull(entry.pending)
+        val preset = entry.suggestionPreset
         op.inputMayHaveBeenSent = pending.stage == TextStage.Sending
-        op.connection.chatList?.showOutgoingActivity(pending)
+        if (preset == null) op.connection.chatList?.showOutgoingActivity(pending)
         val recoveryAttempt = entry.recovery?.takeIf { it.send.clientEventId == pending.eventId }
         val recoveryGeneration = generation ?: op.connection.recovery?.generation
         val suggestion = op.key.startsWith(SuggestionDraftPrefix)
         // Replaying a custom direction's original input also repairs its feed receipt.
         val reconcileInput =
-            recoveryAttempt != null || suggestion && entry.suggestionOption != "custom"
+            recoveryAttempt != null ||
+                suggestion && entry.suggestionOption != "custom" && preset == null
         if (reconcileInput && pending.stage == TextStage.Sending) {
             val observed = op.connection.service.observeInput(pending.threadId, pending.eventId)
             requireCurrent(op)
@@ -1741,7 +1762,19 @@ internal class ChatComposerOwner(
                 .requireWritable(it.selection, checkNotNull(recoveryGeneration))
         }
         op.inputMayHaveBeenSent = true
-        val result = requestInput(op, suggestion) { op.connection.service.sendInput(pending.send) }
+        // A downgraded client sees an existing-chat request in the journal. It
+        // cannot create a chat while replaying an attempt it cannot guard.
+        val send =
+            if (preset == null) pending.send
+            else
+                pending.send.copy(
+                    threadId = null,
+                    clientThreadId = pending.threadId,
+                    chatThreadEventId = pending.send.chatThreadSortEventId,
+                    chatThreadSortEventId = null,
+                    suggestionPreset = preset,
+                )
+        val result = requestInput(op, suggestion) { op.connection.service.sendInput(send) }
         requireCurrent(op)
         if (result.threadId != pending.threadId) throw ApiFailure.IncompatibleResponse()
         settle(op, pending, TextDisposition.Accepted)
@@ -1765,6 +1798,7 @@ internal class ChatComposerOwner(
                     entry.copy(
                         pending = null,
                         suggestionOption = null,
+                        suggestionPreset = null,
                         createdThreadId =
                             entry.pending
                                 ?.takeIf {
@@ -1969,9 +2003,9 @@ internal class ChatComposerOwner(
                 (pending.eventId to pending.preview(disposition, sequence = sequence)),
         )
         val create = pending.create
-        if (create != null)
+        if (create != null || entry.suggestionPreset != null)
             op.connection.chatList?.retainAcceptedNewChats(
-                listOf(ProvisionalChat(pending.threadId, create.projectId)),
+                listOf(ProvisionalChat(pending.threadId, create?.projectId)),
             )
         else op.connection.chatList?.acknowledgeOutgoingActivity(pending)
         op.connection.accepted(pending.threadId)

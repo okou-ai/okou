@@ -1,4 +1,5 @@
 import { AUTO_RUN_MODEL } from "@okouai/core/auto-run-model";
+import type { SuggestionPresetSelection } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
   withModelReasoningEffort,
   type ModelSettings,
@@ -379,6 +380,7 @@ export function mockChatLifecycle(
       chatThreadSortEventId?: string;
       threadId?: string;
       clientThreadId?: string;
+      suggestionPreset?: SuggestionPresetSelection;
       userMessage?: UserMessageDocument;
       model?: string | null;
       modelSelection?: ModelSelectionRequest | null;
@@ -922,6 +924,9 @@ export function mockChatLifecycle(
     if (body.prompt === undefined) {
       throw new Error("Expected prompt for a normal chat event send");
     }
+    if (body.suggestionPreset) {
+      threadTitle = body.suggestionPreset.title;
+    }
 
     options?.onSendRequest?.({
       prompt: body.prompt,
@@ -929,6 +934,7 @@ export function mockChatLifecycle(
       chatThreadSortEventId: body.chatThreadSortEventId,
       threadId: body.threadId,
       clientThreadId: body.clientThreadId,
+      suggestionPreset: body.suggestionPreset,
       userMessage: body.userMessage,
       model: body.model,
       modelSelection: modelSelectionFromBody(body),

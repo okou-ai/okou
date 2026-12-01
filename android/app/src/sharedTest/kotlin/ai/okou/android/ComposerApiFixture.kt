@@ -112,6 +112,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                     requests += request
                     val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
                     val event = body.getValue("clientEventId").jsonPrimitive.content
+                    val threadId = body["threadId"] ?: body.getValue("clientThreadId")
                     val prior = inputs.putIfAbsent(event, body)
                     if (prior == null) inputOrder += event
                     if (prior != null && prior != body)
@@ -120,7 +121,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                     else {
                         beforeSendReturn()
                         json(
-                                """{"threadId":${body.getValue("threadId")},"createdAt":"$CHAT_DATE"}""",
+                                """{"threadId":$threadId,"createdAt":"$CHAT_DATE"}""",
                             )
                             .setResponseCode(201)
                             .also {

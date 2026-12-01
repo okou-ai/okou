@@ -645,25 +645,33 @@ class ForYouRootTest {
     fun retryingAnAcceptedPresetDoesNotSwitchItToACurrentChatDraft() {
         val fixture = feed
         fixture.firstPresetThread = null
-        fixture.failConsume = true
+        fixture.composer.disconnectSend = true
         openFeed()
         val option = compose.onNodeWithText("Continue in the original chat")
         option.performScrollTo().performClick()
         awaitText(label(R.string.for_you_action_failed))
-        assertEquals(1, fixture.consumes.size)
         val input = fixture.composer.inputs.values.single()
+        assertNotNull(input["clientThreadId"])
+        assertNotNull(input["chatThreadEventId"])
+        assertEquals(null, input["threadId"])
+        val preset = input.getValue("suggestionPreset").jsonObject
+        assertEquals(FIRST_SUGGESTION, preset.getValue("cardId").jsonPrimitive.content)
+        assertEquals("continue", preset.getValue("optionId").jsonPrimitive.content)
 
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
-        fixture.failConsume = false
+        fixture.composer.disconnectSend = false
         reloadFeed()
         awaitText("Updated interview follow-up")
         option.performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(listOf(input), fixture.composer.inputs.values.toList())
-        assertEquals(1, fixture.composer.created.size)
-        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.created.isEmpty())
+        assertTrue(fixture.consumes.isEmpty())
+        val requests = fixture.composer.requests.filter { it.path == "/api/chat/events" }
+        assertEquals(2, requests.size)
+        assertEquals(requests[0].body.clone().readUtf8(), requests[1].body.clone().readUtf8())
         assertTrue(fixture.composer.drafts.isEmpty())
     }
 

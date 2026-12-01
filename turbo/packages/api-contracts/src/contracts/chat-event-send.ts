@@ -25,6 +25,15 @@ import { projectSchema } from "../validators/projects";
 const c = initContract();
 
 export const CHAT_SEND_SCOPES = ["okou:chat:send", "user:org:read"] as const;
+const suggestionPresetSelectionSchema = object({
+  cardId: uuid().toLowerCase(),
+  optionId: string().trim().min(1).max(64),
+  title: string().trim().min(1).max(120),
+}).strict();
+
+export type SuggestionPresetSelection = zInfer<
+  typeof suggestionPresetSelectionSchema
+>;
 
 export const chatNormalSendBodyShape = {
   prompt: string().min(1),
@@ -85,6 +94,8 @@ const incompatibleComputerAccess = {
 
 export const chatEventNormalSendBodySchema = object({
   ...chatNormalSendBodyShape,
+  // A For you preset starts its chat and records the choice with its first input.
+  suggestionPreset: suggestionPresetSelectionSchema.optional(),
   // Client-generated UUID used as the user event's primary key.
   clientEventId: uuid().optional(),
   revokesEventId: string().min(1).optional(),

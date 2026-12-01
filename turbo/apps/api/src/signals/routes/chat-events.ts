@@ -7,6 +7,7 @@ import {
   type ChatEventSendBody,
   type ProjectFirstInput,
   type ProjectFirstInputDestination,
+  type SuggestionPresetSelection,
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { isFreshProjectOperation } from "@okouai/core/project-operation-id";
 
@@ -21,6 +22,7 @@ import {
 import { now } from "../../lib/time";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
+import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import { measureChatEnqueue } from "../services/chat-enqueue-timing.service";
@@ -41,9 +43,41 @@ import {
 import {
   validateSuggestionFollowup$,
   recordAcceptedSuggestionFollowup$,
+  readSuggestionPresetReceipt$,
 } from "../services/agent-suggestions.service";
 
 const sendEventBody$ = bodyResultOf(chatEventsContract.send);
+
+const replaySuggestionPreset$ = command(
+  async (
+    { get, set },
+    attempt: {
+      readonly preset: SuggestionPresetSelection;
+      readonly threadId: string;
+      readonly eventId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    const createdAt = await set(
+      readSuggestionPresetReceipt$,
+      auth,
+      attempt.preset,
+      attempt.threadId,
+      attempt.eventId,
+      signal,
+    );
+    if (!createdAt) {
+      return undefined;
+    }
+    get(chatEnqueueTiming$)?.setOutcome("replayed");
+    waitUntil(publishAgentSuggestionsChangedSafely(auth));
+    return {
+      status: 201 as const,
+      body: { threadId: attempt.threadId, createdAt: createdAt.toISOString() },
+    };
+  },
+);
 
 const prepareSuggestionSend$ = command(
   async (
@@ -107,6 +141,34 @@ export const sendValidatedChatEvent$ = command(
     ) {
       return resourceUnavailable("Insufficient scope");
     }
+    const preset =
+      "suggestionPreset" in data ? data.suggestionPreset : undefined;
+    const { clientThreadId, clientEventId } = data;
+    const presetAttempt =
+      preset && clientThreadId && clientEventId
+        ? { preset, threadId: clientThreadId, eventId: clientEventId }
+        : undefined;
+    if (preset) {
+      if (auth.tokenType !== "session") {
+        return resourceUnavailable(
+          "Only members can start a suggestion preset",
+        );
+      }
+      if (
+        !presetAttempt ||
+        data.threadId !== undefined ||
+        data.revokesEventId !== undefined
+      ) {
+        return badRequestMessage(
+          "A suggestion preset requires a new chat and an input identity",
+        );
+      }
+      const replay = await set(replaySuggestionPreset$, presetAttempt, signal);
+      signal.throwIfAborted();
+      if (replay) {
+        return replay;
+      }
+    }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {
       const project =
@@ -127,6 +189,7 @@ export const sendValidatedChatEvent$ = command(
     );
     const document = data.userMessage;
     const suggestionRead =
+      preset === undefined &&
       auth.tokenType === "session" &&
       document &&
       suggestionFeedbacks(document).length
@@ -178,6 +241,17 @@ export const sendValidatedChatEvent$ = command(
         },
         signal,
       );
+      if (presetAttempt) {
+        if (result.status === 201) {
+          waitUntil(publishAgentSuggestionsChangedSafely(auth));
+        } else if (result.status === 409) {
+          // Both deliveries can miss the receipt before the winning write commits.
+          return (
+            (await set(replaySuggestionPreset$, presetAttempt, signal)) ??
+            result
+          );
+        }
+      }
       if (suggestion && result.status === 201) {
         await set(
           recordAcceptedSuggestionFollowup$,

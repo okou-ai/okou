@@ -3,6 +3,7 @@ package ai.okou.android.foryou
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SuggestionPresetUnavailable
 import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
@@ -465,12 +466,18 @@ internal constructor(
                 (attempt.suggestionDraftThreadId == null ||
                     source(threadId)?.let { it.hidden != true } == true)
         if (threadId == null) {
-            check(
-                composer.sendSuggestion(target, null, card.content.title, option.id) {
-                    option.draft.messageParts()?.takeIf { it.isNotEmpty() }
-                        ?: throw ApiFailure.IncompatibleResponse()
-                } != null,
-            )
+            try {
+                check(
+                    composer.sendSuggestion(target, null, card.content.title, option.id) {
+                        option.draft.messageParts()?.takeIf { it.isNotEmpty() }
+                            ?: throw ApiFailure.IncompatibleResponse()
+                    } != null,
+                )
+            } catch (error: ApiFailure.Http) {
+                if (error.code != SuggestionPresetUnavailable) throw error
+                remove(card, null)
+                return
+            }
         } else {
             if (openDestination) {
                 if (attempt.suggestionDraftThreadId == null) requiredSource(threadId)
@@ -484,7 +491,13 @@ internal constructor(
                 syncDraft = openDestination,
             )
         }
-        settleIfGone { service.consume(card.id, ForYouConsumeRequest(option.id, card.snapshot)) }
+        // An already-journaled preset from an older build still needs its feed receipt.
+        val legacyPreset =
+            attempt.suggestionPreset == null && (attempt.pending != null || attempt.receipt != null)
+        if (threadId != null || legacyPreset)
+            settleIfGone {
+                service.consume(card.id, ForYouConsumeRequest(option.id, card.snapshot))
+            }
         val message =
             when {
                 threadId == null -> R.string.for_you_sent
@@ -506,16 +519,21 @@ internal constructor(
             if (result.stringField("selectedOptionId") != option) continue
             val accepted = attempt.receipt != null || attempt.pending == null
             val eventId = attempt.pending?.eventId
-            val customReceipt =
+            val receiptKind =
+                when {
+                    option == "custom" -> "custom_sent"
+                    attempt.suggestionPreset != null -> "option_selected"
+                    else -> null
+                }
+            val matchingReceipt =
                 eventId != null &&
-                    option == "custom" &&
+                    receiptKind != null &&
                     (result["feedbacks"] as? JsonArray).orEmpty().any { feedback ->
                         (feedback as? JsonObject)?.let {
-                            it.stringField("kind") == "custom_sent" &&
-                                it.stringField("id") == eventId
+                            it.stringField("kind") == receiptKind && it.stringField("id") == eventId
                         } == true
                     }
-            if (accepted || customReceipt) composer.finishSuggestion(target)
+            if (accepted || matchingReceipt) composer.finishSuggestion(target)
         }
     }
 

@@ -432,6 +432,52 @@ final class ChatCommandContractTests: XCTestCase {
     XCTAssertEqual(attempts.withLock { $0 }, [fixtureRun, fixtureRun])
   }
 
+  func testNewChatPresetReplaysOneGuardedInputAfterLosingTheResponse() async throws {
+    let attempts = Mutex<[MessageJSON]>([])
+    let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "POST", request.url?.path == "/api/chat/events" else {
+        throw URLError(.unsupportedURL)
+      }
+      let body = try JSONDecoder().decode(MessageJSON.self, from: chatRequestBody(request))
+      let count = attempts.withLock {
+        $0.append(body)
+        return $0.count
+      }
+      if count == 1 { throw URLError(.networkConnectionLost) }
+      return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
+    }
+    let service = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let cardID = UUID().uuidString
+    let createdID = UUID().uuidString
+    let draft = ChatDraftDocument(parts: [
+      .object(["type": .string("text"), "text": .string("Review notes")])
+    ])
+    func send() async throws -> SendReceipt {
+      try await service.sendSuggestionPreset(
+        cardID: cardID, optionID: "review", title: "Review the update", document: draft,
+        clientThreadID: fixtureThread, clientEventID: fixtureRun, chatThreadEventID: createdID)
+    }
+    do {
+      _ = try await send()
+      XCTFail("Expected an ambiguous network failure")
+    } catch ChatError.sendUncertain {}
+    let receipt = try await send()
+    XCTAssertEqual(receipt.threadID, fixtureThread)
+    let bodies = attempts.withLock { $0 }
+    let body = try XCTUnwrap(bodies.first)
+    XCTAssertEqual(bodies, [body, body])
+    XCTAssertNil(body["threadId"])
+    XCTAssertEqual(body["clientThreadId"]?.string, fixtureThread)
+    XCTAssertEqual(body["clientEventId"]?.string, fixtureRun)
+    XCTAssertEqual(body["chatThreadEventId"]?.string, createdID)
+    XCTAssertEqual(
+      body["suggestionPreset"],
+      .object([
+        "cardId": .string(cardID), "optionId": .string("review"),
+        "title": .string("Review the update")
+      ]))
+  }
+
   func testStopRecallsPendingUserInputAndInterruptsActiveRun() async throws {
     let commands = Mutex<[CapturedControl]>([])
     let fixture = ChatHTTPFixture { request in

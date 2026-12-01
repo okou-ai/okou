@@ -4,6 +4,7 @@ import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggest
 import type {
   Suggestion,
   SuggestionFeedbackRequest,
+  SuggestionOption,
   ActiveFeedItem,
 } from "@okouai/api-contracts/contracts/feed";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
@@ -11,6 +12,7 @@ import { i18n } from "../../i18n/index.ts";
 import {
   captureSuggestionCard,
   type SuggestionImpression,
+  type SuggestionDirection,
   type SuggestionFeedbackKind as FeedbackKind,
 } from "../../lib/posthog.ts";
 import { accept } from "../../lib/accept.ts";
@@ -204,6 +206,13 @@ function createSuggestionEntry(item: Suggestion) {
   const optionDraft = createDraftSignals();
   // The chosen action's send, whose progress and failure its sent row shows.
   const sending$ = state<Promise<void> | undefined>(undefined);
+  const presetRetry$ = state<{
+    readonly option: SuggestionOption;
+    readonly direction: Extract<
+      SuggestionDirection,
+      { direction_type: "preset" }
+    >;
+  } | null>(null);
   return {
     item,
     ...createSuggestionImpression(item),
@@ -215,6 +224,7 @@ function createSuggestionEntry(item: Suggestion) {
     retry$,
     optionDraft,
     sending$,
+    presetRetry$,
   };
 }
 export type AgentSuggestionEntry = ReturnType<typeof createSuggestionEntry>;
@@ -450,7 +460,7 @@ const SUGGESTION_UNAVAILABLE_TOAST_ID = "agent-suggestion-unavailable";
  * that left with it go too. Cards the member acted on keep their rows and
  * writes; newly offered cards follow the loaded ones.
  */
-const refreshAfterUnavailableSuggestion$ = command(
+export const refreshAfterUnavailableSuggestion$ = command(
   async (
     { get, set },
     entry: AgentSuggestionEntry,

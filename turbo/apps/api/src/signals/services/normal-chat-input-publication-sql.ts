@@ -144,6 +144,7 @@ export interface NormalChatInputPublication {
     readonly row: SQL;
     readonly event: SQL;
   };
+  readonly suggestionSelection?: SQL;
   readonly newThread?: SQL;
   readonly row?: PreparedChatEventRow;
   readonly conflict: ChatEventAppendConflict;
@@ -217,6 +218,9 @@ export function normalChatInputPublicationSql(
       sql`normal_send_project AS (${plan.newProject.row})`,
       sql`normal_send_project_event AS (${plan.newProject.event})`,
     );
+  }
+  if (plan.suggestionSelection) {
+    ctes.push(sql`normal_send_suggestion AS (${plan.suggestionSelection})`);
   }
   if (plan.newThread) {
     ctes.push(sql`normal_send_thread AS (${plan.newThread})`, ...list);

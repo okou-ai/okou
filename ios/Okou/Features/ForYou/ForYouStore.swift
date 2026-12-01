@@ -16,10 +16,15 @@ final class ForYouStore {
   struct Handled: Identifiable, Equatable {
     let id: String
   }
+  private enum Preset {
+    case newChat(title: String, draft: ComposerDraft)
+    case existingChat(String, draft: ComposerDraft)
+  }
   private struct Selection {
     let cardID: String
     let optionID: String
     let direction: ComposerDraft?
+    let preset: Preset?
     var model: ChatModelSelection?
     var effort: String?
     var options: ChatComposerOptions?
@@ -131,34 +136,56 @@ final class ForYouStore {
     }
   }
 
-  /// Reuse send and feedback identities across a lost response, including a failed follow-up consume.
+  /// Keep the selected destination and input identity through an unconfirmed delivery.
   func choose(_ card: ForYouCard, option: ForYouOption) async -> Bool {
+    guard case .suggestion(let suggestion) = card.content else { return false }
     var openChat = false
+    var refresh = false
     await perform {
-      let attempt = try beginSelection(card, optionID: option.id)
-      if let id = option.threadId {
+      let preset =
+        option.threadId.map { Preset.existingChat($0, draft: option.draft) }
+        ?? .newChat(title: suggestion.title, draft: option.draft)
+      let attempt = try beginSelection(card, optionID: option.id, preset: preset)
+      switch attempt.preset {
+      case .existingChat(let id, let draft):
         guard let workspace,
           await workspace.openChatLink(.thread(id: id, runID: nil)),
           let composer = workspace.conversation(for: id)?.composer
         else { throw ChatError.composerUnavailable }
         if !attempt.prepared {
-          try await composer.prependSuggestion(option.draft)
+          try await composer.prependSuggestion(draft)
           selections[card.id]?.prepared = true
         }
         openChat = true
-      } else if !attempt.prepared {
-        try await send(option.draft, target: nil, attempt: attempt)
-        selections[card.id]?.prepared = true
-      }
-      do {
-        try await feed.consume(card, optionID: option.id)
-      } catch let failure as APIClientError {
-        guard failure.statusCode == 409 else { throw failure }
-        // The local draft or sent message is already durable even if another device consumed the card.
+        do {
+          try await feed.consume(card, optionID: option.id)
+        } catch let failure as APIClientError {
+          guard failure.statusCode == 409 else { throw failure }
+          // Another device consuming the card leaves its local draft in place.
+        }
+      case .newChat(let title, let draft):
+        guard let document = draft.draftUserMessage, document.isSupported else {
+          throw ChatError.composerUnavailable
+        }
+        do {
+          _ = try await commands.sendSuggestionPreset(
+            cardID: card.id, optionID: option.id, title: title, document: document,
+            clientThreadID: attempt.newThreadID, clientEventID: attempt.messageID,
+            chatThreadEventID: attempt.sortID)
+        } catch APIClientError.http(409, _, "SUGGESTION_PRESET_UNAVAILABLE", _) {
+          remove(card)
+          refresh = true
+          return
+        }
+        try Task.checkCancellation()
+        workspace?.requestRefresh(.threadList)
+      case nil:
+        throw ChatError.composerUnavailable
       }
       record(card)
       remove(card)
     }
+    if refresh { await load() }
     return openChat && error == nil
   }
 
@@ -240,6 +267,7 @@ final class ForYouStore {
 
   private func beginSelection(
     _ card: ForYouCard, optionID: String, direction: ComposerDraft? = nil,
+    preset: Preset? = nil,
     models: ChatModelSelectionStore? = nil
   ) throws
     -> Selection
@@ -250,7 +278,7 @@ final class ForYouStore {
       return selection
     }
     let attempt = Selection(
-      cardID: card.id, optionID: optionID, direction: direction,
+      cardID: card.id, optionID: optionID, direction: direction, preset: preset,
       model: models.flatMap { $0.models.configuration == nil ? nil : $0.selection },
       effort: models?.requestedEffort, options: models?.connectors.submissionOptions,
       computerAccess: models?.connectors.currentComputerAccess)

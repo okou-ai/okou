@@ -25,6 +25,7 @@ import {
 } from "../../signals/okou-page/agent-suggestion-session.ts";
 import {
   openSuggestionDirection$,
+  retrySuggestionPreset$,
   startAgentSuggestion$,
   suggestionDirectionComposer$,
 } from "../../signals/okou-page/agent-suggestions.ts";
@@ -138,6 +139,9 @@ export function SuggestionSentNotice({
 }) {
   const { t } = useTranslation();
   const sending = useLoadable(entry.sending$);
+  const retry = useSet(retrySuggestionPreset$);
+  const canRetry = useGet(entry.presetRetry$) !== null;
+  const signal = useGet(pageSignal$);
   const failed = threadId === null && sending.state === "hasError";
   return (
     <div className="rounded-xl border border-border bg-card p-3">
@@ -184,6 +188,20 @@ export function SuggestionSentNotice({
             })}
             <ArrowRight aria-hidden />
           </Link>
+        )}
+        {failed && canRetry && (
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              detach(retry(entry, signal), Reason.DomCallback);
+            }}
+          >
+            {t(($) => {
+              return $.chat.errors.recovery.tryAgain;
+            })}
+          </Button>
         )}
         <CloseSettledSuggestion entry={entry} />
       </div>

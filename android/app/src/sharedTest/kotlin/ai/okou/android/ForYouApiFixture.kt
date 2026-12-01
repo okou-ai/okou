@@ -114,10 +114,17 @@ internal class ForYouApiFixture : Closeable {
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {
-                        val message =
-                            Json.parseToJsonElement(request.body.clone().readUtf8())
-                                .jsonObject["userMessage"]
-                                ?.jsonObject
+                        val send =
+                            Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                        send["suggestionPreset"]
+                            ?.jsonObject
+                            ?.get("cardId")
+                            ?.jsonPrimitive
+                            ?.content
+                            ?.let {
+                                handled += it
+                            }
+                        val message = send["userMessage"]?.jsonObject
                         val context =
                             message
                                 ?.get("parts")

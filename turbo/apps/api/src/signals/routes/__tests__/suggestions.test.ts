@@ -14,13 +14,17 @@ import {
 import {
   chatThreadsContract,
   chatThreadByIdContract,
+  chatThreadMetadataContract,
   chatEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { feedRoutes } from "../feed";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
+import { chatThreadGetRoutes } from "../chat-threads-get";
+import { chatInputStatusRoutes } from "../chat-input-status";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
@@ -95,6 +99,57 @@ function makeOption(
     ...overrides,
   };
 }
+
+function presetAttempt(
+  card: Pick<SuggestionCreate, "id" | "content">,
+  index = 0,
+) {
+  const option = card.content.options[index];
+  const userMessage = option?.draft.draftUserMessage;
+  if (!option || !userMessage) {
+    throw new Error("Expected a displayed preset with a prepared message");
+  }
+  return {
+    clientThreadId: randomUUID(),
+    chatThreadEventId: randomUUID(),
+    clientEventId: randomUUID(),
+    suggestionPreset: {
+      cardId: card.id,
+      optionId: option.id,
+      title: card.content.title,
+    },
+    prompt: "Review the project update and prepare the next steps.",
+    hasTextContent: true,
+    userMessage,
+  };
+}
+
+async function expectPresetChat(attempt: ReturnType<typeof presetAttempt>) {
+  const app = setupApp({
+    context,
+    routes: [...chatThreadGetRoutes, ...chatInputStatusRoutes],
+  });
+  const thread = await accept(
+    app(chatThreadMetadataContract).get({
+      headers: humanHeaders,
+      params: { id: attempt.clientThreadId },
+    }),
+    [200],
+  );
+  expect(thread.body.title).toBe(attempt.suggestionPreset.title);
+  const observed = await accept(
+    app(chatInputStatusContract).get({
+      headers: humanHeaders,
+      params: {
+        threadId: attempt.clientThreadId,
+        eventId: attempt.clientEventId,
+      },
+    }),
+    [200],
+  );
+  expect(observed.body.input?.eventId).toBe(attempt.clientEventId);
+}
+
 async function primaryRun() {
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
@@ -1043,6 +1098,220 @@ describe("Agent suggestions", () => {
       },
       expiresAt: expect.any(String),
     });
+  });
+
+  it("accepts one new-chat preset from two loaded cards and replays its input after compaction", async () => {
+    mockEnv("CRON_SECRET", cronSecret);
+    const fixture = await primaryRun();
+    const value = input();
+    const firstFeed = client();
+    const secondFeed = client();
+    await accept(
+      firstFeed.create({ headers: fixture.headers, body: value }),
+      [200],
+    );
+    async function loadCard(feed: ReturnType<typeof client>) {
+      const loaded = await accept(feed.list({ headers: humanHeaders }), [200]);
+      const [card] = loaded.body.items;
+      if (card?.type !== "suggestion" || card.id !== value.id) {
+        throw new Error("Expected each device to load the same suggestion");
+      }
+      return card;
+    }
+    const [first, second] = await Promise.all([
+      loadCard(firstFeed),
+      loadCard(secondFeed),
+    ]);
+    const winner = presetAttempt(first);
+    const stale = presetAttempt(second);
+    const sends = setupApp({ context, routes: chatEventsRoutes })(
+      chatEventsContract,
+    );
+    const original = await accept(
+      sends.send({ headers: humanHeaders, body: winner }),
+      [201],
+    );
+    const declined = await accept(
+      sends.send({ headers: humanHeaders, body: stale }),
+      [409],
+    );
+    expect(declined.body.error.code).toBe("SUGGESTION_PRESET_UNAVAILABLE");
+    await accept(
+      setupApp({ context, routes: chatThreadGetRoutes })(
+        chatThreadMetadataContract,
+      ).get({
+        headers: humanHeaders,
+        params: { id: stale.clientThreadId },
+      }),
+      [404],
+    );
+    await expectPresetChat(winner);
+    const undo = await accept(
+      firstFeed.feedback({
+        headers: humanHeaders,
+        params: { id: first.id },
+        body: {
+          id: randomUUID(),
+          kind: "undo",
+          targetId: winner.clientEventId,
+          snapshot: first,
+        },
+      }),
+      [200],
+    );
+    expect(undo.body.restored).toBe(false);
+    await accept(
+      cleanupClient().cleanup({
+        headers: { authorization: `Bearer ${cronSecret}` },
+      }),
+      [200],
+    );
+    const replayed = await accept(
+      sends.send({ headers: humanHeaders, body: winner }),
+      [201],
+    );
+    expect(replayed.body).toStrictEqual(original.body);
+    const withWrongOption = await accept(
+      sends.send({
+        headers: humanHeaders,
+        body: {
+          ...winner,
+          suggestionPreset: {
+            ...winner.suggestionPreset,
+            optionId: "different",
+          },
+        },
+      }),
+      [409],
+    );
+    expect(withWrongOption.body.error.code).toBe(
+      "SUGGESTION_PRESET_UNAVAILABLE",
+    );
+    const pool = await accept(
+      secondFeed.list({ headers: humanHeaders }),
+      [200],
+    );
+    expect(pool.body.items).toStrictEqual([]);
+    expect(pool.body.receipts).toContainEqual(
+      expect.objectContaining({
+        id: value.id,
+        state: expect.objectContaining({
+          status: "consumed",
+          selectedOptionId: winner.suggestionPreset.optionId,
+          feedbacks: expect.arrayContaining([
+            expect.objectContaining({
+              kind: "option_selected",
+              id: winner.clientEventId,
+            }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("lets only one of two concurrent new-chat preset options create a chat and input", async () => {
+    const fixture = await primaryRun();
+    const value = input();
+    const card = {
+      ...value,
+      content: {
+        ...value.content,
+        options: [makeOption(), makeOption({ id: "prepare" })],
+      },
+    };
+    await accept(
+      client().create({ headers: fixture.headers, body: card }),
+      [200],
+    );
+    const attempts = [presetAttempt(card), presetAttempt(card, 1)];
+    const sends = setupApp({ context, routes: chatEventsRoutes })(
+      chatEventsContract,
+    );
+    const results = await Promise.all(
+      attempts.map((body) => {
+        return accept(sends.send({ headers: humanHeaders, body }), [201, 409]);
+      }),
+    );
+    expect(
+      results
+        .map(({ status }) => {
+          return status;
+        })
+        .sort(),
+    ).toStrictEqual([201, 409]);
+    const winner =
+      attempts[
+        results.findIndex(({ status }) => {
+          return status === 201;
+        })
+      ];
+    const loser =
+      attempts[
+        results.findIndex(({ status }) => {
+          return status === 409;
+        })
+      ];
+    if (!winner || !loser) {
+      throw new Error("Expected one accepted attempt and one stale attempt");
+    }
+    await expectPresetChat(winner);
+    await accept(
+      setupApp({ context, routes: chatThreadGetRoutes })(
+        chatThreadMetadataContract,
+      ).get({
+        headers: humanHeaders,
+        params: { id: loser.clientThreadId },
+      }),
+      [404],
+    );
+  });
+
+  it("keeps a new-chat preset available after its first input fails to publish", async () => {
+    const fixture = await primaryRun();
+    const value = input();
+    const { suggestionPreset, ...chat } = presetAttempt(value);
+    const sends = setupApp({ context, routes: chatEventsRoutes })(
+      chatEventsContract,
+    );
+    await accept(
+      sends.send({
+        headers: humanHeaders,
+        body: { ...chat, clientThreadId: randomUUID() },
+      }),
+      [201],
+    );
+    await accept(
+      client().create({ headers: fixture.headers, body: value }),
+      [200],
+    );
+    const attempted = { ...chat, suggestionPreset };
+    const rejected = await accept(
+      sends.send({ headers: humanHeaders, body: attempted }),
+      [409],
+    );
+    expect(rejected.body.error.code).toBe("CONFLICT");
+    const refreshed = await accept(
+      client().list({ headers: humanHeaders }),
+      [200],
+    );
+    expect(refreshed.body.items).toContainEqual(
+      expect.objectContaining({
+        id: value.id,
+        state: expect.objectContaining({ status: "active" }),
+      }),
+    );
+    await accept(
+      setupApp({ context, routes: chatThreadGetRoutes })(
+        chatThreadMetadataContract,
+      ).get({
+        headers: humanHeaders,
+        params: { id: attempted.clientThreadId },
+      }),
+      [404],
+    );
+    const retry = { ...attempted, clientEventId: randomUUID() };
+    await accept(sends.send({ headers: humanHeaders, body: retry }), [201]);
+    await expectPresetChat(retry);
   });
   it("rejects a removed option without consuming the card, then accepts dismissal with no selected option", async () => {
     const fixture = await primaryRun();
