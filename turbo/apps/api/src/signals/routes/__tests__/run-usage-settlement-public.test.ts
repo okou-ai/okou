@@ -7,7 +7,10 @@ import {
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
@@ -37,12 +40,21 @@ async function startRun(auto = false) {
     stripeTransport: "http",
     clockTime: now,
   });
+  return await launchUsageRun(owner, "Summarize the active release work", auto);
+}
+
+async function launchUsageRun(
+  owner: Awaited<ReturnType<typeof publicChatActor>>,
+  prompt: string,
+  auto = false,
+) {
   const run = await owner.sendChatRun(owner.actor, {
-    prompt: "Summarize the active release work",
+    prompt,
     ...(auto ? { model: null } : {}),
   });
   const execution = await owner.executionInput(run.runId);
   return {
+    owner,
     actor: owner.actor,
     run,
     sandboxToken: execution.sandboxToken,
@@ -54,14 +66,14 @@ async function startRun(auto = false) {
 
 type Scene = Awaited<ReturnType<typeof startRun>>;
 
-function usage(scene: Scene) {
+function usage(scene: Scene, runId = scene.run.runId) {
   return accept(
     setupApp({ context, routes: chatThreadUsageRoutes })(
       chatThreadUsageContract,
     ).read({
       headers: session(scene.actor),
       params: { id: scene.run.threadId },
-      body: { runIds: [scene.run.runId] },
+      body: { runIds: [runId] },
     }),
     [200],
   );
@@ -163,6 +175,61 @@ test(
     ]);
     expect((await report(scene, events)).body).toStrictEqual({ success: true });
     expect((await usage(scene)).body).toStrictEqual(beforeReplay.body);
+  },
+);
+
+test(
+  "chat-threads.bdd-022 shows settled zero-credit usage only in the Chat that earned it",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const reported = await startRun();
+    const provider = "fixture-unpriced-connector";
+    await report(reported, [
+      {
+        kind: "connector",
+        provider,
+        category: "invocation",
+        quantity: 1,
+        idempotencyKey: randomUUID(),
+      },
+    ]);
+    await expect(complete(reported)).resolves.toMatchObject({
+      body: { success: true, status: "completed" },
+    });
+    await flushWaitUntilForTest();
+
+    const quiet = await launchUsageRun(
+      reported.owner,
+      "Finish without emitting usage",
+    );
+    expect(quiet.run.threadId).not.toBe(reported.run.threadId);
+    await expect(complete(quiet)).resolves.toMatchObject({
+      body: { success: true, status: "completed" },
+    });
+    await flushWaitUntilForTest();
+
+    const [settled, noUsage, wrongChat] = await Promise.all([
+      usage(reported),
+      usage(quiet),
+      usage(quiet, reported.run.runId),
+    ]);
+    expect(settled.body.runs).toStrictEqual([
+      {
+        runId: reported.run.runId,
+        usage: expect.objectContaining({
+          version: 1,
+          totalCredits: 0,
+          breakdown: [
+            expect.objectContaining({
+              kind: "connector",
+              credits: 0,
+            }),
+          ],
+        }),
+      },
+    ]);
+    expect(noUsage.body.runs).toStrictEqual([]);
+    expect(wrongChat.body.runs).toStrictEqual([]);
   },
 );
 
