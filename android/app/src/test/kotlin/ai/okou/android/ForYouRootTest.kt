@@ -9,6 +9,7 @@ import android.graphics.Insets
 import android.net.Uri
 import android.os.Looper
 import android.view.WindowInsets
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,6 +34,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -135,6 +139,7 @@ class ForYouRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h480dp")
     fun inboxOpensWhileSummaryIsPendingAndCountFollowsVisibleCards() {
         val fixture = feed
         compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
@@ -156,6 +161,28 @@ class ForYouRootTest {
         compose.onNodeWithTag("for_you_entry").performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
+        val cards = compose.onNodeWithTag("for_you_card_pager")
+        cards.performTouchInput {
+            swipe(center, center - Offset(width * .15f, 0f), durationMillis = 500)
+        }
+        compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        assertEquals(listOf(FIRST_SUGGESTION), fixture.reads)
+        val feedback = compose.onNodeWithText(label(R.string.for_you_feedback))
+        val titleBefore =
+            compose.onNodeWithText(FIRST_SUGGESTION_TITLE).getUnclippedBoundsInRoot().top
+        cards.performTouchInput { swipeUp() }
+        feedback.assertIsDisplayed()
+        val feedbackTop = feedback.getUnclippedBoundsInRoot().top
+        assertTrue(
+            compose.onNodeWithText(FIRST_SUGGESTION_TITLE).getUnclippedBoundsInRoot().top <
+                titleBefore,
+        )
+        cards.performTouchInput { swipeLeft() }
+        awaitText(NEXT_SUGGESTION_TITLE)
+        compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
+        compose.onNodeWithContentDescription(label(R.string.for_you_previous)).performClick()
+        feedback.assertIsDisplayed()
+        assertEquals(feedbackTop, feedback.getUnclippedBoundsInRoot().top)
         compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
