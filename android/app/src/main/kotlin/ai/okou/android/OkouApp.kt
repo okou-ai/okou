@@ -437,12 +437,12 @@ internal fun OkouApp(
     val savedCodeVisit = rememberConversationCodeVisit()
     val renderContext = LocalContext.current.applicationContext
     val codeReading =
-        remember(chats, savedCodeVisit, renderContext) {
+        remember(listOwner, savedCodeVisit, renderContext) {
             ConversationCodeReading(savedCodeVisit, ConversationMermaidRenderer(renderContext))
         }
     val codeThread = (target as? WorkspaceTarget.Chat)?.id
-    LaunchedEffect(chats, target) {
-        if (chats != null) codeReading.retainChat(codeThread)
+    LaunchedEffect(listOwner, codeThread) {
+        if (listOwner != null) codeReading.retainChat(codeThread)
     }
     val codeVisit =
         codeReading.visit?.takeIf {
@@ -1441,7 +1441,7 @@ internal fun OkouApp(
         SideEffect { conversationReadVisit?.value?.showRunActivity(null) }
     }
     if (visibleConversationId != null) {
-        DisposableEffect(chats, visibleConversationId) {
+        DisposableEffect(codeReading, visibleConversationId) {
             codeReading.showFeedbackFor(visibleConversationId)
             onDispose {
                 // The destination can already have its own navigation error.
@@ -2332,8 +2332,9 @@ internal fun OkouApp(
                     if (listWidth != null && showList) VerticalDivider()
                     if (
                         wideWelcome ||
+                            codeVisit != null ||
                             (!searchActive && target != WorkspaceTarget.List) ||
-                            (chats != null && (codeVisit != null || listWidth != null))
+                            (chats != null && listWidth != null)
                     ) {
                         Column(
                             Modifier.weight(1f).fillMaxHeight(),
@@ -2342,7 +2343,7 @@ internal fun OkouApp(
                             if (codeVisit != null) {
                                 key(codeVisit.threadId, codeVisit.target) {
                                     ConversationFullCode(
-                                        checkNotNull(chats).history,
+                                        checkNotNull(listOwner).history,
                                         runActions?.presentation,
                                         codeVisit,
                                         wide = listWidth != null,
@@ -2627,7 +2628,7 @@ internal fun OkouApp(
                                                 remember(listState, actionableThread.id) {
                                                     derivedStateOf {
                                                         listState.value.conversationModelEdits[
-                                                            actionableThread.id]
+                                                                actionableThread.id]
                                                     }
                                                 }
                                             ConversationModelControls(

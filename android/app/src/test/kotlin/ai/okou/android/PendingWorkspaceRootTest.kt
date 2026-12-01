@@ -5,6 +5,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ReadState
@@ -35,6 +36,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cursor
+import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
@@ -78,6 +80,8 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -90,7 +94,7 @@ import org.robolectric.annotation.Config
 open class PendingWorkspaceApplication : TestOkouApplication() {
     protected open val selectedAccess: MembershipAccess? = null
     protected open val seedChats = true
-    protected open val seedHistory = false
+    protected open val cachedHistoryReply: String? = null
     protected open val holdHistory = false
     var historyResponse = CompletableDeferred(Unit)
     protected open val chatCacheAgeMillis = 0L
@@ -115,6 +119,9 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
     }
 
     override fun onCreate() {
+        val cachedPayload = cachedHistoryReply?.let { reply ->
+            buildJsonObject { put("content", reply) }.toString()
+        }
         chatService =
             object : TestChatService() {
 
@@ -163,8 +170,12 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 ): HistoryPage {
                     historyResponse.await()
                     return if (cursor.seqId == 0L) {
+                        val wire =
+                            if (cachedPayload != null)
+                                historyEventWire(thread = threadId, payload = cachedPayload)
+                            else historyEventWire(thread = threadId)
                         HistoryPage(
-                            listOf(HistoryEvent.decode(historyEventWire(thread = threadId))),
+                            listOf(HistoryEvent.decode(wire)),
                             HistoryCursor(HISTORY_LAST_EVENT, 37),
                             false,
                         )
@@ -187,7 +198,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 else scopeHash(listOf("org:member", "org:member", "known")),
             )
         runBlocking {
-            if (seedHistory) {
+            if (cachedPayload != null) {
                 val checkpoint =
                     ConversationHistorySync(chatService).synchronize(CHAT_PERSONAL, null)
                 chatCache
@@ -265,6 +276,7 @@ open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
     override val selectedAccess = MembershipAccess("org-a", "org:member", emptyList())
 
     override fun onCreate() {
+        val drafts = mutableMapOf<ServerDraftTarget, ComposerDraft>()
         composerService =
             object : ChatComposerService by TestChatComposerService() {
                 override val attachmentService =
@@ -279,12 +291,19 @@ open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
                             target: ServerDraftTarget,
                             text: String,
                             attachments: List<ChatAttachmentReference>,
-                        ) {}
+                        ) {
+                            drafts[target] = plainDraftDocument(text, attachments)
+                        }
                     }
 
                 override suspend fun newChatReady() = true
 
-                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {}
+                override suspend fun composerDraft(target: ServerDraftTarget) =
+                    drafts[target] ?: plainDraftDocument("")
+
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
+                    drafts[target] = plainDraftDocument(text)
+                }
             }
         super.onCreate()
     }
@@ -303,7 +322,10 @@ open class HeldConversationStartupApplication : FreshWorkspaceAccessApplication(
 }
 
 class CachedConversationStartupApplication : HeldConversationStartupApplication() {
-    override val seedHistory = true
+    override val cachedHistoryReply =
+        (1..16).joinToString("\n", "**Native history** reply\n\n```kt\n", "\n```") {
+            "val item$it = $it"
+        }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -673,14 +695,19 @@ class PendingWorkspaceRootTest {
     @Test
     @Config(application = CachedConversationStartupApplication::class)
     fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
+        val fixture = ConnectorApiFixture().also { connectorFixture = it }
+        compose.runOnIdle { app.connectorService = fixture.service }
         awaitCachedRow()
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodesWithText("Native history", substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        val viewCode = "View full code"
+        compose.waitUntilExactlyOneExists(hasText(viewCode), 10_000)
+        compose.onNodeWithText(viewCode).assertIsDisplayed().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("Copy code") and isEnabled(),
+            10_000,
+        )
+        compose.onNodeWithTag("conversation_full_code").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
         val input = compose.onNodeWithTag("message_input")
         val add = compose.onNodeWithTag("chat-options-button")
         val send = compose.onNodeWithContentDescription("Send")
@@ -706,11 +733,15 @@ class PendingWorkspaceRootTest {
         add.performClick()
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
         compose.onNodeWithTag("chat-options-model").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("chat-options-connectors").assertIsDisplayed().assertIsNotEnabled()
+        val connector = compose.onNodeWithTag("chat-options-connectors")
+        connector.assertIsDisplayed().assertIsNotEnabled()
+        val connectorBounds = connector.getUnclippedBoundsInRoot()
 
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
+        connector.assertIsDisplayed().assertIsEnabled()
+        assertEquals(connectorBounds, connector.getUnclippedBoundsInRoot())
         compose
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
             .performSemanticsAction(SemanticsActions.Dismiss)
@@ -730,7 +761,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
         compose.mainClock.advanceTimeBy(304)
         compose.onNodeWithContentDescription(app.getString(R.string.history_loading)).assertExists()
-        compose.onNodeWithTag("message_input").assertExists()
+        compose.onNodeWithTag("message_input").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("chat-options-button").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.runOnIdle {
