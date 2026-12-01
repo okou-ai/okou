@@ -51,6 +51,5 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   WorksChannelCards = "worksChannelCards",
   HostedSiteCustomDomains = "hostedSiteCustomDomains",
-  FreePlanArtifactPaywall = "freePlanArtifactPaywall",
   ChatShareRefresh = "chatShareRefresh",
 }
