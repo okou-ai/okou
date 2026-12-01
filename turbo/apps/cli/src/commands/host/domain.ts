@@ -4,7 +4,6 @@ import chalk from "chalk";
 import { hostedSitePublicSlugSchema } from "@okouai/api-contracts/contracts/host";
 import {
   addHostedSiteDomain,
-  assertHostedSiteCustomDomains,
   getHostedSiteDomains,
   removeHostedSiteDomain,
   selectHostedSiteDomain,
@@ -44,7 +43,7 @@ Management:
   Disconnect a domain:      okou host domain remove my-report www.example.com
 
 Notes:
-  - Requires OKOU_TOKEN with host:write and the same custom-domain feature switch as the App
+  - Requires OKOU_TOKEN with host:write
   - Adding, verifying, and selecting a custom hostname require an active paid subscription
   - Only the website's owner can manage its domains
   - Use an exact hostname, not a URL, path, port, or wildcard such as *.example.com
@@ -72,7 +71,6 @@ function normalizeHostname(value: string): string {
 
 async function readSettings(site: string) {
   const publicSlug = hostedSitePublicSlugSchema.parse(site.trim());
-  await assertHostedSiteCustomDomains();
   return { publicSlug, settings: await getHostedSiteDomains(publicSlug) };
 }
 

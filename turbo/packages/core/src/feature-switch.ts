@@ -203,12 +203,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show Works channels in a compact grid with usage examples and icon actions for connecting and managing accounts.",
     enabled: true,
   },
-  [FeatureSwitchKey.HostedSiteCustomDomains]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect verified custom domains from Customize URL with a subscription.",
-    enabled: true,
-  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:

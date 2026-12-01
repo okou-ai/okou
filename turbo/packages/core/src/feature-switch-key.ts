@@ -49,5 +49,4 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
   WorksChannelCards = "worksChannelCards",
-  HostedSiteCustomDomains = "hostedSiteCustomDomains",
 }
