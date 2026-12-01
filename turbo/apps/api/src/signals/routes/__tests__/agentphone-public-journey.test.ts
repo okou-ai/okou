@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { integrationsPhoneDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
+import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -9,6 +10,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsPhoneDownloadFileRoutes } from "../integrations-phone-download-file";
+import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import {
   AGENTPHONE_BDD_AGENT_ID,
   bddGroupId,
@@ -21,6 +23,7 @@ import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -286,32 +289,83 @@ test(
   },
 );
 
+async function phoneCodexJourney() {
+  const flow = await phoneJourney();
+  const { actor } = flow.owner;
+  async function connect() {
+    mockCodexDeviceAuthProvider();
+    const auth = createAuthDeviceApiActions(context);
+    const started = await auth.requestCodexStart(actor, "personal", [200], {
+      mode: "add",
+    });
+    if (started.status !== 200) {
+      throw new Error("Expected the public Codex device flow");
+    }
+    await auth.requestCodexComplete(actor, started.body.sessionToken, [200]);
+  }
+  await Promise.all([
+    flow.phone.linkViaWebhookConnectPrompt(actor, flow.handle, flow.capture),
+    connect(),
+  ]);
+  return flow;
+}
+
+test(
+  "agentphone.bdd-090 keeps an old SMS thread pinned and rejects a new message after its subscription is removed",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const flow = await phoneCodexJourney();
+    const { actor, runnerGroup } = flow.owner;
+    const choice = "gpt-6-astra";
+    await integrations.updateUserModelPreference(actor, choice);
+    await flow.direct("Review the release notes", "sms");
+    const first = await flow.next();
+    expect(executionEnvironment(first).OPENAI_MODEL).toBe(choice);
+    await complete(first);
+
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const headers = { authorization: "Bearer clerk-session" };
+    await accept(
+      setupApp({ context, routes: meModelProvidersDeleteRoutes })(
+        personalModelProvidersByTypeContract,
+      ).delete({
+        headers,
+        params: { type: "codex-oauth-token" },
+      }),
+      [204],
+    );
+    const prompt = "Use the system default for the follow-up";
+    await flow.direct(prompt, "sms");
+    await runners.heartbeatRunner(runnerGroup);
+    await flushWaitUntilForTest();
+    expect(runners.unobservedDispatches(runnerGroup)).toStrictEqual([]);
+
+    const threadId = threadID(first);
+    const [preference, metadata, events] = await Promise.all([
+      integrations.readUserModelPreference(actor),
+      createChatFilesBddApi(context).readThreadMetadata(actor, threadId),
+      readProjectedChatEvents(context, { threadId, headers }),
+    ]);
+    expect(preference.selectedModel).toBe("auto");
+    expect(metadata.selectedModel).toBe(choice);
+    const rejections = events.filter(({ eventType }) => {
+      return eventType === "input.rejected";
+    });
+    expect(rejections).toHaveLength(1);
+    expect(rejections[0]).not.toHaveProperty("runId");
+    expect(JSON.stringify(events)).toContain(prompt);
+  },
+);
+
 test(
   "agentphone.bdd-091 preserves an SMS thread's captured service tier after the member clears the default",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const flow = await phoneJourney();
-    await flow.phone.linkViaWebhookConnectPrompt(
-      flow.owner.actor,
-      flow.handle,
-      flow.capture,
-    );
-    mockCodexDeviceAuthProvider();
-    const auth = createAuthDeviceApiActions(context);
-    const started = await auth.requestCodexStart(
-      flow.owner.actor,
-      "personal",
-      [200],
-      { mode: "add" },
-    );
-    if (started.status !== 200) {
-      throw new Error("Expected the public Codex device flow");
-    }
-    await auth.requestCodexComplete(
-      flow.owner.actor,
-      started.body.sessionToken,
-      [200],
-    );
+    const flow = await phoneCodexJourney();
     await integrations.updateUserModelPreference(
       flow.owner.actor,
       "gpt-6-astra",
