@@ -7,6 +7,7 @@ import {
   badRequestMessage,
 } from "../../lib/error";
 import {
+  isDeviceVoiceUpload,
   MAX_UPLOAD_SIZE_BYTES,
   MAX_UPLOAD_SIZE_LABEL,
   normalizeWebUploadContentType,
@@ -24,7 +25,6 @@ import {
 } from "../external/s3";
 import { allocateUploadedArtifact$ } from "../services/uploaded-artifact.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
-import { MAX_TOTAL_AUDIO_BYTES } from "@okouai/api-contracts/contracts/voice-clips";
 import type { RouteEntry } from "../route-entry";
 import { onRejection, tapError } from "../utils";
 
@@ -58,13 +58,13 @@ const allocatePreparedUpload$ = command(
 
     if (
       auth.tokenType === "oauth" &&
-      (contentType !== "audio/wav" ||
-        size <= 44 ||
-        size > MAX_TOTAL_AUDIO_BYTES ||
+      (!isDeviceVoiceUpload(contentType, size) ||
         bodyResult.data.multipart ||
         bodyResult.data.purpose)
     ) {
-      return badRequestMessage("Expected a single WAV recording up to 25 MiB");
+      return badRequestMessage(
+        "Expected a single WAV or FLAC recording up to 25 MiB",
+      );
     }
 
     if (size > MAX_UPLOAD_SIZE_BYTES) {

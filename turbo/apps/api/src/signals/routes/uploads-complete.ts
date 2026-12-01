@@ -2,11 +2,13 @@ import { command } from "ccstate";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 
 import { badRequestMessage } from "../../lib/error";
-import { MAX_TOTAL_AUDIO_BYTES } from "@okouai/api-contracts/contracts/voice-clips";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
+import {
+  isDeviceVoiceUpload,
+  normalizeWebUploadContentType,
+} from "../../lib/uploads-constants";
 import { files } from "@okouai/db/schema/file";
 import { writeDb$ } from "../external/db";
 import { uploadedArtifactObject$ } from "../services/uploaded-artifact.service";
@@ -58,11 +60,11 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (
     auth.tokenType === "oauth" &&
     (!s3Object.isPrivate ||
-      s3Object.contentType !== "audio/wav" ||
-      s3Object.size <= 44 ||
-      s3Object.size > MAX_TOTAL_AUDIO_BYTES)
+      !isDeviceVoiceUpload(s3Object.contentType, s3Object.size))
   ) {
-    return badRequestMessage("Expected a private WAV recording up to 25 MiB");
+    return badRequestMessage(
+      "Expected a private WAV or FLAC recording up to 25 MiB",
+    );
   }
 
   const filename = s3Object.filename;

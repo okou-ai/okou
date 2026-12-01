@@ -814,38 +814,70 @@ describe("thin MCP Web adapters", () => {
     expect(signed.ttl).toBeGreaterThan(0);
   });
 
-  it("sends and plays a private WAV through MCP and signed storage URLs", async () => {
+  it("sends ordered WAV and FLAC clips through MCP and plays both from private storage", async () => {
     const f = await fixture();
     await createRunsApi(context).grantProEntitlement(f.actor);
     installSharedThreadStorage(context);
     const token = f.token();
-    const audio = "device recording".repeat(4);
-    const upload = directUploadResponseSchema.parse(
-      body(
+    const clips: { fileId: string }[] = [];
+    // The same four stereo PCM frames encoded in each supported lossless format.
+    for (const [filename, contentType, fixtureBase64] of [
+      [
+        "clip.wav",
+        "audio/wav",
+        "UklGRjQAAABXQVZFZm10IBAAAAABAAIAgLsAAADuAgAEABAAZGF0YRAAAAAAAAEAewC//hgAm/8AAAAA",
+      ],
+      [
+        "clip.flac",
+        "audio/flac",
+        "ZkxhQ4AAACIEAAQAAAAAAAAAC7gC8AAAAAQAAAAAAAAAAAAAAAAAAAAA//hwGAAAA3QSAAAB3sxa8SAAECDBtxygMEw=",
+      ],
+    ] as const) {
+      const audio = Uint8Array.from(Buffer.from(fixtureBase64, "base64"));
+      const prepared = body(
         await mcp.call(token, "prepare_voice_upload", {
-          filename: "clip.wav",
+          filename,
           size: audio.length,
+          ...(contentType === "audio/flac" ? { contentType } : {}),
         }),
-      ),
-    );
-    const put = await fetch(upload.uploadUrl, {
-      method: "PUT",
-      headers: upload.uploadHeaders,
-      body: audio,
-    });
-    expect(put.status).toBe(200);
-    expect(
-      body(await mcp.call(token, "complete_voice_upload", { id: upload.id })),
-    ).toMatchObject({ id: upload.id, contentType: "audio/wav" });
-    const clip = { fileId: upload.id };
+      );
+      expect(prepared).toMatchObject({
+        contentType,
+        supportedContentTypes: ["audio/wav", "audio/flac"],
+      });
+      const upload = directUploadResponseSchema.parse(prepared);
+      const put = await fetch(upload.uploadUrl, {
+        method: "PUT",
+        headers: upload.uploadHeaders,
+        body: audio,
+      });
+      expect(put.status).toBe(200);
+      expect(
+        body(await mcp.call(token, "complete_voice_upload", { id: upload.id })),
+      ).toMatchObject({ id: upload.id, contentType });
+      const clip = { fileId: upload.id };
+      const playback = transcribeContract.playback.responses[200].parse(
+        body(await mcp.call(token, "get_voice_playback_url", clip)),
+      );
+      const played = await (await fetch(playback.url)).arrayBuffer();
+      expect(new Uint8Array(played)).toStrictEqual(audio);
+      clips.push(clip);
+    }
     const sent = await mcp.call(token, "send_chat_message", {
-      userMessage: { version: 1, parts: [{ type: "voice", clips: [clip] }] },
+      userMessage: { version: 1, parts: [{ type: "voice", clips }] },
     });
-    expect(sent.isError, JSON.stringify(sent.content)).not.toBeTruthy();
-    const playback = transcribeContract.playback.responses[200].parse(
-      body(await mcp.call(token, "get_voice_playback_url", clip)),
-    );
-    await expect((await fetch(playback.url)).text()).resolves.toBe(audio);
+    const receipt = mcpSendChatMessageOutputSchema.parse(body(sent));
+    const rows = await chat.listThreadEventRows(f.actor, receipt.threadId);
+    expect(rows.filter((row) => row.id === receipt.eventId)).toMatchObject([
+      {
+        eventType: "input.prompt",
+        payload: {
+          userMessage: {
+            parts: expect.arrayContaining([{ type: "voice", clips }]),
+          },
+        },
+      },
+    ]);
   });
 
   it("recovers an empty device thread and keyed sends after losing the acknowledgement", async () => {

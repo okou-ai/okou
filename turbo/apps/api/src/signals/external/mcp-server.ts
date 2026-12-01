@@ -1,3 +1,7 @@
+import {
+  deviceVoiceContentTypes,
+  deviceVoiceContentTypeSchema,
+} from "@okouai/api-contracts/contracts/voice-clips";
 import { CHAT_SEND_SCOPES } from "@okouai/api-contracts/contracts/chat-event-send";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
@@ -1016,6 +1020,14 @@ function registerDeviceChatTools(
     },
     requestSignal,
   );
+  registerDeviceVoiceTools(server, access, requestSignal);
+}
+
+function registerDeviceVoiceTools(
+  server: McpServer,
+  access: McpChatAccess,
+  requestSignal: AbortSignal,
+): void {
   registerWebTool(
     server,
     access,
@@ -1023,19 +1035,29 @@ function registerDeviceChatTools(
       name: "prepare_voice_upload",
       requiredScopes: ["okou:chat:send"],
       description:
-        "Prepare a private WAV upload. PUT the audio to uploadUrl with uploadHeaders, then call complete_voice_upload with the returned id.",
+        "Prepare a private WAV or FLAC upload. Omitting contentType selects WAV. PUT the audio to uploadUrl with uploadHeaders, then call complete_voice_upload with the returned id.",
       inputSchema: uploadsContract.preparePrivate.body
         .pick({ filename: true, size: true })
+        .extend({ contentType: deviceVoiceContentTypeSchema.optional() })
         .strict(),
-      outputSchema: directUploadResponseSchema,
+      outputSchema: directUploadResponseSchema.extend({
+        supportedContentTypes: array(deviceVoiceContentTypeSchema),
+      }),
       annotations: writeAnnotations,
-      operation: (input, signal) => {
-        return requestWebApi(
+      operation: async (input, signal) => {
+        const response = await requestWebApi(
           access,
           uploadsContract.preparePrivate,
-          { body: { ...input, contentType: "audio/wav" } },
+          { body: { ...input, contentType: input.contentType ?? "audio/wav" } },
           signal,
         );
+        if (!response.ok) {
+          return await toolResponse(response);
+        }
+        return toolBody({
+          ...directUploadResponseSchema.parse(await response.json()),
+          supportedContentTypes: deviceVoiceContentTypes,
+        });
       },
     },
     requestSignal,
@@ -1047,7 +1069,7 @@ function registerDeviceChatTools(
       name: "complete_voice_upload",
       requiredScopes: ["okou:chat:send"],
       description:
-        "Complete an owned WAV upload after its PUT succeeds. Use the returned id as a voice clip fileId in send_chat_message.",
+        "Complete an owned WAV or FLAC upload after its PUT succeeds. Use the returned id as a voice clip fileId in send_chat_message.",
       inputSchema: uploadsContract.complete.body.pick({ id: true }).strict(),
       outputSchema: uploadsContract.complete.responses[200],
       annotations: writeAnnotations,
@@ -1068,7 +1090,8 @@ function registerDeviceChatTools(
     {
       name: "get_voice_playback_url",
       requiredScopes: ["okou:chat:read"],
-      description: "Get a temporary playback URL for an owned WAV voice clip.",
+      description:
+        "Get a temporary playback URL for an owned WAV or FLAC voice clip.",
       inputSchema: transcribeContract.playback.pathParams.strict(),
       outputSchema: transcribeContract.playback.responses[200],
       annotations: readAnnotations,
