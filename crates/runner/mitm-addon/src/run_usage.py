@@ -202,6 +202,12 @@ def mark(flow: http.HTTPFlow, reason: Reason) -> None:
             _mark(state.run, reason)
 
 
+def mark_inspection_interrupted(flow: http.HTTPFlow) -> None:
+    """Record incomplete coverage when model response inspection is abandoned."""
+    mark(flow, "parse_error")
+    mark(flow, "interrupted")
+
+
 def observe(
     flow: http.HTTPFlow, quantities: dict | None, *, response_id: str | None = None
 ) -> None:
