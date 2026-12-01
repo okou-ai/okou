@@ -206,6 +206,29 @@ test(
 );
 
 test(
+  "browser-display-007 uses the provider and native window defaults when the viewer supplies no geometry",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const provider = displayProvider();
+    const { owned, start } = await fixtures.fixture(provider);
+    const run = await start();
+    const browser = await open(owned.actor, run.threadId);
+    expect(provider.sessionRequests).toStrictEqual([
+      expect.objectContaining({
+        browserScreenWidth: 1440,
+        browserScreenHeight: 900,
+      }),
+    ]);
+    expect(
+      provider.native.contentsSizes.get(windowOf(browser).primaryWindowId),
+    ).toStrictEqual({
+      width: 1440,
+      height: 900,
+    });
+  },
+);
+
+test(
   "browser-context-008 keeps a Run credential scoped to its original thread and lifetime",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
