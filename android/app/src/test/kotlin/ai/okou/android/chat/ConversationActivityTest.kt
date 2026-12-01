@@ -55,7 +55,10 @@ class ConversationActivityTest {
                 { throw it },
                 {},
                 { null },
-                markRead = { service.markRead(it) },
+                markRead = { id, _ ->
+                    service.markRead(id)
+                    true
+                },
             )
         try {
             visit.showRunActivity("run-a")

@@ -87,6 +87,9 @@ private constructor(
     val revokesId: String?
         get() = facts.revokesEventId
 
+    internal val terminalReadAt: String?
+        get() = facts.createdAt?.takeIf { terminal }
+
     internal fun timeMillis(): Long? =
         facts.createdAt?.let {
             try {
@@ -100,7 +103,13 @@ private constructor(
     internal fun archiveJson(): String = wire.toString()
 
     val terminal: Boolean
-        get() = type in setOf("run.completed", "run.failed", "run.cancelled")
+        get() =
+            when (facts.eventType) {
+                HistoryEventType.RunCompleted,
+                HistoryEventType.RunFailed,
+                HistoryEventType.RunCancelled -> true
+                else -> false
+            }
 
     companion object {
         fun decode(wire: JsonObject): HistoryEvent {

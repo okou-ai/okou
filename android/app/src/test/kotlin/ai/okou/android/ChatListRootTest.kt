@@ -1035,6 +1035,42 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun compactBackShowsTheOptimisticFilterAndFailureRestoresTheRow() {
+        val app = compose.activity.application as ChatListApplication
+        val failed = CountDownLatch(1)
+        app.fixture.historyMarkRead = {
+            failed.await()
+            MockResponse().setResponseCode(503)
+        }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        try {
+            compose.onNodeWithContentDescription("Filter").performClick()
+            compose.onNodeWithText("Unread").performClick()
+            setResearchExpanded(true)
+            val row = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+            row.performClick()
+            compose.waitUntilExactlyOneExists(hasText("Native history", substring = true), 5_000)
+            compose.waitUntil(5_000) { compose.runOnIdle { app.fixture.readRequests.get() == 1 } }
+            compose.onNodeWithTag("chat_list").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("No unread chats").assertIsDisplayed()
+            row.assertDoesNotExist()
+
+            failed.countDown()
+            compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_IN_PROJECT"), 5_000)
+            row.assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread"),
+                )
+            assertTrue(checkNotNull(currentList()).rowActionFailures.isEmpty())
+        } finally {
+            failed.countDown()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
     fun selectedConversationKeepsNavigationUsableAndOnlyVisibleConfirmedContentMarksRead() {
         val app = compose.activity.application as ChatListApplication
@@ -1042,14 +1078,22 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         val historyRequested = CountDownLatch(1)
         val gate = CountDownLatch(1)
         val refreshGate = CountDownLatch(1)
+        val receiptGate = CountDownLatch(1)
+        val pendingRead = AtomicBoolean(true)
         val indicatorReads = AtomicInteger()
         fixture.indicators = {
             indicatorReads.incrementAndGet()
-            if (fixture.readRequests.get() == 0) {
+            if (pendingRead.get()) {
                 jsonResponse(
                     """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
                 )
             } else jsonResponse("""{"threads":{},"unreadAt":{}}""")
+        }
+        val markReadResponse = fixture.historyMarkRead
+        fixture.historyMarkRead = {
+            receiptGate.await()
+            pendingRead.set(false)
+            markReadResponse()
         }
         val snapshotResponse = fixture.historySnapshot
         val rowsResponse = fixture.historyRows
@@ -1073,6 +1117,12 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         try {
             app.responseGate.countDown()
             awaitListAndNames()
+            val unreadCount =
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1")
+            val project =
+                compose
+                    .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                    .assert(unreadCount)
             setResearchExpanded(true)
             compose.onNodeWithTag("chat_list").performScrollToNode(hasText("Project chat"))
             compose.onNodeWithText("Project chat").performClick()
@@ -1112,6 +1162,16 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Native history", substring = true).assertExists()
             compose.waitUntil(10_000) { compose.runOnIdle { app.fixture.readRequests.get() >= 1 } }
             org.junit.Assert.assertEquals(1, app.fixture.readRequests.get())
+            val unread =
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread")
+            val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+            projectChat.assertIsDisplayed().assert(!unread)
+            setResearchExpanded(false)
+            project.assert(!unreadCount)
+            projectChat.assertDoesNotExist()
+            setResearchExpanded(true)
+            projectChat.assertExists()
+            receiptGate.countDown()
             compose.waitUntil(10_000) {
                 compose.runOnIdle {
                     chats.uiState.value.indicatorsPhase ==
@@ -1152,18 +1212,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
             compose.onNodeWithTag("conversation").assertExists()
             compose.onNodeWithTag("chat_list").assertExists()
-            val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
-            projectChat.assertExists()
-            setResearchExpanded(false)
-            projectChat.assertDoesNotExist()
-            setResearchExpanded(true)
-            projectChat.assertExists()
         } finally {
             gate.countDown()
             refreshGate.countDown()
+            receiptGate.countDown()
             fixture.historyRows = rowsResponse
             fixture.historySnapshot = snapshotResponse
             fixture.historyCatchUp = catchUpResponse
+            fixture.historyMarkRead = markReadResponse
         }
     }
 
