@@ -431,6 +431,8 @@ test("records notes on a new deck and exports a video from that exact version", 
     },
     [200],
   );
+  await fixture.completeChatRunOk(videoRun.runId, video.sandboxHeaders);
+  await flushWaitUntilForTest();
   const converted = await receipt(videoRun.runId);
   expect(converted.delivery).toStrictEqual({
     ...edited.delivery,
