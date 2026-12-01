@@ -258,9 +258,8 @@ class Host:
                 f"/var/lock/vm0-runner-lifecycle-{generation}.lock"
             )
             try:
-                with contextlib.ExitStack() as locks:
-                    fd = locks.enter_context(lifecycle_descriptor(lifecycle_lock))
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with lifecycle_descriptor(lifecycle_lock) as lifecycle_fd:
+                    fcntl.flock(lifecycle_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     # Image preparation and deployment restoration can republish
                     # a binary under this lock. Retain their runtime directory.
                     if not staging_runtime_expired(
@@ -273,20 +272,22 @@ class Host:
                     base_lock = self.path(
                         f"/var/lib/vm0-runner/locks/base-dir-{digest}.lock"
                     )
-                    if path_entry_exists(base_lock):
-                        fd = locks.enter_context(
-                            lifecycle_descriptor(base_lock, create=False)
-                        )
-                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-                    workspaces = runtime / "workspaces"
-                    if path_entry_exists(workspaces) and (
-                        not stat.S_ISDIR(workspaces.lstat().st_mode)
-                        or any(workspaces.iterdir())
-                    ):
-                        continue
-                    self.remove(runtime)
-                    removed += 1
+                    base_lease = (
+                        lifecycle_descriptor(base_lock, create=False)
+                        if path_entry_exists(base_lock)
+                        else contextlib.nullcontext()
+                    )
+                    with base_lease as base_fd:
+                        if base_fd is not None:
+                            fcntl.flock(base_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        workspaces = runtime / "workspaces"
+                        if path_entry_exists(workspaces) and (
+                            not stat.S_ISDIR(workspaces.lstat().st_mode)
+                            or any(workspaces.iterdir())
+                        ):
+                            continue
+                        self.remove(runtime)
+                        removed += 1
             except (BlockingIOError, FileNotFoundError):
                 continue
         return removed
