@@ -28,3 +28,7 @@ src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-00
 src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-001 (1/2)	first-accepted	656.2,663.5,660.8	660.8	663.5	800	0
 src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-001 (2/2)	first-accepted	851.0,856.6,876.1	856.6	876.1	1000	0
 src/signals/routes/__tests__/vnc-cache-public-run.test.ts	vnc-authority-cache-002	first-accepted	929.6,912.2,995.7	929.6	995.7	1000	0
+src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-001	first-held	-	-	-	-	-
+src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-003	first-accepted	619.7,644.0,709.6	644.0	709.6	800	0
+src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-005	first-accepted	683.8,666.2,671.1	671.1	683.8	800	0
+src/signals/routes/__tests__/ssh-live-inventory-public-run.test.ts	ssh-access-006	first-accepted	914.1,912.7,925.0	914.1	925.0	1000	0
