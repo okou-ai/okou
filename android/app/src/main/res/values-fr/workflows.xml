@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">Continuer la modification</string>
     <string name="workflow_rules_load_failed">Impossible de charger les règles de déclenchement.</string>
     <string name="workflow_mail_from_contains">L’expéditeur contient %1$s</string>
+    <string name="workflow_mail_field_body">Corps</string>
+    <string name="workflow_mail_field_cc">Cc</string>
+    <string name="workflow_mail_field_from">Expéditeur</string>
+    <string name="workflow_mail_field_subject">Objet</string>
+    <string name="workflow_mail_field_to">Destinataire</string>
+    <string name="workflow_mail_match_contains">%1$s contient %2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s contient l\'un des %2$s</string>
+    <string name="workflow_mail_match_excludes">%1$s ne contient pas %2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s ne contient aucun des %2$s</string>
+    <string name="workflow_mail_thread_id">L\'ID du fil est %1$s</string>
     <string name="workflow_mail_labeled">Libellé Gmail appliqué</string>
     <string name="workflow_mail_received">Message Gmail reçu</string>
     <string name="workflow_mail_subject_contains">Message Gmail · L’objet contient %1$s</string>

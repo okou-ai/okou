@@ -54,6 +54,16 @@
     <string name="workflow_keep_editing">Continuar editando</string>
     <string name="workflow_rules_load_failed">Não foi possível carregar as regras de acionamento.</string>
     <string name="workflow_mail_from_contains">Remetente contém %1$s</string>
+    <string name="workflow_mail_field_body">Corpo</string>
+    <string name="workflow_mail_field_cc">Cc</string>
+    <string name="workflow_mail_field_from">Remetente</string>
+    <string name="workflow_mail_field_subject">Assunto</string>
+    <string name="workflow_mail_field_to">Destinatário</string>
+    <string name="workflow_mail_match_contains">%1$s contém %2$s</string>
+    <string name="workflow_mail_match_contains_any">%1$s contém qualquer um de %2$s</string>
+    <string name="workflow_mail_match_excludes">%1$s não contém %2$s</string>
+    <string name="workflow_mail_match_excludes_all_terms">%1$s não contém nenhum de %2$s</string>
+    <string name="workflow_mail_thread_id">O ID da conversa é %1$s</string>
     <string name="workflow_mail_labeled">Marcador do Gmail aplicado</string>
     <string name="workflow_mail_received">Mensagem do Gmail recebida</string>
     <string name="workflow_mail_subject_contains">Mensagem do Gmail · Assunto contém %1$s</string>

@@ -1,6 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.WorkflowAutomationVariant11Warning
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigEvent
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchFrom
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigProvider
 import ai.okou.android.api.generated.WorkflowRunHistory
 import ai.okou.android.api.generated.WorkflowRunHistoryEntry
 import ai.okou.android.api.generated.WorkflowRunHistoryEntryEventType
@@ -34,7 +40,19 @@ internal class WorkflowApiFixture(
     val active = AtomicBoolean(false)
     val gmailEnabled = AtomicBoolean(false)
     val gmailConnected = AtomicBoolean(false)
-    @Volatile var gmailSenderContains: String? = null
+    @Volatile
+    var gmailConfig =
+        WorkflowAutomationVariant3EventConfig(
+            provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+            event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+            match =
+                WorkflowAutomationVariant3EventConfigMatch(
+                    subject =
+                        WorkflowAutomationVariant3EventConfigMatchSubject(
+                            contains = if (chinese) "发布" else "Release",
+                        ),
+                ),
+        )
     private val githubEnabled = AtomicBoolean(false)
     @Volatile private var sharedAutomation: SharedSchedule? = null
     @Volatile var githubAppInstalled: Boolean? = null
@@ -364,13 +382,20 @@ internal class WorkflowApiFixture(
     private fun automationEntry(workflow: String, rule: String) =
         """{"workflow":$workflow,"automation":$rule}"""
 
-    private fun gmail(): String {
-        val sender =
-            gmailSenderContains
-                ?.let { """, "from":{"contains":${Json.encodeToString(it)}}""" }
-                .orEmpty()
-        return """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":{"provider":"gmail","event":"new_message","match":{"subject":{"contains":"${if (chinese) "发布" else "Release"}"}$sender}},"schedule":null,"scheduleSummary":null}"""
+    fun setGmailSenderContains(sender: String) {
+        val config = gmailConfig
+        val match = checkNotNull(config.match)
+        gmailConfig =
+            config.copy(
+                match =
+                    match.copy(
+                        from = WorkflowAutomationVariant3EventConfigMatchFrom(contains = sender),
+                    ),
+            )
     }
+
+    private fun gmail() =
+        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${Json.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
 
     private fun github() =
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
