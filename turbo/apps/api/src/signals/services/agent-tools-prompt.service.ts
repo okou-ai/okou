@@ -54,7 +54,6 @@ export interface AgentToolsPromptInputs {
   readonly cloudBrowserEnabled: boolean;
   readonly remoteDevicesEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
-  readonly hostedSiteCustomDomainsEnabled: boolean;
 }
 
 export function buildAgentToolsPromptInputs(args: {
@@ -64,10 +63,6 @@ export function buildAgentToolsPromptInputs(args: {
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
-    hostedSiteCustomDomainsEnabled: isFeatureEnabled(
-      FeatureSwitchKey.HostedSiteCustomDomains,
-      context,
-    ),
     artifactThreePointTimingEnabled: isFeatureEnabled(
       FeatureSwitchKey.ArtifactThreePointTiming,
       context,
@@ -223,11 +218,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
         ]
       : []),
     ...buildIntegrationToolsPrompt(),
-    ...(args.hostedSiteCustomDomainsEnabled
-      ? [
-          "- Custom website domains: when the user asks to connect their domain, read `okou host domain --help`. These commands use the same custom-domain feature switch and paid-subscription requirement as Customize URL in the App. Use the owned website's platform Site slug and one exact hostname, not a wildcard. Run `okou host domain add <site> <hostname>`, configure every returned DNS record through an authorized DNS provider or have the user configure them, then run `okou host domain verify <site> <hostname>` once. Verification may return additional certificate TXT records; apply them, allow DNS/HTTPS provisioning to finish, and explicitly verify again. Do not poll or guess DNS targets. Only after all checks are ready, run `okou host domain select <site> <hostname>` and return the saved effective URL. Pending/failed verification prints checks and exits 1. Use `okou host domain list <site> --json` to inspect or recover current state. `select <site> --default` restores the platform sharing URL while keeping connected domains active; `remove <site> <hostname>` revokes the binding and its sessions, then its DNS records can be removed. Preserve the website's existing visibility and private sign-in. After a conflict or uncertain mutation, inspect current settings before retrying; never automatically replay add, verify, select, or remove.",
-        ]
-      : []),
+    "- Custom website domains: when the user asks to connect their domain, read `okou host domain --help`. These commands use the same paid-subscription requirement as Customize URL in the App. Use the owned website's platform Site slug and one exact hostname, not a wildcard. Run `okou host domain add <site> <hostname>`, configure every returned DNS record through an authorized DNS provider or have the user configure them, then run `okou host domain verify <site> <hostname>` once. Verification may return additional certificate TXT records; apply them, allow DNS/HTTPS provisioning to finish, and explicitly verify again. Do not poll or guess DNS targets. Only after all checks are ready, run `okou host domain select <site> <hostname>` and return the saved effective URL. Pending/failed verification prints checks and exits 1. Use `okou host domain list <site> --json` to inspect or recover current state. `select <site> --default` restores the platform sharing URL while keeping connected domains active; `remove <site> <hostname>` revokes the binding and its sessions, then its DNS records can be removed. Preserve the website's existing visibility and private sign-in. After a conflict or uncertain mutation, inspect current settings before retrying; never automatically replay add, verify, select, or remove.",
     "- Presentation page images: use `okou presentation screenshot --input <deck.ppt|deck.pptx|deck.pdf|page.html|layouts-dir|url> --out <dir>` to render any presentation source to ordered `page-001.png` files at one fixed page size. PPT, PPTX, and PDF are rasterised through LibreOffice and Poppler; HTML pages, layout directories, and URLs are captured through a browser, one image per slide. It only writes local image files: it uploads nothing, publishes nothing, and is unrelated to `okou presentation-template publish`, so it is the right tool whenever page images are the goal, including review and analysis. Prefer it over `pdftoppm`, `soffice`, or hand-driven `agent-browser` screenshot calls, because a screenshot of a page the browser never painted looks like a successful screenshot. Run `okou presentation screenshot --help` for the current interface.",
     PRESENTATION_DELIVERY_INSTRUCTION,
     "- Third-party services (GitHub, Slack, Notion, 4,000+ more) can be accessed through connectors. `okou connector search <service-name>` searches every supported service and reports which matching connectors are available to the current run. For supported services, connectors provide a smoother and safer experience: provider credentials stay outside the sandbox and are resolved at the network boundary. When a user wants to connect a third-party service, search for it first. List connected: `okou connector list`. Inspect: `okou connector status <slug>`.",

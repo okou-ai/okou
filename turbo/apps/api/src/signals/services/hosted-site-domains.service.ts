@@ -17,8 +17,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import { orgTierSchema } from "@okouai/api-contracts/contracts/orgs";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import {
   hostedSiteDomains,
   hostedSiteDomainSettings,
@@ -50,7 +48,6 @@ import {
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { discoverHostedDomainSetup } from "../external/hosted-domain-setup";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 
 interface Owner {
   readonly orgId: string;
@@ -98,26 +95,6 @@ export const customDomainsAllowed$ = command(
 );
 const requireCapability$ = command(
   async ({ set }, args: Owner, signal: AbortSignal) => {
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      args.orgId,
-      args.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(FeatureSwitchKey.HostedSiteCustomDomains, {
-        orgId: args.orgId,
-        userId: args.userId,
-        ...context,
-      })
-    ) {
-      throw new HostedDomainError(
-        403,
-        "FORBIDDEN",
-        "Custom domains are not available for this workspace",
-      );
-    }
     if (!(await set(customDomainsAllowed$, args.orgId, signal))) {
       throw new HostedDomainError(
         402,

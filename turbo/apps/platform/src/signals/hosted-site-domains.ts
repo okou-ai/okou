@@ -5,10 +5,8 @@ import type { infer as zInfer } from "zod";
 import { hostContract } from "@okouai/api-contracts/client/host";
 import type { hostedSiteUrlSchema } from "@okouai/api-contracts/contracts/host";
 import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept } from "../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-dialog.ts";
 import { onRef, resetSignal } from "./utils.ts";
 import { delay } from "signal-timers";
@@ -62,14 +60,6 @@ function createDomainState(site$: SiteSignal) {
       return null;
     }
     const site = await get(site$);
-    if (
-      !(await get(featureSwitches$))[
-        FeatureSwitchKey.HostedSiteCustomDomains
-      ] &&
-      !site?.effectiveUrl
-    ) {
-      return null;
-    }
     if (!site?.isActive) {
       return null;
     }

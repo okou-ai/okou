@@ -11,8 +11,6 @@ import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, onTestFinished, test } from "vitest";
 import { object, string, literal } from "zod";
@@ -1545,7 +1543,7 @@ test("never follows an untrusted DNS discovery endpoint", async () => {
   expect(setup.controlPanelUrl).toBeNull();
 });
 
-test("domain setup is denied when the feature is off and remains scoped to the website owner", async () => {
+test("domain setup remains scoped to the website owner", async () => {
   const fixture = await scenario();
   domainProvider();
   const domain = (await add(fixture)).domains[0]!;
@@ -1559,21 +1557,6 @@ test("domain setup is denied when the feature is off and remains scoped to the w
     [404],
   );
   expect(otherDenied.status).toBe(404);
-  await accept(
-    client(fixture.owner)(featureSwitchesContract).update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.HostedSiteCustomDomains]: false } },
-    }),
-    [200],
-  );
-  const disabled = await accept(
-    fixture.api.siteDomainSetup({
-      headers,
-      params: { siteId: fixture.prepared.siteId, domainId: domain.id },
-    }),
-    [403],
-  );
-  expect(disabled.status).toBe(403);
 });
 
 test("a delegated zone cannot inherit automatic setup from its parent provider", async () => {
