@@ -1912,6 +1912,60 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun calendarEventsCanBeCreatedAndEditedWithTheirOriginalEventType() {
+        app.fixture.calendarConnected = true
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        compose.onNodeWithText("Add automation").performClick()
+        compose.onNodeWithText("Event").performClick()
+        val save = compose.onNodeWithTag("workflow_save")
+        val calendar = compose.onNodeWithContentDescription("Calendar ID")
+        val updated = "Calendar event updated"
+        val cancelled = "Calendar event cancelled"
+        compose.onNodeWithText("Google Calendar · Event created").performClick()
+        compose.onNodeWithText(cancelled).assertIsDisplayed()
+        compose.onNodeWithText(updated).performClick()
+        calendar.performTextReplacement("team@example.test")
+        save.assertIsEnabled().performClick()
+        val rule = "workflow_rule_calendar-updated"
+        waitForTag(rule)
+        compose.onNode(hasText("Paused") and hasAnyAncestor(hasTestTag(rule))).assertIsDisplayed()
+        val creation =
+            app.fixture.requests.single {
+                it.method == "POST" && it.requestUrl?.encodedPath?.endsWith("/automations") == true
+            }
+        val request = Json.parseToJsonElement(creation.body.clone().readUtf8()).jsonObject
+        assertEquals(
+            "google-calendar-event-updated",
+            request.getValue("eventType").jsonPrimitive.content,
+        )
+        assertEquals(
+            "event_updated",
+            request.getValue("eventConfig").jsonObject.getValue("event").jsonPrimitive.content,
+        )
+
+        compose.onNode(hasText("Edit") and hasAnyAncestor(hasTestTag(rule))).performClick()
+        waitForTag("workflow_save")
+        compose.onNodeWithText(updated).assertIsDisplayed()
+        calendar.performTextReplacement(" team@example.test ")
+        save.assertIsNotEnabled()
+        calendar.performTextReplacement("new@example.test")
+        save.assertIsEnabled().performClick()
+        waitFor("new@example.test")
+        val edit =
+            app.fixture.requests.single {
+                it.method == "PATCH" &&
+                    it.requestUrl?.encodedPath?.endsWith("/calendar-updated") == true
+            }
+        val update = Json.parseToJsonElement(edit.body.clone().readUtf8()).jsonObject
+        assertEquals(
+            "event_updated",
+            update.getValue("eventConfig").jsonObject.getValue("event").jsonPrimitive.content,
+        )
+    }
+
+    @Test
     fun returningWithAConnectedAccountKeepsFocusOnTheSameRule() = withHardwareKeyboard {
         app.fixture.gmailEnabled.set(true)
         app.fixture.gmailSenderContains = "release@example.test"
