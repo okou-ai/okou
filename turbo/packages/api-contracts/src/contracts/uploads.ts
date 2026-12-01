@@ -1,4 +1,5 @@
 import { artifactUrlSchema } from "./artifact-references";
+import { presentationOutputSchema } from "./presentation-delivery";
 import {
   array,
   boolean,
@@ -90,6 +91,7 @@ const multipartAbortResponseSchema = object({
 const completeRequestSchema = object({
   id: uuid(),
   contentType: string().min(1).max(200).optional(),
+  presentationOutput: presentationOutputSchema.optional(),
 });
 
 const completeResponseSchema = object({

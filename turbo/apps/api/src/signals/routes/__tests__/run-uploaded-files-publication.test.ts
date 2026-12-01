@@ -1,3 +1,6 @@
+import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { expect, test } from "vitest";
@@ -20,13 +23,28 @@ const bdd = createBddApi(context);
 const chat = createChatFilesBddApi(context);
 const fixture = createChatEventsFixture(context);
 
-async function executionUpload(options: { readonly stage?: boolean } = {}) {
+interface RunUploadOptions {
+  readonly stage?: boolean;
+  readonly filename?: string;
+  readonly contentType?: string;
+}
+
+async function executionUpload(options: RunUploadOptions = {}) {
   const actor = bdd.user();
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
-  const owner = await fixture.entitledNativeChatActor(actor);
+  await fixture.entitledNativeChatActor(actor);
   const run = await fixture.sendChatRun(actor, {
     prompt: "Publish an uploaded report",
   });
+  return prepareRunFile(actor, run, options);
+}
+
+async function prepareRunFile(
+  actor: ReturnType<typeof bdd.user>,
+  run: Awaited<ReturnType<typeof fixture.sendChatRun>>,
+  options: RunUploadOptions,
+) {
+  const { filename = "report.txt", contentType = "text/plain" } = options;
   const { execution, sandboxHeaders } = await fixture.runExecution(run.runId);
   const bearer = `Bearer ${okouTokenFromExecution(execution)}`;
   // Public organization-less uploads may later be attached to a run.
@@ -37,8 +55,8 @@ async function executionUpload(options: { readonly stage?: boolean } = {}) {
     ).prepare({
       headers: { authorization: "Bearer clerk-session" },
       body: {
-        filename: "report.txt",
-        contentType: "text/plain",
+        filename,
+        contentType,
         size: 7,
         purpose: "artifact",
       },
@@ -50,10 +68,10 @@ async function executionUpload(options: { readonly stage?: boolean } = {}) {
     bucket: "test-user-artifacts",
     key: `artifacts${new URL(prepared.body.url).pathname}`,
     size: 7,
-    contentType: "text/plain",
+    contentType,
     metadata: {
       "artifact-id": prepared.body.id,
-      filename: "report.txt",
+      filename,
       "public-brand": "okou",
       "user-id": encodeURIComponent(actor.userId),
     },
@@ -71,7 +89,6 @@ async function executionUpload(options: { readonly stage?: boolean } = {}) {
   }
   return {
     actor,
-    owner,
     run,
     bearer,
     sandboxHeaders,
@@ -218,4 +235,141 @@ test("leaves an unavailable upload absent and permits completion after the objec
   expect(
     (await chat.listArtifactCatalog(upload.actor)).artifacts,
   ).toMatchObject([{ title: "report.txt", kind: "file" }]);
+});
+
+test.each([false, true])(
+  "records one PowerPoint receipt with the switch set to %s",
+  async (enabled) => {
+    const upload = await executionUpload({
+      filename: "deck.pptx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    });
+    await updateFeatureSwitchesForUser(context, upload.actor, {
+      [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
+    });
+    await fixture.completeChatRunOk(upload.run.runId, upload.sandboxHeaders);
+    await flushWaitUntilForTest();
+    const complete = () => {
+      return chat.completeUploadWithBearer(
+        upload.bearer,
+        { id: upload.prepared.id, presentationOutput: { kind: "deck" } },
+        [200],
+      );
+    };
+    const file = await complete();
+    await complete();
+
+    const page = await chat.listThreadEvents(upload.actor, upload.run.threadId);
+    const presentations = page.events.flatMap((event) => {
+      if (
+        event.eventType !== "output.followups" ||
+        event.runId !== upload.run.runId
+      ) {
+        return [];
+      }
+      const receipt = parsePresentationDelivery(event.content);
+      return receipt ? [receipt] : [];
+    });
+    expect(presentations).toEqual(
+      enabled
+        ? [
+            {
+              fileId: upload.prepared.id,
+              filename: "deck.pptx",
+              url: file.body.url,
+              completedActions: [],
+            },
+          ]
+        : [],
+    );
+  },
+);
+
+test("records notes on a new deck and exports a video from that exact version", async () => {
+  const contentType =
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  const initial = await executionUpload({ filename: "deck.pptx", contentType });
+  const { actor } = initial;
+  const { threadId } = initial.run;
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  await chat.completeUploadWithBearer(
+    initial.bearer,
+    { id: initial.prepared.id, presentationOutput: { kind: "deck" } },
+    [200],
+  );
+  await fixture.completeChatRunOk(initial.run.runId, initial.sandboxHeaders);
+  await flushWaitUntilForTest();
+
+  const receipt = async (runId: string) => {
+    const page = await chat.listThreadEvents(actor, threadId);
+    for (const event of page.events) {
+      if (event.eventType === "output.followups" && event.runId === runId) {
+        const delivery = parsePresentationDelivery(event.content);
+        if (delivery) {
+          return { eventId: event.id, delivery };
+        }
+      }
+    }
+    throw new Error("Expected a PowerPoint delivery receipt");
+  };
+
+  const source = await receipt(initial.run.runId);
+  const editRun = await fixture.sendChatRun(actor, {
+    threadId,
+    prompt: "Add speaker notes.",
+  });
+  const edit = await prepareRunFile(actor, editRun, {
+    filename: "deck-notes.pptx",
+    contentType,
+  });
+  await chat.completeUploadWithBearer(
+    edit.bearer,
+    {
+      id: edit.prepared.id,
+      presentationOutput: {
+        kind: "action",
+        action: "notes",
+        sourceEventId: source.eventId,
+      },
+    },
+    [200],
+  );
+  await fixture.completeChatRunOk(editRun.runId, edit.sandboxHeaders);
+  await flushWaitUntilForTest();
+  const edited = await receipt(editRun.runId);
+  expect(edited.delivery).toMatchObject({
+    fileId: edit.prepared.id,
+    completedActions: ["notes"],
+    sourceEventId: source.eventId,
+  });
+
+  const videoRun = await fixture.sendChatRun(actor, {
+    threadId,
+    prompt: "Convert the edited deck to video.",
+  });
+  const video = await prepareRunFile(actor, videoRun, {
+    filename: "deck.mp4",
+    contentType: "video/mp4",
+  });
+  await chat.completeUploadWithBearer(
+    video.bearer,
+    {
+      id: video.prepared.id,
+      presentationOutput: {
+        kind: "action",
+        action: "video",
+        sourceEventId: edited.eventId,
+      },
+    },
+    [200],
+  );
+  const converted = await receipt(videoRun.runId);
+  expect(converted.delivery).toEqual({
+    ...edited.delivery,
+    completedActions: ["notes", "video"],
+    sourceEventId: edited.eventId,
+  });
 });

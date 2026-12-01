@@ -11,6 +11,7 @@ export enum FeatureSwitchKey {
   MemberConnectorAccountAccess = "memberConnectorAccountAccess",
   RemoteDevices = "remoteDevices",
   EmailIntegration = "emailIntegration",
+  PresentationDeliveryActions = "presentationDeliveryActions",
   PresentationOutputFormat = "presentationOutputFormat",
   ChatThreadFork = "chatThreadFork",
   HideEmptyForYou = "hideEmptyForYou",

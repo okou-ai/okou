@@ -13,6 +13,7 @@ import { uploadedArtifactObject$ } from "../services/uploaded-artifact.service";
 import { registerLegacyArtifactFile$ } from "../services/artifact-delivery.service";
 import { completePrivateArtifact$ } from "../services/private-artifact-storage.service";
 import { upsertFileArtifact$ } from "../services/artifact-catalog.service";
+import { recordPresentationDelivery$ } from "../services/presentation-delivery.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -130,6 +131,28 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
   signal.throwIfAborted();
+  if (body.data.presentationOutput && runId && auth.orgId) {
+    const recorded = await set(
+      recordPresentationDelivery$,
+      {
+        output: body.data.presentationOutput,
+        runId,
+        userId: auth.userId,
+        orgId: auth.orgId,
+        fileId: id,
+        filename,
+        contentType,
+        size,
+        url,
+      },
+      signal,
+    );
+    if (!recorded) {
+      return badRequestMessage(
+        "Expected a PowerPoint delivery or a result tied to an available PowerPoint in this chat",
+      );
+    }
+  }
 
   return {
     status: 200 as const,

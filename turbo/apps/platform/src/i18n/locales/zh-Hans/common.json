@@ -2439,6 +2439,11 @@
       "startTaskDescription": "授权后，在这里发送一条新消息。保持 iPhone 在线且处于解锁状态。",
       "yourPhone": "你的手机"
     },
+    "presentationActions": {
+      "animation": "增加动效",
+      "notes": "增加演讲稿",
+      "video": "转成视频"
+    },
     "promptDocumentTitle": "提示词",
     "queue": {
       "aboutAutomationEvent": "关于这个自动化事件",

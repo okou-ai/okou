@@ -2439,6 +2439,11 @@
       "startTaskDescription": "Setelah mengizinkan akses, kirim pesan baru di sini. Pastikan iPhone tetap online dan tidak terkunci.",
       "yourPhone": "Ponsel Anda"
     },
+    "presentationActions": {
+      "animation": "Tambahkan animasi",
+      "notes": "Tambahkan catatan pembicara",
+      "video": "Konversi ke video"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "Tentang peristiwa otomatisasi ini",

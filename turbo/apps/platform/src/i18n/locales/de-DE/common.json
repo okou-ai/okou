@@ -2448,6 +2448,11 @@
       "startTaskDescription": "Sende nach der Freigabe eine neue Nachricht hier. Halte dein iPhone online und entsperrt.",
       "yourPhone": "Dein Smartphone"
     },
+    "presentationActions": {
+      "animation": "Animationen hinzufügen",
+      "notes": "Sprechernotizen hinzufügen",
+      "video": "In Video umwandeln"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "Über dieses Automatisierungsereignis",

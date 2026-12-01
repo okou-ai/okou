@@ -309,7 +309,14 @@ import {
   STRUCTURED_INLINE_REFERENCE_CLASS,
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
-import type { RecommendedFollowupSource } from "../../signals/chat-page/chat-event-projection-signals.ts";
+import type {
+  PresentationDeliverySource,
+  RecommendedFollowupSource,
+} from "../../signals/chat-page/chat-event-projection-signals.ts";
+import {
+  PRESENTATION_DELIVERY_ACTIONS,
+  parsePresentationDelivery,
+} from "@okouai/api-contracts/contracts/presentation-delivery";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
@@ -3939,9 +3946,11 @@ function reportRecommendedFollowupsShown(
 function RecommendedFollowupList({
   thread,
   source,
+  promptForFollowup,
 }: {
   thread: ChatPanelSignals;
   source: RecommendedFollowupSource;
+  promptForFollowup?: (index: number) => string | undefined;
 }) {
   const { t } = useTranslation();
   // Quick replies only on actual mobile/touch text-entry devices, mirroring the
@@ -3968,7 +3977,9 @@ function RecommendedFollowupList({
       followupCount: source.followups.length,
       followup,
     });
-    selectOrAppendComposerText(followup.prompt);
+    selectOrAppendComposerText(
+      promptForFollowup?.(followupIndex) ?? followup.prompt,
+    );
   };
 
   return (
@@ -4057,6 +4068,72 @@ function RecommendedFollowupList({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+function PresentationDeliveryActions({
+  thread,
+  delivery,
+  showFilename,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly delivery: PresentationDeliverySource;
+  readonly showFilename: boolean;
+}) {
+  const { t } = useTranslation();
+  const labels = {
+    animation: t(($) => {
+      return $.chat.presentationActions.animation;
+    }),
+    notes: t(($) => {
+      return $.chat.presentationActions.notes;
+    }),
+    video: t(($) => {
+      return $.chat.presentationActions.video;
+    }),
+  };
+  const instructions = {
+    animation:
+      "Add slide transitions and native object animations. Keep each numbered item's number and text synchronized, preserve editability and existing speaker notes, and verify the modified PowerPoint.",
+    notes:
+      "Add a speaker script in the notes of each slide. Preserve the slide design and existing animation and verify that notes are attached to the correct slides.",
+    video:
+      "Export this deck to a playable MP4 with timed slide changes. Preserve its existing transitions and object animations using an actual presentation playback or export. Verify playback before publishing.",
+  };
+  const { eventId, presentation } = delivery;
+  const actions = PRESENTATION_DELIVERY_ACTIONS.filter((action) => {
+    return !presentation.completedActions.includes(action);
+  });
+  if (actions.length === 0) {
+    return null;
+  }
+  const followups = actions.map((action): ChatRecommendedFollowup => {
+    return { kind: "talk", prompt: labels[action] };
+  });
+  return (
+    <div data-presentation-delivery-actions={presentation.fileId}>
+      {showFilename ? (
+        <div className="break-words text-sm text-muted-foreground">
+          {presentation.filename}
+        </div>
+      ) : null}
+      <RecommendedFollowupList
+        thread={thread}
+        source={{ eventId, followups }}
+        promptForFollowup={(index) => {
+          const action = actions[index];
+          if (!action) {
+            return undefined;
+          }
+          const extension = action === "video" ? "mp4" : "pptx";
+          return [
+            `${labels[action]} · ${presentation.url}`,
+            instructions[action],
+            `After verifying the result, deliver it with \`okou web upload-file -f <result.${extension}> --presentation-action ${action} --presentation-source ${eventId}\`.`,
+          ].join("\n\n");
+        }}
+      />
     </div>
   );
 }
@@ -8197,9 +8274,10 @@ function PagedAssistantGroup({
   statusTailEvents,
 }: PagedAssistantGroupProps) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const switches = useLastResolved(featureSwitches$);
+  const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
+  const deliveriesByRun = useGet(thread.presentationDeliveriesByRun$);
+  const sharingPhase = useGet(thread.sharing.phase$);
   const hasRenderableEvent = group.events.some((event) => {
     return isRenderableAssistantEvent(event);
   });
@@ -8209,7 +8287,19 @@ function PagedAssistantGroup({
 
   const groupElementId = `chat-event-group-${group.beginEventId}`;
   const runId = firstRunIdForEvents(group.events);
+  const presentationDeliveries =
+    switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
+    sharingPhase === "idle" &&
+    runId
+      ? deliveriesByRun.get(runId)
+      : undefined;
   const fullContent = group.events
+    .filter((event) => {
+      return (
+        event.eventType !== "output.followups" ||
+        !parsePresentationDelivery(event.content)
+      );
+    })
     .map((m) => {
       return m.content;
     })
@@ -8278,6 +8368,19 @@ function PagedAssistantGroup({
               thread={thread}
             />
           )}
+          {presentationDeliveries?.map((delivery) => {
+            return (
+              <PresentationDeliveryActions
+                key={delivery.eventId}
+                thread={thread}
+                delivery={delivery}
+                showFilename={
+                  presentationDeliveries.length > 1 ||
+                  delivery.presentation.completedActions.includes("video")
+                }
+              />
+            );
+          })}
         </div>
       </div>
       {!usesRunWorkPresentation ? (

@@ -1,3 +1,4 @@
+import type { ServerInferRequest } from "@okouai/api-contracts/contracts/trpc-contract";
 import { chatThreadDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { randomUUID } from "node:crypto";
 import {
@@ -1776,7 +1777,7 @@ export function createChatFilesBddApi(context: TestContext) {
     /** Upload complete with a run-scoped bearer so the file records its run. */
     async completeUploadWithBearer(
       authorization: string,
-      body: { readonly id: string; readonly contentType?: string },
+      body: ServerInferRequest<typeof uploadsContract.complete>["body"],
       statuses: readonly (200 | 400 | 401 | 402 | 403 | 404 | 500)[],
     ) {
       return await accept(

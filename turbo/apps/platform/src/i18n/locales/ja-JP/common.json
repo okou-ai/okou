@@ -2439,6 +2439,11 @@
       "startTaskDescription": "アクセスを許可したら、ここで新しいメッセージを送信してください。iPhone をオンラインにして、ロックを解除したままにしてください。",
       "yourPhone": "あなたのスマートフォン"
     },
+    "presentationActions": {
+      "animation": "アニメーションを追加",
+      "notes": "発表者ノートを追加",
+      "video": "動画に変換"
+    },
     "promptDocumentTitle": "プロンプト",
     "queue": {
       "aboutAutomationEvent": "このオートメーションイベントについて",

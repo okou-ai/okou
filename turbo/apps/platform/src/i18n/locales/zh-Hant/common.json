@@ -2439,6 +2439,11 @@
       "startTaskDescription": "授權後，在這裡傳送一則新訊息。保持 iPhone 上線且處於解鎖狀態。",
       "yourPhone": "你的手機"
     },
+    "presentationActions": {
+      "animation": "增加動效",
+      "notes": "增加演講稿",
+      "video": "轉成影片"
+    },
     "promptDocumentTitle": "提示詞",
     "queue": {
       "aboutAutomationEvent": "關於這個自動化事件",

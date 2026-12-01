@@ -2448,6 +2448,11 @@
       "startTaskDescription": "After allowing access, send a new message here. Keep your iPhone online and unlocked.",
       "yourPhone": "Your phone"
     },
+    "presentationActions": {
+      "animation": "Add animations",
+      "notes": "Add speaker notes",
+      "video": "Convert to video"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "About this automation event",

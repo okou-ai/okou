@@ -2486,6 +2486,11 @@
       "startTaskDescription": "Dopo aver consentito l’accesso, invia un nuovo messaggio qui. Mantieni il tuo iPhone online e sbloccato.",
       "yourPhone": "Il tuo telefono"
     },
+    "presentationActions": {
+      "animation": "Aggiungi animazioni",
+      "notes": "Aggiungi note del relatore",
+      "video": "Converti in video"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "Informazioni su questo evento di automazione",

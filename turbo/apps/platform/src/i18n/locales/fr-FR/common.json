@@ -2486,6 +2486,11 @@
       "startTaskDescription": "Après avoir autorisé l’accès, envoyez un nouveau message ici. Gardez votre iPhone en ligne et déverrouillé.",
       "yourPhone": "Votre téléphone"
     },
+    "presentationActions": {
+      "animation": "Ajouter des animations",
+      "notes": "Ajouter des notes de présentation",
+      "video": "Convertir en vidéo"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "À propos de cet événement d'automatisation",

@@ -2439,6 +2439,11 @@
       "startTaskDescription": "접근을 허용한 후 여기에 새 메시지를 보내세요. iPhone을 온라인 상태로 유지하고 잠금을 해제해 두세요.",
       "yourPhone": "내 휴대폰"
     },
+    "presentationActions": {
+      "animation": "애니메이션 추가",
+      "notes": "발표자 노트 추가",
+      "video": "동영상으로 변환"
+    },
     "promptDocumentTitle": "프롬프트",
     "queue": {
       "aboutAutomationEvent": "이 자동화 이벤트에 대해",

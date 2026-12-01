@@ -2448,6 +2448,11 @@
       "startTaskDescription": "एक्सेस की अनुमति देने के बाद, यहाँ एक नया संदेश भेजें। अपने iPhone को ऑनलाइन और अनलॉक रखें।",
       "yourPhone": "आपका फ़ोन"
     },
+    "presentationActions": {
+      "animation": "ऐनिमेशन जोड़ें",
+      "notes": "प्रस्तुतकर्ता के नोट जोड़ें",
+      "video": "वीडियो में बदलें"
+    },
     "promptDocumentTitle": "प्रॉम्प्ट",
     "queue": {
       "aboutAutomationEvent": "इस ऑटोमेशन इवेंट के बारे में",

@@ -1,5 +1,9 @@
 import { computed, type Computed } from "ccstate";
 import {
+  parsePresentationDelivery,
+  type PresentationDelivery,
+} from "@okouai/api-contracts/contracts/presentation-delivery";
+import {
   groupSemanticChatEvents,
   isUsageEvent,
   semanticChatEventsFromChatEvents,
@@ -60,6 +64,9 @@ function latestRecommendedFollowupsFromGroups(
         continue;
       }
       if (event.eventType === "output.followups") {
+        if (parsePresentationDelivery(event.content)) {
+          continue;
+        }
         // Video generation is retired, so an older run's video suggestion is
         // not offered as a next step.
         const followups = resolveChatEventRecommendedFollowups(event).filter(
@@ -81,6 +88,60 @@ function latestRecommendedFollowupsFromGroups(
     }
   }
   return null;
+}
+
+export interface PresentationDeliverySource {
+  readonly eventId: string;
+  readonly presentation: PresentationDelivery;
+}
+
+export function presentationDeliveriesByRun(
+  events: readonly SemanticChatEventState[],
+): ReadonlyMap<string, readonly PresentationDeliverySource[]> {
+  const completedRunIds = new Set(
+    events.flatMap(({ event }) => {
+      return event.eventType === "run.completed" && event.runId
+        ? [event.runId]
+        : [];
+    }),
+  );
+  const receipts = new Map<
+    string,
+    PresentationDeliverySource & { readonly runId: string }
+  >();
+  for (const { event } of events) {
+    if (
+      event.eventType !== "output.followups" ||
+      !event.runId ||
+      !completedRunIds.has(event.runId)
+    ) {
+      continue;
+    }
+    const presentation = parsePresentationDelivery(event.content);
+    if (presentation) {
+      receipts.set(event.id, {
+        eventId: event.id,
+        runId: event.runId,
+        presentation,
+      });
+    }
+  }
+
+  const superseded = new Set(
+    [...receipts.values()].flatMap(({ presentation }) => {
+      return presentation.sourceEventId ? [presentation.sourceEventId] : [];
+    }),
+  );
+  const byRun = new Map<string, PresentationDeliverySource[]>();
+  for (const receipt of receipts.values()) {
+    if (superseded.has(receipt.eventId)) {
+      continue;
+    }
+    const deliveries = byRun.get(receipt.runId) ?? [];
+    deliveries.push(receipt);
+    byRun.set(receipt.runId, deliveries);
+  }
+  return byRun;
 }
 
 /** Shared event projections owned by one thread's signal graph. */
