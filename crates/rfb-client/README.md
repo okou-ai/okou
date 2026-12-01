@@ -17,17 +17,34 @@ a server certificate identity, one exact **certificate-free client**
 validate its saved destination, profile and authorization before opening that
 stream. This crate never resolves a hostname or opens a second socket.
 
-`authenticate_with_client_certificate` is a separate **engine-only** entry point
-requiring an in-memory `ClientIdentity` for either X509None (260, no inner RFB
-credential) or X509Vnc (261, classic password). It does not reinterpret any
-existing saved X509None or X509Vnc profile or expose a new Runner profile.
-`ClientIdentity::from_pkcs8_der`
-accepts 1–8 DER certificates totaling at most 64 KiB and an unencrypted,
-nonempty PKCS#8 key of at most 16 KiB; key/certificate match must be provable.
-PEM decoding, encrypted-key passphrases, owner rotation, at-rest encryption and
-product authorization remain for [#37375](https://github.com/okou-ai/okou/issues/37375).
-Do not pass a TLS trust root as a substitute for the client's key or reverse the
-original target name merely because an SSH tunnel carries the supplied stream.
+`authenticate_with_client_certificate` requires an in-memory `ClientIdentity`.
+`ClientIdentity::from_pkcs8_der` accepts 1–8 DER certificates totaling at most
+64 KiB and a matching, nonempty, unencrypted PKCS#8 key of at most 16 KiB.
+
+The owner binds a client identity credential to a saved VNC connection using
+one of these exact profiles.
+
+| Authentication method             | Security type | VeNCrypt subtype | Inner RFB credential |
+| --------------------------------- | ------------- | ---------------- | -------------------- |
+| `client_certificate`              | `x509_none`   | X509None (260)   | None                 |
+| `client_certificate_vnc_password` | `x509_vnc`    | X509Vnc (261)    | Classic VNC password |
+
+The `none` / `x509_none` and `vnc_password` / `x509_vnc` pairs remain
+certificate-free and use `authenticate`.
+
+The Owner API validates the PEM certificate chain and matching unencrypted
+PKCS#8 key. It stores the normalized identity with KMS-backed encryption and
+encrypts the classic VNC password separately when required. Owner and Agent
+inventory responses provide metadata only.
+
+For a session, the private authority API checks current Run and transport
+authorization and the assigned Runner's exact authentication, security, and
+transport capability before decrypting the credential. It rechecks authority
+and configuration after decryption and returns the base64-encoded DER chain
+and PKCS#8 key, with the classic password when required, in a
+`Cache-Control: no-store` response to that Runner. Runner constructs the
+`ClientIdentity` and calls `authenticate_with_client_certificate` with the
+saved server name and trust roots, including over an SSH tunnel.
 
 `authenticate_qemu_gssapi` is a separate **engine-only** verified-X509263
 entry point with explicit same-realm Kerberos identities and ticket/password/keytab
