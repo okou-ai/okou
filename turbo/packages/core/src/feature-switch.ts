@@ -126,6 +126,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChatResponseFeedback]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Rate assistant responses and save optional feedback in your chats.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatThreadFork]: {
     maintainer: "ethan@okou.ai",
     description:

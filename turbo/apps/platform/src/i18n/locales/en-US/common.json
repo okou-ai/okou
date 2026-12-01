@@ -2523,6 +2523,28 @@
       "showMore": "Show more",
       "title": "Artifacts and chats"
     },
+    "responseFeedback": {
+      "commentLabel": "Additional feedback (optional)",
+      "commentPlaceholder": "Tell us what you expected (optional)",
+      "description": "Choose a reason or add a note. Both are optional.",
+      "dislike": "Dislike response",
+      "like": "Like response",
+      "reasons": {
+        "formatting": "Poor formatting",
+        "inaccurate": "Inaccurate result",
+        "incomplete": "Incomplete content",
+        "instructions": "Didn't follow instructions",
+        "other": "Other",
+        "slow": "Too slow or stuck"
+      },
+      "reasonsLabel": "Reasons (optional)",
+      "removeDislike": "Remove dislike",
+      "removeLike": "Remove like",
+      "submit": "Submit feedback",
+      "submitFailed": "Could not submit your feedback. Try again.",
+      "thanks": "Thanks for your feedback",
+      "title": "What could be better?"
+    },
     "run": {
       "collapseWorkHistory": "Collapse work history",
       "creditUsage": "Credit usage",

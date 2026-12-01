@@ -136,6 +136,7 @@ import * as userBehaviorCountSchema from "./schema/user-behavior-count";
 import * as chatThreadSchema from "./runtime/chat-thread";
 import * as chatEventSequenceSchema from "./schema/chat-event-sequence";
 import * as chatEventSchema from "./schema/chat-event";
+import * as chatResponseFeedbackSchema from "./schema/chat-response-feedback";
 import * as chatEventSearchSchema from "./schema/chat-event-search";
 import * as chatEventRetentionCursorSchema from "./schema/chat-event-retention-cursor";
 import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
@@ -316,6 +317,7 @@ export const schema = {
   ...userBehaviorCountSchema,
   ...chatThreadSchema,
   ...chatEventSchema,
+  ...chatResponseFeedbackSchema,
   ...chatEventSequenceSchema,
   ...chatEventSearchSchema,
   ...chatEventRetentionCursorSchema,

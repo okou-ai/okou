@@ -341,6 +341,7 @@ import {
   type ModelProviderSelection,
 } from "./components/model-provider-picker.tsx";
 import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
+import { ChatResponseFeedbackActions } from "./chat-response-feedback.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
@@ -8606,6 +8607,7 @@ function PagedGroupPrimaryActions({
   onShare,
   shareCopied,
   pdfAction,
+  responseFeedback,
   relatedArtifacts,
 }: {
   firstRunId: string | undefined;
@@ -8616,6 +8618,7 @@ function PagedGroupPrimaryActions({
   onShare: ((audience: SharedThreadAudience) => void) | undefined;
   shareCopied: boolean;
   pdfAction?: ReactNode;
+  responseFeedback?: ReactNode;
   relatedArtifacts?: RunWorkSectionControl["remainingArtifactCards"];
 }) {
   const { t } = useTranslation();
@@ -8672,6 +8675,7 @@ function PagedGroupPrimaryActions({
       )}
       {onShare && <MessageShareMenu onShare={onShare} copied={shareCopied} />}
       {pdfAction}
+      {responseFeedback}
       {relatedArtifacts ? (
         <RelatedArtifactsDialog cards={relatedArtifacts} />
       ) : null}
@@ -8727,6 +8731,7 @@ function PagedGroupActions({
       );
     },
   );
+  const feedbackEventId = persistedMessages.at(-1)?.id;
   const shareEventIds = persistedMessages.map((event) => {
     return event.id;
   });
@@ -8768,6 +8773,16 @@ function PagedGroupActions({
               trees={persistedMessages.flatMap((event) => {
                 return event.tree ? [event.tree] : [];
               })}
+            />
+          ) : undefined
+        }
+        responseFeedback={
+          switches?.[FeatureSwitchKey.ChatResponseFeedback] &&
+          feedbackEventId ? (
+            <ChatResponseFeedbackActions
+              key={feedbackEventId}
+              signals={thread.responseFeedback}
+              eventId={feedbackEventId}
             />
           ) : undefined
         }

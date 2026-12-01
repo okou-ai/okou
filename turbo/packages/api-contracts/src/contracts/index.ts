@@ -6,6 +6,20 @@
  */
 export { initContract } from "./base";
 export {
+  chatResponseFeedbackContract,
+  chatResponseFeedbackRatingSchema,
+  chatResponseFeedbackReasonSchema,
+  chatResponseFeedbackRequestSchema,
+  chatResponseFeedbackSchema,
+  chatResponseFeedbackListSchema,
+  type ChatResponseFeedbackRating,
+  type ChatResponseFeedbackReason,
+  type ChatResponseFeedbackRequest,
+  type ChatResponseFeedback,
+  type ChatResponseFeedbackList,
+  type ChatResponseFeedbackContract,
+} from "./chat-response-feedback";
+export {
   instructionsContract,
   instructionsRequestSchema,
   instructionsResponseSchema,

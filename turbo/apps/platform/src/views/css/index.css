@@ -264,6 +264,8 @@
   --duration-card-fly-out: 520ms;
   --animate-card-fly-out: card-fly-out var(--duration-card-fly-out)
     cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  --animate-response-feedback-thanks: response-feedback-thanks 1100ms ease-out
+    both;
   --duration-completion-in: 320ms;
   --animate-completion-in: completion-in var(--duration-completion-in) ease-out
     var(--duration-card-fly-out) backwards;
@@ -824,6 +826,22 @@ body {
     transform: translate(80%, -110px) rotate(16deg);
     opacity: 0;
     visibility: hidden;
+  }
+}
+
+@keyframes response-feedback-thanks {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.85);
+  }
+  18%,
+  75% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
   }
 }
 

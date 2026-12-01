@@ -2523,6 +2523,28 @@
       "showMore": "Mehr anzeigen",
       "title": "Artefakte und Chats"
     },
+    "responseFeedback": {
+      "commentLabel": "Zusätzliches Feedback (optional)",
+      "commentPlaceholder": "Was hattest du erwartet? (optional)",
+      "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
+      "dislike": "Antwort gefällt mir nicht",
+      "like": "Antwort gefällt mir",
+      "reasons": {
+        "formatting": "Schlecht formatiert",
+        "inaccurate": "Falsches Ergebnis",
+        "incomplete": "Unvollständiger Inhalt",
+        "instructions": "Anweisungen nicht befolgt",
+        "other": "Sonstiges",
+        "slow": "Zu langsam oder hängt"
+      },
+      "reasonsLabel": "Gründe (optional)",
+      "removeDislike": "„Gefällt mir nicht“ zurücknehmen",
+      "removeLike": "„Gefällt mir“ zurücknehmen",
+      "submit": "Feedback senden",
+      "submitFailed": "Dein Feedback konnte nicht gesendet werden. Versuche es erneut.",
+      "thanks": "Danke für dein Feedback",
+      "title": "Was könnte besser sein?"
+    },
     "run": {
       "collapseWorkHistory": "Arbeitsverlauf einklappen",
       "creditUsage": "Credit-Nutzung",

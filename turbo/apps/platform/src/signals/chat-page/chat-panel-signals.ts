@@ -28,6 +28,7 @@ import type {
 import type { AssistantErrorRecovery } from "./assistant-error-recovery.ts";
 import type { ComposerSignals } from "../okou-page/composer-signals.ts";
 import type { ChatThreadFeedbackSignals } from "./chat-thread-feedback.ts";
+import type { ChatResponseFeedbackSignals } from "./chat-response-feedback.ts";
 import type { ChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import type { ChatThreadPinSignals } from "./chat-thread-pin.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
@@ -183,6 +184,7 @@ export interface ChatPanelSignals {
   readonly awayFromBottom$: Computed<boolean>;
   readonly composer: ComposerSignals;
   readonly feedback: ChatThreadFeedbackSignals;
+  readonly responseFeedback: ChatResponseFeedbackSignals;
   readonly sharing: ChatThreadSharingSignals;
   readonly pin: ChatThreadPinSignals;
   readonly locator: ChatConversationLocatorSignals;

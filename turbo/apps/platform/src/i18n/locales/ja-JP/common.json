@@ -2513,6 +2513,28 @@
       "showMore": "もっと見る",
       "title": "アーティファクトとチャット"
     },
+    "responseFeedback": {
+      "commentLabel": "追加のフィードバック（任意）",
+      "commentPlaceholder": "期待していた結果を教えてください（任意）",
+      "description": "理由を選ぶか、コメントを追加してください。何も入力せずに送信することもできます。",
+      "dislike": "回答を低評価する",
+      "like": "回答を高評価する",
+      "reasons": {
+        "formatting": "書式が見づらい",
+        "inaccurate": "結果が不正確",
+        "incomplete": "内容が不十分",
+        "instructions": "指示に従っていない",
+        "other": "その他",
+        "slow": "遅すぎる、または途中で止まる"
+      },
+      "reasonsLabel": "理由（任意）",
+      "removeDislike": "低評価を取り消す",
+      "removeLike": "高評価を取り消す",
+      "submit": "フィードバックを送信",
+      "submitFailed": "フィードバックを送信できませんでした。もう一度お試しください。",
+      "thanks": "フィードバックありがとうございます",
+      "title": "どの点に問題がありましたか？"
+    },
     "run": {
       "collapseWorkHistory": "作業履歴を折りたたむ",
       "creditUsage": "クレジット使用量",
