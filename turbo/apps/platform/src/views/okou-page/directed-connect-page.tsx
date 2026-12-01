@@ -90,7 +90,10 @@ function ManualGrantForm({
   const setFormValue = useSet(setBuiltinManualGrantFormValue$);
   const pageSignal = useGet(pageSignal$);
   const manualGrantFormValuesFor = useGet(builtinManualGrantFormValuesFor$);
-  const fieldValues = manualGrantFormValuesFor(connectorSlug);
+  const fieldValues = manualGrantFormValuesFor(
+    connectorSlug,
+    manualGrantMethod.id,
+  );
   const submitting = submitLoadable.state === "loading";
 
   const allFilled = manualGrantMethod.manualFields.every((field) => {
@@ -151,6 +154,7 @@ function ManualGrantForm({
               onChange={(e) => {
                 return setFormValue(
                   connectorSlug,
+                  manualGrantMethod.id,
                   fieldConfig.id,
                   e.target.value,
                 );

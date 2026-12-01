@@ -1,3 +1,20 @@
+import type { FormEvent, ReactElement } from "react";
+import {
+  AppWindow,
+  ArrowUpRight,
+  ChevronDown,
+  KeyRound,
+  MonitorSmartphone,
+  Plug,
+  SquareTerminal,
+} from "lucide-react";
+import { Badge } from "@okouai/ui/components/ui/badge";
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from "@okouai/ui/components/ui/tabs";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -22,7 +39,6 @@ import type {
   ConnectorAuthMethodId,
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import type { FormEvent, ReactElement } from "react";
 import type {
   PublicConnectorCatalogAuthMethodDetail,
   PublicConnectorCatalogStartOption,
@@ -138,14 +154,10 @@ type ConnectModalContentProps = {
 };
 
 type ConnectMethodContentProps = ConnectModalContentProps & {
+  tabbed?: boolean;
   authMethod: ConnectorAuthMethodId;
   method: PublicConnectorCatalogAuthMethodDetail;
 };
-
-type ConnectMethodSharedContentProps = Omit<
-  ConnectMethodContentProps,
-  "authMethod" | "method"
->;
 
 type ConnectMethodContentComponent = (
   props: ConnectMethodContentProps,
@@ -197,22 +209,42 @@ function connectorExternalCodeStateForMethod(
 // Manual grant form (shown inside connect modal)
 // ---------------------------------------------------------------------------
 
-function ManualGrantForm({
-  connectorSlug,
-  connectorLabel,
+function ManualGrantInstructions({
+  description,
+  accessToken,
+}: {
+  description: string;
+  accessToken: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <details className="group">
+      <summary className="inline-flex cursor-default list-none items-center gap-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+        {accessToken
+          ? t(($) => {
+              return $.connectors.connectDialog.methods.getToken;
+            })
+          : t(($) => {
+              return $.connectors.connectDialog.methods.instructions;
+            })}
+      </summary>
+      <ConnectorHelpText className="mt-2" text={description} />
+    </details>
+  );
+}
+
+function ManualGrantConnectMethodContent({
+  item,
   authMethod,
   method,
   origin,
   accountOptions,
-}: {
-  connectorSlug: ConnectorSlug;
-  connectorLabel: string;
-  authMethod: ConnectorAuthMethodId;
-  method: PublicConnectorCatalogAuthMethodDetail;
-  origin: ConnectorConnectOrigin;
-  accountOptions: ConnectorAccountMutationOptions;
-}) {
+  tabbed,
+}: ConnectMethodContentProps) {
+  const { slug: connectorSlug, label: connectorLabel } = item;
   const { t } = useTranslation();
+  const accessToken = tabbed === true && isAccessTokenMethod(method);
   const [operation, submit] = useLoadableSet(
     submitBuiltinManualGrantAndContinue$,
   );
@@ -220,7 +252,7 @@ function ManualGrantForm({
   const setFormValue = useSet(setBuiltinManualGrantFormValue$);
   const pageSignal = useGet(pageSignal$);
   const manualGrantFormValuesFor = useGet(builtinManualGrantFormValuesFor$);
-  const fieldValues = manualGrantFormValuesFor(connectorSlug);
+  const fieldValues = manualGrantFormValuesFor(connectorSlug, authMethod);
 
   const allFilled = method.manualFields.every((field) => {
     return !field.required || hasTokenInputValue(fieldValues[field.id]);
@@ -255,29 +287,52 @@ function ManualGrantForm({
       className="flex flex-col gap-3"
       onSubmit={handleSubmit}
     >
-      {method.description && <ConnectorHelpText text={method.description} />}
+      {!tabbed && method.description && (
+        <ConnectorHelpText text={method.description} />
+      )}
+      {accessToken && (
+        <p className="text-sm text-muted-foreground">
+          {t(($) => {
+            return $.connectors.connectDialog.methods.pasteToken;
+          })}
+        </p>
+      )}
       {method.manualFields.map((fieldConfig) => {
         return (
-          <div key={fieldConfig.id} className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-foreground">
+          <label key={fieldConfig.id} className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-foreground">
               {fieldConfig.label}
-            </label>
+            </span>
             <Input
               type={fieldConfig.inputType}
               autoComplete="off"
-              placeholder={fieldConfig.placeholder ?? undefined}
+              placeholder={
+                accessToken
+                  ? t(($) => {
+                      return $.connectors.connectDialog.methods
+                        .tokenPlaceholder;
+                    })
+                  : (fieldConfig.placeholder ?? undefined)
+              }
               value={fieldValues[fieldConfig.id] ?? ""}
               onChange={(e) => {
                 return setFormValue(
                   connectorSlug,
+                  authMethod,
                   fieldConfig.id,
                   e.target.value,
                 );
               }}
             />
-          </div>
+          </label>
         );
       })}
+      {tabbed && method.description && (
+        <ManualGrantInstructions
+          description={method.description}
+          accessToken={accessToken}
+        />
+      )}
       {operation.state === "hasError" && (
         <p role="alert" className="text-sm text-destructive">
           {String(operation.error)}
@@ -292,9 +347,13 @@ function ManualGrantForm({
           ? t(($) => {
               return $.connectors.actions.saving;
             })
-          : t(($) => {
-              return $.connectors.actions.save;
-            })}
+          : accessToken
+            ? t(($) => {
+                return $.connectors.connectDialog.methods.saveToken;
+              })
+            : t(($) => {
+                return $.connectors.actions.save;
+              })}
       </Button>
     </form>
   );
@@ -318,16 +377,15 @@ function UnavailableConnectMethodsContent() {
   );
 }
 
-function OAuthAuthCodeConnectButton({
+function OAuthAuthCodeConnectMethodContent({
   item,
   method,
   origin,
   accountOptions,
   accountMode,
   reconnectAuthMethod,
-}: ConnectModalContentProps & {
-  method: PublicConnectorCatalogAuthMethodDetail;
-}) {
+  tabbed,
+}: ConnectMethodContentProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const [operation, connect] = useLoadableSet(
@@ -335,6 +393,13 @@ function OAuthAuthCodeConnectButton({
   );
   return (
     <>
+      {tabbed && (
+        <p className="text-sm text-muted-foreground">
+          {t(($) => {
+            return $.connectors.connectDialog.methods.signIn;
+          })}
+        </p>
+      )}
       {operation.state === "hasError" && (
         <p role="alert" className="text-sm text-destructive">
           {String(operation.error)}
@@ -348,7 +413,7 @@ function OAuthAuthCodeConnectButton({
         </p>
       )}
       <Button
-        variant="outline"
+        variant={tabbed ? "default" : "outline"}
         disabled={operation.state === "loading"}
         onClick={() => {
           return detach(
@@ -369,30 +434,27 @@ function OAuthAuthCodeConnectButton({
             Reason.DomCallback,
           );
         }}
-        className="w-full"
+        className={tabbed ? "w-full font-semibold" : "w-full"}
       >
         {accountMode?.kind === "reconnect" || reconnectAuthMethod !== undefined
           ? t(($) => {
               return $.connectors.actions.reconnect;
             })
-          : t(($) => {
-              return $.connectors.actions.connect;
-            })}
+          : tabbed
+            ? t(
+                ($) => {
+                  return $.connectors.connectDialog.methods.continueTo;
+                },
+                {
+                  connector: item.label,
+                },
+              )
+            : t(($) => {
+                return $.connectors.actions.connect;
+              })}
+        {tabbed && <ArrowUpRight aria-hidden />}
       </Button>
     </>
-  );
-}
-
-function OAuthAuthCodeConnectMethodContent(props: ConnectMethodContentProps) {
-  return (
-    <OAuthAuthCodeConnectButton
-      item={props.item}
-      method={props.method}
-      origin={props.origin}
-      accountOptions={props.accountOptions}
-      accountMode={props.accountMode}
-      reconnectAuthMethod={props.reconnectAuthMethod}
-    />
   );
 }
 
@@ -1038,22 +1100,6 @@ function ExternalCodeConnectMethodContent(props: ConnectMethodContentProps) {
   );
 }
 
-function ManualGrantConnectMethodContent(props: ConnectMethodContentProps) {
-  if (props.method.grantKind !== "manual") {
-    return null;
-  }
-  return (
-    <ManualGrantForm
-      connectorSlug={props.item.slug}
-      connectorLabel={props.item.label}
-      authMethod={props.authMethod}
-      method={props.method}
-      origin={props.origin}
-      accountOptions={props.accountOptions}
-    />
-  );
-}
-
 function NoAuthConnectMethodContent(props: ConnectMethodContentProps) {
   const [operation, connect] = useLoadableSet(
     connectBuiltinConnectorNoAuthAndContinue$,
@@ -1158,51 +1204,76 @@ function getConnectEntries(
   });
 }
 
-function AuthMethodDivider() {
-  const { t } = useTranslation();
+// The catalog's display label carries its optional recommendation suffix.
+const recommendationSuffix = /\s*\(recommended\)$/iu;
+
+function isAccessTokenMethod(method: PublicConnectorCatalogAuthMethodDetail) {
   return (
-    <div className="relative py-1">
-      <div className="absolute inset-0 flex items-center">
-        <span className="w-full border-t border-t-gray-400" />
-      </div>
-      <div className="relative flex justify-center text-xs">
-        <span className="bg-background px-2 text-muted-foreground">
-          {t(($) => {
-            return $.connectors.connectDialog.or;
-          })}
-        </span>
-      </div>
-    </div>
+    method.grantKind === "manual" &&
+    method.manualFields.length === 1 &&
+    /^(?:OAuth )?Access Token$/iu.test(
+      method.label.replace(recommendationSuffix, ""),
+    )
   );
 }
 
-function ConnectMethodHeading({
-  method,
-  show,
-}: {
-  method: PublicConnectorCatalogAuthMethodDetail;
-  show: boolean;
-}) {
-  if (!show) {
-    return null;
+function methodPresentation(
+  connector: string,
+  method: PublicConnectorCatalogAuthMethodDetail,
+) {
+  const label = method.label.replace(recommendationSuffix, "");
+  const recommended = label !== method.label;
+  if (method.grantKind === "auth-code" && method.id === "oauth") {
+    return {
+      label: i18n.t(
+        ($) => {
+          return $.connectors.connectDialog.methods.via;
+        },
+        { connector },
+      ),
+      heading: i18n.t(
+        ($) => {
+          return $.connectors.connectDialog.methods.authorizeOn;
+        },
+        { connector },
+      ),
+      Icon: AppWindow,
+      recommended,
+    };
   }
-
-  return (
-    <h3 className="text-sm font-medium text-foreground">{method.label}</h3>
-  );
+  if (isAccessTokenMethod(method)) {
+    return {
+      label: i18n.t(($) => {
+        return $.connectors.connectDialog.methods.accessToken;
+      }),
+      heading: i18n.t(($) => {
+        return $.connectors.connectDialog.methods.useToken;
+      }),
+      Icon: KeyRound,
+      recommended,
+    };
+  }
+  const icons = {
+    manual: KeyRound,
+    "device-auth": MonitorSmartphone,
+    "external-code": SquareTerminal,
+    "auth-code": AppWindow,
+    "openid-auth": AppWindow,
+    automatic: AppWindow,
+    none: Plug,
+    managed: Plug,
+  };
+  return { label, heading: label, Icon: icons[method.grantKind], recommended };
 }
 
 function ConnectMethodsContent({
   entries,
-  availableAuthMethodCount,
-  props,
-}: {
+  ...props
+}: ConnectModalContentProps & {
   entries: readonly ConnectMethodContentEntry[];
-  availableAuthMethodCount: number;
-  props: ConnectMethodSharedContentProps;
 }) {
   const { t } = useTranslation();
-  if (availableAuthMethodCount === 0) {
+  if (props.item.authMethods.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         {t(($) => {
@@ -1216,39 +1287,86 @@ function ConnectMethodsContent({
     return <UnavailableConnectMethodsContent />;
   }
 
-  const showMethodHeadings = entries.length > 1;
+  const [first] = entries;
+  if (entries.length === 1) {
+    return (
+      <first.Content
+        {...props}
+        authMethod={first.authMethod}
+        method={first.method}
+      />
+    );
+  }
+
+  const methods = entries.map((entry) => {
+    return {
+      ...entry,
+      ...methodPresentation(props.item.label, entry.method),
+    };
+  });
+  const preferred =
+    methods.find((method) => {
+      return method.recommended;
+    }) ?? first;
+
   return (
-    <>
-      {entries.map(({ authMethod, method, Content }, index) => {
+    <Tabs
+      key={props.item.slug}
+      defaultValue={preferred.authMethod}
+      className="min-w-0"
+    >
+      <TabsList
+        activateOnFocus
+        aria-label={t(($) => {
+          return $.connectors.connectDialog.methods.label;
+        })}
+        className="flex h-auto w-full flex-wrap items-stretch border border-border bg-gray-50"
+      >
+        {methods.map(({ authMethod, label, Icon }) => {
+          return (
+            <TabsTrigger
+              key={authMethod}
+              value={authMethod}
+              className="h-auto min-h-8 min-w-0 grow shrink basis-24 px-2 py-1 font-semibold whitespace-normal"
+            >
+              <Icon aria-hidden />
+              <span className="min-w-0 wrap-anywhere">{label}</span>
+            </TabsTrigger>
+          );
+        })}
+      </TabsList>
+      {methods.map(({ authMethod, method, heading, recommended, Content }) => {
         return (
-          <div
-            key={`${props.item.slug}:${authMethod}`}
-            className="flex flex-col gap-3"
+          <TabsContent
+            key={authMethod}
+            value={authMethod}
+            keepMounted
+            className="mt-4"
           >
-            {index > 0 && <AuthMethodDivider />}
-            <ConnectMethodHeading method={method} show={showMethodHeadings} />
-            <Content {...props} authMethod={authMethod} method={method} />
-          </div>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {heading}
+                </h3>
+                {recommended && (
+                  <Badge className="border-transparent bg-primary/15 text-xs font-medium text-brand-text">
+                    {t(($) => {
+                      return $.connectors.connectDialog.methods.recommended;
+                    })}
+                  </Badge>
+                )}
+              </div>
+              <Content
+                {...props}
+                authMethod={authMethod}
+                method={method}
+                tabbed
+              />
+            </div>
+          </TabsContent>
         );
       })}
-    </>
-  );
-}
-
-function ConnectModalContent(props: ConnectModalContentProps) {
-  const entries = getConnectEntries(
-    props.item,
-    props.accountMode,
-    props.reconnectAuthMethod,
-  );
-  return (
-    <div className="flex flex-col gap-4">
-      <ConnectMethodsContent
-        entries={entries}
-        availableAuthMethodCount={props.item.authMethods.length}
-        props={props}
-      />
-    </div>
+    </Tabs>
   );
 }
 
@@ -1274,6 +1392,12 @@ export function ConnectModal({
   accountMode?: ConnectorAccountConnectMode;
   reconnectAuthMethod?: ConnectorAuthMethodId;
 }) {
+  const { t } = useTranslation();
+  const entries = getConnectEntries(item, accountMode, reconnectAuthMethod);
+  const title =
+    accountLabel && accountLabel !== item.label
+      ? `${item.label} · ${accountLabel}`
+      : item.label;
   const clearConnectorOAuthDeviceAuth = useSet(
     clearBuiltinConnectorOAuthDeviceAuth$,
   );
@@ -1327,9 +1451,14 @@ export function ConnectModal({
               <ConnectorIcon icon={item.icon} size={20} />
             </div>
             <DialogTitle>
-              {accountLabel && accountLabel !== item.label
-                ? `${item.label} · ${accountLabel}`
-                : item.label}
+              {entries.length > 1
+                ? t(
+                    ($) => {
+                      return $.connectors.card.connectAria;
+                    },
+                    { connector: title },
+                  )
+                : title}
             </DialogTitle>
           </div>
         </DialogHeader>
@@ -1341,7 +1470,8 @@ export function ConnectModal({
         )}
 
         <div>
-          <ConnectModalContent
+          <ConnectMethodsContent
+            entries={entries}
             item={item}
             accountOptions={accountOptions}
             accountMode={accountMode}

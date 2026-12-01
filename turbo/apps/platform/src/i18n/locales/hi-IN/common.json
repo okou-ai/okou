@@ -3270,12 +3270,26 @@
         "open": "{{connector}} साइन-इन खोलें",
         "start": "{{connector}} साइन-इन प्रारंभ करें"
       },
+      "methods": {
+        "accessToken": "ऐक्सेस टोकन",
+        "authorizeOn": "{{connector}} पर अनुमति दें",
+        "continueTo": "{{connector}} पर जाएँ",
+        "getToken": "टोकन कैसे पाएँ",
+        "instructions": "सेटअप के निर्देश",
+        "label": "कनेक्शन का तरीका",
+        "pasteToken": "अपना मौजूदा ऐक्सेस टोकन पेस्ट करें।",
+        "recommended": "अनुशंसित",
+        "saveToken": "टोकन सेव करें",
+        "signIn": "साइन इन करें और {{brandName}} को ऐक्सेस की अनुमति दें।",
+        "tokenPlaceholder": "अपना ऐक्सेस टोकन पेस्ट करें",
+        "useToken": "ऐक्सेस टोकन इस्तेमाल करें",
+        "via": "{{connector}} के ज़रिए"
+      },
       "noAuth": {
         "enable": "{{connector}} सक्षम करें",
         "enabling": "सक्षम किया जा रहा है..."
       },
       "noMethod": "कोई कनेक्शन विधि उपलब्ध नहीं है.",
-      "or": "या",
       "progress": {
         "connecting": "कनेक्ट हो रहा है..."
       },

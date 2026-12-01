@@ -3270,12 +3270,26 @@
         "open": "Öffnen Sie die {{connector}}-Anmeldung",
         "start": "Starten Sie die {{connector}}-Anmeldung"
       },
+      "methods": {
+        "accessToken": "Zugriffstoken",
+        "authorizeOn": "Bei {{connector}} autorisieren",
+        "continueTo": "Weiter zu {{connector}}",
+        "getToken": "So erhältst du ein Token",
+        "instructions": "Einrichtungsanleitung",
+        "label": "Verbindungsmethode",
+        "pasteToken": "Füge ein vorhandenes Zugriffstoken ein.",
+        "recommended": "Empfohlen",
+        "saveToken": "Token speichern",
+        "signIn": "Melde dich an und erlaube {{brandName}} den Zugriff.",
+        "tokenPlaceholder": "Zugriffstoken einfügen",
+        "useToken": "Zugriffstoken verwenden",
+        "via": "Über {{connector}}"
+      },
       "noAuth": {
         "enable": "Aktivieren Sie {{connector}}",
         "enabling": "Aktivieren..."
       },
       "noMethod": "Es ist keine Verbindungsmethode verfügbar.",
-      "or": "oder",
       "progress": {
         "connecting": "Verbinden..."
       },

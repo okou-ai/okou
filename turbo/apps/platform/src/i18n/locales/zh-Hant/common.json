@@ -3252,12 +3252,26 @@
         "open": "開啟{{connector}}登入頁面",
         "start": "開始{{connector}}登入"
       },
+      "methods": {
+        "accessToken": "存取權杖",
+        "authorizeOn": "在 {{connector}} 授權",
+        "continueTo": "前往 {{connector}}",
+        "getToken": "如何取得權杖",
+        "instructions": "設定說明",
+        "label": "連線方式",
+        "pasteToken": "貼上你已有的存取權杖。",
+        "recommended": "推薦",
+        "saveToken": "儲存權杖",
+        "signIn": "登入並授權 {{brandName}} 存取你的帳戶。",
+        "tokenPlaceholder": "貼上存取權杖",
+        "useToken": "使用存取權杖",
+        "via": "透過 {{connector}}"
+      },
       "noAuth": {
         "enable": "啟用{{connector}}",
         "enabling": "正在啟用…"
       },
       "noMethod": "暫無可用的連線方式。",
-      "or": "或",
       "progress": {
         "connecting": "正在連線…"
       },

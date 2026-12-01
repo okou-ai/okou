@@ -3252,12 +3252,26 @@
         "open": "{{connector}} 로그인 열기",
         "start": "{{connector}} 로그인 시작"
       },
+      "methods": {
+        "accessToken": "액세스 토큰",
+        "authorizeOn": "{{connector}}에서 승인",
+        "continueTo": "{{connector}}(으)로 이동",
+        "getToken": "토큰을 받는 방법",
+        "instructions": "설정 안내",
+        "label": "연결 방법",
+        "pasteToken": "이미 발급받은 액세스 토큰을 붙여넣으세요.",
+        "recommended": "추천",
+        "saveToken": "토큰 저장",
+        "signIn": "로그인하여 {{brandName}}의 접근을 승인하세요.",
+        "tokenPlaceholder": "액세스 토큰 붙여넣기",
+        "useToken": "액세스 토큰 사용",
+        "via": "{{connector}}에서 연결"
+      },
       "noAuth": {
         "enable": "{{connector}} 활성화",
         "enabling": "활성화 중..."
       },
       "noMethod": "사용 가능한 연결 방법이 없습니다.",
-      "or": "또는",
       "progress": {
         "connecting": "연결 중..."
       },

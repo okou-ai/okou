@@ -3268,12 +3268,26 @@
         "open": "Open {{connector}} sign-in",
         "start": "Start {{connector}} sign-in"
       },
+      "methods": {
+        "accessToken": "Access token",
+        "authorizeOn": "Authorize on {{connector}}",
+        "continueTo": "Continue to {{connector}}",
+        "getToken": "How to get a token",
+        "instructions": "Setup instructions",
+        "label": "Connection method",
+        "pasteToken": "Paste a token you already have.",
+        "recommended": "Recommended",
+        "saveToken": "Save token",
+        "signIn": "Sign in and approve {{brandName}}’s access.",
+        "tokenPlaceholder": "Paste your access token",
+        "useToken": "Use an access token",
+        "via": "Via {{connector}}"
+      },
       "noAuth": {
         "enable": "Enable {{connector}}",
         "enabling": "Enabling..."
       },
       "noMethod": "No connection method is available.",
-      "or": "or",
       "progress": {
         "connecting": "Connecting..."
       },

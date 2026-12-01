@@ -3252,12 +3252,26 @@
         "open": "Buka login {{connector}}",
         "start": "Mulai login {{connector}}"
       },
+      "methods": {
+        "accessToken": "Token akses",
+        "authorizeOn": "Beri izin di {{connector}}",
+        "continueTo": "Lanjutkan ke {{connector}}",
+        "getToken": "Cara mendapatkan token",
+        "instructions": "Petunjuk penyiapan",
+        "label": "Metode koneksi",
+        "pasteToken": "Tempel token akses yang sudah Anda miliki.",
+        "recommended": "Direkomendasikan",
+        "saveToken": "Simpan token",
+        "signIn": "Masuk dan izinkan {{brandName}} mengakses akun Anda.",
+        "tokenPlaceholder": "Tempel token akses Anda",
+        "useToken": "Gunakan token akses",
+        "via": "Melalui {{connector}}"
+      },
       "noAuth": {
         "enable": "Aktifkan {{connector}}",
         "enabling": "Mengaktifkan..."
       },
       "noMethod": "Tidak ada metode koneksi yang tersedia.",
-      "or": "atau",
       "progress": {
         "connecting": "Menghubungkan..."
       },

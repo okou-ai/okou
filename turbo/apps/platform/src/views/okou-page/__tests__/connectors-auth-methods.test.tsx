@@ -21,6 +21,7 @@ import {
 import { findNamedLink } from "./chat-attachment-test-helpers.ts";
 import {
   publicStatusItem,
+  getConnectorAction,
   mockPublicConnectorStatus,
   mockSavedConnectorAccounts,
 } from "./connector-page-test-helpers.ts";
@@ -29,12 +30,12 @@ const context = testContext();
 function catalog(
   slug: string,
   label: string,
-  method: PublicConnectorCatalogAuthMethodDetail,
+  ...methods: PublicConnectorCatalogAuthMethodDetail[]
 ) {
   const item = publicStatusItem({
     connectorSlug: slug,
     label,
-    authMethods: [method],
+    authMethods: methods,
   });
   context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
     return respond(200, { connector: item });
@@ -395,4 +396,121 @@ test("connectors-auth-methods-019 naming prompt fills the name from a preset and
   });
 
   expect(renamed).toStrictEqual(["Work", null]);
+});
+
+test("manual method tabs keep credentials with the method that issued them", async () => {
+  const method = (
+    id: string,
+    label: string,
+  ): PublicConnectorCatalogAuthMethodDetail => {
+    return {
+      ...manual,
+      id,
+      label,
+      description: "Create the key for this method.",
+      startOptions: [],
+      manualFields: [
+        { ...manual.manualFields[0], id: "apiKey", label: "API key" },
+      ],
+    };
+  };
+  catalog(
+    "blueshift",
+    "Blueshift",
+    method("event-api-key", "Event API key"),
+    method("user-api-key", "User API key"),
+  );
+  const submitted = context.mocks.deferred<{
+    method: string;
+    key: string | undefined;
+  }>();
+  context.mocks.api(
+    builtinConnectorManualGrantContract.connect,
+    ({ body, respond }) => {
+      submitted.resolve({ method: body.authMethod, key: body.values.apiKey });
+      return respond(400, {
+        error: { code: "INVALID", message: "Key rejected" },
+      });
+    },
+  );
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton("Connect Blueshift"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect Blueshift",
+  });
+  const panel = () => {
+    return within(dialog).getByRole("tabpanel");
+  };
+  const field = () => {
+    return within(panel()).getByLabelText("API key");
+  };
+  await fill(field(), "event-key-fixture");
+  click(getConnectorAction("tab", "User API key", dialog));
+  expect(field()).toHaveValue("");
+  await fill(field(), "user-key-fixture");
+  click(getConnectorAction("tab", "Event API key", dialog));
+  expect(field()).toHaveValue("event-key-fixture");
+  click(getConnectorAction("button", "Save", panel()));
+  await expect(submitted.promise).resolves.toStrictEqual({
+    method: "event-api-key",
+    key: "event-key-fixture",
+  });
+  await expect(within(panel()).findByRole("alert")).resolves.toHaveTextContent(
+    "Key rejected",
+  );
+});
+
+test("the recommended TikTok method opens the provider after visiting its token setup", async () => {
+  const authorizationUrl = "https://tiktok.example.test/authorize";
+  const popup = context.mocks.browser.authWindow();
+  Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
+  context.mocks.browser.open(popup);
+  catalog(
+    "tiktok",
+    "TikTok",
+    {
+      ...manual,
+      id: "access-token",
+      label: "OAuth Access Token",
+      description: "Use a token issued to your app.",
+      startOptions: [],
+      manualFields: [...manual.manualFields],
+    },
+    {
+      id: "oauth",
+      label: "OAuth (Recommended)",
+      description: null,
+      grantKind: "auth-code",
+      supportsRefresh: true,
+      startOptions: [],
+      manualFields: [],
+    },
+  );
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ params, body, respond }) => {
+      expect(params.connectorSlug).toBe("tiktok");
+      expect(body.authMethod).toBe("oauth");
+      return respond(200, {
+        authorizationUrl,
+        oauthAttemptId: crypto.randomUUID(),
+      });
+    },
+  );
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton("Connect TikTok"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect TikTok" });
+  const providerTab = getConnectorAction("tab", "Via TikTok", dialog);
+  expect(providerTab).toHaveAttribute("aria-selected", "true");
+  expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("Recommended");
+  click(getConnectorAction("tab", "Access token", dialog));
+  const tokenPanel = within(dialog).getByRole("tabpanel");
+  click(within(tokenPanel).getByText("How to get a token"));
+  expect(tokenPanel.querySelector("details")).toHaveAttribute("open");
+  click(providerTab);
+  click(await findEnabledButton("Continue to TikTok", dialog));
+  await waitFor(() => {
+    return expect(popup.location.href).toBe(authorizationUrl);
+  });
+  popup.close();
 });
