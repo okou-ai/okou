@@ -168,9 +168,20 @@ function authorization(intent: "add" | "reconnect") {
   return {
     popup,
     complete: () => {
-      return completion.resolve();
+      completion.resolve();
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: target.connectorSlug,
+      });
     },
-    waitingForAuthorization: pendingReceipt.promise,
+    async announcePendingAuthorization() {
+      await waitFor(() => {
+        expect(popup.location.href).toBe(providerUrl);
+      });
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: target.connectorSlug,
+      });
+      await pendingReceipt.promise;
+    },
     receiptReturned: receipt.promise,
     browser,
   };
@@ -367,7 +378,7 @@ test("chat-navigation-artifact-drive-010 a dismissed recovery cannot finish the 
   await waitFor(() => {
     expect(auth.popup.location.href).toBe(providerUrl);
   });
-  await auth.waitingForAuthorization;
+  await auth.announcePendingAuthorization();
   click(await findNamedButton("Close artifact", dialog));
   await waitFor(() => {
     expect(auth.popup.closed).toBeTruthy();
@@ -615,7 +626,7 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
 
   const panel = await preview();
   await choose(panel, "Upload to Google Docs");
-  await grant.waitingForAuthorization;
+  await grant.announcePendingAuthorization();
   expect(grant.popup.location.href).toBe(providerUrl);
   expect(files).toStrictEqual([]);
   grant.complete();
