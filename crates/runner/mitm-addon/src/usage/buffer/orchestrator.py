@@ -223,16 +223,32 @@ class UsageEventBuffer:
     ) -> int:
         if trigger == "shutdown":
             self._begin_shutdown()
-        if not self._acquire_flush_ownership(trigger):
-            self._defer_unowned_flush(trigger, timer_generation)
-            return 0
+
+        timer_to_cancel: _TimerHandle | None = None
+        if trigger == "timer":
+            with self._lock:
+                # A superseded callback must leave flush ownership available to its replacement.
+                if self._draining or (
+                    timer_generation is not None
+                    and (self._timer is None or self._timer_generation != timer_generation)
+                ):
+                    return 0
+                # This acquire must stay nonblocking while the buffer lock is held.
+                owns_flush = self._flush_owner_lock.acquire(blocking=False)
+                timer_to_cancel = self._pop_timer_locked()
+        else:
+            owns_flush = self._acquire_flush_ownership(trigger)
 
         try:
-            return self._flush_usage_events_owned(
-                trigger=trigger, timer_generation=timer_generation
-            )
+            if timer_to_cancel is not None:
+                timer_to_cancel.cancel()
+            if not owns_flush:
+                self._defer_unowned_flush(trigger)
+                return 0
+            return self._flush_usage_events_owned(trigger=trigger)
         finally:
-            self._flush_owner_lock.release()
+            if owns_flush:
+                self._flush_owner_lock.release()
 
     def _begin_shutdown(self) -> None:
         # Stop callback-owned retries before waiting for an active flush or the
@@ -246,31 +262,18 @@ class UsageEventBuffer:
     def _acquire_flush_ownership(self, trigger: UsageFlushTrigger) -> bool:
         return self._flush_owner_lock.acquire(blocking=trigger in ("runner", "shutdown"))
 
-    def _defer_unowned_flush(
-        self, trigger: UsageFlushTrigger, timer_generation: int | None
-    ) -> None:
-        timer_to_cancel: _TimerHandle | None = None
+    def _defer_unowned_flush(self, trigger: UsageFlushTrigger) -> None:
         timer_to_start: _TimerHandle | None = None
         with self._lock:
-            if trigger == "timer":
-                if not self._can_flush_from_timer_locked(timer_generation):
-                    return
-                timer_to_cancel = self._pop_timer_locked()
             if trigger != "shutdown":
                 timer_to_start = self._schedule_timer_if_buffered_locked()
             self._sync_buffered_counter_locked()
-        if timer_to_cancel is not None:
-            timer_to_cancel.cancel()
         if timer_to_start is not None:
             self._start_timer(timer_to_start)
 
-    def _flush_usage_events_owned(
-        self, *, trigger: UsageFlushTrigger, timer_generation: int | None = None
-    ) -> int:
-        if trigger in ("shutdown", "timer"):
+    def _flush_usage_events_owned(self, *, trigger: UsageFlushTrigger) -> int:
+        if trigger == "shutdown":
             with self._lock:
-                if trigger == "timer" and not self._can_flush_from_timer_locked(timer_generation):
-                    return 0
                 timer = self._pop_timer_locked()
             if timer is not None:
                 timer.cancel()
@@ -530,13 +533,6 @@ class UsageEventBuffer:
         timer = self._timer
         self._timer = None
         return timer
-
-    def _can_flush_from_timer_locked(self, timer_generation: int | None) -> bool:
-        # Cancellation does not stop a callback that has already entered.
-        return not self._draining and (
-            timer_generation is None
-            or (self._timer is not None and self._timer_generation == timer_generation)
-        )
 
     def _next_delay_seconds(self) -> float:
         jitter = self._flush_interval_seconds * self._jitter_ratio
