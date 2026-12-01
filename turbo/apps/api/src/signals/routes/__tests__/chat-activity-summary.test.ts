@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -17,6 +18,12 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import {
+  createAuthDeviceApiActions,
+  mockCodexDeviceAuthProvider,
+} from "./helpers/api-bdd-auth-device";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
@@ -807,6 +814,168 @@ describe("thread activity summary", () => {
         messages: [],
       });
       expect(requests).toHaveLength(1);
+    },
+  );
+  it(
+    "chat-activity-summary-023 summarizes visible Codex commands and tool results within 60 graphemes",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const family = "👨‍👩‍👧‍👦";
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse(family.repeat(80));
+      });
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      if (!actor.orgId) {
+        throw new Error("Expected the member's active workspace");
+      }
+      const member = { ...actor, orgId: actor.orgId };
+      await owner.run(async () => {
+        owner.ownsFeatureSwitches();
+        mockCodexDeviceAuthProvider();
+        const auth = createAuthDeviceApiActions(context);
+        const start = await auth.requestCodexStart(member, "personal", [200], {
+          mode: "add",
+        });
+        if (start.status !== 200) {
+          throw new Error("Expected a supported personal Codex device flow");
+        }
+        await auth.requestCodexComplete(member, start.body.sessionToken, [200]);
+        await updateFeatureSwitchesForUser(context, member, {
+          [FeatureSwitchKey.CodexExecution]: true,
+        });
+      });
+      const run = await owner.sendChatRun(member, {
+        prompt: "Find the owners for the launch checklist",
+        model: "gpt-6-luna",
+      });
+      const execution = await owner.executionInput(run.runId);
+      expect(execution.cliAgentType).toBe("codex");
+
+      const command = "cat release-notes.txt";
+      const result = "Found launch owners";
+      const privateReasoning = "private-codex-reasoning-fixture";
+      const privateImage = "cHJpdmF0ZS1jb2RleC1pbWFnZQ==";
+      await webhooks.requestAgentEvents(
+        {
+          runId: run.runId,
+          events: [
+            {
+              type: "item.started",
+              sequenceNumber: 0,
+              item: {
+                id: "command",
+                type: "command_execution",
+                command,
+                aggregated_output: "",
+                status: "in_progress",
+              },
+            },
+            {
+              type: "item.completed",
+              sequenceNumber: 1,
+              item: {
+                id: "reasoning",
+                type: "reasoning",
+                text: privateReasoning,
+              },
+            },
+            {
+              type: "item.started",
+              sequenceNumber: 2,
+              item: {
+                id: "search",
+                type: "mcp_tool_call",
+                server: "workspace",
+                tool: "search",
+                arguments: { query: "launch owners" },
+                status: "in_progress",
+              },
+            },
+            {
+              type: "item.completed",
+              sequenceNumber: 3,
+              item: {
+                id: "search",
+                type: "mcp_tool_call",
+                server: "workspace",
+                tool: "search",
+                arguments: { query: "launch owners" },
+                status: "completed",
+                result: {
+                  content: [
+                    { type: "text", text: result },
+                    {
+                      type: "image",
+                      data: privateImage,
+                      mimeType: "image/png",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      server.use(
+        http.get(
+          `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+          () => {
+            return HttpResponse.json({
+              revision: "visible-codex-activity",
+              entries: [
+                {
+                  sequence: 0,
+                  index: 0,
+                  kind: "tool",
+                  name: "command_execution",
+                  callId: "command",
+                  excerpt: command,
+                },
+                {
+                  sequence: 2,
+                  index: 0,
+                  kind: "tool",
+                  name: "search",
+                  callId: "search",
+                  excerpt: "launch owners",
+                },
+                {
+                  sequence: 3,
+                  index: 0,
+                  kind: "result",
+                  name: "search",
+                  callId: "search",
+                  excerpt: result,
+                  attachment: privateImage,
+                },
+              ],
+            });
+          },
+        ),
+      );
+      const receipt = await requestSummary(member, run.threadId, run.runId);
+      if (receipt.status !== 200) {
+        throw new Error("Expected the member's summary response");
+      }
+      expect(receipt.body.messages[0]?.text).toBe(family.repeat(60));
+      expect(requests).toHaveLength(1);
+      const input =
+        requests[0]?.messages.find(({ role }) => {
+          return role === "user";
+        })?.content ?? "";
+      expect(JSON.parse(input) as unknown).toMatchObject({
+        activity: [
+          { sequence: 0, excerpt: command },
+          { sequence: 2, name: "search" },
+          { sequence: 3, excerpt: result },
+        ],
+      });
+      expect(input).not.toContain(privateReasoning);
+      expect(input).not.toContain(privateImage);
     },
   );
 });
