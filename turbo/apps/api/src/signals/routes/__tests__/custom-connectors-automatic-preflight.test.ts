@@ -261,7 +261,7 @@ describe("Automatic custom connector preflight", () => {
   );
 
   it.each(["cimd", "dcr", "none"] as const)(
-    "rejects a definition changed while the %s provider prepares authorization",
+    "stops %s provider authorization when the definition changes during discovery",
     async (registration) => {
       const { actor, connector, definition, provider } =
         await fixture(registration);
@@ -310,12 +310,14 @@ describe("Automatic custom connector preflight", () => {
       const failed = await connectors.requestStartCustomConnectorOAuth2(
         actor,
         connector.id,
-        [500],
+        [502],
       );
-      expect(failed.body).toStrictEqual({ error: "Internal server error" });
-      expect(provider.registrationBodies).toHaveLength(
-        registration === "dcr" ? 1 : 0,
-      );
+      expect(failed.body).toMatchObject({
+        error: {
+          code: CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
+        },
+      });
+      expect(provider.registrationBodies).toHaveLength(0);
       await expect(
         connectors.listCustomConnectorAccounts(actor, connector.id),
       ).resolves.toStrictEqual([]);

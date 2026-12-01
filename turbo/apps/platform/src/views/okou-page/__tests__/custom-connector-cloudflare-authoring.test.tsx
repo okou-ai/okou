@@ -9,7 +9,6 @@ import {
   cloudflareAccessContract,
   type ScopedCloudflareAccessConfig,
 } from "@okouai/api-contracts/contracts/cloudflare-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -101,13 +100,7 @@ test("custom-connector-cloudflare-authoring-001 creating a public HTTP definitio
     saved = [api];
     return respond(201, api);
   });
-  await setupPage({
-    context,
-    path,
-    featureSwitches: {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    },
-  });
+  await setupPage({ context, path });
   const form = await newHttp("Reports endpoint");
   const summary = advanced(form);
   click(summary);
@@ -150,9 +143,6 @@ test("custom-connector-cloudflare-authoring-005 a member following the dependenc
     context,
     path:
       "/connectors?scope=private-network&remoteResource=cloudflare:" + org.id,
-    featureSwitches: {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    },
   });
   click(await findFastControl("link", api.displayName));
   await screen.findByText(
@@ -196,13 +186,7 @@ test("custom-connector-cloudflare-authoring-009 rebind the unavailable definitio
     });
     return respond(200, api);
   });
-  await setupPage({
-    context,
-    path,
-    featureSwitches: {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    },
-  });
+  await setupPage({ context, path });
   click(await findFastControl("button", "More options"));
   click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
   const form = await screen.findByRole("dialog");
@@ -266,13 +250,7 @@ test("custom-connector-cloudflare-authoring-010 a failed lookup and rejected sav
     saved = [api];
     return respond(201, api);
   });
-  await setupPage({
-    context,
-    path,
-    featureSwitches: {
-      [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true,
-    },
-  });
+  await setupPage({ context, path });
   const form = await newHttp("Metrics API");
   const summary = advanced(form);
   click(summary);
@@ -358,9 +336,6 @@ test.each([
       path:
         "/connectors?scope=private-network&remoteResource=cloudflare:" +
         gateway.id,
-      featureSwitches: {
-        [FeatureSwitchKey.CustomConnectorCloudflareAccess]: false,
-      },
     });
     await expect(
       findFastControl("button", "Delete Cloudflare Access"),

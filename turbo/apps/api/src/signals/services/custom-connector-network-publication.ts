@@ -14,12 +14,9 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorCloudflareBindings } from "@okouai/db/schema/org-custom-connector-cloudflare-binding";
 import type { CustomConnectorNetworkSnapshot } from "./custom-connector-network-authority.service";
 import { cloudflareAccessConfigs } from "@okouai/db/schema/cloudflare-access-config";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import { badRequestMessage } from "../../lib/error";
 import { db$ } from "../external/db";
-import { userFeatureSwitchContext } from "./feature-switches.service";
 
 /** Reuses the publishing owner's definition fence; never acquires another lock. */
 export function customConnectorNetworkPublicationCondition(args: {
@@ -123,7 +120,6 @@ export const prepareCustomConnectorNetworkBinding$ = command(
     { get },
     args: {
       readonly orgId: string;
-      readonly userId: string;
       readonly requested:
         | { readonly type: "cloudflare_access"; readonly configId: string }
         | null
@@ -165,20 +161,7 @@ export const prepareCustomConnectorNetworkBinding$ = command(
     if (args.requested === null) {
       return { kind: "clear" };
     }
-    const feature = await get(
-      userFeatureSwitchContext(args.orgId, args.userId),
-    );
     signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.CustomConnectorCloudflareAccess,
-        feature,
-      )
-    ) {
-      return badRequestMessage(
-        "Custom connector Cloudflare Access is not enabled",
-      );
-    }
     const [config] = await get(db$)
       .select({
         id: cloudflareAccessConfigs.id,

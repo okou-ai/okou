@@ -5,7 +5,6 @@ import {
 import { connectors } from "@okouai/db/schema/connector";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { and, eq, inArray, ne, exists, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { enum as zEnum } from "zod";
@@ -22,11 +21,10 @@ import { connectorCatalogSkillSourceVersionId } from "./connector-catalog-column
 import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import { customConnectorRuntimeStorageReadPlan } from "./custom-connector-credential-access.service";
-import { userFeatureSwitchRowCondition } from "./feature-switch-scope";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
 
 const sectionDecoder = zodEnumDriverValueDecoder(
-  zEnum(["definition", "catalog", "account", "storage", "value", "feature"]),
+  zEnum(["definition", "catalog", "account", "storage", "value"]),
 );
 const authModeDecoder = zodEnumDriverValueDecoder(
   zEnum(["none", "manual", "oauth", "automatic"]),
@@ -261,12 +259,6 @@ const emptySections = Object.freeze({
   storage_storedValue: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("storage_storedValue"),
-  feature_userId: sql`NULL::text`
-    .mapWith(nullableDriverValueDecoder(pgTextDecoder))
-    .as("feature_userId"),
-  feature_switches: sql`NULL::jsonb`
-    .mapWith(nullableDriverValueDecoder(userFeatureSwitches.switches))
-    .as("feature_switches"),
 });
 
 interface CustomRuntimeSnapshotInput {
@@ -562,18 +554,6 @@ function customRuntimeValueRows(
     .from(storedValues);
 }
 
-function customRuntimeFeatureRows(scope: CustomRuntimeSnapshotInput["scope"]) {
-  return new QueryBuilder()
-    .select({
-      section: sql`'feature'`.mapWith(sectionDecoder).as("section"),
-      ...emptySections,
-      feature_userId: userFeatureSwitches.userId,
-      feature_switches: userFeatureSwitches.switches,
-    })
-    .from(userFeatureSwitches)
-    .where(userFeatureSwitchRowCondition(scope.orgId, scope.userId));
-}
-
 export function customRuntimeSnapshotReadQuery(
   args: CustomRuntimeSnapshotInput,
 ) {
@@ -598,8 +578,7 @@ export function customRuntimeSnapshotReadQuery(
     .unionAll(customRuntimeCatalogRows(dependencies))
     .unionAll(customRuntimeAccountRows(args.scope, sourceIds))
     .unionAll(customRuntimeStorageRows(storage))
-    .unionAll(customRuntimeValueRows(storedValues))
-    .unionAll(customRuntimeFeatureRows(args.scope));
+    .unionAll(customRuntimeValueRows(storedValues));
   const sections = queryBuilder.$with("custom_runtime_sections").as(rows);
   return queryBuilder
     .with(
@@ -787,22 +766,10 @@ export function customRuntimeSnapshotSectionsFromRows(
           return { ...connection, ...value };
         });
   });
-  const featureRows = rows.flatMap((row) => {
-    if (row.section !== "feature") {
-      return [];
-    }
-    return [
-      {
-        userId: requiredSlot(row.feature_userId),
-        switches: requiredSlot(row.feature_switches),
-      },
-    ];
-  });
   return {
     definitionRows,
     catalogRows,
     accountRows,
     storageRows: runtimeStorageRows,
-    featureRows,
   };
 }

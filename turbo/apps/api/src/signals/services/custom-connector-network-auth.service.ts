@@ -194,7 +194,6 @@ export const admitCustomConnectorNetworkRequest$ = command(
         resolveCustomConnectorNetworkAdmission$,
         {
           orgId: args.auth.orgId,
-          userId: args.auth.userId,
           connectorId: args.matched.customConnectorId,
           expected: scope.intent,
           definitionUpdatedAt: run.definitionUpdatedAt,

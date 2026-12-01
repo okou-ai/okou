@@ -406,7 +406,6 @@ const completeAutomaticOAuthCallback$ = command(
           prepareCustomConnectorNetworkFetch$,
           {
             connector: args.connector,
-            userId: args.state.userId,
             setupSnapshot: args.context.networkSnapshot ?? null,
           },
           signal,
@@ -505,7 +504,6 @@ const completeCustomOAuthCallback$ = command(
           prepareCustomConnectorNetworkFetch$,
           {
             connector: args.connector,
-            userId: args.state.userId,
             setupSnapshot: args.context.networkSnapshot ?? null,
           },
           signal,

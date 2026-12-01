@@ -5,10 +5,8 @@ import {
   customConnectorByIdContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { orgDeleteContract } from "@okouai/api-contracts/contracts/org-routes";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -17,7 +15,6 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { customConnectorsRoutes } from "../custom-connectors";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { orgDeleteRoutes } from "../org-delete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi } from "./helpers/api-bdd";
@@ -53,17 +50,6 @@ async function owner() {
   }
   mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
   mocks.s3.listObjects([]);
-  await accept(
-    setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    ).update({
-      headers,
-      body: {
-        switches: { [FeatureSwitchKey.CustomConnectorCloudflareAccess]: true },
-      },
-    }),
-    [200],
-  );
   return { ...actor, orgId: actor.orgId };
 }
 

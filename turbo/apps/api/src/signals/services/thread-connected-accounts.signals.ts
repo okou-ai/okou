@@ -316,9 +316,6 @@ function createConnectorInputSignals(
       return runConnectorCatalogSelection(scope, catalog);
     },
   );
-  const featureSwitchContext$ = computed(async (get) => {
-    return await get(execution.featureSwitches$);
-  });
   const memberPermissionPolicies$ = computed((get) => {
     return get(execution.permissionPolicies$);
   });
@@ -353,7 +350,6 @@ function createConnectorInputSignals(
     connectorInput$,
     connectorScope$,
     connectorCatalog$,
-    featureSwitchContext$,
     customConnectorDefinitions$,
     ownedThread$,
     effectiveAccounts$,
@@ -819,11 +815,7 @@ function createCustomConnectorContextSignals(
   customStorage: CustomConnectorStorageSignals,
   customBundles: CustomConnectorBundleSignals,
 ) {
-  const {
-    connectorInput$,
-    featureSwitchContext$,
-    customConnectorDefinitions$,
-  } = inputs;
+  const { connectorInput$, customConnectorDefinitions$ } = inputs;
   const { accountCandidates$ } = accounts;
   const { preparation$ } = prepared;
   const { customConnectorSelectionRows$ } = customStorage;
@@ -837,14 +829,12 @@ function createCustomConnectorContextSignals(
         connectors,
         storageRows,
         candidates,
-        featureSwitchContext,
         permissionBundlesByConnectorId,
       ] = await Promise.all([
         get(preparation$),
         get(customConnectorDefinitions$),
         get(customConnectorSelectionRows$),
         get(accountCandidates$),
-        get(featureSwitchContext$),
         get(customConnectorPermissionBundles$),
       ]);
       if (isConnectedAccountsError(preparation)) {
@@ -884,7 +874,6 @@ function createCustomConnectorContextSignals(
               const context = buildNewRunCustomConnectorRuntimeContext({
                 rows: [row],
                 permissionBundlesByConnectorId,
-                featureSwitchContext,
                 memberPermissionPolicies,
               });
               if (context.targets.length > 0) {
