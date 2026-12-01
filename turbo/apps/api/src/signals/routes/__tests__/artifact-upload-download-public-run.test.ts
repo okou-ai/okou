@@ -1,29 +1,35 @@
-import { CopyObjectCommand } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactDownloadRoutes } from "../artifact-downloads";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
+import { webFileUrlRoutes } from "../web-file-url";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { completePublicClaudeRun } from "./helpers/public-native-run";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
@@ -424,6 +430,289 @@ async function storedSnapshotFile(actor: ApiTestUser, filename: string) {
   );
   return { staged, file: response.body };
 }
+
+test(
+  "web-file-url-007 keeps a private file inaccessible to another member's Run",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { actor, execution } = await paidScene();
+    const peer = bdd.user({ orgId: actor.orgId, orgRole: "org:member" });
+    const peerOwner = publicRunOwner(context, peer);
+    await runs.createPersonalModelProvider(peer, {
+      type: "claude-code-oauth-token",
+      secret: "bdd-personal-claude-token",
+    });
+    const peerRun = await peerOwner.run(() => {
+      return chat.sendAndLaunch(peer, {
+        prompt: "Review a different report",
+        model: "claude-fable-5-1",
+      });
+    });
+    const peerExecution = await peerOwner.executionInput(peerRun.runId);
+
+    const contents = "Private notes for the launch review";
+    const staged = await prepare({
+      headers: session(actor),
+      body: {
+        filename: "private_notes.md",
+        contentType: "text/markdown",
+        size: Buffer.byteLength(contents),
+        purpose: "artifact",
+      },
+    });
+    await store(staged, contents);
+    const completed = await accept(
+      uploads.complete({ headers: session(actor), body: { id: staged.id } }),
+      [200],
+    );
+    const files = setupApp({ context, routes: webFileUrlRoutes })(
+      webFilesContract,
+    );
+    const query = { file_id: completed.body.id };
+    const authorized = await accept(
+      files.fileUrl({
+        headers: bearer(okouTokenFromExecution(execution)),
+        query,
+      }),
+      [200],
+    );
+    expect(authorized.body.publicUrl).toBeNull();
+    const object = await fetch(authorized.body.url);
+    expect(object.status).toBe(200);
+    await expect(object.text()).resolves.toBe(contents);
+    const denied = await accept(
+      files.fileUrl({
+        headers: bearer(okouTokenFromExecution(peerExecution)),
+        query,
+      }),
+      [404],
+    );
+    expect(denied.body.error.code).toBe("NOT_FOUND");
+  },
+);
+
+test(
+  "shared-thread-artifacts-009 prevents an organization recipient from republishing a short artifact link",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://a.okou.io");
+    const recipient = await publicChatActor(context);
+    const author = bdd.user({
+      orgId: recipient.actor.orgId,
+      orgRole: "org:member",
+    });
+    installSharedThreadStorage(context);
+    const { file } = await storedSnapshotFile(author, "launch-plan.pdf");
+    const owned = await accept(
+      references.ownerArtifact({
+        headers: session(author),
+        params: params(file.url),
+      }),
+      [200],
+    );
+    const published = await accept(
+      access.updateVisibility({
+        headers: session(author),
+        params: { artifactId: owned.body.artifactId },
+        body: { visibility: "organization" },
+      }),
+      [200],
+    );
+    const link = published.body.shortUrl;
+    if (!link) {
+      throw new Error(
+        "Expected a short organization link from the artifact owner",
+      );
+    }
+    expect(published.body.visibility).toBe("organization");
+    await accept(
+      references.resolve({
+        headers: session(recipient.actor),
+        params: params(link),
+        query: {},
+      }),
+      [200],
+    );
+
+    const sent = await recipient.sendChatRun(recipient.actor, { prompt: link });
+    await recipient.executionInput(sent.runId);
+    const { events } = await chat.listThreadEvents(
+      recipient.actor,
+      sent.threadId,
+    );
+    const input = events.find((event) => {
+      return event.eventType === "input.prompt" && event.runId === sent.runId;
+    });
+    if (!input) {
+      throw new Error(
+        "Expected the recipient's input containing the organization link",
+      );
+    }
+    const snapshots = setupApp({ context, routes: sharedThreadRoutes })(
+      sharedThreadsContract,
+    );
+    await accept(
+      snapshots.create({
+        headers: session(recipient.actor),
+        params: { threadId: sent.threadId },
+        body: { eventIds: [input.id] },
+      }),
+      [400],
+    );
+    const library = await chat.listArtifactCatalog(recipient.actor, {
+      chatThreadId: sent.threadId,
+      kind: "shared-thread",
+    });
+    expect(library).toStrictEqual({ artifacts: [], nextCursor: null });
+  },
+);
+
+test(
+  "shared-thread-artifacts-006 preserves a Run's shared video bytes until the parent share is revoked",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    mockEnv("PUBLIC_ARTIFACT_SHARES_BASE_URL", "https://a.okou.io");
+    const { actor, execution, threadId } = await paidScene();
+    const token = okouTokenFromExecution(execution);
+    const contentType = "video/mp4";
+    const filename = "demo.mp4";
+    const bytes = "Original video bytes";
+    const staged = await prepare({
+      headers: bearer(token),
+      body: {
+        filename,
+        contentType,
+        size: Buffer.byteLength(bytes),
+        purpose: "artifact",
+      },
+    });
+    await store(staged, bytes);
+    const source = await accept(
+      uploads.complete({
+        headers: bearer(token),
+        body: { id: staged.id, contentType },
+      }),
+      [200],
+    );
+    await completePublicClaudeRun(
+      context,
+      { threadId, runId: execution.runId },
+      bearer(execution.sandboxToken),
+      source.body.url,
+    );
+
+    const [sourceChat, library] = await Promise.all([
+      chat.listThreadEvents(actor, threadId),
+      chat.listArtifactCatalog(actor, { chatThreadId: threadId }),
+    ]);
+    const message = sourceChat.events.find((event) => {
+      return (
+        event.eventType === "output.message" && event.runId === execution.runId
+      );
+    });
+    const [video] = library.artifacts;
+    if (!message || !video) {
+      throw new Error(
+        "Expected both the Run's video catalog entry and its Chat message",
+      );
+    }
+    expect(library.artifacts).toStrictEqual([
+      expect.objectContaining({ id: video.id, kind: "file", title: filename }),
+    ]);
+    const videoDetail = await chat.getArtifactCatalogEntry(actor, video.id);
+    expect(videoDetail).toMatchObject({ file: { filename, contentType } });
+
+    const snapshots = setupApp({ context, routes: sharedThreadRoutes })(
+      sharedThreadsContract,
+    );
+    const shared = await accept(
+      snapshots.create({
+        headers: session(actor),
+        params: { threadId },
+        body: { eventIds: [message.id] },
+      }),
+      [201],
+    );
+    const shareParams = { id: shared.body.id };
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    const read = await accept(snapshots.get({ params: shareParams }), [200]);
+    expect(read.body.messages).toHaveLength(1);
+    const link = read.body.messages[0]?.content;
+    if (!link) {
+      throw new Error("Expected a shared video link");
+    }
+    const snapshot = params(link);
+    const [resolved, publicView] = await Promise.all([
+      accept(references.resolve({ params: snapshot, query: {} }), [200]),
+      accept(references.publicUrl({ params: snapshot }), [200]),
+    ]);
+    expect(resolved.headers.get("cache-control")).toBe("private, no-store");
+    expect(publicView.body).toMatchObject({
+      downloadUrl: resolved.body.downloadUrl,
+      preview: { filename, contentType },
+      sharedThreadSnapshot: true,
+    });
+    const path = new URL(resolved.body.downloadUrl).pathname;
+    expect(path).toContain(`/thread-shares/${shareParams.id}/`);
+    const downloadRequest = context.mocks.s3.getSignedUrl.mock.calls
+      .map(([, command]) => {
+        return command;
+      })
+      .find((command) => {
+        return (
+          command instanceof GetObjectCommand &&
+          command.input.Key &&
+          path.endsWith(command.input.Key) &&
+          command.input.ResponseContentDisposition
+        );
+      });
+    expect(downloadRequest).toMatchObject({
+      input: {
+        ResponseContentDisposition: "attachment; filename*=UTF-8''demo.mp4",
+        ResponseCacheControl: "private, no-store",
+      },
+    });
+
+    await store(staged, "Revised source video");
+    const changed = await fetch(resolved.body.downloadUrl);
+    expect(changed.status).toBe(200);
+    await expect(changed.text()).resolves.toBe(bytes);
+    const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
+      artifactCatalogContract,
+    );
+    const deletedSource = await accept(
+      catalog.delete({
+        headers: session(actor),
+        params: { artifactId: video.id },
+      }),
+      [200],
+    );
+    expect(deletedSource.body).toStrictEqual({ deleted: true });
+    await accept(
+      references.publicUrl({ params: params(source.body.url) }),
+      [404],
+    );
+    const afterRemoval = await fetch(resolved.body.downloadUrl);
+    expect(afterRemoval.status).toBe(200);
+    await expect(afterRemoval.text()).resolves.toBe(bytes);
+
+    await accept(
+      snapshots.delete({ headers: session(actor), params: shareParams }),
+      [204],
+    );
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    await Promise.all([
+      accept(references.resolve({ params: snapshot, query: {} }), [404]),
+      accept(references.publicUrl({ params: snapshot }), [404]),
+    ]);
+  },
+);
 
 test(
   "shared-thread-artifacts-001 snapshots only the selected message's file and keeps its bytes",

@@ -35,3 +35,9 @@ src/signals/routes/__tests__/computer-use-host-start.test.ts	computer-use-host-s
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-input-001	r79-revisit-accepted	774.5,858.3,980.5	858.3	980.5	1000	0
 src/signals/routes/__tests__/browser-public-run.test.ts	browser-input-011	r79-revisit-accepted	840.1,849.7,816.8	840.1	849.7	1000	0
 src/signals/routes/__tests__/workflow-automations.test.ts	workflow-automations-036	r79-revisit-accepted	860.5,800.8,808.3	808.3	860.5	1000	0
+src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-016	r79-held: after signed Discord admission with no available Runner the public cancellation returned 400 RUN_NOT_CANCELLABLE because the Run had already failed	979.0	979.0	979.0	1000	1
+src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-024	r79-held: two-run queued auto-archive journey passed the public assertions in file order but three independent processes exceeded 1000 ms after explicitly finishing the second Run	1092.4,1025.6,1030.9	1030.9	1092.4	1000	3
+src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-047	r79-held: #52510 moved typing to explicit heartbeats; the frozen automatic queue-admission and launch typing triggers are no longer the current contract	-	-	-	-	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-006	r79-revisit-accepted	851.5,858.1,787.5	851.5	858.1	1000	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	shared-thread-artifacts-009	r79-revisit-accepted	759.3,734.4,756.0	756.0	759.3	800	0
+src/signals/routes/__tests__/artifact-upload-download-public-run.test.ts	web-file-url-007	r79-revisit-accepted	829.5,778.6,868.3	829.5	868.3	1000	0
