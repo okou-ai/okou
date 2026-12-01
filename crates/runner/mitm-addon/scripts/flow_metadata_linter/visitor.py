@@ -455,6 +455,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self._record_implicit_exception_aliases()
 
     def _visit_definition_expression(self, node: ast.AST, shadowed_names: set[str]) -> None:
+        """Restore shadowed outer aliases and retain the expression's other writes."""
         outer_aliases = set(self._metadata_aliases)
         self._metadata_aliases.difference_update(shadowed_names)
         self.visit(node)
@@ -467,13 +468,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         self, node: ast.AST, shadowed_names: set[str] | None = None
     ) -> None:
         shadowed = set() if shadowed_names is None else shadowed_names
-        outer_aliases = set(self._metadata_aliases)
-        self._metadata_aliases.difference_update(shadowed)
+        # Deferred evaluation discards modeled exceptions at this boundary.
         self._exception_alias_scopes.append(None)
-        self.visit(node)
+        self._visit_definition_expression(node, shadowed)
         self._exception_alias_scopes.pop()
-        expression_aliases = set(self._metadata_aliases)
-        self._replace_current_aliases((expression_aliases - shadowed) | (outer_aliases & shadowed))
 
     def _visit_annotation_target(self, node: ast.AST) -> None:
         if isinstance(node, ast.Attribute):
