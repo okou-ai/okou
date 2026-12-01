@@ -239,8 +239,8 @@ test(
   },
 );
 
-test("publishes a named Project and its first chat once across a concurrent retry", async () => {
-  const { actor, priorThreads } = await preparedActor();
+test("pf-295 publishes one named Project and one attachment-bearing first message during concurrent replay", async () => {
+  const actor = bdd.user();
   const previous = await createProject(actor, "Earlier Project");
   const projectId = operation();
   const request = submission({
@@ -274,16 +274,26 @@ test("publishes a named Project and its first chat once across a concurrent retr
     accept(firstInput(actor, request), [201]),
   ]);
   expect(retry.body).toStrictEqual(first.body);
-  const projects = await accept(
-    projectClient().list({ headers: sessionHeaders(actor) }),
-    [200],
-  );
+  const [projects, feed, chats, grouped, activity] = await Promise.all([
+    accept(projectClient().list({ headers: sessionHeaders(actor) }), [200]),
+    projectEvents(actor),
+    threadCreationEvents(actor),
+    accept(
+      projectClient().threads({
+        headers: sessionHeaders(actor),
+        params: { id: projectId },
+        query: { limit: 100, archived: "all" },
+      }),
+      [200],
+    ),
+    chat.listThreadEvents(actor, request.clientThreadId),
+  ]);
   expect(
     projects.body.projects.map(({ id }) => {
       return id;
     }),
   ).toStrictEqual([previous.id, projectId]);
-  await expect(projectEvents(actor)).resolves.toStrictEqual([
+  expect(feed).toStrictEqual([
     expect.objectContaining({ id: previous.id, seqId: 1, kind: "created" }),
     expect.objectContaining({
       id: projectId,
@@ -294,29 +304,19 @@ test("publishes a named Project and its first chat once across a concurrent retr
       sortOrder: projects.body.projects[1]?.sortOrder,
     }),
   ]);
-  await expect(threadCreationEvents(actor)).resolves.toStrictEqual([
-    ...priorThreads,
+  expect(chats).toStrictEqual([
     expect.objectContaining({
       id: request.chatThreadEventId,
       chatThreadId: request.clientThreadId,
       projectId,
     }),
   ]);
-  const group = await accept(
-    projectClient().threads({
-      headers: sessionHeaders(actor),
-      params: { id: projectId },
-      query: { limit: 100, archived: "all" },
-    }),
-    [200],
-  );
-  expect(group.body.threads).toStrictEqual([
+  expect(grouped.body.threads).toStrictEqual([
     expect.objectContaining({ id: request.clientThreadId }),
   ]);
-  const { events } = await chat.listThreadEvents(actor, request.clientThreadId);
   expect(
-    events.filter(({ id }) => {
-      return id === request.clientEventId;
+    activity.events.filter(({ eventType }) => {
+      return eventType === "input.prompt";
     }),
   ).toStrictEqual([
     expect.objectContaining({
