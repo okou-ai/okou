@@ -2452,7 +2452,9 @@ internal fun OkouApp(
                                 return@detailPane
                             }
                             if (
-                                listWidth != null && (target != WorkspaceTarget.List || wideWelcome)
+                                listWidth != null &&
+                                    (target != WorkspaceTarget.List || wideWelcome) &&
+                                    !compactForYouEditor
                             ) {
                                 detailBar()
                             }

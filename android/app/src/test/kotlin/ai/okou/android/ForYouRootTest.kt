@@ -398,6 +398,12 @@ class ForYouRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w920dp-h490dp")
+    fun theDirectionEditorReclaimsTheDetailToolbarSpaceInATwoPaneWindow() {
+        assertDirectionEditorAvoidsTallIme(keepListPane = true)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
     fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() {
         val fontScale = RuntimeEnvironment.getFontScale()
@@ -411,11 +417,11 @@ class ForYouRootTest {
         }
     }
 
-    private fun assertDirectionEditorAvoidsTallIme() {
+    private fun assertDirectionEditorAvoidsTallIme(keepListPane: Boolean = false) {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination("Personal chat")
-        val toolbar = compose.onNodeWithText(label(R.string.for_you))
+        val toolbar = compose.onNodeWithContentDescription(label(R.string.back))
         val input = compose.onNodeWithTag("message_input")
         val close = compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor))
         toolbar.assertIsDisplayed()
@@ -450,6 +456,7 @@ class ForYouRootTest {
         )
         assertEquals(6f, (inputCard.top - destinationBounds.bottom).value, 1f)
         close.assertIsDisplayed()
+        if (keepListPane) compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed()
 
         setImeVisible(false)
         toolbar.assertIsDisplayed()
