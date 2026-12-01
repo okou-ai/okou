@@ -2624,9 +2624,7 @@
     "sharing": {
       "accessNote": "Solo tu puoi modificare l’accesso.",
       "cancel": "Annulla",
-      "close": "Chiudi",
       "copyFailed": "Impossibile copiare il link",
-      "create": "Condividi",
       "createFailed": "Impossibile creare la conversazione condivisa.",
       "createLink": "Crea link",
       "deselectAll": "Deseleziona tutto",
@@ -2640,9 +2638,6 @@
       "messageShareFailed": "Impossibile creare il link condiviso.",
       "organizationDescription": "Solo persone della tua organizzazione",
       "selectAll": "Seleziona tutto",
-      "selectedCount_one": "{{count}} selezionato",
-      "selectedCount_many": "{{count}} selezionati",
-      "selectedCount_other": "{{count}} selezionati",
       "selectedOfTotal_one": "{{count}} di {{total}} selezionato",
       "selectedOfTotal_many": "{{count}} di {{total}} selezionati",
       "selectedOfTotal_other": "{{count}} di {{total}} selezionati",
@@ -2650,8 +2645,7 @@
       "selectPrompt": "Seleziona i messaggi da condividere",
       "shareLink": "Link alla conversazione condivisa",
       "start": "Condividi messaggi",
-      "tooLarge": "Seleziona meno messaggi da condividere",
-      "visibilityDescription": "Scegli chi può vedere questa conversazione. Solo tu puoi modificare l’accesso."
+      "tooLarge": "Seleziona meno messaggi da condividere"
     },
     "shortcuts": {
       "number": "numero"

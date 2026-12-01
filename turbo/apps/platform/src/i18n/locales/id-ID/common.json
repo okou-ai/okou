@@ -2569,9 +2569,7 @@
     "sharing": {
       "accessNote": "Hanya Anda yang dapat mengubah akses.",
       "cancel": "Batal",
-      "close": "Tutup",
       "copyFailed": "Tautan tidak dapat disalin",
-      "create": "Bagikan",
       "createFailed": "Percakapan yang dibagikan tidak dapat dibuat.",
       "createLink": "Buat tautan",
       "deselectAll": "Batalkan semua pilihan",
@@ -2583,14 +2581,12 @@
       "messageShareFailed": "Tautan berbagi tidak dapat dibuat.",
       "organizationDescription": "Hanya orang di organisasi Anda",
       "selectAll": "Pilih semua",
-      "selectedCount_other": "{{count}} dipilih",
       "selectedOfTotal_other": "{{count}} dari {{total}} dipilih",
       "selectGroup": "Pilih grup pesan",
       "selectPrompt": "Pilih pesan yang ingin dibagikan",
       "shareLink": "Tautan percakapan yang dibagikan",
       "start": "Bagikan pesan",
-      "tooLarge": "Pilih lebih sedikit pesan untuk dibagikan",
-      "visibilityDescription": "Pilih siapa yang dapat melihat percakapan ini. Hanya Anda yang dapat mengubah akses."
+      "tooLarge": "Pilih lebih sedikit pesan untuk dibagikan"
     },
     "shortcuts": {
       "number": "nomor"
