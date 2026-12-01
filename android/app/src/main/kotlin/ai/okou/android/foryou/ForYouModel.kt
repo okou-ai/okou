@@ -22,6 +22,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -85,7 +86,7 @@ class ForYouModel
 internal constructor(
     private val service: ForYouService,
     private val chats: ChatListModel,
-    private val composer: ChatComposerModel,
+    private val composerReady: Deferred<ChatComposerModel>,
     private val authorized: () -> Boolean,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
@@ -147,6 +148,7 @@ internal constructor(
             do {
                 summaryDirty = false
                 try {
+                    composerReady.await()
                     val unread = service.unreadCount()
                     requireCurrent()
                     mutable.update { it.copy(unreadCount = unread) }
@@ -179,13 +181,15 @@ internal constructor(
         val startedAt = if (mutable.value.cards == null) markContentReadStart() else null
         mutable.update { it.copy(readFailed = false, initialReadStartedAt = startedAt) }
         try {
+            // Cached inboxes can open this screen before the verified composer is available.
+            val composer = composerReady.await()
             val error =
                 retryBoundedRead(::canReadDeck) {
                     try {
                         val page = service.cards()
                         val cards = page.items.mapNotNull { it.toForYouCard() }
                         requireCurrent()
-                        acknowledgeSettledDirections(page.receipts.orEmpty())
+                        acknowledgeSettledDirections(composer, page.receipts.orEmpty())
                         mutable.update { it.withCards(cards) }
                         null
                     } catch (cancelled: CancellationException) {
@@ -315,6 +319,7 @@ internal constructor(
         deck = null
         mutable.value = state.copy(busy = true, notice = null)
         viewModelScope.launch {
+            val composer = composerReady.await()
             try {
                 val attempt =
                     if (action is ForYouAction.Source) ComposerEntry()
@@ -393,7 +398,7 @@ internal constructor(
                         remove(card, R.string.for_you_sent)
                     }
                     is ForYouAction.Choose ->
-                        choose(card as ForYouCard.Suggestion, action.option, attempt)
+                        choose(composer, card as ForYouCard.Suggestion, action.option, attempt)
                     is ForYouAction.Respond -> {
                         val suggestion = card as ForYouCard.Suggestion
                         val id = feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
@@ -449,6 +454,7 @@ internal constructor(
     }
 
     private suspend fun choose(
+        composer: ChatComposerModel,
         card: ForYouCard.Suggestion,
         option: ForYouOption,
         attempt: ComposerEntry,
@@ -495,7 +501,10 @@ internal constructor(
         if (openDestination && visible) mutable.update { it.copy(openChat = threadId) }
     }
 
-    private fun acknowledgeSettledDirections(receipts: List<ForYouReceiptSnapshot>) {
+    private fun acknowledgeSettledDirections(
+        composer: ChatComposerModel,
+        receipts: List<ForYouReceiptSnapshot>,
+    ) {
         val state = composer.uiState.value
         for (receipt in receipts) {
             val id = JsonObject(receipt).stringField("id") ?: continue
@@ -565,7 +574,7 @@ internal constructor(
 
     private suspend fun remove(card: ForYouCard, message: Int?) {
         requireCurrent()
-        composer.finishSuggestion(ComposerTarget(suggestionId = card.id))
+        composerReady.await().finishSuggestion(ComposerTarget(suggestionId = card.id))
         feedbackIds.keys.removeAll { it.first == card.id }
         mutable.update { state ->
             state

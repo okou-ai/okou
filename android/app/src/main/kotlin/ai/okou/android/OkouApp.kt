@@ -494,7 +494,7 @@ internal fun OkouApp(
     }
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
-    val listUndoFocus = remember(chats, showChatList) { DirectoryReturnFocus() }
+    val listUndoFocus = remember(listOwner, showChatList) { DirectoryReturnFocus() }
     LaunchedEffect(showChatList, restoreForYouEntry) {
         if (showChatList && restoreForYouEntry) {
             listUndoFocus.returningFrom(ForYouRowKey, returnInputMode.inputMode)
