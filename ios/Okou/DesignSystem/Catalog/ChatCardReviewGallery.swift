@@ -157,7 +157,13 @@
         failure["failureReason"] = "execution_timeout"
         messages = [failure]
       default:
-        let source = "Above the card · design review notes\n\n[\(title)](\(link))\n\nBelow the card · next steps"
+        let source = """
+          Above the card · design review notes
+
+          [\(title)](\(link))
+
+          Below the card · next steps
+          """
         messages = [row(2, "output.message", payload: ["content": source]), row(3, "run.completed")]
       }
       let all = [prompt] + messages
@@ -184,9 +190,10 @@
           let item = Self.cases.first(where: { $0.id == String(key) })
         else { throw URLError(.unsupportedURL) }
         let reply = try reply(for: url, item: item)
-        guard let response = HTTPURLResponse(
-          url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
-          headerFields: ["Content-Type": reply.mime])
+        guard
+          let response = HTTPURLResponse(
+            url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": reply.mime])
         else { throw APIClientError.invalidResponse }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: reply.body)
@@ -206,10 +213,11 @@
       switch path {
       case thread + "/event-snapshot":
         return json(
-          #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#, status: 404)
+          #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#,
+          status: 404)
       case thread + "/event-rows":
-        let since = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-          .first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        let since = query?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
         return .init(status: 200, mime: "application/json", body: try item.rows(since: since))
       case thread:
         return json(#"{"lastReadAt":null,"cancellationRecoveryPending":false}"#)
