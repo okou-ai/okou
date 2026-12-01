@@ -1,0 +1,5 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/chat-public-model-selection.test.ts	model-identity-writes-004 (1/2)	first-sweep	836.6,705.5,664.0	705.5	836.6	1000	0
+src/signals/routes/__tests__/chat-public-model-selection.test.ts	model-identity-writes-004 (2/2)	first-sweep	630.2,909.4,871.3	871.3	909.4	1000	0
+src/signals/routes/__tests__/chat-public-model-selection.test.ts	model-identity-writes-006	first-sweep	952.9,961.1,694.9	952.9	961.1	1000	0
+src/signals/routes/__tests__/chat-public-model-selection.test.ts	pf-269	first-sweep	725.2,638.6,672.1	672.1	725.2	800	0
