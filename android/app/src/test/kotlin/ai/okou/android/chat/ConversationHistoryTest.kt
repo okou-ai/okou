@@ -772,6 +772,60 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     }
 
     @Test
+    fun heavyInactiveTimelinesAreEvictedAndReopenFromDisk() = runTest {
+        val lease = cache().open(identity) { true }
+        val service =
+            Service().apply {
+                rowsRead = { id, cursor ->
+                    if (cursor.seqId != 0L) HistoryPage(emptyList(), cursor, false)
+                    else {
+                        val size = if (id == "oversized") 12_000 else 3_000
+                        val row =
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    thread = id,
+                                    payload = """{"content":"${"x".repeat(size)}"}""",
+                                ),
+                            )
+                        HistoryPage(listOf(row), HistoryCursor(row.id, row.seqId), false)
+                    }
+                }
+            }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+                recentTimelineBudget = 24 * 1024L,
+            )
+        try {
+            for (id in listOf("first", "second", "oversized")) {
+                model.open(thread(id))
+                model.uiState.first { it.phase == HistoryPhase.Ready }
+            }
+            model.open(thread("second"))
+            assertNotNull(model.uiState.value.transcript)
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+
+            model.open(thread("first"))
+            assertNull(model.uiState.value.transcript)
+            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+
+            model.open(thread("oversized"))
+            assertNull(model.uiState.value.transcript)
+            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun failedDiskWriteKeepsConfirmedMessagesAndRetriesWithoutADataLossFallback() = runTest {
         val root = temporary.newFile()
         val lease = cache(root).open(identity) { true }
