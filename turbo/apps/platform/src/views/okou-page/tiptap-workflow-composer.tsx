@@ -978,8 +978,11 @@ function useFollowupPlaceholder(
 ) {
   const switches = useLastResolved(featureSwitches$);
   const source = useGet(composer.recommendedFollowupSource$);
+  const showPresentationActions =
+    source?.hasPresentationActions &&
+    switches?.[FeatureSwitchKey.PresentationDeliveryActions];
   const followup = switches
-    ? switches[FeatureSwitchKey.FollowupPlaceholder]
+    ? switches[FeatureSwitchKey.FollowupPlaceholder] && !showPresentationActions
       ? (source?.followups[0]?.prompt ?? "")
       : undefined
     : "";

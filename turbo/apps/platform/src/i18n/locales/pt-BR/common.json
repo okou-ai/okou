@@ -2482,6 +2482,11 @@
       "startTaskDescription": "Depois de permitir o acesso, envie uma nova mensagem aqui. Mantenha seu iPhone online e desbloqueado.",
       "yourPhone": "Seu telefone"
     },
+    "presentationActions": {
+      "animation": "Adicionar animações",
+      "notes": "Adicionar anotações do apresentador",
+      "video": "Converter em vídeo"
+    },
     "promptDocumentTitle": "Prompt",
     "queue": {
       "aboutAutomationEvent": "Sobre este evento de automação",

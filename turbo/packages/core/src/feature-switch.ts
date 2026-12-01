@@ -111,6 +111,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       fnv1a("qa-signup-20261112-21e53024@okou.io"),
     ],
   },
+  [FeatureSwitchKey.PresentationDeliveryActions]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show follow-up actions on delivered PowerPoint presentations.",
+    enabled: false,
+    staffOptInOnly: true,
+  },
   [FeatureSwitchKey.PresentationOutputFormat]: {
     maintainer: "bingjie@okou.ai",
     description:
