@@ -96,11 +96,15 @@ async function fixture(
   // The activity suite needs a live Runner execution, not a Pi API-first turn.
   await runs.updateUserModelPreference(actor, "claude-fable-5-1");
   if (options?.debugRun) {
-    await updateFeatureSwitchesForUser(context, actor, {
+    if (actor.orgId === null) {
+      throw new Error("Debug activity fixture requires an organization");
+    }
+    const featureActor = { ...actor, orgId: actor.orgId };
+    await updateFeatureSwitchesForUser(context, featureActor, {
       [FeatureSwitchKey.OkouDebug]: true,
     });
     onTestFinished(() => {
-      return deleteFeatureSwitchesForUser(context, actor);
+      return deleteFeatureSwitchesForUser(context, featureActor);
     });
   }
   const sent = await chat.sendAndLaunch(actor, {
