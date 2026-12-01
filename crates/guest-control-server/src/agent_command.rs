@@ -10,7 +10,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, ChildStdout};
+use std::process::ChildStdout;
 
 use crate::contained_command::{CommandStdio, ContainedCommand as Command, ContainedCommandExt};
 
@@ -58,8 +58,6 @@ fn spawn_agent_executable_with_pipes(
         validate_agent_executable(executable)?;
         let (output_reader, output_writer) = cloexec_pipe()?;
         let output_stderr = output_writer.try_clone()?;
-        let (diagnostic_reader, diagnostic_writer) = cloexec_pipe()?;
-        drop(diagnostic_writer);
 
         let mut command = Command::new(executable);
         command
@@ -70,7 +68,6 @@ fn spawn_agent_executable_with_pipes(
         crate::user::configure_guest_agent_command_environment(&mut command)?;
         let mut child = command.spawn(false, &process_containment)?;
         child.stdout = Some(ChildStdout::from(output_reader));
-        child.stderr = Some(ChildStderr::from(diagnostic_reader));
         Ok(child)
     })();
 

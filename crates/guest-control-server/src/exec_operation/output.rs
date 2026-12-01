@@ -132,7 +132,7 @@ pub(super) fn finalize_exec_drain_result(
 
 pub(super) fn emit_exec_stream_truncation_markers(
     stream_writer: Option<&SharedExecStreamWriter>,
-    streams: [(ExecOutputStream, OutputSettings, bool); 2],
+    streams: [Option<(ExecOutputStream, OutputSettings, bool)>; 2],
 ) {
     let Some(stream_writer) = stream_writer else {
         return;
@@ -147,7 +147,7 @@ pub(super) fn emit_exec_stream_truncation_markers(
             return;
         }
     };
-    for (stream, settings, stream_truncated) in streams {
+    for (stream, settings, stream_truncated) in streams.into_iter().flatten() {
         if settings.stream.is_none() || stream_truncated {
             continue;
         }
