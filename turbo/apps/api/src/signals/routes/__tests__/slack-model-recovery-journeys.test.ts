@@ -22,6 +22,7 @@ import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
   mockClaudeCodeTokenEndpoint,
+  mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -372,10 +373,21 @@ test(
   "integration-model-recovery-slack-001 recovering with another Slack subscription continues exactly once",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const inbox = await failedInbox();
+    const inbox = await slackInbox();
     const { actor } = inbox.owner;
-    const replacement = await authorizeClaude(actor);
-    await expect(inbox.runIds()).resolves.toStrictEqual([inbox.first.runId]);
+    const [replacement] = await Promise.all([
+      authorizeClaude(actor),
+      complete(inbox.first, "usage_limit"),
+    ]);
+    const [failed, before] = await Promise.all([
+      runs.readRun(actor, inbox.first.runId),
+      inbox.runIds(),
+    ]);
+    expect(failed).toMatchObject({
+      status: "failed",
+      failureReason: "usage_limit",
+    });
+    expect(before).toStrictEqual([inbox.first.runId]);
     await activate(actor, replacement);
     const continued = await inbox.next();
     expect(continued.prompt).toContain("continue");
@@ -491,5 +503,130 @@ test(
     await expect(inbox.metadata()).resolves.toMatchObject({
       body: { selectedModel: "auto" },
     });
+  },
+);
+
+test(
+  "chat-callbacks.bdd-049 keeps Slack recovery bound to the launched Codex subscription after a default change",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const channelId = "C123";
+    function slackReply() {
+      context.mocks.slack.chat.postMessage.mockResolvedValue({
+        ok: true,
+        channel: channelId,
+        ts: "1753257600.000110",
+      });
+    }
+    let installed = false;
+    const owner = await publicChatActor(context, {
+      restoreEnvironment: slackReply,
+      beforeWorkspaceCleanup: async (actor) => {
+        if (installed) {
+          await slack.requestSlackDisconnect(actor, "uninstall", [200]);
+        }
+      },
+    });
+    const actor = owner.actor;
+    slack.configureSlackAppMocks();
+    slackReply();
+    mockCodexDeviceAuthProvider();
+    const [workspace, codex] = await owner.run(() => {
+      return Promise.all([
+        slack.installSlackWorkspace(actor),
+        auth.requestCodexStart(actor, "personal", [200], { mode: "add" }),
+      ]);
+    });
+    installed = true;
+    if (codex.status !== 200) {
+      throw new Error("Expected a started personal Codex authorization");
+    }
+    await auth.requestCodexComplete(actor, codex.body.sessionToken, [200]);
+    await runs.updateUserModelPreference(actor, "gpt-6-astra");
+    await owner.run(() => {
+      return slack.postSlackEvent(workspace.teamId, {
+        type: "app_mention",
+        user: workspace.installerSlackUserId,
+        channel: channelId,
+        channel_type: "channel",
+        ts: "1753257600.000100",
+        text: `<@${workspace.botUserId}> Check the release checklist`,
+      });
+    });
+    const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    expect(execution.cliAgentType).toBe("codex");
+    await runs.updateUserModelPreference(actor, owner.model);
+
+    const previouslySent =
+      context.mocks.slack.chat.postMessage.mock.calls.length;
+    const failure =
+      "You've hit your usage limit. Upgrade to Pro or try again later.";
+    await callbacks.requestAgentComplete(
+      {
+        runId: execution.runId,
+        exitCode: 1,
+        failureReason: "usage_limit",
+        error: failure,
+      },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const [events, saved] = await Promise.all([
+      readProjectedChatEvents(context, {
+        threadId: threadOf(execution),
+        headers: session(actor),
+      }),
+      runs.readRun(actor, execution.runId),
+    ]);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        eventType: "run.failed",
+        runId: execution.runId,
+        failureReason: "usage_limit",
+        content: expect.stringContaining("usage allowance has been reached"),
+      }),
+    );
+    expect(saved).toMatchObject({
+      status: "failed",
+      failureReason: "usage_limit",
+      source: { providerType: "codex-oauth-token", model: "gpt-6-astra" },
+    });
+    const replies = context.mocks.slack.chat.postMessage.mock.calls
+      .slice(previouslySent)
+      .map(([message]) => {
+        return object({ text: string().optional() }).parse(message).text ?? "";
+      })
+      .join("\n");
+    expect(replies).toContain("Your ChatGPT (Codex) subscription");
+    expect(replies).toContain("?settings=model");
+    expect(replies).toContain('reply "continue"');
+    expect(replies).not.toContain(failure);
+  },
+);
+
+test(
+  "integration-model-recovery-slack-010 leaves the manual Slack continuation alone when a member switches subscriptions",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await failedInbox();
+    const prompt = "Continue manually with the rollout plan";
+    await inbox.deliver(prompt, true);
+    const manual = await inbox.next();
+    expect(manual.prompt).toContain(prompt);
+    expect(threadOf(manual)).toBe(inbox.threadId);
+    await complete(manual);
+
+    const { actor } = inbox.owner;
+    const replacement = await authorizeClaude(actor);
+    expect(replacement).not.toBe(inbox.primaryId);
+    await activate(actor, replacement);
+    await expect(inbox.runIds()).resolves.toStrictEqual(
+      [inbox.first.runId, manual.runId].sort(),
+    );
+    expect(runs.unobservedDispatches(inbox.owner.runnerGroup)).toStrictEqual(
+      [],
+    );
   },
 );
