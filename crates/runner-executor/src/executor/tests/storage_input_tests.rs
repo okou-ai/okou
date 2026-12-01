@@ -1057,7 +1057,7 @@ async fn home_restored_memory_reuses_a_present_root_and_repairs_a_missing_root()
         )
         .unwrap();
         let overrides = Arc::new(MockSandboxOverrides::new());
-        let fused = matches!(start, HomeStart::PrewarmedWithRestore);
+        let fused = !matches!(start, HomeStart::Prewarmed);
         if fused {
             let result = if checked.memory_root_present {
                 RestoredInstructionCheck::CurrentWithMemory
@@ -1189,6 +1189,7 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
         "other-framework",
         "unsafe",
         "invalid-probe",
+        "failed-fused-check",
     ] {
         let directory = tempfile::tempdir().unwrap();
         let (mut config, _api) = test_executor_config_with_startup_api(directory.path()).await;
@@ -1254,17 +1255,29 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
             fs::write(cache.join("archive.tar.gz"), &bytes).unwrap();
         }
         let overrides = Arc::new(MockSandboxOverrides::new());
-        if state == "invalid-probe" {
+        let fused_status = match state {
+            "present" => Some(RestoredInstructionCheck::Current),
+            "missing" => Some(RestoredInstructionCheck::Missing),
+            "unsafe" => Some(RestoredInstructionCheck::TargetUnavailable),
+            "failed-fused-check" => Some(RestoredInstructionCheck::Failed),
+            _ => None,
+        };
+        if let Some(status) = fused_status {
+            overrides.push_guest_state_restore_result(Ok(sandbox::ExecResult::new(
+                status as i32,
+                Vec::new(),
+                Vec::new(),
+            )));
+        } else if state == "invalid-probe" {
             overrides.add_exec_result_matcher(
                 " --instructions-check-stdin",
                 sandbox::ExecResult::new(0, b"invalid".to_vec(), Vec::new()),
             );
-        } else if !matches!(state, "tainted" | "other-framework") {
-            instruction_check(&overrides, guest.path(), "codex");
         }
         let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
         let params = super::super::JobParams {
             home_disk_mb: 16,
+            restore_guest_state: state != "invalid-probe",
             ..default_params()
         };
         let (mut outcome, _) = execute_job(
@@ -1282,7 +1295,28 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
         if let Some(report) = outcome.startup_report.take() {
             report.finish().await;
         }
-        if state == "invalid-probe" {
+        let restores = overrides.guest_state_restore_calls();
+        assert_eq!(restores.len(), usize::from(params.restore_guest_state));
+        if fused_status.is_some() {
+            let metadata = restores[0].instruction_check.as_deref().unwrap();
+            let requested: InstructionCheck = serde_json::from_str(metadata).unwrap();
+            assert_eq!(
+                requested,
+                InstructionCheck {
+                    framework: "codex".into(),
+                    check_memory_root: false,
+                }
+            );
+            assert!(
+                overrides
+                    .agent_instructions_calls()
+                    .iter()
+                    .all(|call| call.operation != InstructionOperation::Check)
+            );
+        } else {
+            assert!(restores.iter().all(|call| call.instruction_check.is_none()));
+        }
+        if matches!(state, "invalid-probe" | "failed-fused-check") {
             assert_ne!(outcome.exit_code(), 0);
             assert!(overrides.start_agent_process_calls().is_empty());
             assert!(overrides.storage_manifest_calls().is_empty());

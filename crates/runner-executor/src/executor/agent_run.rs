@@ -37,7 +37,7 @@ use super::env::{
     prepare_required_agent_files,
 };
 use super::guest_state::{restore_guest_state, sync_guest_timezone};
-use super::storage::CompletedInstructionCheck;
+use super::storage::{CompletedInstructionCheck, InstructionReusePlan, PreparedInstructionReuse};
 use super::telemetry::{RunnerSpawnTiming, record_api_startup_boundaries};
 use super::{
     EXIT_SIGKILL, ExecutionFailure, ExecutorConfig, JOB_TIMEOUT, JOB_TIMEOUT_EXIT_CODE,
@@ -1698,14 +1698,14 @@ async fn prepare_guest_storage(
     start: &RunStart<'_>,
     telemetry: &mut JobTelemetry,
     prepared_storage: &mut Option<crate::storage_cache::PreparedStorage>,
-    completed_check: Option<CompletedInstructionCheck>,
+    prepared_reuse: Option<PreparedInstructionReuse>,
 ) -> RunnerResult<GuestStoragePreparation> {
     let reuse = match super::storage::check_instruction_reuse(
         sandbox,
         context,
         start.prev_storage,
         prepared_storage.as_ref().map(|prepared| &prepared.plan),
-        completed_check,
+        prepared_reuse,
         telemetry,
     )
     .await
@@ -2000,6 +2000,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
 
     // Complete cancellation-aware guest runtime and storage preparation while
     // taking ownership of model-catalog prefetch supervision.
+    let mut prepared_reuse = None;
     let prepared_guest_runtime = match controls.prepared_guest_runtime.take() {
         Some(prepared) => prepared,
         None if controls.guest_state_prepared => {
@@ -2014,12 +2015,34 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             .await
         }
         None => {
+            // Fresh preparation has mounted this Home. Use the accepted plan
+            // only on the outstanding restore path, after early preparation.
+            let instruction_check = if start.restore_guest_state
+                && start.reuse_result != SandboxReuseResult::Reused
+                && start.sandbox_startup_path == SandboxStartupPath::Home
+                && let Some(storage) = &controls.prepared_storage
+            {
+                match super::storage::plan_instruction_reuse(
+                    context,
+                    start.prev_storage,
+                    Some(&storage.plan),
+                ) {
+                    Ok(InstructionReusePlan::Check(check)) => Some(check),
+                    plan => {
+                        prepared_reuse =
+                            Some(PreparedInstructionReuse::Planned(plan.map_err(Box::new)));
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             PreparedGuestRuntime::prepare(
                 sandbox,
                 context,
                 start.restore_guest_state,
                 start.reuse_result,
-                None,
+                instruction_check,
                 PreparationCancellation::new(&controls.cancel, &controls.hard_cancel),
                 telemetry,
             )
@@ -2057,6 +2080,9 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         }
     };
     model_catalog_prefetch.record_outcome(telemetry);
+    let prepared_reuse = completed_check
+        .map(PreparedInstructionReuse::Checked)
+        .or(prepared_reuse);
     let GuestStoragePreparation {
         background_fill: deferred_background_fill,
         instructions,
@@ -2079,7 +2105,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     &start,
                     telemetry,
                     &mut controls.prepared_storage,
-                    completed_check,
+                    prepared_reuse,
                 )),
             ))
             .await;
