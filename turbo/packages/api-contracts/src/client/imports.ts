@@ -79,6 +79,16 @@ export const clientContractImportManifest = [
         imported: "artifactReferencePath",
       },
       {
+        name: "artifactReferenceSchema",
+        source: "validators/artifact-references",
+        imported: "artifactReferenceSchema",
+      },
+      {
+        name: "artifactUrlSchema",
+        source: "validators/artifact-references",
+        imported: "artifactUrlSchema",
+      },
+      {
         name: "parseArtifactReference",
         source: "validators/artifact-references",
         imported: "parseArtifactReference",
