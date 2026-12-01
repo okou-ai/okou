@@ -567,7 +567,7 @@ async fn fresh_decoded_delivery_pins_before_prefetch_and_retires_only_after_spaw
         get.assert_calls_async(0).await;
         assert_eq!(archive.exists(), state == "replacement-evicted");
         assert_telemetry_action(&telemetry, "storage_cache_decoded", true, None);
-        assert_no_telemetry_action(&telemetry, "storage_cache_fresh_delivery_single_request");
+        assert_no_telemetry_action(&telemetry, "storage_cache_fresh_delivery_admitted");
     }
 }
 
@@ -1370,7 +1370,7 @@ async fn dns_readiness_retry_keeps_one_fresh_archive_owner() {
     full_get.assert_calls_async(1).await;
     assert_telemetry_action(
         &telemetry,
-        "storage_cache_fresh_delivery_single_request",
+        "storage_cache_fresh_delivery_admitted",
         true,
         None,
     );

@@ -1278,7 +1278,6 @@ async fn fresh_delivery_downloads_known_archive_once_and_stages_it() {
     assert_eq!(batches[0].files[0].path, guest_archive_path(name, version));
     let ops = telemetry.pending_ops_snapshot();
     assert_op(&ops, STORAGE_CACHE_FRESH_DELIVERY_ADMITTED, true);
-    assert_op(&ops, STORAGE_CACHE_FRESH_DELIVERY_SINGLE_REQUEST, true);
     assert_op(&ops, STORAGE_CACHE_FRESH_DELIVERY_COMPLETE, true);
     assert_op(&ops, STORAGE_CACHE_FRESH_DELIVERY_SIZE_MANIFEST, true);
     assert_op(&ops, STORAGE_CACHE_FRESH_DELIVERY_PUBLISHED, true);
@@ -1752,7 +1751,7 @@ async fn fresh_delivery_does_not_follow_redirects() {
     assert_eq!(storage_archive_url(&plan, 0), Some(original.as_str()));
     let ops = telemetry.pending_ops_snapshot();
     assert_op_error(&ops, STORAGE_CACHE_FRESH_DELIVERY_FAILED, "http-status");
-    assert_op_count(&ops, STORAGE_CACHE_FRESH_DELIVERY_SINGLE_REQUEST, 1);
+    assert_op_count(&ops, STORAGE_CACHE_FRESH_DELIVERY_ADMITTED, 1);
 }
 
 #[tokio::test]
@@ -2153,11 +2152,6 @@ async fn fresh_delivery_reaches_later_misses_after_warm_prefix() {
     assert_op_count(
         &ops,
         STORAGE_CACHE_FRESH_DELIVERY_ADMITTED,
-        FRESH_DELIVERY_PER_RUN_LIMIT,
-    );
-    assert_op_count(
-        &ops,
-        STORAGE_CACHE_FRESH_DELIVERY_SINGLE_REQUEST,
         FRESH_DELIVERY_PER_RUN_LIMIT,
     );
     assert_op_count(

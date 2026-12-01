@@ -176,8 +176,6 @@ const STORAGE_CACHE_FRESH_DELIVERY_PUBLISHED: &str = "storage_cache_fresh_delive
 const STORAGE_CACHE_FRESH_DELIVERY_PUBLICATION_FAILED: &str =
     "storage_cache_fresh_delivery_publication_failed";
 const STORAGE_CACHE_FRESH_DELIVERY_STAGED: &str = "storage_cache_fresh_delivery_staged";
-const STORAGE_CACHE_FRESH_DELIVERY_SINGLE_REQUEST: &str =
-    "storage_cache_fresh_delivery_single_request";
 const STORAGE_CACHE_FRESH_DELIVERY_SIZE_MANIFEST: &str =
     "storage_cache_fresh_delivery_size_manifest";
 const STORAGE_CACHE_FRESH_DELIVERY_SIZE_RESPONSE: &str =
@@ -2418,14 +2416,6 @@ impl FreshArchiveRequests {
         });
         metrics.record(
             STORAGE_CACHE_FRESH_DELIVERY_ADMITTED,
-            Duration::ZERO,
-            true,
-            None,
-        );
-        // Retain the legacy admission marker once per logical download owner.
-        // Entered headers phases count explicit application-level GET attempts.
-        metrics.record(
-            STORAGE_CACHE_FRESH_DELIVERY_SINGLE_REQUEST,
             Duration::ZERO,
             true,
             None,
