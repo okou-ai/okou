@@ -101,6 +101,24 @@ describe("Chat connector account configuration", () => {
       }),
       [200],
     );
+    const defaults = await accept(
+      client().accountDefaults({ headers, query: target }),
+      [200],
+    );
+    expect(defaults.body).toStrictEqual([
+      {
+        connectionId: a.id,
+        displayName: "Work",
+        isDefault: true,
+        defaultEnabled: false,
+      },
+      {
+        connectionId: b.id,
+        displayName: "Personal",
+        isDefault: false,
+        defaultEnabled: true,
+      },
+    ]);
     const existing = await accept(
       client().overview({ headers, query: params }),
       [200],
@@ -123,7 +141,7 @@ describe("Chat connector account configuration", () => {
         externalUsername: null,
         externalEmail: null,
         isDefault: true,
-        defaultEnabled: true,
+        defaultEnabled: false,
         overrideEnabled: null,
         enabled: false,
       },
@@ -286,7 +304,7 @@ describe("Chat connector account configuration", () => {
       accounts: [
         {
           connectionId: account.id,
-          defaultEnabled: true,
+          defaultEnabled: false,
           overrideEnabled: null,
           enabled: false,
         },

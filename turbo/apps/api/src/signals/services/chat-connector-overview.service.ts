@@ -37,7 +37,6 @@ function overviewAccountRows(owner$: Computed<OverviewOwner>) {
         externalUsername: connectors.externalUsername,
         externalEmail: connectors.externalEmail,
         isDefault: connectors.isDefault,
-        defaultEnabled: connectors.defaultEnabledForChats,
         enabled: memberConnectorAccountAllowedSql(),
         selectedId: chatThreadConnectorSelections.connectorId,
       })
@@ -119,6 +118,7 @@ export function chatConnectorOverview(
         const group = groups.get(key) ?? { accounts: [], selectedId: null };
         group.accounts.push({
           ...row,
+          defaultEnabled: row.enabled,
           overrideEnabled: null,
           authMethod: connectorAuthMethodIdSchema.parse(row.authMethod),
         });
