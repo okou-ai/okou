@@ -1,0 +1,197 @@
+import { randomUUID } from "node:crypto";
+import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  runWebhookContract,
+  type webhookUsageEventContract,
+} from "@okouai/api-contracts/contracts/webhooks";
+import { expect, test } from "vitest";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { mockNow, now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatThreadUsageRoutes } from "../chat-threads-usage";
+import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { registerPublicDataUsage } from "./helpers/public-data-charge";
+import { createRouteMocks } from "./helpers/route-test";
+
+const context = testContext();
+const callbacks = createWebhookCallbackApi(context);
+const runs = createRunsApi(context);
+
+function session(actor: ApiTestUser) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return { authorization: "Bearer clerk-session" };
+}
+
+async function startRun(auto = false) {
+  const owner = await publicChatActor(context, {
+    stripeTransport: "http",
+    clockTime: now,
+  });
+  const run = await owner.sendChatRun(owner.actor, {
+    prompt: "Summarize the active release work",
+    ...(auto ? { model: null } : {}),
+  });
+  const execution = await owner.executionInput(run.runId);
+  return {
+    actor: owner.actor,
+    run,
+    sandboxToken: execution.sandboxToken,
+    framework: execution.cliAgentType,
+    nativeSessionId: execution.piSessionId ?? `usage-${run.runId}`,
+    headers: { authorization: `Bearer ${execution.sandboxToken}` },
+  };
+}
+
+type Scene = Awaited<ReturnType<typeof startRun>>;
+
+function usage(scene: Scene) {
+  return accept(
+    setupApp({ context, routes: chatThreadUsageRoutes })(
+      chatThreadUsageContract,
+    ).read({
+      headers: session(scene.actor),
+      params: { id: scene.run.threadId },
+      body: { runIds: [scene.run.runId] },
+    }),
+    [200],
+  );
+}
+
+function report(
+  scene: Scene,
+  events: import("zod").infer<
+    typeof webhookUsageEventContract.send.body
+  >["events"],
+) {
+  return accept(
+    setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
+      runWebhookContract,
+    ).usageEvent({
+      headers: scene.headers,
+      body: { runId: scene.run.runId, events },
+    }),
+    [200],
+  );
+}
+
+function modelOutput(quantity: number) {
+  return {
+    kind: "model" as const,
+    provider: "gpt-6-astra",
+    category: "tokens.output",
+    quantity,
+    idempotencyKey: randomUUID(),
+  };
+}
+
+function complete(scene: Scene, lastEventSequence?: number) {
+  return callbacks.requestAgentComplete(
+    {
+      runId: scene.run.runId,
+      exitCode: 0,
+      ...(lastEventSequence === undefined ? {} : { lastEventSequence }),
+      completion: {
+        cliAgentType: scene.framework,
+        cliAgentSessionId: scene.nativeSessionId,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    scene.headers,
+    [200],
+  );
+}
+
+test(
+  "billing-model-reporting-001 settles overlapping duplicate usage and completion exactly once",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await startRun(true);
+    await callbacks.requestAgentEvents(
+      {
+        runId: scene.run.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 0,
+            message: { content: [{ type: "text", text: "Two tasks remain." }] },
+          },
+          { type: "result", sequenceNumber: 1, result: "Two tasks remain." },
+        ],
+      },
+      scene.headers,
+      [200],
+    );
+    const settledAt = new Date(now() + 60_000);
+    mockNow(settledAt);
+    const events = [modelOutput(1_000), modelOutput(2_000), modelOutput(7_000)];
+    const [ended, first, second] = await Promise.all([
+      complete(scene, 1),
+      report(scene, events),
+      report(scene, events),
+    ]);
+    expect(ended.body).toEqual({ success: true, status: "completed" });
+    expect(first.body).toEqual({ success: true });
+    expect(second.body).toEqual({ success: true });
+    await flushWaitUntilForTest();
+    const beforeReplay = await usage(scene);
+    expect(beforeReplay.body.runs).toEqual([
+      {
+        runId: scene.run.runId,
+        usage: expect.objectContaining({
+          version: 1,
+          totalCredits: 10,
+          settledAt: settledAt.toISOString(),
+          breakdown: [
+            expect.objectContaining({
+              kind: "model",
+              providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+              credits: 10,
+            }),
+          ],
+        }),
+      },
+    ]);
+    expect((await report(scene, events)).body).toEqual({ success: true });
+    expect((await usage(scene)).body).toEqual(beforeReplay.body);
+  },
+);
+
+test(
+  "data-router-004 debits the reported usage once across cancellation and its replay",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await startRun();
+    const before = (await runs.readBillingStatus(scene.actor)).credits;
+    await registerPublicDataUsage(
+      context,
+      scene.run.runId,
+      scene.sandboxToken,
+      3,
+    );
+    await runs.requestCancelRun(scene.actor, scene.run.runId, [200]);
+    await flushWaitUntilForTest();
+    expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
+      before - 3,
+    );
+    await runs.requestCancelRun(scene.actor, scene.run.runId, [200]);
+    await callbacks.requestAgentComplete(
+      { runId: scene.run.runId, exitCode: 137, error: "Run cancelled" },
+      scene.headers,
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
+      before - 3,
+    );
+  },
+);

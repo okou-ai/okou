@@ -21,3 +21,5 @@ src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-ca
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-036	prior-revisit	908.1,897.4,886.0	897.4	908.1	1000	0
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-037	prior-revisit	987.8,858.1,898.5	898.5	987.8	1000	0
 src/signals/routes/__tests__/discord-active-input-public-run.test.ts	internal-callbacks-discord-038	prior-revisit	863.5,886.7,873.2	873.2	886.7	1000	0
+src/signals/routes/__tests__/run-usage-settlement-public.test.ts	billing-model-reporting-001	first-sweep	702.1,673.2,668.0	673.2	702.1	800	0
+src/signals/routes/__tests__/run-usage-settlement-public.test.ts	data-router-004	first-sweep	676.9,656.5,655.0	656.5	676.9	800	0
