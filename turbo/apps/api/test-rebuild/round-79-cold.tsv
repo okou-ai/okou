@@ -9,3 +9,7 @@ src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-branding-
 src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-branding-connection-017	r79-revisit-accepted	829.9,822.8,793.9	822.8	829.9	1000	0
 src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-shared-conversation-001	r79-revisit-accepted	955.4,936.3,974.8	955.4	974.8	1000	0
 src/signals/routes/__tests__/feishu-branding-public-run.test.ts	feishu-shared-conversation-004	r79-overlimit-held	966.8,1015.4,1056.5	1015.4	1056.5	split-or-slow-setup	3
+src/signals/routes/__tests__/telegram-whatsapp-public-run.test.ts	integrations-telegram-message-002	r79-revisit-accepted	553.7,514.5,547.5	547.5	553.7	600	0
+src/signals/routes/__tests__/telegram-whatsapp-public-run.test.ts	integrations-telegram-post-009	r79-revisit-accepted	740.3,711.4,712.7	712.7	740.3	800	0
+src/signals/routes/__tests__/telegram-whatsapp-public-run.test.ts	whatsapp-023	r79-revisit-accepted	620.4,550.5,580.7	580.7	620.4	800	0
+src/signals/routes/__tests__/telegram-whatsapp-public-run.test.ts	whatsapp-032	r79-revisit-accepted	621.0,572.3,576.2	576.2	621.0	800	0
