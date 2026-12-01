@@ -12,7 +12,7 @@ import { chatThreadOrganizationPredicate } from "./chat-thread-organization.serv
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatEventSearchMessageWatermarks } from "@okouai/db/schema/chat-event-search";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
-import { runOutputMaterializations } from "@okouai/db/schema/run-output-materialization";
+import { runOutputMaterializations } from "@okouai/db/runtime/run-output-materialization";
 import { command, computed, type Computed } from "ccstate";
 import { and, asc, desc, eq, gt, isNotNull, lte, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

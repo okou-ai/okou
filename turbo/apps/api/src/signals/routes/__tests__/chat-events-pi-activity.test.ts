@@ -39,11 +39,37 @@ async function expectPiActivitySummary(
   actor: ApiTestUser,
   run: { readonly threadId: string; readonly runId: string },
 ): Promise<void> {
-  // Guest tool events are captured as activity while the run is still active.
+  // Live activity is pulled on demand from the Runner's activity ingress.
   await flushWaitUntilForTest();
   mockGoogleText();
   let activityInput = "";
   server.use(
+    http.get(
+      `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+      () => {
+        return HttpResponse.json({
+          revision: "rev-pi-activity-1",
+          entries: [
+            {
+              sequence: 2,
+              index: 0,
+              kind: "tool",
+              name: "bash",
+              callId: "call_pi_read",
+              excerpt: '{"command":"okou --help"}',
+            },
+            {
+              sequence: 3,
+              index: 0,
+              kind: "tool",
+              name: "read",
+              callId: "call_pi_write",
+              excerpt: '{"path":"README.md"}',
+            },
+          ],
+        });
+      },
+    ),
     http.post(VERTEX_TEXT_URL, async ({ request }) => {
       const body = vertexTextRequest(await request.json(), request.url);
       activityInput = body.messages

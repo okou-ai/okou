@@ -307,7 +307,6 @@ async fn run(runtime: GuestRuntime) -> i32 {
         shutdown.clone(),
         http.clone(),
         heartbeat::HeartbeatOptions {
-            debug_run: runtime.config.debug_run,
             integration_heartbeat: runtime.config.integration_heartbeat.clone(),
         },
         heartbeat_status_tx,

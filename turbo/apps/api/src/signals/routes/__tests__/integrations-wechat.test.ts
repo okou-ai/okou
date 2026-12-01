@@ -937,7 +937,8 @@ describe("WeChat reply presentation and processing status", () => {
         });
       }),
     );
-    await fixture.webhooks.requestAgentHeartbeat(
+    await fixture.webhooks.requestIntegrationHeartbeat(
+      "wechat",
       { runId: run.runId },
       {
         authorization: `Bearer ${run.sandboxToken}`,
@@ -976,7 +977,8 @@ describe("WeChat reply presentation and processing status", () => {
         });
       }),
     );
-    await fixture.webhooks.requestAgentHeartbeat(
+    await fixture.webhooks.requestIntegrationHeartbeat(
+      "wechat",
       { runId: run.runId },
       {
         authorization: `Bearer ${run.sandboxToken}`,
@@ -1395,14 +1397,23 @@ test("receives an owner DM once, resumes its native session and delivers the can
   const webhooks = createWebhookCallbackApi(context);
   const callbackHeaders = { authorization: `Bearer ${first.sandboxToken}` };
   const beforeRefresh = provider.typingStatuses.length;
-  const heartbeat = await webhooks.requestAgentHeartbeat(
+  const mainHeartbeat = await webhooks.requestAgentHeartbeat(
+    { runId: first.runId },
+    callbackHeaders,
+    [200],
+  );
+  expect(mainHeartbeat.body).toStrictEqual({ ok: true });
+  await flushWaitUntilForTest();
+  expect(provider.typingStatuses).toHaveLength(beforeRefresh);
+  const heartbeat = await webhooks.requestIntegrationHeartbeat(
+    "wechat",
     { runId: first.runId },
     callbackHeaders,
     [200],
   );
   expect(heartbeat.body).toStrictEqual({
     ok: true,
-    typingRefreshIntervalSeconds: 5,
+    active: true,
   });
   await flushWaitUntilForTest();
   expect(provider.typingStatuses.length).toBeGreaterThan(beforeRefresh);

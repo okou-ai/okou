@@ -330,7 +330,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     agent_log_file: Cow<'a, str>,
     session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
-    debug_run: Option<bool>,
+    debug_run: bool,
     session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,

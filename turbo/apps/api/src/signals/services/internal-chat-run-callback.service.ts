@@ -14,10 +14,7 @@ import {
 } from "./wechat-delivery.service";
 import { writeDb$, type Db } from "../external/db";
 import { recordLastEventToComplete$ } from "./internal-chat-run-output-timing.service";
-import {
-  clearCanonicalSlackThreadStatusIfIdle$,
-  reconcileCanonicalSlackThreadStatus$,
-} from "./canonical-slack-thread-status.service";
+import { clearCanonicalSlackThreadStatusIfIdle$ } from "./canonical-slack-thread-status.service";
 import {
   insertAssistantEvents$,
   insertRecommendedFollowupsEvent$,
@@ -2561,9 +2558,6 @@ const processTerminalChatCallback$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const { runId, status: callbackStatus } = args.callback;
-    if (callbackStatus === "progress") {
-      return;
-    }
 
     let persistedThreadId: string | undefined;
     const prepared = await settle(
@@ -2652,57 +2646,6 @@ const processChatInternalCallback$ = command(
         success: false,
         error: "Invalid or missing payload",
       };
-    }
-
-    if (args.callback.status === "progress") {
-      if (payload.data.wechatDelivery) {
-        waitUntil(
-          set(
-            reconcileWechatThreadTyping$,
-            {
-              chatThreadId: payload.data.threadId,
-              target: payload.data.wechatDelivery,
-            },
-            new AbortController().signal,
-          ),
-        );
-      }
-      if (payload.data.discordDelivery) {
-        set(scheduleDiscordRunTyping$, {
-          runId: args.callback.runId,
-          chatThreadId: payload.data.threadId,
-          target: payload.data.discordDelivery,
-        });
-      }
-      if (payload.data.slackDelivery) {
-        const backgroundSignal = new AbortController().signal;
-        waitUntil(
-          tapError(
-            set(
-              reconcileCanonicalSlackThreadStatus$,
-              {
-                chatThreadId: payload.data.threadId,
-                channelId: payload.data.slackDelivery.channelId,
-                threadTs: payload.data.slackDelivery.threadTs,
-                workspaceId: payload.data.slackDelivery.workspaceId,
-                ...(payload.data.slackDelivery.routeThreadTs
-                  ? {
-                      routeThreadTs: payload.data.slackDelivery.routeThreadTs,
-                    }
-                  : {}),
-              },
-              backgroundSignal,
-            ),
-            (error) => {
-              log.warn("Failed to refresh canonical Slack thread status", {
-                runId: args.callback.runId,
-                error,
-              });
-            },
-          ),
-        );
-      }
-      return { success: true };
     }
 
     signal.throwIfAborted();

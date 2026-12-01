@@ -676,3 +676,12 @@ fn load_user_env_from_path_rejects_nul_value_without_value_leak() {
     assert!(!path.exists());
     assert!(!parent.exists());
 }
+
+#[test]
+fn parse_debug_run_value_defaults_to_false_except_explicit_one() {
+    assert!(parse_debug_run_value("1"));
+    assert!(!parse_debug_run_value("0"));
+    assert!(!parse_debug_run_value(""));
+    assert!(!parse_debug_run_value("true"));
+    assert!(!parse_debug_run_value("unexpected"));
+}

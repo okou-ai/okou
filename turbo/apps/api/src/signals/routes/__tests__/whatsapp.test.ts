@@ -784,18 +784,31 @@ describe("WhatsApp through the shared AgentPhone number", () => {
       expect(run.appendSystemPrompt).not.toContain("Private SMS history");
       const webhooks = createWebhookCallbackApi(context);
       const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
+      expect(run.integrationHeartbeat).toStrictEqual({
+        type: "agentphone",
+        intervalSeconds: 4,
+      });
       const expectedTyping = [...setup.typing];
-      // Heartbeats keep typing alive even when the agent emits no events.
+      const mainHeartbeat = await webhooks.requestAgentHeartbeat(
+        { runId },
+        sandboxHeaders,
+        [200],
+      );
+      expect(mainHeartbeat.body).toStrictEqual({ ok: true });
+      await flushWaitUntilForTest();
+      expect(setup.typing).toStrictEqual(expectedTyping);
+      // Integration heartbeats keep typing alive even when the agent emits no events.
       for (let refresh = 0; refresh < 8; refresh += 1) {
         mockNow(now() + 4000);
-        const heartbeat = await webhooks.requestAgentHeartbeat(
+        const heartbeat = await webhooks.requestIntegrationHeartbeat(
+          "agentphone",
           { runId },
           sandboxHeaders,
           [200],
         );
         expect(heartbeat.body).toStrictEqual({
           ok: true,
-          typingRefreshIntervalSeconds: 4,
+          active: true,
         });
         await flushWaitUntilForTest();
         expectedTyping.push(conversationId);
@@ -817,7 +830,6 @@ describe("WhatsApp through the shared AgentPhone number", () => {
         [200],
       );
       await flushWaitUntilForTest();
-      expectedTyping.push(conversationId);
       expect(setup.typing).toStrictEqual(expectedTyping);
       if (scenario === "window-closed") {
         server.use(
