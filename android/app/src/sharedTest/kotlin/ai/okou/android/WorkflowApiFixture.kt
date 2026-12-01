@@ -360,8 +360,11 @@ internal class WorkflowApiFixture(
     private fun github() =
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
-    private fun calendar(id: String) =
-        """{"id":"calendar-created","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-created","eventConfig":{"provider":"google-calendar","event":"event_created","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null,"warning":${Json.encodeToString(calendarWarning)}}"""
+    private fun calendar(id: String): String {
+        val warning =
+            calendarWarning?.let { """, "warning":${Json.encodeToString(it)}""" }.orEmpty()
+        return """{"id":"calendar-created","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-created","eventConfig":{"provider":"google-calendar","event":"event_created","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
+    }
 
     private fun releaseRules() =
         listOfNotNull(
