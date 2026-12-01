@@ -11,11 +11,15 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cli_test_support::thread::join_until;
+use guest_contracts::agent_instructions::{
+    CHECK_AFTER_RESTORE_IDENTITY_ENV, RestoredInstructionCheck, RestoredInstructionIdentity,
+};
 use guest_control_proto::{
-    ExecCapturedOutput, ExecControlPolicy, ExecLifecyclePolicy, ExecOutputPolicy, ExecOutputStream,
-    ExecStartEncodeRequest, ExecTermination, ExecTimeoutPolicy, MSG_ERROR, MSG_EXEC_CANCEL,
-    MSG_EXEC_OUTPUT, MSG_EXEC_RESULT, MSG_EXEC_START, MSG_EXEC_STARTED, MSG_READY, MSG_WRITE_FILE,
-    MSG_WRITE_FILE_RESULT, RawMessage,
+    DecodedGuestStateRestoreRequest, ExecCapturedOutput, ExecControlPolicy, ExecLifecyclePolicy,
+    ExecOutputPolicy, ExecOutputStream, ExecStartEncodeRequest, ExecTermination, ExecTimeoutPolicy,
+    GUEST_STATE_RESTORE_ENTROPY_BYTES, GuestStateRestoreTimezone, MSG_ERROR, MSG_EXEC_CANCEL,
+    MSG_EXEC_OUTPUT, MSG_EXEC_RESULT, MSG_EXEC_START, MSG_EXEC_STARTED,
+    MSG_GUEST_STATE_RESTORE_RESULT, MSG_READY, MSG_WRITE_FILE, MSG_WRITE_FILE_RESULT, RawMessage,
 };
 
 const SANDBOX_UID: u32 = 42_420;
@@ -111,7 +115,30 @@ fn production_exec_identity_matches_sandbox_user() {
     require_production_configuration();
     assert_eq!(current_identity().uid, 0, "test must run as root");
 
-    let (handle, mut stream) = start_guest_connection();
+    let directory = tempfile::tempdir().expect("create restore helper directory");
+    let program = directory.path().join("restore-identity-probe");
+    fs::write(
+        &program,
+        format!(
+            r#"#!/bin/sh
+set -eu
+[ "$(id -u)" = 0 ]
+cat >/dev/null
+printf '%s' "${{{CHECK_AFTER_RESTORE_IDENTITY_ENV}:?}}" >&2
+exit {}
+"#,
+            RestoredInstructionCheck::Current as i32,
+        ),
+    )
+    .expect("write restore identity probe");
+    fs::set_permissions(&program, PermissionsExt::from_mode(0o700))
+        .expect("make restore identity probe executable");
+    let (handle, mut stream) = start_guest_connection_with(move |guest_stream| {
+        guest_control_server::handle_connection_with_test_guest_state_restore_program(
+            guest_stream,
+            program,
+        )
+    });
     let sequence = 2;
     let command = "printf 'uid=%s\\ngid=%s\\ngroups=%s\\ncwd=%s\\nhome=%s\\nuser=%s\\nlogname=%s\\n' \"$(id -u)\" \"$(id -g)\" \"$(id -G)\" \"$(pwd -P)\" \"${HOME-}\" \"${USER-}\" \"${LOGNAME-}\"";
     let payload =
@@ -139,7 +166,12 @@ fn production_exec_identity_matches_sandbox_user() {
     assert_eq!(response.seq, sequence);
     let result =
         guest_control_proto::decode_exec_result(&response.payload).expect("decode exec result");
-    assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
+    assert_eq!(
+        result.termination,
+        ExecTermination::Exited { exit_code: 0 },
+        "exec identity probe failed: {}",
+        result.diagnostic,
+    );
     assert_eq!(result.diagnostic, "");
     let ExecCapturedOutput::Captured {
         bytes: stdout,
@@ -148,8 +180,10 @@ fn production_exec_identity_matches_sandbox_user() {
     else {
         panic!("production identity stdout was not fully captured");
     };
+    let exec_identity =
+        parse_identity_report(std::str::from_utf8(stdout).expect("identity output is UTF-8"));
     assert_eq!(
-        parse_identity_report(std::str::from_utf8(stdout).expect("identity output is UTF-8")),
+        exec_identity,
         Identity {
             uid: SANDBOX_UID,
             gid: SANDBOX_GID,
@@ -161,8 +195,58 @@ fn production_exec_identity_matches_sandbox_user() {
         }
     );
 
+    assert_restore_check_identity(&mut stream, &exec_identity);
     drop(stream);
     join_guest_connection(handle);
+}
+
+fn assert_restore_check_identity(stream: &mut UnixStream, exec_identity: &Identity) {
+    let sequence = 3;
+    let mut frame = Vec::new();
+    guest_control_proto::encode_guest_state_restore_frame(
+        &mut frame,
+        sequence,
+        DecodedGuestStateRestoreRequest {
+            timeout_ms: 5_000,
+            unix_seconds: 1_778_000_000,
+            unix_nanoseconds: 0,
+            entropy: &[b'x'; GUEST_STATE_RESTORE_ENTROPY_BYTES],
+            timezone: GuestStateRestoreTimezone::None,
+            instruction_check: Some(r#"{"framework":"codex","check_memory_root":false}"#),
+        },
+    )
+    .expect("frame restore request");
+    stream.write_all(&frame).expect("send restore request");
+
+    let response = read_message(stream);
+    assert_eq!(response.msg_type, MSG_GUEST_STATE_RESTORE_RESULT);
+    assert_eq!(response.seq, sequence);
+    let result = guest_control_proto::decode_guest_state_restore_result(&response.payload)
+        .expect("decode restore result");
+    assert_eq!(
+        result.termination,
+        ExecTermination::Exited {
+            exit_code: RestoredInstructionCheck::Current as i32,
+        },
+        "restore helper failed with stderr {:?} and diagnostic {:?}",
+        result.stderr,
+        result.diagnostic,
+    );
+    let ExecCapturedOutput::Captured {
+        bytes: stderr,
+        truncated: false,
+    } = result.stderr
+    else {
+        panic!("restore identity output was not fully captured");
+    };
+    let identity: RestoredInstructionIdentity =
+        serde_json::from_slice(stderr).expect("decode restore identity");
+    assert_eq!(identity.uid, exec_identity.uid);
+    assert_eq!(identity.gid, exec_identity.gid);
+    assert_eq!(
+        identity.groups.into_iter().collect::<BTreeSet<_>>(),
+        exec_identity.groups,
+    );
 }
 
 #[test]
@@ -250,13 +334,19 @@ fn require_production_configuration() {
 }
 
 fn start_guest_connection() -> (JoinHandle<std::io::Result<()>>, UnixStream) {
+    start_guest_connection_with(
+        guest_control_server::handle_connection_with_test_process_containment,
+    )
+}
+
+fn start_guest_connection_with(
+    handle_connection: impl FnOnce(UnixStream) -> io::Result<()> + Send + 'static,
+) -> (JoinHandle<std::io::Result<()>>, UnixStream) {
     let (guest_stream, mut host_stream) = UnixStream::pair().expect("create Unix stream pair");
     host_stream
         .set_read_timeout(Some(GUEST_CONNECTION_TIMEOUT))
         .expect("set host read timeout");
-    let handle = thread::spawn(move || {
-        guest_control_server::handle_connection_with_test_process_containment(guest_stream)
-    });
+    let handle = thread::spawn(move || handle_connection(guest_stream));
 
     let ready = read_message(&mut host_stream);
     assert_eq!(ready.msg_type, MSG_READY);

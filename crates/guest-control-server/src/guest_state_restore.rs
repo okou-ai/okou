@@ -267,6 +267,13 @@ fn run_restore(input: RunRestoreInput<'_>) -> GuestStateRestoreOutput {
     // descendant cleanup without paying generic workload-cgroup setup on every
     // sandbox restore.
     if let Some(check) = instruction_check {
+        if let Err(error) = bind_instruction_identity(&mut command) {
+            return failed_output(
+                ExecTermination::StartFailed,
+                started,
+                format!("failed to prepare guest Instructions check identity: {error}"),
+            );
+        }
         command
             .arg(guest_contracts::agent_instructions::CHECK_AFTER_RESTORE_ARG)
             .arg(check);
@@ -368,6 +375,29 @@ fn run_restore(input: RunRestoreInput<'_>) -> GuestStateRestoreOutput {
         stderr,
         diagnostic: truncate_utf8(diagnostic, MAX_DIAGNOSTIC_BYTES),
     }
+}
+
+fn bind_instruction_identity(command: &mut Command) -> io::Result<()> {
+    use guest_contracts::agent_instructions::{
+        CHECK_AFTER_RESTORE_IDENTITY_ENV, RestoredInstructionIdentity,
+    };
+
+    // Standalone Instructions and Agent launch use this same cached account.
+    // A previous Run may have modified the Guest's account or group files.
+    if let Some(user) = crate::user::command_credentials(false)? {
+        let identity = RestoredInstructionIdentity {
+            uid: user.uid,
+            gid: user.gid,
+            groups: user.groups.clone(),
+        };
+        command.env(
+            CHECK_AFTER_RESTORE_IDENTITY_ENV,
+            serde_json::to_string(&identity)?,
+        );
+    } else {
+        command.env_remove(CHECK_AFTER_RESTORE_IDENTITY_ENV);
+    }
+    Ok(())
 }
 
 fn abort_spawned(child: Child, started: Instant, diagnostic: &str) -> GuestStateRestoreOutput {

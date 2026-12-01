@@ -73,6 +73,21 @@ pub struct InstructionCheck {
 /// Fixed helper option for checking Instructions after state restore.
 pub const CHECK_AFTER_RESTORE_ARG: &str = "--check-instructions";
 
+/// Local Guest controller environment for the fixed restore helper.
+pub const CHECK_AFTER_RESTORE_IDENTITY_ENV: &str = "OKOU_RESTORE_INSTRUCTIONS_IDENTITY";
+
+/// The controller's sandbox account snapshot for a post-restore check.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestoredInstructionIdentity {
+    /// Sandbox account user ID.
+    pub uid: u32,
+    /// Primary group ID.
+    pub gid: u32,
+    /// Supplementary groups selected by the Guest controller.
+    pub groups: Vec<u32>,
+}
+
 /// Exit codes produced only after a successful Guest state restore.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]

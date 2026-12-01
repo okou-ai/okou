@@ -2047,11 +2047,10 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             .await
         }
         None => {
-            // Fresh preparation has mounted this Home. Use the accepted plan
-            // only on the outstanding restore path, after early preparation.
+            // The reused Home is already mounted, including on exact Sandbox
+            // reuse. The accepted Storage plan decides whether to check it.
             let instruction_check = if start.restore_guest_state
-                && start.reuse_result != SandboxReuseResult::Reused
-                && start.sandbox_startup_path == SandboxStartupPath::Home
+                && start.has_reused_home()
                 && let Some(storage) = &controls.prepared_storage
             {
                 match super::storage::plan_instruction_reuse(
