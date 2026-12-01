@@ -1,0 +1,4 @@
+test_file	case_id	evidence	cold_samples_ms	cold_median_ms	cold_max_ms	selected_timeout_ms	failures
+src/signals/routes/__tests__/member-run-access.test.ts	email-subscription-014	first-sweep	482.7,496.3,558.3	496.3	558.3	600	0
+src/signals/routes/__tests__/member-run-access.test.ts	welcome-chat-threads-003	first-sweep	626.0,637.9,758.7	637.9	758.7	800	0
+src/signals/routes/__tests__/member-run-access.test.ts	projects-006	first-sweep	649.3,691.7,578.0	649.3	691.7	-	3
