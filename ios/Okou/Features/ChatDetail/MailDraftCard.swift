@@ -160,7 +160,10 @@ private struct MailDraftCardContent: View {
         OkouApprovalDetailRow(title: "Status", value: statusText(draft))
         if draft.detailAvailable, !draft.attachments.isEmpty {
           OkouApprovalDetailRow(
-            title: "Attachments", value: String(localized: "\(draft.attachments.count) files"))
+            title: "Attachments",
+            value: draft.attachments.count == 1
+              ? String(localized: "1 file")
+              : String(localized: "\(draft.attachments.count) files"))
         }
       } footer: {
         if draft.needsReconnect {

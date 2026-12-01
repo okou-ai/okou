@@ -48,14 +48,15 @@ struct OkouSheetActionDock<Content: View>: View {
   }
 }
 
-/// A compact key-value row inside an approval sheet's grouped section.
+/// A key-value row inside an approval sheet's grouped section that wraps long values cleanly
+/// instead of clipping them with ellipses.
 struct OkouApprovalDetailRow: View {
   let title: LocalizedStringKey
   let value: String
   var monospaced = false
 
   var body: some View {
-    HStack(spacing: OkouSpace.md) {
+    HStack(alignment: .firstTextBaseline, spacing: OkouSpace.md) {
       Text(title)
         .font(.okou(.body))
         .foregroundStyle(OkouColor.foreground)
@@ -65,8 +66,8 @@ struct OkouApprovalDetailRow: View {
       Text(verbatim: value)
         .font(monospaced ? .okou(.footnote, design: .monospaced) : .okou(.body))
         .foregroundStyle(OkouColor.trailingValue)
-        .lineLimit(1)
-        .truncationMode(.middle)
+        .multilineTextAlignment(.trailing)
+        .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
     }
     .accessibilityElement(children: .combine)
