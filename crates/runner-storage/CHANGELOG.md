@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.55](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.54...runner-storage-v0.12.55) (2026-12-01)
+
+
+### Performance Improvements
+
+* **runner:** overlap exact sandbox restore with storage selection ([#52341](https://github.com/okou-ai/okou/issues/52341)) ([39dc1dd](https://github.com/okou-ai/okou/commit/39dc1ddc60f4bf87d505e8f3d74cf1e06baa839d))
+
 ## [0.12.54](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.53...runner-storage-v0.12.54) (2026-12-01)
 
 

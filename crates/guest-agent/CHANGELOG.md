@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.17](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.16...guest-agent-v0.115.17) (2026-12-01)
+
+
+### Refactoring
+
+* **guest-agent:** own ordinary cli exit and stdout drain state ([#52349](https://github.com/okou-ai/okou/issues/52349)) ([cefa5ef](https://github.com/okou-ai/okou/commit/cefa5ef906c3ebc6c82564a654adce0c46553d00))
+
 ## [0.115.16](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.15...guest-agent-v0.115.16) (2026-12-01)
 
 ## [0.115.15](https://github.com/okou-ai/okou/compare/guest-agent-v0.115.14...guest-agent-v0.115.15) (2026-12-01)

@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "2.74.23",
+  "version": "2.75.0",
   "private": true,
   "type": "module",
   "exports": {
