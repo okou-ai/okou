@@ -2,14 +2,18 @@ import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { teamsBotIngressResponseSchema } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { logsRoutes } from "../logs";
 import { teamsConnectRoutes } from "../teams-connect";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createPublicTeamsDispatchFixture } from "./helpers/public-teams-dispatch-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 import { connectTeamsAccountForTest } from "./helpers/teams-account";
 import {
@@ -140,3 +144,68 @@ describe("Teams bot personal message owner", () => {
     expect(after.status).toStrictEqual(before.status);
   });
 });
+
+test(
+  "teams-bot-compose-owner-001 gives the connected Teams member the running and cancelled receipts for their personal message",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const teams = createPublicTeamsDispatchFixture(context);
+    await teams.run(async () => {
+      const fixture = await teams.create({ onboarded: true });
+      const graphToken = "https://teams-personal-no-app.test/oauth/token";
+      mockOptionalEnv("MICROSOFT_TEAMS_GRAPH_TOKEN_URL", graphToken);
+      const graphRequests: string[] = [];
+      server.use(
+        http.post(graphToken, () => {
+          return HttpResponse.json({
+            access_token: "teams-fixture-graph-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
+        }),
+        http.get(
+          `https://graph.microsoft.com/v1.0/users/${fixture.installation.teamsAadObjectId}/teamwork/installedApps`,
+          ({ request }) => {
+            graphRequests.push(request.headers.get("authorization") ?? "");
+            return HttpResponse.json({ value: [] });
+          },
+        ),
+      );
+      const prompt = "Summarize the release discussions";
+      await teams.dispatch(fixture, prompt);
+      const listed = await readMemberState(fixture.installation);
+      expect(listed.runs).toHaveLength(1);
+      const [entry] = listed.runs;
+      expect(entry).toMatchObject({
+        status: "running",
+        triggerSource: "teams",
+        prompt,
+      });
+      if (!entry?.startedAt) {
+        throw new Error("Expected the connected member's Run start time");
+      }
+      expect(fixture.sandboxTokens.has(entry.id)).toBeTruthy();
+      expect(graphRequests).toStrictEqual(["Bearer teams-fixture-graph-token"]);
+      const runs = createRunsApi(context);
+      await runs.requestCancelRun(fixture.actor, entry.id, [200]);
+      await flushWaitUntilForTest();
+      const [detail, final] = await Promise.all([
+        runs.readRun(fixture.actor, entry.id),
+        readMemberState(fixture.installation),
+      ]);
+      expect(detail).toMatchObject({
+        status: "cancelled",
+        prompt: entry.prompt,
+        startedAt: entry.startedAt,
+      });
+      expect(final.runs).toStrictEqual([
+        expect.objectContaining({
+          id: entry.id,
+          status: "cancelled",
+          prompt: entry.prompt,
+          startedAt: entry.startedAt,
+        }),
+      ]);
+    });
+  },
+);

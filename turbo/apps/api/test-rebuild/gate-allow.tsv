@@ -179,3 +179,4 @@ runner-cancellation-004	^\[ERROR\]\[RunCancel\] Failed to publish cancel to runn
 run-lifecycle-completion.bdd-009	\[WARN\]\[webhook:complete\] Run failed	When: BDD completes the real dispatched Claude Run with exit code 1 and an explicit unknown reason without provider error text
 pf-310	\[WARN\]\[webhook:complete\] Run failed	Given: the inherited public billing fixture reports exit code 1 after each real Run to settle nominal data usage without assistant output
 image-io-generate-027	\[WARN\]\[BuiltInGenerationWebhooks\] Fal built-in generation webhook reported failed generation	Given: Fal reports downstream_service_unavailable on its signed callback; the public feed must surface a recoverable provider rejection
+teams-bot-compose-owner-001	\[WARN\]\[TeamsDispatch\] Teams direct message thread context fetch failed	Given: Graph explicitly returns an empty installedApps result; Teams sends the signed DM without optional chat history and leaves a live Run to cancel
