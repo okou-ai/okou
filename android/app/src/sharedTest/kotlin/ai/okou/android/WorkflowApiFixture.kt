@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.WorkflowAutomationVariant11Warning
 import ai.okou.android.api.generated.WorkflowRunHistory
 import ai.okou.android.api.generated.WorkflowRunHistoryEntry
 import ai.okou.android.api.generated.WorkflowRunHistoryEntryEventType
@@ -33,11 +34,13 @@ internal class WorkflowApiFixture(
     val active = AtomicBoolean(false)
     val gmailEnabled = AtomicBoolean(false)
     val gmailConnected = AtomicBoolean(false)
+    @Volatile var gmailSenderContains: String? = null
     private val githubEnabled = AtomicBoolean(false)
     @Volatile private var sharedAutomation: SharedSchedule? = null
     @Volatile var githubAppInstalled: Boolean? = null
     @Volatile var githubAccountConnected = false
     @Volatile var calendarId: String? = null
+    @Volatile var calendarWarning: WorkflowAutomationVariant11Warning? = null
     @Volatile var beforeCatalog: () -> Unit = {}
     @Volatile var beforeReleaseDetailRead: () -> Unit = {}
     @Volatile var beforeWeekdayToggle: () -> Unit = {}
@@ -217,6 +220,10 @@ internal class WorkflowApiFixture(
                 calendarId = savedId
                 jsonResponse(calendar(savedId))
             }
+            "/api/workflow-automations/gmail/disable" -> {
+                gmailEnabled.set(false)
+                jsonResponse(gmail())
+            }
             "/api/workflow-automations/github/enable" -> {
                 if (githubAppInstalled == true) {
                     githubEnabled.set(true)
@@ -342,14 +349,19 @@ internal class WorkflowApiFixture(
     private fun automationEntry(workflow: String, rule: String) =
         """{"workflow":$workflow,"automation":$rule}"""
 
-    private fun gmail() =
-        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":{"provider":"gmail","event":"new_message","match":{"subject":{"contains":"${if (chinese) "发布" else "Release"}"}}},"schedule":null,"scheduleSummary":null}"""
+    private fun gmail(): String {
+        val sender =
+            gmailSenderContains
+                ?.let { """, "from":{"contains":${Json.encodeToString(it)}}""" }
+                .orEmpty()
+        return """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":{"provider":"gmail","event":"new_message","match":{"subject":{"contains":"${if (chinese) "发布" else "Release"}"}$sender}},"schedule":null,"scheduleSummary":null}"""
+    }
 
     private fun github() =
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
     private fun calendar(id: String) =
-        """{"id":"calendar-created","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-created","eventConfig":{"provider":"google-calendar","event":"event_created","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"calendar-created","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-created","eventConfig":{"provider":"google-calendar","event":"event_created","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null,"warning":${Json.encodeToString(calendarWarning)}}"""
 
     private fun releaseRules() =
         listOfNotNull(
