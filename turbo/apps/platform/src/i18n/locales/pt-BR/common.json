@@ -2012,15 +2012,12 @@
       "modelForThisChat": "Modelo para este chat",
       "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas...",
       "presentationFormatSetup": {
-        "htmlDescription": "Salvar como padrão e enviar",
         "htmlLabel": "Slides web",
         "openSettings": "Abrir configurações",
-        "pptxDescription": "Salvar como padrão e enviar",
         "pptxLabel": "PowerPoint",
         "savedDefault": "Formato padrão de apresentação salvo.",
         "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente.",
         "saving": "Salvando…",
-        "settingsHint": "Salvo para você neste espaço de trabalho. Altere em Configurações → Chat.",
         "title": "Escolha seu formato padrão de apresentação"
       },
       "selectedModelUnavailable": "O modelo selecionado não está disponível. Configure-o antes de enviar.",

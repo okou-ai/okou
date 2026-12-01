@@ -1982,15 +1982,12 @@
       "modelForThisChat": "Model for this chat",
       "placeholder": "Ask me to automate workflows, manage tasks...",
       "presentationFormatSetup": {
-        "htmlDescription": "Save as default and send",
         "htmlLabel": "Web slides",
         "openSettings": "Open settings",
-        "pptxDescription": "Save as default and send",
         "pptxLabel": "PowerPoint",
         "savedDefault": "Default presentation format saved.",
         "saveFailed": "Could not save your default format. Try again.",
         "saving": "Saving…",
-        "settingsHint": "Saved for you in this workspace. Change it in Settings → Chat.",
         "title": "Choose your default presentation format"
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",

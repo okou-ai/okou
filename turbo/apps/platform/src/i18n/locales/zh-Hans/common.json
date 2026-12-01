@@ -1976,15 +1976,12 @@
       "modelForThisChat": "本次对话使用的模型",
       "placeholder": "让我自动化工作流、管理任务…",
       "presentationFormatSetup": {
-        "htmlDescription": "保存为默认格式并发送",
         "htmlLabel": "网页演示",
         "openSettings": "打开设置",
-        "pptxDescription": "保存为默认格式并发送",
         "pptxLabel": "PowerPoint",
         "savedDefault": "已保存默认演示格式。",
         "saveFailed": "无法保存默认格式，请重试。",
         "saving": "正在保存…",
-        "settingsHint": "仅保存为你在此工作区的默认设置，可在「设置 → 聊天」中更改。",
         "title": "选择你的默认演示格式"
       },
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",

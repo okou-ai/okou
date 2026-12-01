@@ -1976,15 +1976,12 @@
       "modelForThisChat": "このチャットのモデル",
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
       "presentationFormatSetup": {
-        "htmlDescription": "既定として保存して送信",
         "htmlLabel": "Webスライド",
         "openSettings": "設定を開く",
-        "pptxDescription": "既定として保存して送信",
         "pptxLabel": "PowerPoint",
         "savedDefault": "プレゼンテーションの既定の形式を保存しました。",
         "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
         "saving": "保存中…",
-        "settingsHint": "このワークスペースであなたの既定として保存されます。「設定 → チャット」で変更できます。",
         "title": "プレゼンテーションの既定の形式を選択"
       },
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",

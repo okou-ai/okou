@@ -1982,15 +1982,12 @@
       "modelForThisChat": "Modell für diesen Chat",
       "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
       "presentationFormatSetup": {
-        "htmlDescription": "Als Standard speichern und senden",
         "htmlLabel": "Web-Folien",
         "openSettings": "Einstellungen öffnen",
-        "pptxDescription": "Als Standard speichern und senden",
         "pptxLabel": "PowerPoint",
         "savedDefault": "Standardformat für Präsentationen gespeichert.",
         "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
         "saving": "Wird gespeichert…",
-        "settingsHint": "Wird für dich in diesem Arbeitsbereich gespeichert. Änderbar unter Einstellungen → Chat.",
         "title": "Wähle dein Standardformat für Präsentationen"
       },
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",
