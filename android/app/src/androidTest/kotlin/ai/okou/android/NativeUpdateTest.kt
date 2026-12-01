@@ -416,7 +416,25 @@ class NativeUpdateTest {
             )
             captureState("details-unchecked")
             val initialDetailsBounds = detailsBounds()
-            initialization.complete(Unit)
+            closeDetails()
+            withShortWindowAndLargeText(width = 1000, height = 1600) {
+                revealSettingsUpdate(app.getString(R.string.updates_title))
+                val settings = checkNotNull(find(By.pkg(app.packageName).scrollable(true)))
+                settings.scroll(Direction.DOWN, 1f)
+                val rowBounds = button(settingsUpdate).visibleBounds
+                val titleBounds = checkNotNull(find(settingsUpdate)).visibleBounds
+                assertFalse(device.hasObject(By.pkg(app.packageName).text(checking)))
+                captureState("settings-unchecked-large-text")
+
+                initialization.complete(Unit)
+                val statusBounds = checkNotNull(text(checking)).visibleBounds
+                assertTrue(statusBounds.top >= titleBounds.bottom)
+                device.enabledUpdateControl(settingsUpdate, expectedBounds = rowBounds)
+                assertEquals(titleBounds, checkNotNull(find(settingsUpdate)).visibleBounds)
+                captureState("settings-checking-large-text")
+            }
+            revealSettingsUpdate(checking)
+            click(R.string.updates_title)
             exists(R.string.updates_check_in_progress)
             captureState("details-checking")
             assertEquals(initialDetailsBounds, detailsBounds())
@@ -702,7 +720,10 @@ class NativeUpdateTest {
                 assertTrue(footer.second.height() >= minimumHeight)
                 focusReadingRegion(retry)
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
+                exists(R.string.updates_title)
+                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
                 captureState("details-extreme-short")
+                assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
                 // A page shows only about one line here. Read down to the error from the title.
                 repeat(6) {
                     if (!device.hasObject(downloadError)) {
