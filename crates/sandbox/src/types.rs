@@ -618,6 +618,18 @@ pub enum ProcessControlGuestStatus {
 }
 
 impl ProcessControlGuestStatus {
+    /// Build the acknowledgement error, using the default message when the
+    /// Guest supplied an empty diagnostic.
+    pub fn into_io_error(self, diagnostic: impl Into<String>) -> io::Error {
+        let diagnostic = diagnostic.into();
+        let message = if diagnostic.is_empty() {
+            self.default_error_message().to_owned()
+        } else {
+            diagnostic
+        };
+        io::Error::new(self.error_kind(), message)
+    }
+
     fn error_kind(self) -> io::ErrorKind {
         match self {
             Self::Inactive => io::ErrorKind::NotFound,
@@ -693,14 +705,7 @@ impl ProcessControlOutcome {
     pub fn into_ack(self) -> io::Result<ProcessControlAck> {
         match self {
             Self::Delivered(ack) => Ok(ack),
-            Self::GuestStatus { status, diagnostic } => {
-                let message = if diagnostic.is_empty() {
-                    status.default_error_message().to_owned()
-                } else {
-                    diagnostic
-                };
-                Err(io::Error::new(status.error_kind(), message))
-            }
+            Self::GuestStatus { status, diagnostic } => Err(status.into_io_error(diagnostic)),
             Self::GuestError(message) => Err(io::Error::other(message)),
             Self::Failed { error, .. } => Err(error),
         }

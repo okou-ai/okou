@@ -29,7 +29,8 @@
 use std::io;
 use std::sync::Arc;
 
-use guest_control_proto::{ExecControlStatus, MSG_EXEC_CANCEL, MSG_EXEC_START};
+use guest_control_proto::{MSG_EXEC_CANCEL, MSG_EXEC_START};
+use sandbox::ProcessControlGuestStatus;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -42,7 +43,6 @@ use crate::{
 
 use super::EXEC_OPERATION_FRAME_WRITE_SLOW_THRESHOLD;
 use super::diagnostics::{ExecOperationDiagnostic, ExecOperationFrameDiagnostic};
-use super::types::exec_control_status_error;
 
 /// Admission result for a cancel frame.
 ///
@@ -214,10 +214,7 @@ pub(in crate::exec_operation) fn mark_pending_exec_control_possible_guest_write(
     match &mut *guard {
         ConnectionState::Connected { operations, .. } => {
             let Some(operation) = operations.get_mut(target_route_id) else {
-                return Err(exec_control_status_error(
-                    ExecControlStatus::Inactive,
-                    "exec operation is not active",
-                ));
+                return Err(ProcessControlGuestStatus::Inactive.into_io_error(""));
             };
             let request_seq = request_route_id.wire_seq();
             let Some(pending) = operation.pending_controls.get_mut(&request_seq) else {
