@@ -3674,9 +3674,20 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun linkedWebsiteWithFailedCoverKeepsItsBrowserAction() {
         val fixture = ArtifactApiFixture(app.fixture, websiteCover = linkedWebsiteCover())
-        fixture.siteCoverResponse = { MockResponse().setResponseCode(404) }
-        openLinkedWebsite(fixture)
-        compose.waitUntil(10_000) { fixture.requestedSiteCovers.isNotEmpty() }
+        val release = CountDownLatch(1)
+        fixture.siteCoverResponse = {
+            check(release.await(10, TimeUnit.SECONDS))
+            MockResponse().setResponseCode(404)
+        }
+        val loading = hasTestTag("artifact_preview_surface")
+        try {
+            openLinkedWebsite(fixture)
+            compose.waitUntil(10_000) { fixture.requestedSiteCovers.isNotEmpty() }
+            compose.waitUntilExactlyOneExists(loading, 10_000)
+        } finally {
+            release.countDown()
+        }
+        compose.waitUntilDoesNotExist(loading, 10_000)
         compose.onNodeWithTag("artifact_website_cover").assertDoesNotExist()
         compose.onNodeWithText("Open in browser").assertIsEnabled()
     }
