@@ -11,6 +11,8 @@ use tokio::io::unix::AsyncFd;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
 
+use crate::procfs::parse_process_stat;
+
 const SESSION_SCAN_INTERVAL: Duration = Duration::from_millis(10);
 
 /// The Linux session of a test command's unreaped leader.
@@ -27,12 +29,6 @@ struct SessionScan {
     live_pids: Vec<Pid>,
     members: Vec<SessionMember>,
     error: Option<String>,
-}
-
-#[derive(Clone, Copy)]
-struct ProcessStat {
-    state: u8,
-    starttime: u64,
 }
 
 /// The process generation and liveness facts needed by session cleanup.
@@ -392,34 +388,15 @@ pub(super) async fn read_member_state(pid: Pid) -> SessionMemberState {
     let path = format!("/proc/{pid}/stat");
     match tokio::fs::read(path).await {
         Ok(content) => match parse_process_stat(&content) {
-            Some(stat) if process_stat_is_live(stat) => SessionMemberState::Live {
-                starttime: stat.starttime,
+            Ok(stat) if !matches!(stat.state, b'Z' | b'X' | b'x') => SessionMemberState::Live {
+                starttime: stat.start_time_ticks,
             },
-            Some(_) => SessionMemberState::Gone,
-            None => SessionMemberState::Invalid,
+            Ok(_) => SessionMemberState::Gone,
+            Err(_) => SessionMemberState::Invalid,
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => SessionMemberState::Gone,
         Err(error) => SessionMemberState::Unreadable(error),
     }
-}
-
-fn parse_process_stat(content: &[u8]) -> Option<ProcessStat> {
-    let comm_end = content.iter().rposition(|byte| *byte == b')')?;
-    let fields = content.get(comm_end.checked_add(2)?..)?;
-    let mut fields = fields
-        .split(|byte| byte.is_ascii_whitespace())
-        .filter(|field| !field.is_empty());
-    let state_field = fields.next()?;
-    if state_field.len() != 1 {
-        return None;
-    }
-    let state = *state_field.first()?;
-    let starttime = std::str::from_utf8(fields.nth(18)?).ok()?.parse().ok()?;
-    Some(ProcessStat { state, starttime })
-}
-
-fn process_stat_is_live(stat: ProcessStat) -> bool {
-    !matches!(stat.state, b'Z' | b'X' | b'x')
 }
 
 fn combine_errors(first_error: Option<String>, error: String) -> String {
