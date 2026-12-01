@@ -135,8 +135,8 @@ describe("Antigravity Google sign-in", () => {
     await accept(app()(contract).start({ headers, body: {} }), [404]);
   });
 
-  it("connects the account from the pasted redirect address", async () => {
-    await enrolledMember();
+  it("completes an existing sign-in after the add entry is turned off", async () => {
+    const member = await enrolledMember();
     configureClient();
     const google = mockGoogle();
     const { sessionToken, browserUrl } = await start();
@@ -156,6 +156,14 @@ describe("Antigravity Google sign-in", () => {
     );
     const state = params.get("state");
     expect(state).toBeTruthy();
+
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.GeminiAntigravity]: false,
+    });
+    await accept(
+      app()(contract).start({ headers, body: { mode: "add" } }),
+      [404],
+    );
 
     const completed = await accept(
       complete(sessionToken, `  ${redirectAddress(state)}\n`),

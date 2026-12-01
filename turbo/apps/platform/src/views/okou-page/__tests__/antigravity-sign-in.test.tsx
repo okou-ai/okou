@@ -162,14 +162,27 @@ test("closing the dialog cancels the pending sign-in", async () => {
   expect(dialog).not.toBeInTheDocument();
 });
 
-test("hides the Google AI group unless the member opted into the pilot", async () => {
+test("hides the Google AI group without an account or permission to add one", async () => {
   serveSignIn();
   await openModels(false);
   await providerGroup("Claude");
   expect(screen.queryByRole("region", { name: "Google AI" })).toBeNull();
 });
 
-// The catalog lists the pilot models only for members who opted in.
+test("keeps connected accounts visible without offering to add another", async () => {
+  const account = antigravityAccount();
+  context.mocks.data.personalModelProviders([account]);
+  await openModels(false);
+  const group = await providerGroup("Google AI");
+  await group.findByText("pilot@gmail.com");
+  expect(
+    within(screen.getByRole("region", { name: "Google AI" })).queryByRole(
+      "button",
+      { name: "Connect account" },
+    ),
+  ).toBeNull();
+});
+
 function catalogWithGemini() {
   const catalog = getMockModelCatalog();
   const model = catalog.models.find((entry) => {
@@ -225,7 +238,7 @@ test("the composer lists Gemini models under the Google AI plan", async () => {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: true },
+    featureSwitches: { [FeatureSwitchKey.GeminiAntigravity]: false },
     auth: {
       user: { id: "user_antigravity_pilot", fullName: "Pilot member" },
       organization: {

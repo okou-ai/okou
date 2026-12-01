@@ -13,10 +13,8 @@ import {
   AUTO_RUN_UPSTREAM_MODEL,
 } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
-import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { isAntigravityEnabledForMember$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 import {
   isAntigravityModel,
@@ -25,24 +23,12 @@ import {
 } from "../services/model-catalog.service";
 
 const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
   set(setResHeader$, "Cache-Control", "private, no-store");
   const catalog = await get(modelCatalog$);
   signal.throwIfAborted();
-  const includeAntigravity =
-    catalog.models.some((row) => {
-      return isAntigravityModel(row.model);
-    }) &&
-    (await set(
-      isAntigravityEnabledForMember$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    ));
   const routes = catalog.routes.filter((route) => {
     if (isAntigravityModel(route.model)) {
       return (
-        includeAntigravity &&
         route.subscriptionType === "antigravity" &&
         catalog.byModel.get(route.model)?.replacedBy === null
       );
@@ -70,10 +56,7 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
         },
         ...catalog.models
           .filter((row) => {
-            return (
-              row.model !== AUTO_SELECTED_MODEL &&
-              (includeAntigravity || !isAntigravityModel(row.model))
-            );
+            return row.model !== AUTO_SELECTED_MODEL;
           })
           .map((row) => {
             const resolution = resolveCatalogModel(catalog, row.model);
