@@ -27,14 +27,12 @@ import {
   Skeleton,
   cn,
 } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useTranslation } from "react-i18next";
 import {
   getArtifactShareScope,
   type ArtifactShareSession,
   type ArtifactShareStatus,
 } from "../../signals/artifact-sharing.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 function ShareChoiceText({
@@ -43,18 +41,9 @@ function ShareChoiceText({
   selected,
 }: {
   readonly label: string;
-  readonly description: string | null;
+  readonly description: string;
   readonly selected: boolean;
 }) {
-  if (description === null) {
-    return (
-      <span
-        className={cn("min-w-0 flex-1 truncate", selected && "font-medium")}
-      >
-        {label}
-      </span>
-    );
-  }
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className={cn("truncate", selected && "font-medium")}>{label}</span>
@@ -79,10 +68,6 @@ function SharePermissionChoices({
   readonly onChange: (audience: ArtifactShareStatus["audience"]) => void;
 }) {
   const { t } = useTranslation();
-  const described =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ShareAudienceDescriptions
-    ];
   const options = [
     {
       audience: "private",
@@ -144,8 +129,7 @@ function SharePermissionChoices({
       {options.map(({ audience, Icon, label, description }) => {
         const isSelected = !saving && selected === audience;
         // The row names its audience by the label alone; the line beneath it
-        // (behind `ShareAudienceDescriptions`) says what that audience can do,
-        // so it describes rather than names.
+        // says what that audience can do, so it describes rather than names.
         return (
           <RadioPrimitive.Root
             key={audience}
@@ -154,34 +138,22 @@ function SharePermissionChoices({
             render={<button type="button" />}
             aria-busy={saving}
             aria-label={label}
-            aria-description={described ? description : undefined}
+            aria-description={description}
             className={cn(
-              "flex w-full select-none gap-2 rounded-lg px-2 text-left outline-none transition-colors",
-              described ? "items-start" : "items-center",
+              "flex w-full select-none items-start gap-2 rounded-lg px-2 text-left outline-none transition-colors",
               MENU_ROW_HEIGHT_CLASS,
               unavailable && "opacity-50",
               "hover:bg-state-hover",
               unavailable && "hover:bg-transparent",
             )}
           >
-            <Icon
-              size={16}
-              className={cn(
-                "shrink-0 text-muted-foreground",
-                described && "mt-0.5",
-              )}
-            />
+            <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
             <ShareChoiceText
               label={label}
-              description={described ? description : null}
+              description={description}
               selected={isSelected}
             />
-            <span
-              className={cn(
-                "ml-auto flex size-4 shrink-0 items-center justify-center",
-                described && "mt-0.5",
-              )}
-            >
+            <span className="ml-auto mt-0.5 flex size-4 shrink-0 items-center justify-center">
               {isSelected && <Check size={16} aria-hidden="true" />}
             </span>
           </RadioPrimitive.Root>
@@ -244,7 +216,7 @@ export function ShareCopyButton({
 }
 
 /**
- * Behind `ShareAudienceDescriptions`, the copy action sits under a hairline that runs to the popover's edges
+ * The copy action sits under a hairline that runs to the popover's edges
  * (`-mx-1.5` cancels the content's `p-1.5`), so it reads as the menu's footer
  * rather than a button left floating beside the last option.
  */
@@ -259,7 +231,6 @@ function ShareCopyFooter({ children }: { readonly children: ReactNode }) {
 function ShareMenuFooter({
   copy,
   peopleLayout,
-  described,
 }: {
   readonly copy: {
     readonly copied: boolean;
@@ -267,7 +238,6 @@ function ShareMenuFooter({
     readonly onCopy: () => void;
   };
   readonly peopleLayout: boolean;
-  readonly described: boolean;
 }) {
   if (peopleLayout) {
     // The people layout sits in the popover's default p-4, so its footer rule
@@ -278,14 +248,10 @@ function ShareMenuFooter({
       </div>
     );
   }
-  return described ? (
+  return (
     <ShareCopyFooter>
       <ShareCopyButton {...copy} className="w-full" />
     </ShareCopyFooter>
-  ) : (
-    <div className="mt-1.5 flex justify-end">
-      <ShareCopyButton {...copy} />
-    </div>
   );
 }
 
@@ -309,10 +275,6 @@ function ShareSkeleton({
   readonly showCopyButton?: boolean;
 }) {
   const { t } = useTranslation();
-  const described =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ShareAudienceDescriptions
-    ];
   return (
     <div
       role="status"
@@ -324,39 +286,21 @@ function ShareSkeleton({
         return (
           <div
             key={index}
-            className={cn(
-              "flex gap-2 px-2",
-              described ? "items-start" : "items-center",
-              MENU_ROW_HEIGHT_CLASS,
-            )}
+            className={cn("flex items-start gap-2 px-2", MENU_ROW_HEIGHT_CLASS)}
           >
-            {described ? (
-              <>
-                <Skeleton className="mt-0.5 size-4 rounded" />
-                <span className="flex flex-col gap-1.5 pt-0.5">
-                  <Skeleton className="h-4 w-40 rounded" />
-                  <Skeleton className="h-3 w-24 rounded" />
-                </span>
-              </>
-            ) : (
-              <>
-                <Skeleton className="size-4 rounded" />
-                <Skeleton className="h-4 w-40 rounded" />
-              </>
-            )}
+            <Skeleton className="mt-0.5 size-4 rounded" />
+            <span className="flex flex-col gap-1.5 pt-0.5">
+              <Skeleton className="h-4 w-40 rounded" />
+              <Skeleton className="h-3 w-24 rounded" />
+            </span>
           </div>
         );
       })}
-      {showCopyButton &&
-        (described ? (
-          <ShareCopyFooter>
-            <Skeleton className="h-8 w-full rounded-lg" />
-          </ShareCopyFooter>
-        ) : (
-          <div className="mt-1.5 flex justify-end">
-            <Skeleton className="h-8 w-28 rounded-lg" />
-          </div>
-        ))}
+      {showCopyButton && (
+        <ShareCopyFooter>
+          <Skeleton className="h-8 w-full rounded-lg" />
+        </ShareCopyFooter>
+      )}
     </div>
   );
 }
@@ -395,10 +339,6 @@ export function ShareMenuContent({
   };
 }) {
   const { t } = useTranslation();
-  const described =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ShareAudienceDescriptions
-    ];
   return (
     <PopoverContent
       aria-label={label}
@@ -436,11 +376,7 @@ export function ShareMenuContent({
             <>
               {errorMessage && <ShareLoadError message={errorMessage} />}
               {copy && (
-                <ShareMenuFooter
-                  copy={copy}
-                  peopleLayout={!!permissions}
-                  described={!!described}
-                />
+                <ShareMenuFooter copy={copy} peopleLayout={!!permissions} />
               )}
             </>
           )}
