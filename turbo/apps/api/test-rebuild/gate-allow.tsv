@@ -176,3 +176,4 @@ pf-259	AgentPhone send message failed \{ status: 400, reason: 'voice_memo_confli
 internal-callbacks-teams-015	\[WARN\]\[webhook:complete\] Run failed \{	Given the Sandbox deliberately reports a native session-history failure before a public Teams follow-up
 pf-266	AgentPhone send message failed \{ status: 422, reason: 'provider_error' \}	Given provider rejects only the second, caption-only post; audio receipt remains accepted
 runner-cancellation-004	^\[ERROR\]\[RunCancel\] Failed to publish cancel to runner group \{$	The external realtime provider intentionally fails the first cooperative stop notice; the authenticated Runner reads the committed mode.
+run-lifecycle-completion.bdd-009	\[WARN\]\[webhook:complete\] Run failed	When: BDD completes the real dispatched Claude Run with exit code 1 and an explicit unknown reason without provider error text

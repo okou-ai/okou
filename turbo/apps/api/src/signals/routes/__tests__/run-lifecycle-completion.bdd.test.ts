@@ -1381,6 +1381,64 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
+    "run-lifecycle-completion.bdd-009 preserves an explicit unknown terminal reason with no provider error text",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const member = await setupNativeRunMember();
+      const run = await member.launchChatRun({
+        prompt: "Check the release schedule",
+        model: CLAUDE_MODEL,
+      });
+      const receipt = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(run.execution.sandboxToken),
+          body: { runId: run.runId, exitCode: 1, failureReason: "unknown" },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      run.trackedEntry.done = true;
+      expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
+
+      signIn(member.actor);
+      const [settled, projected, raw] = await Promise.all([
+        member.readRun(run.runId),
+        readProjectedChatEvents(context, {
+          threadId: run.threadId,
+          headers: SESSION_HEADERS,
+        }),
+        accept(
+          chatThreadEventsApi.rows({
+            headers: SESSION_HEADERS,
+            params: { threadId: run.threadId },
+            query: { sinceSeqId: 0, limit: 50 },
+          }),
+          [200],
+        ),
+      ]);
+      expect(settled).toMatchObject({
+        status: "failed",
+        failureReason: "unknown",
+        source: {
+          model: CLAUDE_MODEL,
+          providerType: "claude-code-oauth-token",
+        },
+      });
+      for (const events of [projected, raw.body.rows]) {
+        expect(
+          events.filter((event) => {
+            return (
+              event.eventType === "run.failed" && event.runId === run.runId
+            );
+          }),
+        ).toStrictEqual([
+          expect.objectContaining({ failureReason: "unknown" }),
+        ]);
+      }
+    },
+  );
+
+  it(
     "run-lifecycle-completion.bdd-030 normalizes a future reason and ignores contradictory legacy cancellation diagnostics",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
