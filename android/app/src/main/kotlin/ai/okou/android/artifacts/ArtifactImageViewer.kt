@@ -160,7 +160,7 @@ internal fun ArtifactImageViewer(
             viewer,
             modifier,
             animationScale,
-            restoreActionFocus = restoreSourceFocus,
+            preserveEntryFocus = restoreSourceFocus || startupBackFocus?.isFocused == true,
             onViewportFocusRestored =
                 onSourceFocusRestored.takeIf {
                     restoreSourceFocus &&
@@ -264,7 +264,7 @@ internal fun ImageViewerPage(
     unavailableLocal: Boolean = false,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    restoreActionFocus: Boolean = false,
+    preserveEntryFocus: Boolean = false,
     onViewportFocusRestored: (() -> Unit)? = null,
     saveResult: ArtifactSaveResult? = null,
     shareSnackbar: SnackbarHostState? = null,
@@ -274,7 +274,7 @@ internal fun ImageViewerPage(
     val imageSize = rememberConstraintsSizeResolver()
     val adjacent = zoom == null
     // Keep the return target's priority even if the decoded image arrives after focus is restored.
-    val focusOnEntry = remember(adjacent) { !restoreActionFocus }
+    val focusOnEntry = remember(adjacent) { !preserveEntryFocus }
     val showEarlySkeleton = remember { adjacent }
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable

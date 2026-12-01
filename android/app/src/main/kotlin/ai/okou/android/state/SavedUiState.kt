@@ -796,23 +796,29 @@ internal class ArtifactPageState(
 }
 
 @Composable
-internal fun rememberArtifactPageState(): ArtifactPageState =
+internal fun rememberArtifactPageState(
+    resolvedPreviewIsImage: (String) -> Boolean? = { null },
+): ArtifactPageState =
     rememberSaveable(
         saver =
             listSaver<ArtifactPageState, Any?>(
-                save = {
+                save = { page ->
+                    val opening = page.catalogOpening
+                    val openingImage = opening?.let {
+                        page.selectedId?.let(resolvedPreviewIsImage) ?: it.isImage
+                    }
                     listOf(
-                        it.filter.name,
-                        it.selectedId.orEmpty(),
+                        page.filter.name,
+                        page.selectedId.orEmpty(),
                         "", // Former pending row slot. Keep the following fields at their saved
                         // indices.
-                        it.restoreSourceArtifactId.orEmpty(),
-                        it.pickerArtifactId.orEmpty(),
-                        it.selectedRowIndex,
-                        it.catalogOpening?.query?.filter?.name,
-                        it.catalogOpening?.query?.keyword,
-                        it.catalogOpening?.isImage,
-                        it.catalogOpening?.rowOffset,
+                        page.restoreSourceArtifactId.orEmpty(),
+                        page.pickerArtifactId.orEmpty(),
+                        page.selectedRowIndex,
+                        opening?.query?.filter?.name,
+                        opening?.query?.keyword,
+                        openingImage,
+                        opening?.rowOffset,
                     )
                 },
                 restore = { saved ->

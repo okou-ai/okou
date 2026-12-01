@@ -2,11 +2,13 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactsRoute
 import android.os.Looper
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -94,9 +97,9 @@ class ColdStartArtifactPreviewTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun restoredWidePreviewKeepsItsOpeningScopeAndBackFocus() {
+    fun restoredWideFileImageKeepsItsOpeningScopeInsetsAndBackFocus() {
         ChatListApiFixture().use { api ->
-            val fixture = ArtifactApiFixture(api).apply { install() }
+            val fixture = ArtifactApiFixture(api, includeGalleryImages = true).apply { install() }
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             instrumentation.setInTouchMode(false)
             try {
@@ -118,20 +121,25 @@ class ColdStartArtifactPreviewTest {
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {
+                    // Restoring the Activity saves warm state before releasing the scoped owner.
+                    DisposableEffect(Unit) { onDispose { model = null } }
                     OkouTheme(false) {
                         ArtifactsRoute(model, emptyList(), 360, onClose = {}, onSource = {})
                     }
                 }
-                compose.onNodeWithText("Websites").performClick()
-                compose.onNodeWithTag("artifact_query").performTextReplacement("Product")
-                val artifact = hasTestTag("artifact_row") and hasText(fixture.site.title)
+                compose.onNodeWithText("Files").performClick()
+                val opened = fixture.galleryImages.first()
+                compose.onNodeWithTag("artifact_query").performTextReplacement(opened.title)
+                val artifact = hasTestTag("artifact_row") and hasText(opened.title)
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).performClick()
+                val expand = hasContentDescription("Expand image viewer")
+                compose.waitUntilExactlyOneExists(expand, 10_000)
                 val back = compose.onNodeWithContentDescription("Back to artifacts")
                 back.assertIsDisplayed()
                 val startingBack = back.getUnclippedBoundsInRoot()
                 val scope = compose.onNodeWithTag("artifact_preview_scope_title")
-                scope.assertTextEquals("Websites")
+                scope.assertTextEquals("Files")
                 val startingScope = scope.getUnclippedBoundsInRoot()
                 compose.onNodeWithText("All").performClick()
                 compose.onNodeWithTag("artifact_query").performTextReplacement("checklist")
@@ -139,28 +147,30 @@ class ColdStartArtifactPreviewTest {
                     hasTestTag("artifact_row") and hasText(fixture.checklist.title),
                     10_000,
                 )
-                compose.runOnIdle { model = null }
                 restoration.emulateSavedInstanceStateRestore()
 
-                scope.assertTextEquals("Websites")
+                scope.assertTextEquals("Files")
                 assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
-                compose.onNodeWithContentDescription("Expand preview").assertDoesNotExist()
+                compose.onNode(expand).assertDoesNotExist()
                 back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 back.assertIsFocused()
                 compose.runOnIdle { model = scoped }
-                compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    scoped.state.value.preview(opened.id)?.info?.item?.kind == ArtifactKind.Image
+                }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
                 back.assertIsFocused()
-                scope.assertTextEquals("Websites")
+                scope.assertTextEquals("Files")
                 assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
-                compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
+                compose.onNode(expand).assertIsDisplayed()
 
-                compose.runOnIdle { model = null }
                 restoration.emulateSavedInstanceStateRestore()
                 back.performClick()
-                compose.onNodeWithText("Websites").assertIsSelected()
-                compose.onNodeWithTag("artifact_query").assertTextEquals("Product")
+                compose.onNodeWithText("Files").assertIsSelected()
+                compose.onNodeWithTag("artifact_query").assertTextEquals(opened.title)
                 compose.runOnIdle { model = scoped }
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).assertIsFocused()

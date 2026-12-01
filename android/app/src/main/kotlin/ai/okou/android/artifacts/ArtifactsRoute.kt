@@ -85,7 +85,9 @@ internal fun ArtifactsRoute(
     val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val input = rememberTextFieldState()
-    val page = rememberArtifactPageState()
+    val page = rememberArtifactPageState { id ->
+        model?.state?.value?.preview(id)?.info?.item?.let { it.kind == ArtifactKind.Image }
+    }
     val returnFocus = remember(searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
@@ -491,17 +493,18 @@ internal fun ArtifactSelectionPreview(
 
 /** Keep the same Back target when a restored preview replaces its toolbar. */
 internal class ArtifactPreviewBackFocus {
-    private var focused = false
+    var isFocused = false
+        private set
 
     @Composable
     fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
-        val restore = remember { focused }
+        val restore = remember { isFocused }
         val requester = remember { FocusRequester() }
         LaunchedEffect(requester) {
             if (restore) requester.requestFocus()
         }
-        return focusRequester(requester).onFocusChanged { focused = it.isFocused }
+        return focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
     }
 }
 
