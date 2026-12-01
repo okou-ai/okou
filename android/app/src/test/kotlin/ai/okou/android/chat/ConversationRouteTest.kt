@@ -1008,15 +1008,19 @@ class ConversationRouteTest {
     fun reopeningAnOlderPositionOnlyShowsNewReplyForUnreadContent() {
         val showConversation = mutableStateOf(true)
         val unread = AtomicBoolean(false)
-        fixture.indicators = {
-            if (unread.get())
-                jsonResponse(
-                    """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-                )
-            else jsonResponse("""{"threads":{},"unreadAt":{}}""")
-        }
         val received = AtomicInteger(12)
-        val model = openScrollHistory(received, showConversation)
+        val model =
+            openScrollHistory(
+                received,
+                showConversation,
+                indicators = {
+                    if (unread.get())
+                        jsonResponse(
+                            """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
+                        )
+                    else jsonResponse("""{"threads":{},"unreadAt":{}}""")
+                },
+            )
         val readCountBeforeReply = fixture.readRequests.get()
         received.incrementAndGet()
         compose.runOnIdle { model.history.refresh() }
@@ -1214,7 +1218,9 @@ class ConversationRouteTest {
         received: AtomicInteger,
         showConversation: State<Boolean>? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
+        indicators: () -> MockResponse = { jsonResponse("""{"threads":{},"unreadAt":{}}""") },
     ): ChatListModel {
+        fixture.indicators = indicators
         fixture.historyRows = { request ->
             val after = request.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
             val last = received.get()
@@ -1225,7 +1231,12 @@ class ConversationRouteTest {
                         id = scrollEventId(sequence),
                         seq = sequence.toLong(),
                         thread = CHAT_IN_PROJECT,
-                        type = if (isReply) "output.message" else "input.prompt",
+                        type =
+                            when {
+                                sequence == 14 -> "run.completed"
+                                isReply -> "output.message"
+                                else -> "input.prompt"
+                            },
                         payload =
                             if (isReply) """{"content":"The first reply"}"""
                             else

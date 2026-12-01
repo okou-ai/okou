@@ -52,7 +52,10 @@ data class HistoryConfirmation(
     val revision: Long,
     val cursor: HistoryCursor,
     internal val readThrough: String? = null,
-)
+) {
+    internal fun covers(terminalAt: String?): Boolean =
+        terminalAt == null || readThrough != null && terminalAt <= readThrough
+}
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
 class ConversationHistoryModel(
@@ -87,7 +90,7 @@ class ConversationHistoryModel(
     private var job: Job? = null
     private var detailJob: Job? = null
     private var visit: ConversationReadSession? = null
-    private val readAttempts = mutableMapOf<String, AutomaticReadAttempt>()
+    private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
 
     private data class ConfirmedTimeline(
         val history: CachedHistory,
@@ -196,7 +199,7 @@ class ConversationHistoryModel(
                 { precedingReadWrite(threadId) },
                 markRead,
                 { projectRead(threadId, it) },
-                readAttempts,
+                readQueues,
             )
             .also {
                 visit = it
@@ -218,12 +221,11 @@ class ConversationHistoryModel(
         mutable.value.thread?.id == threadId
     }
 
-    internal fun automaticReadSubmission(threadId: String): Job? =
-        readAttempts[threadId]?.submission
+    internal fun automaticReadSubmission(threadId: String): Job? = readQueues[threadId]?.submission
 
     internal fun stopAutomaticRead(threadId: String) {
-        readSessionFor(threadId)?.stopAutomaticRead()
-        readAttempts[threadId]?.stopped = true
+        val visiting = readSessionFor(threadId)
+        if (visiting != null) visiting.stopAutomaticRead() else readQueues[threadId]?.stop()
     }
 
     fun refresh() {
@@ -305,6 +307,7 @@ class ConversationHistoryModel(
                         ?: withContext(dispatcher) { projectHistory(next.checkpoint) }
                 requireCurrent(ticket)
                 confirmed = ConfirmedTimeline(next, transcript)
+                readQueues[thread.id]?.observeHistory(transcript.readThrough)
                 accessEvictions.remove(thread.id)
                 publish(
                     mutable.value.copy(
@@ -537,7 +540,11 @@ class ConversationHistoryModel(
         detailJob?.cancel()
         visit?.close()
         visit = null
-        readAttempts.values.toList().forEach { it.job.cancel() }
+        readQueues.values.toList().forEach { queue ->
+            queue.job.cancel()
+            queue.discardNext()
+        }
+        readQueues.clear()
         confirmed = null
         recent.clear()
         dirty.clear()

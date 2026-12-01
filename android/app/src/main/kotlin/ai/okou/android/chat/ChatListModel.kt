@@ -90,6 +90,7 @@ internal constructor(
     internal val action: ChatRowAction,
     internal val through: String?,
     internal val undoRequest: ChatRowUndo? = null,
+    internal val automatic: Boolean = false,
 ) {
     // Indicators use the server's fixed-width UTC ISO timestamps.
     // A locally marked unread row can still lack a server watermark on the next action.
@@ -1603,8 +1604,8 @@ class ChatListModel(
     ): (() -> Unit)? {
         val through = confirmation.readThrough ?: return null
         val state = mutable.value
-        if (threadId in state.readIntents) return null
-        val intent = ChatReadIntent(ChatRowAction.MarkRead, through)
+        if (state.readIntents[threadId]?.automatic == false) return null
+        val intent = ChatReadIntent(ChatRowAction.MarkRead, through, automatic = true)
         mutable.value = state.copy(readIntents = state.readIntents + (threadId to intent))
         return { mutable.value = mutable.value.discardReadIntent(threadId, intent, null) }
     }
@@ -1614,9 +1615,8 @@ class ChatListModel(
         displayed: HistoryConfirmation,
     ): Boolean {
         val unreadAt = mutable.value.displayUnreadAt?.get(threadId)
-        val through = displayed.readThrough
         // Wait for the newer history to be displayed when indicators are already ahead of it.
-        if (unreadAt != null && through != null && unreadAt > through) return false
+        if (!displayed.covers(unreadAt)) return false
         markReadWithReceipt(threadId, displayed)
         return true
     }

@@ -221,12 +221,14 @@ precedence.
 
 The visible visit owns admission and deduplication. Cached display, hidden
 navigation and background visits cannot initiate a read. When indicators report
-a newer unread terminal, the client waits for that history to be displayed. An
-admitted read can settle with bounded retries in its originating workspace after
-navigation. A success applies its receipt up to the displayed terminal timestamp
-and refreshes independent indicators. The server chooses its current run-finish
-watermark when processing the POST, so later server snapshots can include a run
-the reader had yet to display.
+a newer unread terminal, the client waits for that history to be displayed. A
+newer displayed terminal can update the projection while an earlier submission
+is pending. Submissions for that chat stay ordered. An admitted read can settle
+with bounded retries in its originating workspace after navigation. Newer
+synchronized terminal history stops an older retry. A success applies its receipt
+up to the displayed terminal timestamp and refreshes independent indicators. The
+server chooses its current run-finish watermark when processing the POST, so
+later server snapshots can include a run the reader had yet to display.
 
 An older reading position is stored as a message identifier and viewport offset
 for the local account, workspace and conversation. Returning to the latest
