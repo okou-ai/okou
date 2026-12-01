@@ -53,9 +53,9 @@ function FeedbackThanks() {
   return (
     <span
       role="status"
-      className="pointer-events-none absolute bottom-full -left-1.5 z-10 mb-2 motion-safe:animate-response-feedback-thanks"
+      className="pointer-events-none absolute inset-0 z-10 motion-safe:animate-response-feedback-thanks"
     >
-      <OkouAvatar size={40} mood="happy" />
+      <OkouAvatar size={28} mood="happy" />
       <span className="sr-only">
         {t(($) => {
           return $.chat.responseFeedback.thanks;
