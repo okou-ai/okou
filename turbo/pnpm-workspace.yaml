@@ -40,6 +40,9 @@ auditConfig:
     - GHSA-ch52-4w7c-c8xp
 
 overrides:
+  # cross-spawn 7.0.x is affected by GHSA-ghv9-86vm-4v8m.
+  # Remove once upstream dependencies require a patched release.
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
   # PostCSS 8.5.25 allows source-map-js 1.2.1, affected by GHSA-68fv-2mgg-jv7q.
   # Remove once host-worker moves to a PostCSS release with a patched floor.
   "postcss@8.5.25>source-map-js": 1.2.3
