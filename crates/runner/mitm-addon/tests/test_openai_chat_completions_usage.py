@@ -19,6 +19,7 @@ import usage.openai_chat_completions as openai_chat_completions
 from tests.flow_helpers import header_map, response_stream
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_provider_flow_helpers import make_model_provider_flow
+from tests.model_provider_sse_usage_helpers import model_sse_parse_warnings
 from tests.repeated_bytes_helpers import repeat_bytes
 from usage.quantities import MAX_USAGE_QUANTITY
 
@@ -148,7 +149,7 @@ def test_discarded_event_reports_parse_error_and_recovers():
         + b"\n\n"
     )
 
-    assert parse_errors == [("chunk", "sse event discarded")]
+    assert parse_errors == [("named_event", "sse event discarded")]
     assert parsed_usage == {
         "message_id": "chatcmpl_1",
         "model": "gpt-5.5",
@@ -619,19 +620,20 @@ class TestOpenAIChatCompletionsUsage:
             real_flow,
             content_type="text/event-stream",
         )
+        private_event_prefix = "synthetic-private-event"
         malformed_events: list[bytes] = []
         for index in range(6):
             malformed_events.extend(
                 (
-                    f"event: malformed-{index}\ndata: x\n\n".encode(),
-                    f"event: discarded-{index}\n".encode()
+                    f"event: {private_event_prefix}-malformed-{index}\ndata: x\n\n".encode(),
+                    f"event: {private_event_prefix}-discarded-{index}\n".encode()
                     + b'data: {"id":"chatcmpl_discarded"\n'
                     + b"x" * 4_097
                     + b"\n\n",
                 )
             )
         recovered_usage = (
-            b"data: "
+            b"event: compatible-usage\ndata: "
             + _chat_payload(usage_payload={"prompt_tokens": 7, "completion_tokens": 2})
             + b"\n\ndata: [DONE]\n\n"
         )
@@ -653,6 +655,7 @@ class TestOpenAIChatCompletionsUsage:
             for event in malformed_events:
                 assert callback(event) == event
             assert callback(recovered_usage) == recovered_usage
+            assert stream_capture.captured_response_stream_body(flow) is None
 
             webhook = _run_response(flow, self._usage_webhook_api)
 
@@ -662,24 +665,13 @@ class TestOpenAIChatCompletionsUsage:
             "tokens.input": 7,
             "tokens.output": 2,
         }
-        warnings = [
-            entry
-            for entry in read_jsonl_entries_after_flush(
-                Path(flow.metadata[metadata_keys.SANDBOX_PROXY_LOG_PATH])
-            )
-            if entry.get("message") == "Model provider SSE usage extraction failed"
-        ]
-        assert [warning["event"] for warning in warnings] == [
-            "malformed-0",
-            "discarded-0",
-            "malformed-1",
-            "discarded-1",
-        ]
-        assert [warning["error"] for warning in warnings[1::2]] == [
+        warnings = model_sse_parse_warnings(flow)
+        assert [warning["event"] for warning in warnings] == ["named_event"] * 4
+        assert [warning["error"] for warning in warnings] == [
+            "expected json value",
             "sse event discarded",
-            "sse event discarded",
-        ]
-        assert len({warning["error"] for warning in warnings}) == 2
+        ] * 2
+        assert private_event_prefix not in json.dumps(warnings)
 
     def test_malformed_sse_fails_closed_with_chat_protocol_diagnostic(
         self,

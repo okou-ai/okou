@@ -322,8 +322,8 @@ class _OpenAIChatCompletionsSseUsageHandler:
         self._extractor.reset()
         if not result.complete:
             self._usage.clear()
-            if result.error is not None and self._on_parse_error is not None:
-                self._on_parse_error(event_name or "eventless", result.error)
+            if result.error is not None:
+                self._report_parse_error(event_name, result.error)
             return
 
         snapshot = _usage_snapshot(result)
@@ -339,8 +339,12 @@ class _OpenAIChatCompletionsSseUsageHandler:
         self._event_data.clear()
         self._using_extractor = False
         self._usage.clear()
+        self._report_parse_error(event_name, "sse event discarded")
+
+    def _report_parse_error(self, event_name: str | None, error: str) -> None:
         if self._on_parse_error is not None:
-            self._on_parse_error(event_name or "eventless", "sse event discarded")
+            event_label = "named_event" if event_name else "eventless"
+            self._on_parse_error(event_label, error)
 
 
 def create_openai_chat_completions_sse_usage_extractor(
@@ -358,9 +362,10 @@ def create_openai_chat_completions_sse_usage_extractor(
     bytes have been fed, callers must invoke ``scanner.finish()`` to finalize a
     captured trailing event when the stream ends without a blank-line terminator.
 
-    ``on_usage`` observes each valid snapshot before later frames can replace
-    it. ``on_done`` observes the protocol's end sentinel. Neither changes
-    billing admission.
+    ``on_parse_error`` receives an addon-defined diagnostic label (``named_event``
+    or ``eventless``) and the extraction error. ``on_usage`` observes each valid
+    snapshot before later frames can replace it. ``on_done`` observes the
+    protocol's end sentinel. Neither observation changes billing admission.
     """
     usage: dict = {}
     parser = SseUsageScanner(
