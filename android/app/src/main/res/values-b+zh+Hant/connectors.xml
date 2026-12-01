@@ -66,7 +66,6 @@
     <string name="connector_verify_network">結果尚未確認。請檢查網路連線。</string>
     <string name="connector_authorization_unconfirmed">授權結果尚未確認。請先檢查此服務的帳號。</string>
     <string name="connector_submitting">正在提交…</string>
-    <string name="connector_waiting_provider">正在等待服務方完成授權…</string>
     <string name="connector_waiting_authorization">等待完成授權</string>
     <string name="connector_change_failed">操作未完成。請核對帳號後再試一次。</string>
     <string name="connector_device_code">請在服務提供者的頁面輸入此代碼</string>
