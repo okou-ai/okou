@@ -297,7 +297,7 @@ function ArtifactLibraryCard({
       <div className="col-start-2 row-start-2 mr-4">
         <ArtifactCatalogRowActions
           artifact={artifact}
-          favoriteOnly={artifact.favoritedAt !== undefined}
+          verifyOwnership={artifact.favoritedAt !== undefined}
         />
       </div>
       <div className="col-span-2 row-start-3 mx-4 mb-3 mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -410,7 +410,7 @@ function ArtifactLibraryRow({
       >
         <ArtifactCatalogRowActions
           artifact={artifact}
-          favoriteOnly={artifact.favoritedAt !== undefined}
+          verifyOwnership={artifact.favoritedAt !== undefined}
         />
       </TableCell>
     </TableRow>

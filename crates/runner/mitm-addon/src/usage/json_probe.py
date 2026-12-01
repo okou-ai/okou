@@ -245,6 +245,16 @@ def _skip_json_string(body: bytes, i: int, *, max_bytes: int) -> _IndexResult:
     return _IndexResult("ok", string_result.index)
 
 
+def _skip_required_json_digits(body: bytes, i: int) -> _IndexResult:
+    if i >= len(body):
+        return _IndexResult("incomplete")
+    if not ord("0") <= body[i] <= ord("9"):
+        return _IndexResult("invalid")
+    while i < len(body) and ord("0") <= body[i] <= ord("9"):
+        i += 1
+    return _IndexResult("ok", i)
+
+
 def _skip_json_number(body: bytes, i: int) -> _IndexResult:
     if i < len(body) and body[i] == ord("-"):
         i += 1
@@ -264,23 +274,19 @@ def _skip_json_number(body: bytes, i: int) -> _IndexResult:
 
     if i < len(body) and body[i] == ord("."):
         i += 1
-        if i >= len(body):
-            return _IndexResult("incomplete")
-        if not ord("0") <= body[i] <= ord("9"):
-            return _IndexResult("invalid")
-        while i < len(body) and ord("0") <= body[i] <= ord("9"):
-            i += 1
+        digits = _skip_required_json_digits(body, i)
+        if digits.status != "ok":
+            return digits
+        i = digits.index
 
     if i < len(body) and body[i] in b"eE":
         i += 1
         if i < len(body) and body[i] in b"+-":
             i += 1
-        if i >= len(body):
-            return _IndexResult("incomplete")
-        if not ord("0") <= body[i] <= ord("9"):
-            return _IndexResult("invalid")
-        while i < len(body) and ord("0") <= body[i] <= ord("9"):
-            i += 1
+        digits = _skip_required_json_digits(body, i)
+        if digits.status != "ok":
+            return digits
+        i = digits.index
 
     if i >= len(body):
         return _IndexResult("incomplete")

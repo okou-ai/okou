@@ -5,7 +5,7 @@ import {
   type ArtifactFavoriteDetail,
 } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -14,6 +14,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { fileArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   artifact,
   findArtifactAction,
@@ -289,6 +290,229 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
   await expect(
     screen.findByText("No favorites yet"),
   ).resolves.toBeInTheDocument();
+});
+
+test.each(["Grid view", "List view"])(
+  "Favorites verifies owner actions and confirms deletion in %s",
+  async (view) => {
+    const document = artifact({ id: OWN_ID, title: "My brief.txt" });
+    const sourceId = "a0000000-0000-4000-a000-000000000010";
+    const requested = context.mocks.deferred<void>();
+    const release = context.mocks.deferred<void>();
+    let deleted = false;
+    context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+      return respond(200, {
+        favorites: [
+          favorite(
+            OWN_ID,
+            deleted ? null : document.title,
+            "2026-11-27T10:00:00Z",
+          ),
+        ],
+        nextCursor: null,
+      });
+    });
+    context.mocks.api(
+      artifactCatalogContract.get,
+      async ({ params, respond }) => {
+        expect(params.artifactId).toBe(OWN_ID);
+        if (!requested.settled()) {
+          requested.resolve();
+        }
+        await release.promise;
+        return respond(200, {
+          ...fileArtifactDetail(document, {
+            contentType: "text/plain",
+            fileId: OWN_ID,
+            filename: document.title,
+            url: "https://files.example.test/my-brief.txt",
+          }),
+          sourceChatThreadId: sourceId,
+        });
+      },
+    );
+    context.mocks.api(artifactCatalogContract.delete, ({ params, respond }) => {
+      expect(params.artifactId).toBe(OWN_ID);
+      deleted = true;
+      return respond(200, { deleted: true });
+    });
+    await setupPage({
+      context,
+      path: "/artifacts?collection=favorites",
+      featureSwitches: features,
+    });
+    await expect(
+      findArtifactAction(document.title),
+    ).resolves.toBeInTheDocument();
+    click(getButtonByName(view, getCatalogMain()));
+    await waitFor(() => {
+      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+    const item = getButtonByName(
+      `Preview ${document.title}`,
+      getCatalogViewport(),
+    ).closest<HTMLElement>("article, tr");
+    if (!item) {
+      throw new Error("Expected the favorite item");
+    }
+    const trigger = getButtonByName("More artifact actions", item);
+    click(trigger);
+    let menu = await screen.findByRole("menu");
+    await requested.promise;
+    expect(
+      queryAllByRoleFast("menuitem", menu).map((action) => {
+        return action.textContent?.trim();
+      }),
+    ).toStrictEqual(["Remove from favorites"]);
+    release.resolve();
+    await waitFor(() => {
+      expect(menuItem("Delete", menu)).toBeInTheDocument();
+    });
+    expect(
+      queryAllByRoleFast("menuitem", menu).map((action) => {
+        return action.textContent?.trim();
+      }),
+    ).toStrictEqual(["Remove from favorites", "Open source", "Delete"]);
+    const source = menuItem("Open source", menu);
+    expect(source.tagName).toBe("A");
+    expect(source).toHaveAttribute("href", `/chats/${sourceId}`);
+    click(menuItem("Delete", menu));
+    const cancelled = await screen.findByRole("dialog", {
+      name: `Delete ${document.title}?`,
+    });
+    click(getButtonByName("Cancel", cancelled));
+    await waitFor(() => {
+      expect(cancelled).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+    click(trigger);
+    menu = await screen.findByRole("menu");
+    await waitFor(() => {
+      expect(menuItem("Delete", menu)).toBeInTheDocument();
+    });
+    click(menuItem("Delete", menu));
+    const confirmation = await screen.findByRole("dialog", {
+      name: `Delete ${document.title}?`,
+    });
+    click(getButtonByName("Delete", confirmation));
+    await expect(
+      screen.findByText("Artifact deleted"),
+    ).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("Unavailable artifact"),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(confirmation).not.toBeInTheDocument();
+      expect(getCatalogViewport()).toHaveFocus();
+    });
+    expect(collection("Favorites")).toHaveAttribute("aria-pressed", "true");
+  },
+);
+
+test("A shared favorite never inherits the previous owner's menu actions and can still be removed", async () => {
+  const own = artifact({ id: OWN_ID, title: "My brief.txt" });
+  const shared = artifact({ id: SHARED_ID, title: "Shared research.txt" });
+  const sourceId = "a0000000-0000-4000-a000-000000000010";
+  const releaseDenial = context.mocks.deferred<void>();
+  const denied = context.mocks.deferred<void>();
+  let removed = false;
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    return respond(200, {
+      favorites: [
+        favorite(OWN_ID, own.title, "2026-11-27T10:00:00Z"),
+        ...(removed
+          ? []
+          : [favorite(SHARED_ID, shared.title, "2026-11-27T12:00:00Z")]),
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(
+    artifactCatalogContract.get,
+    async ({ params, respond }) => {
+      if (params.artifactId === SHARED_ID) {
+        await releaseDenial.promise;
+        denied.resolve();
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Artifact not found" },
+        });
+      }
+      return respond(200, {
+        ...fileArtifactDetail(own, {
+          contentType: "text/plain",
+          fileId: OWN_ID,
+          filename: own.title,
+          url: "https://files.example.test/my-brief.txt",
+        }),
+        sourceChatThreadId: sourceId,
+      });
+    },
+  );
+  context.mocks.api(artifactFavoritesContract.remove, ({ params, respond }) => {
+    expect(params.artifactId).toBe(SHARED_ID);
+    removed = true;
+    return respond(200, { artifactId: SHARED_ID, favorited: false });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?collection=favorites",
+    featureSwitches: features,
+  });
+  await expect(findArtifactAction(own.title)).resolves.toBeInTheDocument();
+  const ownTrigger = getButtonByName(
+    "More artifact actions",
+    screen.getByRole("article", { name: own.title }),
+  );
+  click(ownTrigger);
+  const ownMenu = await screen.findByRole("menu");
+  await waitFor(() => {
+    expect(menuItem("Delete", ownMenu)).toBeInTheDocument();
+  });
+  expect(
+    queryAllByRoleFast("menuitem", ownMenu).map((action) => {
+      return action.textContent?.trim();
+    }),
+  ).toStrictEqual(["Remove from favorites", "Open source", "Delete"]);
+  expect(menuItem("Open source", ownMenu)).toHaveAttribute(
+    "href",
+    `/chats/${sourceId}`,
+  );
+  click(ownTrigger);
+  click(
+    getButtonByName(
+      "More artifact actions",
+      screen.getByRole("article", { name: shared.title }),
+    ),
+  );
+  const sharedMenu = await screen.findByRole("menu");
+  expect(
+    queryAllByRoleFast("menuitem", sharedMenu).map((action) => {
+      return action.textContent?.trim();
+    }),
+  ).toStrictEqual(["Remove from favorites"]);
+  await act(async () => {
+    releaseDenial.resolve();
+    await denied.promise;
+  });
+  expect(sharedMenu).toBeInTheDocument();
+  expect(
+    queryAllByRoleFast("menuitem", sharedMenu).map((action) => {
+      return action.textContent?.trim();
+    }),
+  ).toStrictEqual(["Remove from favorites"]);
+  click(menuItem("Remove from favorites", sharedMenu));
+  await expect(
+    screen.findByText("Removed from favorites"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("article", { name: shared.title }),
+    ).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole("article", { name: own.title })).toBeInTheDocument();
 });
 
 test("Favorites keeps own, shared, and unavailable entries in favorite order and removes unavailable entries without target access", async () => {

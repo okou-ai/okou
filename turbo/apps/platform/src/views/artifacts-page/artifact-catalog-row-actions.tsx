@@ -1,8 +1,9 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { emptyArtifactDeletionDetail$ } from "../../signals/artifact-deletion.ts";
 import { artifactCatalogRowDeletionScope } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
@@ -14,13 +15,13 @@ import {
   ArtifactDeleteMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
 
-/** More/Delete uses the summary already returned by the owner-scoped catalog. */
+/** Favorites verify ownership before exposing the owner-scoped catalog actions. */
 export function ArtifactCatalogRowActions({
   artifact,
-  favoriteOnly = false,
+  verifyOwnership = false,
 }: {
   readonly artifact: ArtifactSummary & { readonly favorited?: boolean };
-  readonly favoriteOnly?: boolean;
+  readonly verifyOwnership?: boolean;
 }) {
   const { t } = useTranslation();
   const scope = artifactCatalogRowDeletionScope;
@@ -29,7 +30,16 @@ export function ArtifactCatalogRowActions({
   const menuOpenChanged = useSet(scope.menuOpenChanged$);
   const requestDeletion = useSet(scope.requestFromMenu$);
   const dismiss = useSet(scope.dismiss$);
-  const source = favoriteOnly ? undefined : artifact.sourceChatThread;
+  const session = useGet(scope.session$);
+  const detail = useLoadable(session?.detail$ ?? emptyArtifactDeletionDetail$);
+  const ownedDetail =
+    detail.state === "hasData" && detail.data?.id === artifact.id
+      ? detail.data
+      : null;
+  const canDelete = !verifyOwnership || ownedDetail !== null;
+  const sourceId = verifyOwnership
+    ? ownedDetail?.sourceChatThreadId
+    : artifact.sourceChatThread?.id;
 
   return (
     <div className="inline-flex items-center gap-1">
@@ -41,40 +51,37 @@ export function ArtifactCatalogRowActions({
       )}
       <ArtifactDeleteMoreMenu
         triggerRef={triggerRef}
-        onOpenChange={
-          favoriteOnly
-            ? undefined
-            : (open, details) => {
-                menuOpenChanged(
-                  artifact.id,
-                  {
-                    open,
-                    trigger: details.trigger,
-                    selectingDelete: details.reason === "item-press",
-                  },
-                  pageSignal,
-                );
-              }
-        }
+        onOpenChange={(open, details) => {
+          menuOpenChanged(
+            artifact.id,
+            {
+              open,
+              trigger: details.trigger,
+              selectingDelete: details.reason === "item-press",
+              verifyOwnership,
+            },
+            pageSignal,
+          );
+        }}
         onDelete={
-          favoriteOnly
-            ? undefined
-            : () => {
+          canDelete
+            ? () => {
                 requestDeletion(artifact, pageSignal);
               }
+            : undefined
         }
       >
         {artifact.favorited !== undefined && (
           <ArtifactFavoriteMenuItem
             artifactId={artifact.id}
             favorited={artifact.favorited}
-            onSelected={favoriteOnly ? undefined : dismiss}
+            onSelected={dismiss}
           />
         )}
-        {source && (
+        {sourceId && (
           <DropdownMenuItem
             nativeButton={false}
-            render={<a href={`/chats/${encodeURIComponent(source.id)}`} />}
+            render={<a href={`/chats/${encodeURIComponent(sourceId)}`} />}
             onClick={() => {
               dismiss();
             }}
