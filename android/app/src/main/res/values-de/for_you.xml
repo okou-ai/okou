@@ -4,7 +4,6 @@
     <string name="for_you_directions">Was möchtest du tun?</string>
     <string name="for_you_write">Eigene Richtung vorgeben</string>
     <string name="for_you_hide_editor">Editor schließen</string>
-    <string name="for_you_target">Senden an %1$s</string>
     <string name="for_you_feedback">Feedback</string>
     <string name="for_you_feedback_title">War dieser Vorschlag hilfreich?</string>
     <string name="for_you_feedback_done">Das habe ich schon erledigt</string>

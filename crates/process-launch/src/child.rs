@@ -1,10 +1,17 @@
 use std::io;
+use std::os::unix::process::ExitStatusExt;
 use std::process::{Child as StandardChild, ChildStderr, ChildStdin, ChildStdout, ExitStatus};
 
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, WaitOptions, kill_process, kill_process_group, waitpid};
+
 enum ChildBackend {
-    Standard(StandardChild),
+    Standard {
+        child: StandardChild,
+        reaped: bool,
+    },
     Direct {
-        pid: libc::pid_t,
+        pid: Pid,
         status: Option<ExitStatus>,
     },
 }
@@ -15,7 +22,6 @@ pub struct Child {
     pub stdin: Option<ChildStdin>,
     pub stdout: Option<ChildStdout>,
     pub stderr: Option<ChildStderr>,
-    reaped: bool,
 }
 
 impl From<StandardChild> for Child {
@@ -24,46 +30,44 @@ impl From<StandardChild> for Child {
             stdin: child.stdin.take(),
             stdout: child.stdout.take(),
             stderr: child.stderr.take(),
-            backend: ChildBackend::Standard(child),
-            reaped: false,
+            backend: ChildBackend::Standard {
+                child,
+                reaped: false,
+            },
         }
     }
 }
 
 impl Child {
     /// The caller transfers a freshly created, unreaped child PID.
-    pub(crate) fn direct(pid: libc::pid_t) -> Self {
+    pub(crate) fn direct(pid: Pid) -> Self {
         Self {
             backend: ChildBackend::Direct { pid, status: None },
             stdin: None,
             stdout: None,
             stderr: None,
-            reaped: false,
         }
     }
-}
 
-impl Child {
     pub fn id(&self) -> u32 {
+        self.pid().as_raw_pid() as u32
+    }
+
+    fn pid(&self) -> Pid {
         match &self.backend {
-            ChildBackend::Standard(child) => child.id(),
-            ChildBackend::Direct { pid, .. } => *pid as u32,
+            ChildBackend::Standard { child, .. } => Pid::from_child(child),
+            ChildBackend::Direct { pid, .. } => *pid,
         }
     }
 
     pub fn kill(&mut self) -> io::Result<()> {
         match &mut self.backend {
-            ChildBackend::Standard(child) => child.kill(),
+            ChildBackend::Standard { child, .. } => child.kill(),
             ChildBackend::Direct {
                 status: Some(_), ..
             } => Ok(()),
             ChildBackend::Direct { pid, status: None } => {
-                // SAFETY: this owner has not reaped the direct child.
-                if unsafe { libc::kill(*pid, libc::SIGKILL) } == 0 {
-                    Ok(())
-                } else {
-                    Err(io::Error::last_os_error())
-                }
+                kill_process(*pid, Signal::KILL).map_err(Into::into)
             }
         }
     }
@@ -72,82 +76,76 @@ impl Child {
         // The wrapper owns stdin even for the standard backend.
         drop(self.stdin.take());
         match &mut self.backend {
-            ChildBackend::Standard(child) => {
+            ChildBackend::Standard { child, reaped } => {
                 let result = child.wait();
-                self.reaped |= result.is_ok();
+                *reaped |= result.is_ok();
                 result
             }
-            ChildBackend::Direct {
-                status: Some(status),
-                ..
-            } => Ok(*status),
             ChildBackend::Direct { pid, status } => {
-                use std::os::unix::process::ExitStatusExt;
-
-                let mut raw_status = 0;
-                loop {
-                    // SAFETY: pid is our unreaped child; waitpid fills the status.
-                    if unsafe { libc::waitpid(*pid, &mut raw_status, 0) } >= 0 {
-                        let exit = ExitStatus::from_raw(raw_status);
-                        *status = Some(exit);
-                        self.reaped = true;
-                        return Ok(exit);
-                    }
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
+                reap_direct(*pid, status, WaitOptions::empty())?.ok_or_else(|| {
+                    io::Error::other("blocking child wait returned without exit status")
+                })
             }
         }
     }
-}
 
-impl Child {
     pub fn is_reaped(&self) -> bool {
-        self.reaped
+        match &self.backend {
+            ChildBackend::Standard { reaped, .. } => *reaped,
+            ChildBackend::Direct { status, .. } => status.is_some(),
+        }
     }
 
     pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        use std::os::unix::process::ExitStatusExt;
-        let result = match &mut self.backend {
-            ChildBackend::Standard(child) => child.try_wait(),
-            ChildBackend::Direct {
-                status: Some(status),
-                ..
-            } => Ok(Some(*status)),
-            ChildBackend::Direct { pid, status } => loop {
-                let mut raw_status = 0;
-                // SAFETY: this owner retains the unreaped direct child PID.
-                let result = unsafe { libc::waitpid(*pid, &mut raw_status, libc::WNOHANG) };
-                if result == 0 {
-                    break Ok(None);
-                }
-                if result > 0 {
-                    let exit = ExitStatus::from_raw(raw_status);
-                    *status = Some(exit);
-                    break Ok(Some(exit));
-                }
-                let error = io::Error::last_os_error();
-                if error.kind() != io::ErrorKind::Interrupted {
-                    break Err(error);
-                }
-            },
-        };
-        if let Ok(Some(_)) = &result {
-            self.reaped = true;
+        match &mut self.backend {
+            ChildBackend::Standard { child, reaped } => {
+                let result = child.try_wait();
+                *reaped |= matches!(&result, Ok(Some(_)));
+                result
+            }
+            ChildBackend::Direct { pid, status } => reap_direct(*pid, status, WaitOptions::NOHANG),
         }
-        result
+    }
+
+    /// Signal a child and its intended process group while the PID is owned.
+    /// Returns whether cleanup had an unreaped child to signal.
+    pub(crate) fn request_owned_group_kill(&mut self) -> bool {
+        if self.is_reaped() {
+            return false;
+        }
+        let _ = kill_process_group(self.pid(), Signal::KILL);
+        // A pending launch may still be establishing its own process group.
+        let _ = self.kill();
+        true
     }
 
     pub fn kill_and_reap(mut self) -> io::Result<ExitStatus> {
-        if !self.is_reaped() {
-            // SAFETY: the unreaped direct child owns this process-group ID.
-            unsafe {
-                libc::kill(-(self.id() as libc::pid_t), libc::SIGKILL);
-            }
-            let _ = self.kill();
-        }
+        self.request_owned_group_kill();
         self.wait()
     }
 }
+
+fn reap_direct(
+    pid: Pid,
+    status: &mut Option<ExitStatus>,
+    options: WaitOptions,
+) -> io::Result<Option<ExitStatus>> {
+    if status.is_some() {
+        return Ok(*status);
+    }
+    loop {
+        match waitpid(Some(pid), options) {
+            Ok(Some((_, waited))) => {
+                let exit = ExitStatus::from_raw(waited.as_raw());
+                *status = Some(exit);
+                return Ok(Some(exit));
+            }
+            Ok(None) => return Ok(None),
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

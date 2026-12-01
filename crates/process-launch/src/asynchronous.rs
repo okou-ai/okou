@@ -282,12 +282,9 @@ impl Drop for Child {
 }
 
 fn kill_and_reap_on_drop(mut child: crate::Child) {
-    if child.is_reaped() {
+    if !child.request_owned_group_kill() {
         return;
     }
-    // SAFETY: this unreaped child still owns the process-group ID.
-    unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
-    let _ = child.kill();
     if matches!(child.try_wait(), Ok(Some(_))) {
         return;
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.76.3](https://github.com/okou-ai/okou/compare/android-v0.76.2...android-v0.76.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **android:** optimistically mark displayed conversations read ([#52226](https://github.com/okou-ai/okou/issues/52226)) ([7192ba2](https://github.com/okou-ai/okou/commit/7192ba291d274a33b2cc999cf3ee0efc4696cdf3))
+* **android:** restore the opening artifact catalog on preview close ([#52224](https://github.com/okou-ai/okou/issues/52224)) ([fa7b950](https://github.com/okou-ai/okou/commit/fa7b950e92a689e8d2e43825db8bc36a451646d6))
+* **android:** schedule update checks while a window is visible ([#52254](https://github.com/okou-ai/okou/issues/52254)) ([b011ff9](https://github.com/okou-ai/okou/commit/b011ff9ae58b295f99c6152c1031cf3a946dc169))
+
 ## [0.76.2](https://github.com/okou-ai/okou/compare/android-v0.76.1...android-v0.76.2) (2026-12-01)
 
 

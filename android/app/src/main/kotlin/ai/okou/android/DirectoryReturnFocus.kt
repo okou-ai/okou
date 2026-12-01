@@ -4,6 +4,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,12 +21,22 @@ import kotlin.math.abs
 
 /** Owns one transient row return for the current directory visit. */
 internal class DirectoryReturnFocus {
+    data class RowPosition(val key: String, val index: Int)
+
     class Request(
         val rowKey: String,
         val inputMode: InputMode,
         val previousIndex: Int?,
         val revealItemSize: Int?,
-    )
+        val rowOffset: Int?,
+    ) {
+        var refreshFocusKey by mutableStateOf<String?>(null)
+            private set
+
+        fun waitForRowRefresh(key: String) {
+            refreshFocusKey = key
+        }
+    }
 
     private val alternativeRows = mutableMapOf<Any, FocusRequester>()
 
@@ -38,12 +49,13 @@ internal class DirectoryReturnFocus {
         keyboardOnly: Boolean = true,
         previousIndex: Int? = null,
         revealItemSize: Int? = null,
+        rowOffset: Int? = null,
     ) {
         pending =
             rowKey
                 ?.takeIf { !keyboardOnly || inputMode == InputMode.Keyboard }
                 ?.let {
-                    Request(it, inputMode, previousIndex, revealItemSize)
+                    Request(it, inputMode, previousIndex, revealItemSize, rowOffset)
                 }
     }
 
@@ -106,6 +118,8 @@ internal fun Modifier.restoreDirectoryFocus(
     fallback: FocusRequester,
     rowEnabled: Boolean,
     requestMissingRowAlternative: (DirectoryReturnFocus.Request) -> Boolean = { false },
+    revealRow: DirectoryReturnFocus.RowPosition? = null,
+    refreshInProgress: Boolean = false,
 ): Modifier {
     if (!ready) return observeReturnFocus(returnFocus)
     val request = returnFocus.pending ?: return this
@@ -114,13 +128,42 @@ internal fun Modifier.restoreDirectoryFocus(
         SideEffect { returnFocus.finish(request) }
         return this
     }
+    val focusKey = revealRow?.key ?: request.rowKey
+    if (rowEnabled && request.refreshFocusKey == focusKey) {
+        if (!refreshInProgress) SideEffect { returnFocus.finish(request) }
+        return this
+    }
+    val rowOffset = request.rowOffset
+    if (rowOffset != null && revealRow != null) {
+        var scrolled by remember(request, revealRow) { mutableStateOf(false) }
+        if (!scrolled) {
+            LaunchedEffect(request, position, revealRow) {
+                if (focusKey == request.rowKey) {
+                    position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
+                }
+                // A shorter window or a different search can leave the return target offscreen.
+                if (
+                    position.layoutInfo.visibleItemsInfo.none {
+                        it.key == revealRow.key && it.index == revealRow.index
+                    }
+                ) {
+                    position.scrollToItem(revealRow.index)
+                }
+                scrolled = true
+            }
+            return this
+        }
+    }
     // Attaching a focus group here could immediately report existing focus in a retained list.
     return onGloballyPositioned {
         if (returnFocus.isCurrent(request, input.inputMode)) {
             val rowVisible =
-                rowEnabled && position.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
-            if (
-                (rowVisible && row.requestFocus()) ||
+                rowEnabled && position.layoutInfo.visibleItemsInfo.any { it.key == focusKey }
+            val rowRestored = rowVisible && row.requestFocus()
+            if (rowRestored && refreshInProgress) {
+                request.waitForRowRefresh(focusKey)
+            } else if (
+                rowRestored ||
                     (!rowEnabled && requestMissingRowAlternative(request)) ||
                     fallback.requestFocus()
             ) {

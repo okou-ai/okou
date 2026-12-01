@@ -787,7 +787,7 @@ internal constructor(
                 base = restoreCatalog(threadId)
                 currentCoroutineContext().ensureActive()
                 if (base != null) {
-                    catalogs.remember(query, base, 8)
+                    catalogs.remember(query, base, 8, retain = previewVisit?.query)
                     mutable.update {
                         it.copy(
                             catalog = base,
@@ -815,7 +815,7 @@ internal constructor(
                     val appendedTo = base.takeIf { append }
                     storeCatalog { cache.saveArtifactCatalog(threadId, snapshot, appendedTo) }
                 }
-                catalogs.remember(query, snapshot, 8)
+                catalogs.remember(query, snapshot, 8, retain = previewVisit?.query)
                 mutable.update {
                     it.copy(
                         catalog = snapshot,
@@ -1351,7 +1351,12 @@ internal fun artifactRetryDelayMillis(remainingRetries: Int, retryAfterSeconds: 
 private fun ArtifactPreviewState.withoutSave(): ArtifactPreviewState =
     copy(access = access?.copy(save = null, previewOnly = true))
 
-private fun <K, V> LinkedHashMap<K, V>.remember(key: K, value: V, capacity: Int) {
+private fun <K, V> LinkedHashMap<K, V>.remember(
+    key: K,
+    value: V,
+    capacity: Int,
+    retain: K? = null,
+) {
     this[key] = value
-    if (size > capacity) remove(keys.first())
+    if (size > capacity) remove(keys.first { it != retain })
 }

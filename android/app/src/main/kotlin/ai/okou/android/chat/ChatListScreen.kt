@@ -222,7 +222,8 @@ internal fun ChatListScreen(
             }
         }
     val indicators = state.indicators?.threads.orEmpty()
-    val unreadChatIds = remember(unreadAt, state.readIntents) { state.unreadChatIds() }
+    val unreadChatIds =
+        remember(unreadAt, state.readIntents, state.automaticReadIntents) { state.unreadChatIds() }
     val projectUnreadChatIds =
         remember(
             unreadAt,

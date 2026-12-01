@@ -12,10 +12,15 @@ import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatSkeletonBlock
+import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.chatTime
+import ai.okou.android.chat.composerDestinationHeadroom
+import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
@@ -86,6 +91,8 @@ import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
 
+internal val ForYouDirectionMinHeight = 144.dp
+
 @Composable
 internal fun ForYouScreen(
     model: ForYouModel,
@@ -94,6 +101,7 @@ internal fun ForYouScreen(
     attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
     wide: Boolean,
+    compactEditor: Boolean,
 ) {
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
@@ -123,7 +131,8 @@ internal fun ForYouScreen(
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
     ForYouFeedbackMessage(model, snackbar, cardNotice)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val editorHeight = (maxHeight * .65f).coerceIn(minOf(144.dp, maxHeight), maxHeight)
+        val editorHeight =
+            (maxHeight * .65f).coerceIn(minOf(ForYouDirectionMinHeight, maxHeight), maxHeight)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (card == null) {
@@ -149,6 +158,7 @@ internal fun ForYouScreen(
                     direction,
                     width.heightIn(max = editorHeight),
                     snackbar,
+                    compactEditor,
                 )
             } else if (card != null) {
                 ForYouPager(model, state, card.id, width)
@@ -474,30 +484,33 @@ private fun ForYouDirectionEditor(
     direction: ForYouDirection,
     modifier: Modifier,
     snackbar: SnackbarHostState,
+    compact: Boolean,
 ) {
     val composerState by composer.uiState.collectAsStateWithLifecycle()
     val target = ComposerTarget(threadId = direction.chat?.id, suggestionId = direction.cardId)
     val entry = composerState.entry(target)
     val pending = entry.pending != null
-    val destination =
+    val destinationName =
         if (direction.chat == null) stringResource(R.string.composer_new)
         else
             direction.chat.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.chat_untitled)
+    val closeSize = 48.dp
+    // The floating destination uses this row and the composer's top inset.
+    val closeHeight =
+        if (compact) maxOf(32.dp, composerDestinationHeadroom() - ChatComposerTopInset)
+        else closeSize
     Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth()
+                .padding(horizontal = composerHorizontalInset(currentWindowSizeDp())),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                stringResource(R.string.for_you_target, destination),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             IconButton(
                 onClick = { model.closeDirection(direction.cardId) },
                 enabled = !state.busy,
+                modifier = Modifier.size(width = closeSize, height = closeHeight),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
@@ -524,6 +537,14 @@ private fun ForYouDirectionEditor(
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
             submitInPlace = { model.act(direction.cardId, ForYouAction.SendDirection(it)) },
+            compactForIme = compact,
+            sendDestination =
+                ComposerDestination(
+                    destinationName,
+                    if (direction.chat == null) R.drawable.ic_edit_square
+                    else R.drawable.ic_chat_bubble,
+                    endInset = closeSize,
+                ),
         )
     }
 }

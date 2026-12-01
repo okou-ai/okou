@@ -5,8 +5,10 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.foryou.ForYouService
+import android.graphics.Insets
 import android.net.Uri
 import android.os.Looper
+import android.view.WindowInsets
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,6 +30,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
@@ -323,7 +328,7 @@ class ForYouRootTest {
         fixture.composer.drafts[path] = workspaceDraft
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
         fixture.missingSource = true
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
@@ -345,7 +350,7 @@ class ForYouRootTest {
         }
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, label(R.string.composer_new)))
+        awaitDestination(label(R.string.composer_new))
         val input = compose.onNodeWithTag("message_input")
         input.performTextInput(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
@@ -400,17 +405,17 @@ class ForYouRootTest {
         openFeed()
         val action = label(R.string.for_you_write)
         compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
         compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(label(R.string.for_you_action_failed))
         compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
         compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         fixture.composer.disconnectSend = false
         compose.onNodeWithText(label(R.string.retry)).performClick()
@@ -440,36 +445,127 @@ class ForYouRootTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h470dp")
+    fun theDirectionEditorStaysVisibleWhenTheImeFillsAShortWindow() {
+        assertDirectionEditorAvoidsTallIme()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h490dp")
+    fun theDirectionEditorStaysVisibleWhenTheImeLeavesLittleSpaceInARegularWindow() {
+        assertDirectionEditorAvoidsTallIme(withAttachment = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w920dp-h490dp")
+    fun theDirectionEditorReclaimsTheDetailToolbarSpaceInATwoPaneWindow() {
+        assertDirectionEditorAvoidsTallIme(keepListPane = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h470dp")
+    fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() {
+        val fontScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            assertDirectionEditorAvoidsTallIme()
+        } finally {
+            RuntimeEnvironment.setFontScale(fontScale)
+        }
+    }
+
+    private fun assertDirectionEditorAvoidsTallIme(
+        keepListPane: Boolean = false,
+        withAttachment: Boolean = false,
+    ) {
+        openFeed()
+        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
+        awaitDestination("Personal chat")
+        val toolbar = compose.onNodeWithContentDescription(label(R.string.back))
+        val input = compose.onNodeWithTag("message_input")
+        val close = compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor))
+        toolbar.assertIsDisplayed()
+        val attachment =
+            if (withAttachment) {
+                input.performTextInput(SUGGESTION_NOTE)
+                addUnreadableDirectionAttachment()
+            } else null
+
+        val statusHeight = with(compose.density) { 24.dp.roundToPx() }
+        fun setImeHeight(height: Dp) {
+            val statusBars = WindowInsets.Type.statusBars()
+            val ime = WindowInsets.Type.ime()
+            val keyboardHeight = with(compose.density) { height.roundToPx() }
+            compose.runOnIdle {
+                val insets =
+                    WindowInsets.Builder()
+                        .setInsets(statusBars, Insets.of(0, statusHeight, 0, 0))
+                        .setVisible(statusBars, true)
+                        .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                        .setVisible(ime, keyboardHeight > 0)
+                        .build()
+                compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
+            }
+        }
+
+        setImeHeight(344.dp)
+        input.assertIsDisplayed()
+        toolbar.assertDoesNotExist()
+        awaitDestination("Personal chat")
+        val destination = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        val destinationBounds = destination.getUnclippedBoundsInRoot()
+        val inputCard = compose.onNodeWithTag("chat_input_card").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Destination crosses the status bar: $destinationBounds",
+            destinationBounds.top >= 24.dp,
+        )
+        assertEquals(6f, (inputCard.top - destinationBounds.bottom).value, 1f)
+        close.assertIsDisplayed()
+        if (keepListPane) compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed()
+
+        if (attachment != null) {
+            compose
+                .onNodeWithContentDescription(label(R.string.chat_attachment_count, 1))
+                .assertIsDisplayed()
+                .performClick()
+            attachment.assertIsDisplayed()
+        }
+        setImeHeight(0.dp)
+        if (attachment != null) {
+            attachment.assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.chat_attachment_done)).performClick()
+            attachment.assertIsDisplayed()
+            input.assertTextContains(SUGGESTION_NOTE)
+        }
+        toolbar.assertIsDisplayed()
+        input.assertIsDisplayed()
+        if (attachment != null) {
+            setImeHeight(250.dp)
+            toolbar.assertIsDisplayed()
+            awaitDestination("Personal chat")
+            val visibleDestination = destination.getUnclippedBoundsInRoot()
+            val visibleCard =
+                compose.onNodeWithTag("chat_input_card").fetchSemanticsNode().boundsInRoot
+            val visibleCardTop = with(compose.density) { visibleCard.top.toDp() }
+            assertTrue(
+                "Destination overlaps the visible toolbar: $visibleDestination",
+                visibleDestination.top >= toolbar.getUnclippedBoundsInRoot().bottom,
+            )
+            assertEquals(6f, (visibleCardTop - visibleDestination.bottom).value, 1f)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun customDirectionCanSendToExistingChatWithoutTheFailedAttachment() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitText(label(R.string.for_you_target, "Personal chat"))
+        awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
 
-        val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
-        shadowOf(application.contentResolver)
-            .registerInputStream(
-                selection,
-                object : InputStream() {
-                    override fun read(): Int = throw IOException("The file is unreadable")
-                },
-            )
-        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            checkNotNull(session.uiState.value.ready?.composer)
-                .addAttachments(target.key, target.key, listOf(selection))
-        }
-        val attachment = compose.onNodeWithContentDescription("unavailable.txt")
-        val reselect = label(R.string.chat_attachment_reselect)
-        compose.waitUntil(10_000) {
-            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == reselect
-        }
+        addUnreadableDirectionAttachment()
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(label(R.string.composer_skip_attachments_title))
         compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
@@ -717,6 +813,43 @@ class ForYouRootTest {
         }
 
     private fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    private fun addUnreadableDirectionAttachment(): SemanticsNodeInteraction {
+        val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
+        shadowOf(application.contentResolver)
+            .registerInputStream(
+                selection,
+                object : InputStream() {
+                    override fun read(): Int = throw IOException("The file is unreadable")
+                },
+            )
+        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready?.composer)
+                .addAttachments(target.key, target.key, listOf(selection))
+        }
+        val attachment = compose.onNodeWithContentDescription("unavailable.txt")
+        val reselect = label(R.string.chat_attachment_reselect)
+        compose.waitUntil(10_000) {
+            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == reselect
+        }
+        return attachment
+    }
+
+    private fun awaitDestination(name: String) {
+        val editor =
+            compose.onNodeWithContentDescription(
+                label(R.string.composer_project_destination, label(R.string.for_you_note), name),
+            )
+        compose.waitUntil(10_000) { editor.fetchSemanticsNodeOrNull() != null }
+        editor.assertIsDisplayed()
+        compose.onNodeWithTag("composer_destination", useUnmergedTree = true).assertIsDisplayed()
+    }
 
     private fun awaitText(text: String) {
         compose.waitUntil(10_000) {

@@ -250,15 +250,25 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.DEBUG) SavedStatePolicy.verify(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // A paused activity can remain visible in split-screen or desktop mode.
+        updates.windowStarted()
+    }
+
     override fun onResume() {
         super.onResume()
         session.foregroundChanged(true)
-        updates.check(manual = false)
     }
 
     override fun onPause() {
         session.foregroundChanged(false)
         super.onPause()
+    }
+
+    override fun onStop() {
+        updates.windowStopped()
+        super.onStop()
     }
 
     private fun keepColdStartWindow(authentication: SessionModel) {

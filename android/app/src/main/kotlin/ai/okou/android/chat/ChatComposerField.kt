@@ -11,6 +11,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.workspaceListPaneWidth
 import androidx.activity.compose.BackHandler
@@ -156,6 +157,8 @@ internal fun ChatComposerField(
     editAvailable: Boolean = true,
     submitInPlace: ((AttachmentSkip?) -> Unit)? = null,
     newChatProject: String? = null,
+    sendDestination: ComposerDestination? = null,
+    compactForIme: Boolean = false,
     editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
@@ -175,11 +178,13 @@ internal fun ChatComposerField(
     val input = rememberJournalEditor(state.journal?.let { entry.text }, editorKey)
     val window = currentWindowSizeDp()
     val shortWindow = isShortWindowHeight(window.height)
+    val compactAttachments = shortWindow || compactForIme
     val listPaneWidth = workspaceListPaneWidth(window.width, window.height)
     val wide = listPaneWidth != null
     val horizontalInset = composerHorizontalInset(window)
     val bottomInset =
         when {
+            compactForIme -> 0.dp
             shortWindow -> 8.dp
             wide -> ChatPaneBottomInset
             else -> 14.dp
@@ -188,9 +193,15 @@ internal fun ChatComposerField(
     val cardShape = RoundedCornerShape(20.dp)
     val label = stringResource(inputLabel)
     val sendLabel = stringResource(R.string.composer_send)
-    val destination = newChatProject.takeIf { entry.createdThreadId == null }
+    val destination =
+        sendDestination
+            ?: newChatProject
+                .takeIf { entry.createdThreadId == null }
+                ?.let {
+                    ComposerDestination(it, R.drawable.ic_folder)
+                }
     val editorDescription =
-        destination?.let { stringResource(R.string.composer_project_destination, label, it) }
+        destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
             ?: label
     val connectorStatus = connectorSave?.let { stringResource(it.message()) }
     val textStyle =
@@ -200,7 +211,12 @@ internal fun ChatComposerField(
             lineHeight = 26.sp,
         )
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
-    val textPadding = if (shortWindow) 8.dp else 11.dp
+    val textPadding =
+        when {
+            compactForIme -> 2.dp
+            shortWindow -> 8.dp
+            else -> 11.dp
+        }
     val minimumTextHeight = maxOf(48.dp, lineHeight + textPadding * 2)
     val maximumTextHeight =
         if (shortWindow) minimumTextHeight
@@ -395,7 +411,12 @@ internal fun ChatComposerField(
     }
     val cardOutline = 1.dp
     // The normal outline is drawn inside the measured card, along with the inner padding.
-    val cardVerticalPadding = if (wide) cardOutline + 3.dp else 5.dp
+    val cardVerticalPadding =
+        when {
+            compactForIme -> 0.dp
+            wide -> cardOutline + 3.dp
+            else -> 5.dp
+        }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -475,7 +496,15 @@ internal fun ChatComposerField(
                         onImageFocusRestored = { returnImage = null },
                     )
                 }
-                if (!shortWindow && attachments.isNotEmpty())
+                // Opening the sheet can dismiss the IME and switch to the inline layout.
+                val attachmentsOpen =
+                    if (attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+                if (attachmentsOpen?.value == true)
+                    ChatDraftAttachmentsSheet(
+                        dismiss = { attachmentsOpen.value = false },
+                        content = attachmentContent,
+                    )
+                else if (!compactAttachments && attachments.isNotEmpty())
                     Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent() }
                 Row(
                     Modifier.fillMaxWidth(),
@@ -524,8 +553,8 @@ internal fun ChatComposerField(
                                     }
                                 },
                         )
-                    if (shortWindow && attachments.isNotEmpty())
-                        ChatDraftAttachmentCount(attachments, attachmentContent)
+                    if (compactAttachments && attachmentsOpen != null)
+                        ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
                     // Scroll state saved by Compose belongs to this orientation.
                     key(shortWindow) {
                         BasicTextField(
@@ -764,7 +793,7 @@ internal fun composerHorizontalInset(window: IntSize) =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ComposerScroll(
-    destination: String?,
+    destination: ComposerDestination?,
     keepEditorAnchored: () -> Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {

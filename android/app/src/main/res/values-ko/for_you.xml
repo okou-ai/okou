@@ -4,7 +4,6 @@
     <string name="for_you_directions">무엇을 하고 싶으세요?</string>
     <string name="for_you_write">직접 방향 작성</string>
     <string name="for_you_hide_editor">편집기 닫기</string>
-    <string name="for_you_target">%1$s에 보내기</string>
     <string name="for_you_feedback">피드백</string>
     <string name="for_you_feedback_title">이 제안이 도움이 되었나요?</string>
     <string name="for_you_feedback_done">이미 완료했어요</string>

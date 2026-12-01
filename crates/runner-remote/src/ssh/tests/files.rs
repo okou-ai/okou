@@ -689,18 +689,34 @@ async fn incomplete_and_expired_uploads_clean_only_owned_staging_and_never_publi
     let path = dir.path().join("file");
     let sentinel = dir.path().join("unrelated");
     std::fs::write(&sentinel, b"keep").unwrap();
+    const EXPIRING_UPLOAD_MS: u64 = 4_000;
     for expired in [false, true] {
+        let started = tokio::time::Instant::now();
         let guest = open(
             &h,
             "upload",
             upload_params(&path, 5, false),
-            if expired { 4000 } else { 900_000 },
+            if expired { EXPIRING_UPLOAD_MS } else { 900_000 },
         )
         .await;
         let (read, write) = tokio::io::split(guest);
         let mut writer = Writer::input(write);
         writer.send(&Frame::Data(b"few".to_vec())).await.unwrap();
-        if !expired {
+        if expired {
+            // Observe the real SFTP write before advancing the transfer work timer.
+            wait_for(|| {
+                std::fs::read_dir(dir.path()).unwrap().any(|entry| {
+                    std::fs::read(entry.unwrap().path().join("data"))
+                        .is_ok_and(|bytes| bytes == b"few")
+                })
+            })
+            .await;
+            let work_budget = Duration::from_millis(EXPIRING_UPLOAD_MS) - Duration::from_secs(2);
+            raw_http_test_support::clock::advance_timer_phase(
+                work_budget.saturating_sub(started.elapsed()),
+            )
+            .await;
+        } else {
             writer.send(&Frame::End).await.unwrap();
         }
         let outcome = response(read).await.0;
