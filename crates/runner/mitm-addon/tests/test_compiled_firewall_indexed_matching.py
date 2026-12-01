@@ -713,8 +713,15 @@ def test_indexed_matches_linear_for_ambiguous_cross_firewall_denials():
 
 
 @pytest.mark.parametrize("unrelated_count", [0, 200])
+@pytest.mark.parametrize(
+    ("hostname", "expected_owner", "expected_base_checks"),
+    [
+        pytest.param("api.example.com", "target", 1, id="hit"),
+        pytest.param("unknown.example.com", None, 0, id="miss"),
+    ],
+)
 def test_indexed_matching_skips_unrelated_static_authority_base_checks(
-    monkeypatch, unrelated_count
+    monkeypatch, unrelated_count, hostname, expected_owner, expected_base_checks
 ):
     firewalls = []
     for index in range(unrelated_count):
@@ -761,28 +768,19 @@ def test_indexed_matching_skips_unrelated_static_authority_base_checks(
     monkeypatch.setattr(matching, "_match_compiled_base_url_parts", counting_match_base)
 
     result = matching.match_compiled_firewall_request(
-        "https://api.example.com/items/123",
+        f"https://{hostname}/items/123",
         "GET",
         compiled,
         policies,
     )
 
-    assert isinstance(result, matching.FirewallAllow)
-    assert result.name == "target"
+    if expected_owner is None:
+        assert result is None
+    else:
+        assert isinstance(result, matching.FirewallAllow)
+        assert result.name == expected_owner
     assert authority_match_count == 0
-    assert base_match_count == 1
-
-    miss = matching.match_compiled_firewall_request(
-        "https://unknown.example.com/items/123",
-        "GET",
-        compiled,
-        policies,
-    )
-
-    assert miss is None
-    assert authority_match_count == 0
-    # The miss adds no full-base checks.
-    assert base_match_count == 1
+    assert base_match_count == expected_base_checks
 
 
 def test_indexed_matching_skips_unrelated_literal_rule_path_checks(monkeypatch):
