@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
-/** Current invariants and the preceding account writer's complete column shape. */
+/** Account inserts and operation grants remain independent of Chat selection. */
 export async function validateChatConnectorAccessSchema(
   databaseUrl: string,
 ): Promise<void> {
@@ -17,7 +17,7 @@ export async function validateChatConnectorAccessSchema(
       "INSERT INTO chat_threads (id,user_id,org_id) VALUES ($1,$2,$2)",
       [threadId, owner],
     );
-    // Frozen outgoing ORM INSERT/RETURNING: the new field is omitted entirely.
+    // Existing account writers omit the policy and use the database default.
     const preceding = await client.query(
       `INSERT INTO connectors
       (id,connector_slug,custom_connector_id,display_name,is_default,auth_method,automatic_auth_type,
@@ -33,11 +33,17 @@ export async function validateChatConnectorAccessSchema(
     assert.deepEqual(
       (
         await client.query(
-          "SELECT default_enabled_for_chats,is_default FROM connectors WHERE id=$1",
+          "SELECT chat_access_allowed,default_enabled_for_chats,is_default FROM connectors WHERE id=$1",
           [accountId],
         )
       ).rows,
-      [{ default_enabled_for_chats: true, is_default: true }],
+      [
+        {
+          chat_access_allowed: true,
+          default_enabled_for_chats: true,
+          is_default: true,
+        },
+      ],
     );
     await assert.rejects(
       client.query(
@@ -46,9 +52,12 @@ export async function validateChatConnectorAccessSchema(
       ),
       { code: "23514", constraint: "chk_connectors_default_enabled" },
     );
-    await client.query(
-      "INSERT INTO chat_thread_connector_access_overrides (chat_thread_id,connector_id,enabled) VALUES ($1,$2,false)",
-      [threadId, accountId],
+    await assert.rejects(
+      client.query(
+        "UPDATE connectors SET chat_access_allowed=NULL WHERE id=$1",
+        [accountId],
+      ),
+      { code: "23502", column: "chat_access_allowed" },
     );
     await client.query(
       "INSERT INTO connector_permission_grants (id,org_id,user_id,connector_slug,permission,action) VALUES ($1,$2,$2,'schema-chat-access','read','deny')",
@@ -69,15 +78,6 @@ export async function validateChatConnectorAccessSchema(
       { code: "23514", constraint: "chk_connector_permission_grants_expiry" },
     );
     await client.query("DELETE FROM connectors WHERE id=$1", [accountId]);
-    assert.deepEqual(
-      (
-        await client.query(
-          "SELECT enabled FROM chat_thread_connector_access_overrides WHERE chat_thread_id=$1",
-          [threadId],
-        )
-      ).rows,
-      [],
-    );
     // Member connector permissions outlive individual accounts and Chats.
     assert.equal(
       (
@@ -100,6 +100,7 @@ export async function validateChatConnectorAccessSchema(
     );
   } finally {
     await client.query("DELETE FROM connectors WHERE id=$1", [accountId]);
+    await client.query("DELETE FROM chat_threads WHERE id=$1", [threadId]);
     await client.query("DELETE FROM connector_permission_grants WHERE id=$1", [
       grantId,
     ]);

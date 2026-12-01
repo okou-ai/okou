@@ -34,7 +34,7 @@ export const connectors = pgTable(
     defaultEnabledForChats: boolean("default_enabled_for_chats")
       .default(true)
       .notNull(),
-    chatAccessAllowed: boolean("chat_access_allowed"),
+    chatAccessAllowed: boolean("chat_access_allowed").default(true).notNull(),
     chatAccessExpiresAt: timestamp("chat_access_expires_at"),
     authMethod: varchar("auth_method", { length: 50 }).notNull(), // "oauth"
     // Builtin Automatic keeps the catalog method ID and records its resolution separately.

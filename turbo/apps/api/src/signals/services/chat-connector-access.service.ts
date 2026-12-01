@@ -118,7 +118,6 @@ export function chatConnectorAccess(
 function policyColumns() {
   return {
     connectionId: connectors.id,
-    defaultEnabledForChats: connectors.defaultEnabledForChats,
     chatAccessAllowed: connectors.chatAccessAllowed,
     chatAccessExpiresAt: connectors.chatAccessExpiresAt,
   };
@@ -127,15 +126,14 @@ function policyColumns() {
 function accountPolicy(
   row: {
     readonly connectionId: string;
-    readonly defaultEnabledForChats: boolean;
-    readonly chatAccessAllowed: boolean | null;
+    readonly chatAccessAllowed: boolean;
     readonly chatAccessExpiresAt: Date | null;
   },
   at: Date,
 ) {
   return {
     connectionId: row.connectionId,
-    allowed: row.chatAccessAllowed ?? row.defaultEnabledForChats,
+    allowed: row.chatAccessAllowed,
     enabled: memberConnectorAccountAllowed(row, at),
     expiresAt: row.chatAccessExpiresAt?.toISOString() ?? null,
   };
