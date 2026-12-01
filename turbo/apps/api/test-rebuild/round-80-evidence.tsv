@@ -1,0 +1,3 @@
+case_id	disposition	test_file	samples_ms	median_ms	max_ms	local_tier_ms	failures	evidence
+image-io-responses-005	accepted	src/signals/routes/__tests__/image-io-responses.test.ts	198.0,187.9,194.2	194.2	198.0	200	0	R80 public owner reconciliation separates cached input from ordinary input; non-first median 194.2 ms, no timeout.
+image-io-responses-recovery-001	held	src/signals/routes/__tests__/image-io-responses.test.ts	1027.5,1030.8,1027.5	1027.5	1030.8	1000	3	Three isolated no-CI public Run attempts hit the 1000 ms timeout. The post-interruption recovery remains unverified.

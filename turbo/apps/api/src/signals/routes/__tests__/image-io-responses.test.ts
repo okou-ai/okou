@@ -485,6 +485,41 @@ test("image-io-responses-004 (2/2) settles the provider tool ledger on second re
   expect(privatePngUploads).toHaveLength(1);
 });
 
+test("image-io-responses-005 bills cached orchestration input at its own rate", async () => {
+  const admin = await createFundedOpenAiAdmin();
+  const provider = mockOpenAiImageResponses();
+  const {
+    body: { generationId },
+  } = await accept(
+    imageIoGenerate.post({
+      headers: AUTH_HEADERS,
+      body: { prompt: "Illustrate a product release", size: "1024x1024" },
+    }),
+    [202],
+  );
+  const submission = provider.submission();
+  provider.responses.set(submission.id, {
+    ...completedImageResponseWithUsage(submission),
+    usage: {
+      input_tokens: 1_000_000,
+      input_tokens_details: { cached_tokens: 500_000 },
+      output_tokens: 100,
+      total_tokens: 1_000_100,
+    },
+  });
+  const request = { headers: AUTH_HEADERS, params: { generationId }, body: {} };
+  const checkpoint = await accept(builtInGeneration.reconcile(request), [200]);
+  expect(checkpoint.body.status).toBe("running");
+  const settled = await accept(builtInGeneration.reconcile(request), [200]);
+  expect(settled.body).toMatchObject({
+    status: "completed",
+    result: { creditsCharged: 1258 },
+  });
+  await expect(readCredits(admin)).resolves.toBe(8742);
+  expect(provider.submissions).toHaveLength(1);
+  expect(provider.retrievals).toStrictEqual([submission.id]);
+});
+
 test("image-io-responses-009 rejects an unrelated owner before retrieving a private provider response", async () => {
   const owner = await createFundedOpenAiAdmin();
   const otherOwner = await createFundedOpenAiAdmin();
