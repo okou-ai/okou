@@ -58,7 +58,7 @@ fn malformed_missing_and_overflow_are_unknown() {
 }
 
 #[tokio::test]
-async fn real_file_failure_replaces_success_and_read_is_bounded() {
+async fn real_file_failure_replaces_success() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("meminfo");
     tokio::fs::write(&path, "MemAvailable: 42 kB\n")
@@ -68,14 +68,6 @@ async fn real_file_failure_replaces_success_and_read_is_bounded() {
     assert_eq!(
         valid.available_bytes_at(Instant::now(), Duration::from_secs(1)),
         Ok(43008)
-    );
-    tokio::fs::write(&path, vec![b' '; MAX_MEMINFO_BYTES + 1])
-        .await
-        .unwrap();
-    let oversized = HostMemoryObservation::read_at(&path).await;
-    assert_eq!(
-        oversized.available_bytes_at(Instant::now(), Duration::from_secs(1)),
-        Err(HostMemoryUnknown::Oversized)
     );
     tokio::fs::remove_file(&path).await.unwrap();
     let failed = HostMemoryObservation::read_at(&path).await;
@@ -114,6 +106,38 @@ async fn read_at_counts_pending_io_toward_sample_age() {
         Err(HostMemoryUnknown::Stale)
     );
     assert_eq!(sample.read_duration(), elapsed);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn oversized_read_leaves_bytes_after_the_limit_unread() {
+    use std::os::fd::AsRawFd;
+    use tokio::io::AsyncWriteExt;
+
+    let (mut sender, mut receiver) = tokio::net::unix::pipe::pipe().unwrap();
+    // Reopening the pipe through procfs reads from the same queue.
+    let path = format!("/proc/self/fd/{}", receiver.as_raw_fd());
+    let marker = b"!";
+    let send = async move {
+        sender
+            .write_all(&vec![b' '; MAX_MEMINFO_BYTES + 1])
+            .await
+            .unwrap();
+        sender.write_all(marker).await.unwrap();
+    };
+    let read = async {
+        let observation = HostMemoryObservation::read_at(Path::new(&path)).await;
+        let mut remaining = Vec::new();
+        receiver.read_to_end(&mut remaining).await.unwrap();
+        (observation, remaining)
+    };
+    let ((), (observation, remaining)) = tokio::join!(send, read);
+
+    assert_eq!(
+        observation.available_bytes_at(Instant::now(), Duration::from_secs(1)),
+        Err(HostMemoryUnknown::Oversized)
+    );
+    assert_eq!(remaining.as_slice(), marker, "bytes left in the pipe");
 }
 
 #[tokio::test(start_paused = true)]
