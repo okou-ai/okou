@@ -394,7 +394,7 @@ class ForYouRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h490dp")
     fun theDirectionEditorStaysVisibleWhenTheImeLeavesLittleSpaceInARegularWindow() {
-        assertDirectionEditorAvoidsTallIme()
+        assertDirectionEditorAvoidsTallIme(withAttachment = true)
     }
 
     @Test
@@ -417,7 +417,10 @@ class ForYouRootTest {
         }
     }
 
-    private fun assertDirectionEditorAvoidsTallIme(keepListPane: Boolean = false) {
+    private fun assertDirectionEditorAvoidsTallIme(
+        keepListPane: Boolean = false,
+        withAttachment: Boolean = false,
+    ) {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination("Personal chat")
@@ -425,6 +428,11 @@ class ForYouRootTest {
         val input = compose.onNodeWithTag("message_input")
         val close = compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor))
         toolbar.assertIsDisplayed()
+        val attachment =
+            if (withAttachment) {
+                input.performTextInput(SUGGESTION_NOTE)
+                addUnreadableDirectionAttachment()
+            } else null
 
         val statusHeight = with(compose.density) { 24.dp.roundToPx() }
         val keyboardHeight = with(compose.density) { 344.dp.roundToPx() }
@@ -458,7 +466,20 @@ class ForYouRootTest {
         close.assertIsDisplayed()
         if (keepListPane) compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed()
 
+        if (attachment != null) {
+            compose
+                .onNodeWithContentDescription(label(R.string.chat_attachment_count, 1))
+                .assertIsDisplayed()
+                .performClick()
+            attachment.assertIsDisplayed()
+        }
         setImeVisible(false)
+        if (attachment != null) {
+            attachment.assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.chat_attachment_done)).performClick()
+            attachment.assertIsDisplayed()
+            input.assertTextContains(SUGGESTION_NOTE)
+        }
         toolbar.assertIsDisplayed()
         input.assertIsDisplayed()
     }
@@ -471,29 +492,7 @@ class ForYouRootTest {
         awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
 
-        val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
-        shadowOf(application.contentResolver)
-            .registerInputStream(
-                selection,
-                object : InputStream() {
-                    override fun read(): Int = throw IOException("The file is unreadable")
-                },
-            )
-        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
-        compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            checkNotNull(session.uiState.value.ready?.composer)
-                .addAttachments(target.key, target.key, listOf(selection))
-        }
-        val attachment = compose.onNodeWithContentDescription("unavailable.txt")
-        val reselect = label(R.string.chat_attachment_reselect)
-        compose.waitUntil(10_000) {
-            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == reselect
-        }
+        addUnreadableDirectionAttachment()
         compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
         awaitText(label(R.string.composer_skip_attachments_title))
         compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
@@ -741,6 +740,33 @@ class ForYouRootTest {
         }
 
     private fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    private fun addUnreadableDirectionAttachment(): SemanticsNodeInteraction {
+        val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
+        shadowOf(application.contentResolver)
+            .registerInputStream(
+                selection,
+                object : InputStream() {
+                    override fun read(): Int = throw IOException("The file is unreadable")
+                },
+            )
+        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready?.composer)
+                .addAttachments(target.key, target.key, listOf(selection))
+        }
+        val attachment = compose.onNodeWithContentDescription("unavailable.txt")
+        val reselect = label(R.string.chat_attachment_reselect)
+        compose.waitUntil(10_000) {
+            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == reselect
+        }
+        return attachment
+    }
 
     private fun awaitDestination(name: String) {
         val editor =

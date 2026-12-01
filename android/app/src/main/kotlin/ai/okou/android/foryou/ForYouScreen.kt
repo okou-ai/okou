@@ -514,7 +514,7 @@ private fun ForYouDirectionEditor(
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
             submitInPlace = { model.act(direction.cardId, ForYouAction.SendDirection(it)) },
-            compactVerticalPadding = compact,
+            compactForIme = compact,
             sendDestination =
                 ComposerDestination(
                     destinationName,
