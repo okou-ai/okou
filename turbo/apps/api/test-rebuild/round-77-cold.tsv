@@ -6,3 +6,8 @@ src/signals/routes/__tests__/chat-public-model-selection.test.ts	pf-269	first-sw
 src/signals/routes/__tests__/subscription-controls-public-run.test.ts	subscription-controls-002	first-sweep	788.8,774.4,829.4	788.8	829.4	1000	0
 src/signals/routes/__tests__/subscription-controls-public-run.test.ts	subscription-controls-003	first-sweep	782.2,908.1,806.7	806.7	908.1	1000	0
 src/signals/routes/__tests__/subscription-controls-public-run.test.ts	subscription-controls-004	first-sweep	718.3,692.1,738.7	718.3	738.7	800	0
+src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-013	first-sweep	687.8,709.2,723.1	709.2	723.1	800	0
+src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-015	first-sweep	705.9,716.1,731.0	716.1	731.0	800	0
+src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-020	first-sweep	874.0,863.3,799.7	863.3	874.0	1000	0
+src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-011	held	1006.8,935.0,904.4	935.0	1006.8	-	3
+src/signals/routes/__tests__/personal-subscription-public-identity.test.ts	personal-subscription-run-identity-019	first-sweep	753.7,727.8,740.2	740.2	753.7	800	0

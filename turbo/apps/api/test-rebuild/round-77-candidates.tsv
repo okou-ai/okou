@@ -53,7 +53,6 @@ primary	webhooks-google-forms-022	run-slow-setup	src/signals/routes/__tests__/we
 reserve	pf-258	post-freeze	src/signals/routes/__tests__/agentphone.bdd.test.ts
 reserve	pf-259	post-freeze	src/signals/routes/__tests__/agentphone.bdd.test.ts
 reserve	chat-callbacks.bdd-023	run-slow-setup	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts
-reserve	chat-callbacks.bdd-076	unresolved-audit	src/signals/routes/__tests__/chat-callbacks.bdd.test.ts
 reserve	connector-account-default-wakeups-001	run-slow-setup	src/signals/routes/__tests__/connector-account-default-wakeups.test.ts
 reserve	connector-runtime-wakeups-001	run-slow-setup	src/signals/routes/__tests__/connector-runtime-wakeups.test.ts
 reserve	discord-ingress-007	unresolved-audit	src/signals/routes/__tests__/discord-ingress.test.ts
