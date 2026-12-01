@@ -12,6 +12,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { customConnectorsRoutes } from "../custom-connectors";
+import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -79,7 +80,7 @@ function httpDefinition(displayName: string) {
 }
 
 describe("custom connector Cloudflare Access bindings", () => {
-  it("pf-306 rejects an unavailable organization gateway without dropping the requested binding", async () => {
+  it("pf-306 preserves the connector until the requested organization gateway exists", async () => {
     workspaceAdmin();
     const api = clients();
     const networkBinding = {
@@ -98,24 +99,21 @@ describe("custom connector Cloudflare Access bindings", () => {
     expect(rejected.body.error.message).toContain(
       "available organization configuration",
     );
-    await accept(
+    const rejectedProposal = await accept(
       api.proposals.save({
         headers,
         body: {
           proposal: {
+            ...manualHttpCustomConnectorCreateBody(definition),
             operation: "create",
-            displayName: definition.displayName,
-            prefixTemplates: definition.prefixTemplates,
-            fields: [],
-            headerInjections: [],
-            queryInjections: [],
             networkBinding,
           },
-          values: [],
+          values: [{ key: "secret", kind: "secret", value: "partner-fixture" }],
         },
       }),
       [400],
     );
+    expect(rejectedProposal.body.error).toStrictEqual(rejected.body.error);
     const empty = await accept(api.connectors.list({ headers }), [200]);
     expect(empty.body.connectors).toStrictEqual([]);
 
@@ -123,19 +121,54 @@ describe("custom connector Cloudflare Access bindings", () => {
       api.connectors.create({ headers, body: definition }),
       [201],
     );
-    await accept(
-      api.connector.update({
-        headers,
-        params: { id: created.body.id },
-        body: { ...definition, networkBinding },
-      }),
+    const params = { id: created.body.id };
+    const update = {
+      ...definition,
+      displayName: "Partner API through its gateway",
+      networkBinding,
+    };
+    const rejectedUpdate = await accept(
+      api.connector.update({ headers, params, body: update }),
       [400],
     );
-    const read = await accept(
-      api.connector.get({ headers, params: { id: created.body.id } }),
+    expect(rejectedUpdate.body.error).toStrictEqual(rejected.body.error);
+    const preserved = await accept(
+      api.connector.get({ headers, params }),
       [200],
     );
-    expect(read.body).not.toHaveProperty("networkBinding");
+    expect(preserved.body).toMatchObject({
+      id: created.body.id,
+      displayName: definition.displayName,
+    });
+    expect(preserved.body).not.toHaveProperty("networkBinding");
+
+    const provided = await accept(
+      api.configs.create({
+        headers,
+        query: { view: "scoped" },
+        body: {
+          id: networkBinding.configId,
+          name: "Partner organization gateway",
+          scope: "organization",
+          credentials: {
+            clientId: "fixture-client",
+            clientSecret: "fixture-secret",
+          },
+        },
+      }),
+      [201],
+    );
+    expect(provided.body.id).toBe(networkBinding.configId);
+    await accept(
+      api.connector.update({ headers, params, body: update }),
+      [200],
+    );
+    const saved = await accept(api.connector.get({ headers, params }), [200]);
+    expect(saved.body).toMatchObject({
+      id: created.body.id,
+      displayName: update.displayName,
+      networkBinding,
+    });
   });
 
   it("cloudflare-access-custom-connectors-003 leaves unbound HTTP connectors direct and never exposes the Cloudflare secret", async () => {
