@@ -125,6 +125,8 @@ internal class ConnectorApiFixture(
     @Volatile var failOauthCompletion = false
     @Volatile var oauthCompletion: String? = null
     @Volatile var oauthCompletionReplyGate: CountDownLatch? = null
+    val calendarReadbackStarted = CountDownLatch(1)
+    @Volatile var calendarReadbackReplyGate: CountDownLatch? = null
     @Volatile var rejectConnection = false
     @Volatile var loseManualReply = false
     val manualReplyStarted = CountDownLatch(1)
@@ -280,12 +282,17 @@ internal class ConnectorApiFixture(
                             },
                         )
                     }
-                    if (
-                        request.method == "GET" &&
-                            url.encodedPath == "/api/connector-accounts/$CONNECTOR_EXTERNAL_ACCOUNT"
-                    ) {
-                        externalAccountReadStarted.countDown()
-                        externalAccountReplyGate?.await()
+                    if (request.method == "GET") {
+                        when (url.encodedPath) {
+                            "/api/connector-accounts/$CONNECTOR_EXTERNAL_ACCOUNT" -> {
+                                externalAccountReadStarted.countDown()
+                                externalAccountReplyGate?.await()
+                            }
+                            "/api/connector-accounts/$CONNECTOR_CALENDAR_SECONDARY" -> {
+                                calendarReadbackStarted.countDown()
+                                calendarReadbackReplyGate?.await()
+                            }
+                        }
                     }
                     val response = synchronized(accounts) { respond(request) }
                     if (url.pathSegments.getOrNull(2) == "oauth-completions")
@@ -868,6 +875,8 @@ internal class ConnectorApiFixture(
         devicePollReplyGate?.countDown()
         externalCodeReplyGate?.countDown()
         externalAccountReplyGate?.countDown()
+        oauthCompletionReplyGate?.countDown()
+        calendarReadbackReplyGate?.countDown()
         manualReplyGate?.countDown()
         renameReplyGate?.countDown()
         defaultReplyGate?.countDown()
