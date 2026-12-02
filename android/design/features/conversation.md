@@ -202,7 +202,7 @@ Exclude pre-start queuing and include waiting for confirmation after
 start. At less than an hour round to seconds, otherwise round to minutes,
 carrying into the next unit. Show up to two successive units at or below
 hours, omitting trailing zero. For example, 59.5 seconds is one minute,
-and 1h 59m 30s is two hours. In progress use `Worked for 1 min · 1 step`.
+and 1h 59m 30s is two hours. In progress use `Working for 1 min · 1 step`.
 After the turn ends use `Worked for 1 min 24 sec · 2 steps`. With only one reply,
 omit step count, and with unknown duration use just the count when
 present. Completion, stop, failure or the next delivered user message
