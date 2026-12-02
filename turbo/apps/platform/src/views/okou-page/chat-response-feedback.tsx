@@ -370,7 +370,7 @@ export function ChatResponseFeedbackActions({
                   aria-label={feedbackLabel}
                   aria-description={ratingLabel}
                   className={cn(
-                    "rounded-full border border-transparent text-muted-foreground/60",
+                    "rounded-full border border-transparent text-gray-700",
                     rating && "border-border bg-gray-50 text-foreground",
                   )}
                 >
