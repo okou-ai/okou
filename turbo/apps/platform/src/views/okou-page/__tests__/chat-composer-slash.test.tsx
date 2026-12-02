@@ -109,6 +109,9 @@ test.each([
       return respond(200, available);
     });
     const chat = createTemplateGalleryHelpers(context).mockTemplateChat();
+    if (kind === "presentation") {
+      context.mocks.data.userPreferences({ presentationFormat: "html" });
+    }
     await setupPage({
       context,
       path,

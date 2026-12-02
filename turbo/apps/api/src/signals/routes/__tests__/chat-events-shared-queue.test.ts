@@ -4,6 +4,7 @@ import type {
   UserMessageDocument,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
@@ -149,6 +150,7 @@ describe("CHAT-02: shared user message queue", () => {
           ...userMessage.parts.filter((part) => {
             return part.type !== "model";
           }),
+          presentationPreferenceContextPart({ format: null }),
           {
             type: "model",
             selectedModel: "claude-fable-5-1",
@@ -168,7 +170,13 @@ describe("CHAT-02: shared user message queue", () => {
     expect(queued).toMatchObject({
       id: messageId,
       content: null,
-      userMessage,
+      userMessage: {
+        ...userMessage,
+        parts: [
+          ...userMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
+        ],
+      },
     });
     expect(queued.runId).toBeUndefined();
     expect(claimed.seqId).toBeGreaterThan(queued.seqId);
@@ -549,6 +557,7 @@ describe("CHAT-02: shared user message queue", () => {
         version: 1,
         parts: [
           { type: "text", text: "first delegated prompt" },
+          presentationPreferenceContextPart({ format: null }),
           {
             type: "chat_thread",
             runId: source.runId,

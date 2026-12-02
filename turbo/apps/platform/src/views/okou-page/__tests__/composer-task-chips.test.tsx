@@ -56,6 +56,7 @@ test("composer-task-chips-001 removing Presentation preserves the user's origina
   expect(queryFastControl("button", "Remove Presentation")).toBeNull();
 });
 test("composer-task-chips-002 a launch deck keeps its 16–20 slide setting on the destination conversation", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   const { editor, sent } = await home();
   await press("Presentation");
   await countSlides();
