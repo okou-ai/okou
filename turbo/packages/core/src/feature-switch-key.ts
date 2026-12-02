@@ -4,7 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  GiftRedemptionPage = "giftRedemptionPage",
+  IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
@@ -44,6 +44,7 @@ export enum FeatureSwitchKey {
   CodexSubscriptionUltrafast = "codexSubscriptionUltrafast",
   PresentationConvert = "presentationConvert",
   GoogleDrivePicker = "googleDrivePicker",
+  GiftRedemptionPage = "giftRedemptionPage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   FollowupPlaceholder = "followupPlaceholder",
@@ -51,4 +52,5 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CustomConnectorReconnectCards = "customConnectorReconnectCards",
   CloudBrowserPanel = "cloudBrowserPanel",
+  ComposerQuickActions = "composerQuickActions",
 }

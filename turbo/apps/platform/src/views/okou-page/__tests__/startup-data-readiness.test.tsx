@@ -1,14 +1,19 @@
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadByIdContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityEventRow,
   continuityThread,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
+import { chatListEvent } from "./chat-list-test-helpers.ts";
 
 const context = testContext();
 const PROJECT_ID = "30000000-0000-4000-8000-000000000071";
@@ -110,6 +115,10 @@ function fixture(message?: string) {
 test.each(["home", "thread"] as const)(
   "%s startup shows Projects and follows realtime changes",
   async (route) => {
+    let clock = 10_000;
+    mockNow(() => {
+      return clock;
+    }, context.signal);
     const workspace = fixture();
     await setupPage({
       context,
@@ -125,6 +134,7 @@ test.each(["home", "thread"] as const)(
     await expect(
       screen.findByText("Launch ready"),
     ).resolves.toBeInTheDocument();
+    clock += 1000;
     workspace.renameProject("Launch confirmed");
     context.mocks.ably.trigger("threadListChanged");
     await expect(
@@ -132,6 +142,141 @@ test.each(["home", "thread"] as const)(
     ).resolves.toBeInTheDocument();
   },
 );
+
+test("A burst of threadListChanged events coalesces into leading and trailing refreshes for projects and threads", async () => {
+  let clock = 20_000;
+  mockNow(() => {
+    return clock;
+  }, context.signal);
+  const workspace = fixture();
+  let tracking = false;
+  let projectCalls = 0;
+  let threadCalls = 0;
+  let projectName = "Launch";
+  let projectSeq = 1;
+  let threadTitle = workspace.thread.title ?? "Planning conversation";
+  let threadSeq = 1;
+  const projectLeadingStarted = context.mocks.deferred<void>();
+  const projectLeadingGate = context.mocks.deferred<void>();
+  const threadLeadingStarted = context.mocks.deferred<void>();
+  const threadLeadingGate = context.mocks.deferred<void>();
+
+  context.mocks.api(projectsContract.events, async ({ query, respond }) => {
+    if (!tracking) {
+      return respond(200, { events: [], hasMore: false });
+    }
+    projectCalls += 1;
+    if (projectCalls === 1) {
+      projectLeadingStarted.resolve();
+      await projectLeadingGate.promise;
+      return respond(503, {
+        error: { code: "UNAVAILABLE", message: "Leading project sync failed" },
+      });
+    }
+    return respond(200, {
+      events:
+        query.sinceSeqId < projectSeq
+          ? [
+              {
+                id: `30000000-0000-4000-8000-${projectSeq.toString().padStart(12, "0")}`,
+                seqId: projectSeq,
+                projectId: PROJECT_ID,
+                kind: "renamed",
+                name: projectName,
+                createdAt: CREATED_AT,
+              },
+            ]
+          : [],
+      hasMore: false,
+    });
+  });
+
+  context.mocks.api(chatThreadsContract.events, async ({ query, respond }) => {
+    if (!tracking) {
+      return respond(200, { events: [], hasMore: false });
+    }
+    threadCalls += 1;
+    if (threadCalls === 1) {
+      threadLeadingStarted.resolve();
+      await threadLeadingGate.promise;
+    }
+    return respond(200, {
+      events:
+        (query.sinceSeqId ?? 0) < threadSeq
+          ? [
+              chatListEvent(121, threadSeq, "renamed", workspace.thread.id, {
+                title: threadTitle,
+              }),
+            ]
+          : [],
+      hasMore: false,
+    });
+  });
+
+  try {
+    await setupPage({
+      context,
+      ...workspace.pageOptions,
+      path: "/",
+    });
+    expect(screen.getByText("Launch")).toBeInTheDocument();
+    expect(screen.getByText("Planning conversation")).toBeInTheDocument();
+
+    tracking = true;
+    projectName = "Launch v1";
+    projectSeq = 2;
+    threadTitle = "Planning v1";
+    threadSeq = 2;
+    context.mocks.ably.trigger("threadListChanged");
+    await Promise.all([
+      projectLeadingStarted.promise,
+      threadLeadingStarted.promise,
+    ]);
+    expect(projectCalls).toBe(1);
+    expect(threadCalls).toBe(1);
+
+    clock += 200;
+    projectName = "Launch v2";
+    projectSeq = 3;
+    threadTitle = "Planning v2";
+    threadSeq = 3;
+    for (let i = 0; i < 5; i++) {
+      context.mocks.ably.trigger("threadListChanged");
+    }
+
+    clock += 200;
+    projectName = "Launch final";
+    projectSeq = 4;
+    threadTitle = "Planning final";
+    threadSeq = 4;
+    for (let i = 0; i < 5; i++) {
+      context.mocks.ably.trigger("threadListChanged");
+    }
+
+    expect(projectCalls).toBe(1);
+    expect(threadCalls).toBe(1);
+
+    clock += 600;
+    projectLeadingGate.resolve();
+    threadLeadingGate.resolve();
+
+    await expect(
+      screen.findByText("Launch final"),
+    ).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("Planning final"),
+    ).resolves.toBeInTheDocument();
+    expect(projectCalls).toBe(2);
+    expect(threadCalls).toBe(2);
+  } finally {
+    if (!projectLeadingGate.settled()) {
+      projectLeadingGate.resolve();
+    }
+    if (!threadLeadingGate.settled()) {
+      threadLeadingGate.resolve();
+    }
+  }
+});
 
 test("Thread detail follows new notifications after reconnect", async () => {
   const workspace = fixture();

@@ -27,9 +27,10 @@ export interface PickedGoogleDriveFile {
   readonly mimeType: string | undefined;
 }
 
-async function loadScript(src: string, signal: AbortSignal): Promise<void> {
+/** Resolves false when the browser cannot load the script. */
+async function loadScript(src: string, signal: AbortSignal): Promise<boolean> {
   signal.throwIfAborted();
-  const loaded = createDeferredPromise<void>({ rejection: "owner" }, signal);
+  const loaded = createDeferredPromise<boolean>({ rejection: "owner" }, signal);
   const script = document.createElement("script");
   const cleanup = () => {
     script.remove();
@@ -42,7 +43,7 @@ async function loadScript(src: string, signal: AbortSignal): Promise<void> {
     "load",
     () => {
       cleanup();
-      loaded.resolve();
+      loaded.resolve(true);
     },
     { once: true, signal },
   );
@@ -50,41 +51,50 @@ async function loadScript(src: string, signal: AbortSignal): Promise<void> {
     "error",
     () => {
       cleanup();
-      loaded.reject(new Error("Google Picker could not be loaded"));
+      loaded.resolve(false);
     },
     { once: true, signal },
   );
   document.head.append(script);
-  await loaded.promise;
+  return await loaded.promise;
 }
 
+/**
+ * Resolves false when this browser cannot load Google's Picker SDK, so only a
+ * selection waiting for it reports the failure.
+ */
 export async function loadGoogleDrivePicker(
   signal: AbortSignal,
-): Promise<void> {
-  if (typeof gapi === "undefined") {
-    await loadScript("https://apis.google.com/js/api.js", signal);
+): Promise<boolean> {
+  if (
+    typeof gapi === "undefined" &&
+    !(await loadScript("https://apis.google.com/js/api.js", signal))
+  ) {
+    return false;
   }
   signal.throwIfAborted();
   if (typeof google !== "undefined" && google.picker) {
-    return;
+    return true;
   }
-  const loaded = createDeferredPromise<void>({ rejection: "owner" }, signal);
-  const fail = () => {
+  const loaded = createDeferredPromise<boolean>({ rejection: "owner" }, signal);
+  const settle = (available: boolean) => {
     if (!loaded.settled()) {
-      loaded.reject(new Error("Google Picker could not be loaded"));
+      loaded.resolve(available);
     }
   };
   gapi.load("picker", {
     callback: () => {
-      if (!loaded.settled()) {
-        loaded.resolve();
-      }
+      settle(true);
     },
-    onerror: fail,
+    onerror: () => {
+      settle(false);
+    },
     timeout: 10_000,
-    ontimeout: fail,
+    ontimeout: () => {
+      settle(false);
+    },
   });
-  await loaded.promise;
+  return await loaded.promise;
 }
 
 /** Only selected metadata leaves the browser; the token is never persisted. */

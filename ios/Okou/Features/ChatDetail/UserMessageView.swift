@@ -9,6 +9,8 @@ struct UserMessageView<SendingIndicator: View>: View {
   let viewer: MessageAttachmentStore
   let loadsAttachments: Bool
   let voicePlayback: VoiceClipPlayback
+  var stacksImages = false
+  var followingImages: [ChatMessageAttachment] = []
   var sendTransition: ConversationSendTransition?
   @ViewBuilder let sendingIndicator: () -> SendingIndicator
 
@@ -30,9 +32,11 @@ struct UserMessageView<SendingIndicator: View>: View {
       if !files.isEmpty || !voiceIDs.isEmpty {
         UserMessageBubbleLayout {
           VStack(alignment: .trailing, spacing: OkouSpace.sm) {
-            ForEach(files) { attachment in
-              MessageAttachmentView(
-                attachment: attachment, viewer: viewer, loadsThumbnail: loadsAttachments)
+            if !files.isEmpty {
+              MessageAttachmentsView(
+                attachments: message.attachments + followingImages, viewer: viewer,
+                loadsThumbnail: loadsAttachments, stacksImages: stacksImages,
+                omitsVoiceRecordings: true)
             }
             if !voiceIDs.isEmpty {
               let style: VoiceClipControl.Style = files.isEmpty && !hasBody ? .full : .compact

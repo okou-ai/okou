@@ -51,13 +51,11 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.GiftRedemptionPage]: {
+  [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
-    description:
-      "Redeem an Atom gift for a selected workspace on the standalone gift page.",
+    description: "Stack consecutive chat images on iOS and swipe through them.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
@@ -217,6 +215,22 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
+  },
+  [FeatureSwitchKey.ComposerQuickActions]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Add Quick actions to the composer's add menu, slash menu and capability tray, for ready-made actions from connected tools.",
+    enabled: false,
+    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
+    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
+  },
+  [FeatureSwitchKey.GiftRedemptionPage]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Redeem an Atom gift for a selected workspace on the standalone gift page.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",

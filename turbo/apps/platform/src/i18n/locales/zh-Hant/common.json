@@ -1650,8 +1650,7 @@
         "action": "Google Drive（示範）",
         "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
         "description": "試用 Google 官方檔案選擇器。此示範只會顯示您選取的檔案，不會將檔案匯入聊天。",
-        "selected": "已選取的檔案",
-        "setupError": "Google Picker 尚未設定或載入失敗。請檢查 Google Cloud 用戶端、API 金鑰、專案編號和允許的來源。"
+        "selected": "已選取的檔案"
       },
       "imageUnavailable": "[圖片不可用：{{filename}}]",
       "loadingFile": "正在載入 {{filename}}",
@@ -1867,6 +1866,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "看看有什麼新功能",
+      "quickActions": {
+        "title": "快捷操作"
+      },
       "research": {
         "description": "流量、廣告、產品、話題",
         "items": {

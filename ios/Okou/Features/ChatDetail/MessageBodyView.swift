@@ -18,6 +18,7 @@ struct MessageBodyView: View, Equatable {
   let approvals: ApprovalCardRegistry?
   let artifacts: MessageArtifactStore?
   let artifactGroup: MessageArtifactGroup?
+  let stacksImages: Bool
   let loadsActions: Bool
   let loadsDiagrams: Bool
   @Environment(\.openURL) private var openURL
@@ -35,7 +36,7 @@ struct MessageBodyView: View, Equatable {
     actionContext: MessageActionContext? = nil, connectorActions: ConnectorActionStore? = nil,
     permissionActions: PermissionActionRegistry? = nil, approvals: ApprovalCardRegistry? = nil,
     artifacts: MessageArtifactStore? = nil, artifactGroup: MessageArtifactGroup? = nil,
-    loadsActions: Bool = false, loadsDiagrams: Bool = true
+    stacksImages: Bool = false, loadsActions: Bool = false, loadsDiagrams: Bool = true
   ) {
     self.text = text
     self.baseURL = baseURL
@@ -46,11 +47,12 @@ struct MessageBodyView: View, Equatable {
     self.approvals = approvals
     self.artifacts = artifacts
     self.artifactGroup = artifactGroup
+    self.stacksImages = stacksImages
     self.loadsActions = loadsActions
     self.loadsDiagrams = loadsDiagrams
     let context = MessageRenderPlan.Context(
       webURL: baseURL, action: connectorActions == nil ? nil : actionContext,
-      permissionMember: permissionActions?.member, artifacts: artifacts)
+      permissionMember: permissionActions?.member, artifacts: artifacts, stacksImages: stacksImages)
     let request = Request(source: text, context: context)
     self.request = request
     _prepared = State(
@@ -64,7 +66,7 @@ struct MessageBodyView: View, Equatable {
       && lhs.actionContext == rhs.actionContext && lhs.connectorActions === rhs.connectorActions
       && lhs.permissionActions === rhs.permissionActions && lhs.approvals === rhs.approvals
       && lhs.artifacts === rhs.artifacts && lhs.artifactGroup == rhs.artifactGroup
-      && lhs.loadsActions == rhs.loadsActions
+      && lhs.stacksImages == rhs.stacksImages && lhs.loadsActions == rhs.loadsActions
       && lhs.loadsDiagrams == rhs.loadsDiagrams
   }
 
@@ -235,6 +237,12 @@ private struct MessageRenderUnitView: View {
           resource: resource, label: label, destination: destination, images: resources,
           group: message.artifactGroup, viewer: viewer,
           loadsContent: message.loadsActions)
+      }
+    case .imageStack(let images, let label):
+      if let viewer = message.artifacts, let first = images.first {
+        MessageArtifactCard(
+          resource: first, label: label, destination: nil, images: images, group: .imageStack,
+          viewer: viewer, loadsContent: message.loadsActions)
       }
     case .diagram(let code, let original):
       MessageMermaidView(

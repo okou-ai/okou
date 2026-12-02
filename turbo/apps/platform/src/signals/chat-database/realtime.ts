@@ -34,6 +34,7 @@ import {
 const L = logger("ChatDatabaseRealtime");
 
 const CHAT_EVENT_CATCH_UP_THROTTLE_MS = 1000;
+const THREAD_LIST_SYNC_THROTTLE_MS = 1000;
 const RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT = 100;
 
 interface RealtimeInboundMessage {
@@ -120,6 +121,34 @@ const startChatEventWarming$ = command(({ get, set }): void => {
   );
 });
 
+const syncProjectsThrottle$ = computed((get) => {
+  get(rootVersion$);
+  return throttleCommand(syncProjects$, THREAD_LIST_SYNC_THROTTLE_MS);
+});
+
+const catchUpChatThreadEventSourceThrottle$ = computed((get) => {
+  get(rootVersion$);
+  return throttleCommand(
+    catchUpChatThreadEventSource$,
+    THREAD_LIST_SYNC_THROTTLE_MS,
+  );
+});
+
+/** Serialize thread-list and project realtime refreshes with leading+trailing throttling. */
+const startThreadListSync$ = command(({ get, set }): void => {
+  const signal = get(rootSignal$);
+  detach(
+    set(get(syncProjectsThrottle$), signal),
+    Reason.Daemon,
+    "sync projects",
+  );
+  detach(
+    set(get(catchUpChatThreadEventSourceThrottle$), signal),
+    Reason.Daemon,
+    "catch up chat thread events",
+  );
+});
+
 const handleChatDatabaseRealtimeMessage$ = command(
   ({ set }, payload: unknown, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
@@ -143,12 +172,7 @@ const handleChatDatabaseRealtimeMessage$ = command(
       return false;
     }
     if (topic === "threadListChanged") {
-      detach(set(syncProjects$, signal), Reason.Daemon, "sync projects");
-      detach(
-        set(catchUpChatThreadEventSource$, signal),
-        Reason.Daemon,
-        "catch up chat thread events",
-      );
+      set(startThreadListSync$);
     }
     return false;
   },
