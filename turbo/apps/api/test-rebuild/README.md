@@ -1110,7 +1110,7 @@ The next candidates are Run-backed cases that the frozen inventory classified as
 
 This continuation accepted and pushed 8 distinct IDs. Round 82 has 11 of 50, with 39 to go. The frozen inventory gained 8 rewrites and records 3,234. The broader first sweep remains open. [Round 82 evidence](round-82-evidence.tsv)
 
-The 3 previously accepted rows and the `webhooks-gmail-017` hold match the handoff. Main is synchronized at `e9767d9b`, which adds only Android changes. The API production source diff is empty. The inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
+The 3 previously accepted rows and the `webhooks-gmail-017` hold match the handoff. Main is synchronized at `751bb378`. The commits since the handoff change only Android, iOS, Platform, CI and Python code. The API production source diff is empty. The inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
 
 | Newly accepted ID                               | Local tier | Verification               |
 | ----------------------------------------------- | ---------: | -------------------------- |
