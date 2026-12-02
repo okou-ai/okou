@@ -2,7 +2,7 @@ import type { GoogleDrivePickerSession } from "@okouai/api-contracts/contracts/g
 import { getConnectorAuthProviderRegistrationCapabilities } from "@okouai/connectors/auth-providers";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { and, desc, eq } from "drizzle-orm";
 

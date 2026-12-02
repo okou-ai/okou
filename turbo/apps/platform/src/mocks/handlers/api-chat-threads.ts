@@ -2,6 +2,7 @@ import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
+import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
@@ -141,6 +142,15 @@ export const chatThreadHandlers = [
 
   mockApi(chatRelationsContract.communications, ({ respond }) => {
     return respond(200, { items: [] });
+  }),
+
+  // POST /api/chat-threads/:id/followup: no follow-up unless a test supplies one.
+  mockApi(chatThreadFollowupContract.suggest, ({ body, respond }) => {
+    return respond(200, {
+      userEventId: body.userEventId,
+      followup: null,
+      status: "ineligible",
+    });
   }),
 
   // GET /api/chat-threads/:id (thread detail)

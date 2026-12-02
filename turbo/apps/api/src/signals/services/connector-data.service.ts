@@ -42,7 +42,7 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { command, computed, type Computed } from "ccstate";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { array, literal, object, string } from "zod";

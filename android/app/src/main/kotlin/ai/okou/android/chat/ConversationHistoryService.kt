@@ -22,4 +22,7 @@ interface ConversationHistoryService {
     suspend fun markRead(threadId: String, throughEventId: String? = null): ReadState
 
     suspend fun summarizeRunActivity(threadId: String, runId: String): String? = null
+
+    /** The follow-up for a completed user input key, or null when none is available for it. */
+    suspend fun suggestFollowup(threadId: String, userEventId: String): ConversationFollowup? = null
 }

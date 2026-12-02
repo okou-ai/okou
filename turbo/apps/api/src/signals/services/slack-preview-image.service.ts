@@ -18,11 +18,7 @@ function signature(url: string): Buffer {
 
 /** Unwrap native CF chains, never republishing another signed adapter. */
 function originalImageSource(source: string): string | null {
-  const origin = apiBackendUrl();
-  if (!origin) {
-    throw new Error("API origin is not configured");
-  }
-  const apiOrigin = new URL(origin).origin;
+  const apiOrigin = new URL(apiBackendUrl()).origin;
   let current = source;
   while (URL.canParse(current)) {
     const url = new URL(current);
@@ -82,11 +78,7 @@ export function slackPreviewImageUrl(source: string): string | null {
     // in a native transformation that could bypass its per-request checks.
     return direct.length <= 3000 ? direct : null;
   }
-  const origin = apiBackendUrl();
-  if (!origin) {
-    throw new Error("API origin is not configured");
-  }
-  const url = new URL("/api/artifact-og/slack.png", origin);
+  const url = new URL("/api/artifact-og/slack.png", apiBackendUrl());
   url.search = new URLSearchParams({
     url: original,
     signature: signature(original).toString("hex"),

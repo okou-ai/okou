@@ -31,7 +31,12 @@ import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
-import { personalSubscriptionAccountAccessCondition } from "./model-provider-account.service";
+import {
+  personalSubscriptionAccountAccessCondition,
+  personalSubscriptionAccountsCiphertextsByIdFromRows,
+  personalSubscriptionAccountsCiphertextsReadPlan,
+  type PersonalSubscriptionAccountCiphertexts,
+} from "./model-provider-account.service";
 import { personalSubscriptionAccountIdentity } from "./execution-model-source.service";
 
 const L = logger("model-provider-subscription-usage.service");
@@ -120,6 +125,25 @@ interface RefreshProviderArgs {
   readonly provider: ModelProviderResponse;
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly expectedAccountIdentity?: string;
+  readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
+}
+
+function accountNeedsCiphertextPrefetch(
+  provider: ModelProviderResponse,
+): boolean {
+  if (!provider.modelProviderId) {
+    return false;
+  }
+  if (provider.type === "codex-oauth-token") {
+    return true;
+  }
+  if (provider.needsReconnect) {
+    return false;
+  }
+  return (
+    provider.type === "claude-code-oauth-token" ||
+    provider.type === "antigravity"
+  );
 }
 
 const refreshCodexProvider$ = command(
@@ -147,6 +171,7 @@ const refreshCodexProvider$ = command(
         providerKey: args.provider.type,
         metadata: accountMetadata,
         featureSwitchContext: args.featureSwitchContext,
+        prefetchedCiphertexts: args.prefetchedCiphertexts,
       },
       signal,
     );
@@ -250,6 +275,7 @@ const refreshClaudeCodeProvider$ = command(
             : {}),
         },
         featureSwitchContext: args.featureSwitchContext,
+        prefetchedCiphertexts: args.prefetchedCiphertexts,
       },
       signal,
     );
@@ -295,6 +321,7 @@ const refreshAntigravityProvider$ = command(
         userId: args.userId,
         accountId: args.provider.id,
         featureSwitchContext: args.featureSwitchContext,
+        prefetchedCiphertexts: args.prefetchedCiphertexts,
       },
       signal,
     );
@@ -349,8 +376,35 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
     );
     signal.throwIfAborted();
 
+    const prefetchAccountIds = args.result.modelProviders
+      .filter(accountNeedsCiphertextPrefetch)
+      .map((provider) => {
+        return provider.id;
+      });
+    const prefetchedCiphertextsById =
+      prefetchAccountIds.length > 0
+        ? await (async () => {
+            const plan = personalSubscriptionAccountsCiphertextsReadPlan({
+              orgId: args.orgId,
+              userId: args.userId,
+              accountIds: prefetchAccountIds,
+            });
+            const rows = await get(db$)
+              .select(plan.columns)
+              .from(plan.from)
+              .leftJoin(plan.join.table, plan.join.on)
+              .where(plan.where);
+            signal.throwIfAborted();
+            return personalSubscriptionAccountsCiphertextsByIdFromRows(rows);
+          })()
+        : null;
+
     const usageRequests = [];
     for (const provider of args.result.modelProviders) {
+      const prefetchedCiphertexts =
+        prefetchedCiphertextsById && accountNeedsCiphertextPrefetch(provider)
+          ? (prefetchedCiphertextsById.get(provider.id) ?? null)
+          : undefined;
       usageRequests.push(
         (async () => {
           return (
@@ -363,6 +417,7 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
                   provider,
                   featureSwitchContext,
                   expectedAccountIdentity: args.expectedAccountIdentity,
+                  prefetchedCiphertexts,
                 },
                 signal,
               ),

@@ -574,26 +574,20 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
-    fun queuedFollowupRemainsPendingWithoutSubmittingARevoke() = runTest {
-        val followup = eventId("recommended-followup")
-        val queued = eventId("queued-followup")
+    fun aQueuedReplacementRemainsPendingWithoutSubmittingARevoke() = runTest {
+        val original = eventId("queued-original")
+        val queued = eventId("queued-replacement")
         withControls(
             initial =
                 listOf(
                     input("input", 1),
                     historyEventWire(
-                        id = followup,
-                        seq = 2,
-                        type = "output.followups",
-                        payload =
-                            """{"content":"{\"version\":1,\"followups\":[{\"prompt\":\"Check the checklist\",\"kind\":\"talk\"}]}"}""",
-                    ),
-                    historyEventWire(
                         id = eventId("completed"),
-                        seq = 3,
+                        seq = 2,
                         type = "run.completed",
                         payload = "null",
                     ),
+                    input(original, 3, run = null),
                     historyEventWire(
                         id = queued,
                         seq = 4,
@@ -601,7 +595,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                         payload =
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Check the checklist"}]}}""",
                         run = null,
-                        revoke = followup,
+                        revoke = original,
                     ),
                 ),
         ) { f ->

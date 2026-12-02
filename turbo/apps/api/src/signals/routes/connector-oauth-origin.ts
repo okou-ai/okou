@@ -1,35 +1,9 @@
-import {
-  connectorAuthCodeGrantCallbackOrigin,
-  connectorOpenIdAuthGrantCallbackOrigin,
-} from "@okouai/connectors/connector-auth-method";
+import { connectorAuthCodeGrantCallbackOrigin } from "@okouai/connectors/connector-auth-method";
 import { isConnectorAppOauthCallbackEnabled } from "@okouai/connectors/app-oauth-callback";
-import type {
-  ConnectorAuthMethodRuntimeConfig,
-  ConnectorBrowserAuthCallbackOrigin,
-} from "@okouai/connectors/connector-config";
+import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 
 import { env } from "../../lib/env";
-import {
-  getOAuthApiOrigin,
-  getOAuthCanonicalRedirectUrl,
-  getOAuthWebOrigin,
-} from "../../lib/oauth-origin";
-
-export { getOAuthWebOrigin as getBuiltinConnectorOAuthOrigin };
-
-function resolveCallbackOrigin(
-  request: Request,
-  callbackOrigin: ConnectorBrowserAuthCallbackOrigin,
-): string {
-  switch (callbackOrigin) {
-    case "api": {
-      return getOAuthApiOrigin(request);
-    }
-    case "web": {
-      return getOAuthWebOrigin(request);
-    }
-  }
-}
+import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 
 export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   readonly request: Request;
@@ -43,9 +17,11 @@ export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   const callbackOrigin = connectorAuthCodeGrantCallbackOrigin(
     args.method.grant,
   );
-  // Use Notion's registered App redirect for clients that omit the target.
+  // Providers of Web-origin connectors register the App callback, so clients
+  // that omit the target (the CLI and Android) use it as well. Everything else
+  // returns to the API directly.
   if (
-    (args.callbackTarget === "app" || args.connectorSlug === "notion") &&
+    (args.callbackTarget === "app" || callbackOrigin === "web") &&
     isConnectorAppOauthCallbackEnabled(args.connectorSlug)
   ) {
     return new URL(
@@ -55,7 +31,7 @@ export function getBuiltinConnectorOAuthCallbackUrlForMethod(args: {
   }
   return new URL(
     `/api/connectors/${encodeURIComponent(args.connectorSlug)}/callback`,
-    resolveCallbackOrigin(args.request, callbackOrigin),
+    getOAuthApiOrigin(args.request),
   ).toString();
 }
 
@@ -66,32 +42,5 @@ export function getBuiltinConnectorOpenIdCallbackOriginForMethod(args: {
   if (args.method.grant.kind !== "openid-auth") {
     throw new Error("OpenID connector method required");
   }
-  return resolveCallbackOrigin(
-    args.request,
-    connectorOpenIdAuthGrantCallbackOrigin(args.method.grant),
-  );
-}
-
-export function getBuiltinConnectorOAuthCanonicalRedirectUrlForMethods(
-  request: Request,
-  methods: readonly ConnectorAuthMethodRuntimeConfig[],
-): string | null {
-  const authCodeMethods = methods.filter(
-    (
-      method,
-    ): method is Extract<
-      ConnectorAuthMethodRuntimeConfig,
-      { readonly grant: { readonly kind: "auth-code" } }
-    > => {
-      return method.grant.kind === "auth-code";
-    },
-  );
-  if (
-    authCodeMethods.every((method) => {
-      return connectorAuthCodeGrantCallbackOrigin(method.grant) === "api";
-    })
-  ) {
-    return null;
-  }
-  return getOAuthCanonicalRedirectUrl(request);
+  return getOAuthApiOrigin(args.request);
 }

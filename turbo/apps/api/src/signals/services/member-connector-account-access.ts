@@ -1,4 +1,4 @@
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDateSql } from "../../lib/time";

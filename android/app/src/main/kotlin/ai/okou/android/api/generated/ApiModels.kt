@@ -15904,6 +15904,47 @@ data class RunActivitySummary(
     val `status`: RunActivitySummaryStatus,
 )
 
+@Serializable
+data class FollowupSuggestionRequest(
+    val `userEventId`: String,
+)
+
+@Serializable
+enum class FollowupSuggestionFollowupKind {
+    @SerialName("talk") TALK,
+    @SerialName("generate") GENERATE,
+    @SerialName("workflow") WORKFLOW,
+    @SerialName("email") EMAIL,
+}
+
+@Serializable
+enum class FollowupSuggestionFollowupGenerationType {
+    @SerialName("image") IMAGE,
+    @SerialName("presentation") PRESENTATION,
+    @SerialName("website") WEBSITE,
+}
+
+@Serializable
+data class FollowupSuggestionFollowup(
+    val `prompt`: String,
+    val `kind`: FollowupSuggestionFollowupKind,
+    val `generationType`: FollowupSuggestionFollowupGenerationType? = null,
+)
+
+@Serializable
+enum class FollowupSuggestionStatus {
+    @SerialName("available") AVAILABLE,
+    @SerialName("ineligible") INELIGIBLE,
+    @SerialName("unavailable") UNAVAILABLE,
+}
+
+@Serializable
+data class FollowupSuggestion(
+    val `userEventId`: String,
+    val `followup`: FollowupSuggestionFollowup?,
+    val `status`: FollowupSuggestionStatus,
+)
+
 @Serializable(with = InputStatusSerializer::class) sealed interface InputStatus
 
 @Serializable

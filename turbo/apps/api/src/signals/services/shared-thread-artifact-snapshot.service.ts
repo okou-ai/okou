@@ -190,8 +190,7 @@ const resourceReference$ = command(
     }
     if (
       url.searchParams.has("X-Amz-Signature") ||
-      (apiOrigin &&
-        url.origin === new URL(apiOrigin).origin &&
+      (url.origin === new URL(apiOrigin).origin &&
         url.pathname.startsWith("/api/"))
     ) {
       throw new SharedThreadArtifactUnavailable();

@@ -17,7 +17,7 @@ import {
   emailConnectionCodes,
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import {
   isFeatureEnabled,
   type FeatureSwitchContext,

@@ -441,17 +441,12 @@ test("only the owner changes visibility and updates apply consistently", async (
       )
     ).body.decision,
   ).toBe("deny");
-  expect(
-    (
-      await accept(
-        client(owner).deliveryAuthorization({
-          ...request,
-          headers: ownerSession,
-        }),
-        [200],
-      )
-    ).body.decision,
-  ).toBe("allow");
+  const admitted = await accept(
+    client(owner).deliveryAuthorization({ ...request, headers: ownerSession }),
+    [200],
+  );
+  expect(admitted.body.decision).toBe("allow");
+  expect(admitted.headers.get("X-Okou-Site-Viewer")).toBe("session");
   const legacyRequest = {
     ...request,
     query: { ...request.query, publicBrand: "vm0" as const },
@@ -472,10 +467,12 @@ test("only the owner changes visibility and updates apply consistently", async (
     [200],
   );
   expect(restored.body.visibility).toBe("public");
-  expect(
-    (await accept(client().deliveryAuthorization(request), [200])).body
-      .decision,
-  ).toBe("allow");
+  const publicRead = await accept(
+    client(owner).deliveryAuthorization({ ...request, headers: ownerSession }),
+    [200],
+  );
+  expect(publicRead.body.decision).toBe("allow");
+  expect(publicRead.headers.get("X-Okou-Site-Viewer")).toBe("anonymous");
   expect(
     (await accept(client().deliveryAuthorization(legacyRequest), [200])).body
       .decision,

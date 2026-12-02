@@ -185,6 +185,15 @@ public func chatRequestBody(_ request: URLRequest) -> Data {
   return result
 }
 
+/// `/api/chat-threads/:id/followup` fixture: the requested key without a follow-up.
+public func unavailableFollowupResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
+  let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+  let data = try JSONSerialization.data(withJSONObject: [
+    "userEventId": body["userEventId"] ?? "", "followup": NSNull(), "status": "unavailable"
+  ])
+  return ChatHTTPResponse(body: String(bytes: data, encoding: .utf8) ?? "")
+}
+
 /// `/api/model-catalog` fixture with one retired model.
 public func modelCatalogResponse() -> ChatHTTPResponse {
   struct Entry {

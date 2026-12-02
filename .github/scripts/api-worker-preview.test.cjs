@@ -512,7 +512,6 @@ for (const existing of [false, true]) {
       CLERK_PUBLISHABLE_KEY: "pk_live_test",
       CLERK_SECRET_KEY: "sk_live_test",
       APP_URL: "https://app.okou.ai",
-      OKOU_WEB_URL: "https://www.okou.ai",
       OKOU_API_BACKEND_URL: "https://api.okou.ai",
       DATABASE_URL:
         "postgresql://production:password@ep-production-pooler.example.neon.tech/neondb",

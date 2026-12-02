@@ -14,7 +14,7 @@ import { HttpResponse, http } from "msw";
 import { randomUUID } from "node:crypto";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import { createConnectorBddApi } from "./api-bdd-connectors";
@@ -49,7 +49,6 @@ interface GoogleCalendarConnectorOAuthOptions {
 export function mockGoogleCalendarConnectorOAuth(
   options: GoogleCalendarConnectorOAuthOptions = {},
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
 
@@ -99,7 +98,6 @@ interface NotionConnectorOAuthOptions {
 export function mockNotionConnectorOAuth(
   options: NotionConnectorOAuthOptions = {},
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("NOTION_OAUTH_CLIENT_ID", "notion-client-id");
   mockOptionalEnv("NOTION_OAUTH_CLIENT_SECRET", "notion-client-secret");
 

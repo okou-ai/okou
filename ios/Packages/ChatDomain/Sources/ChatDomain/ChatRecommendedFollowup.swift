@@ -1,9 +1,10 @@
 import Foundation
 
+/// One follow-up the server suggests for a completed user input.
 public struct ChatRecommendedFollowup: Equatable, Sendable, Decodable {
   public enum Kind: String, Decodable, Sendable { case talk, generate, workflow, email }
   public enum GenerationType: String, Decodable, Sendable {
-    case image, video, presentation, website
+    case image, presentation, website
   }
 
   public let prompt: String
@@ -15,30 +16,11 @@ public struct ChatRecommendedFollowup: Equatable, Sendable, Decodable {
     self.kind = kind
     self.generationType = generationType
   }
-
-  /// Match the strict versioned PWA document. Unsupported recommendations must
-  /// not make the rest of a conversation unreadable or revive an older source.
-  static func parse(_ content: String?) -> [Self] {
-    guard let content, let data = content.data(using: .utf8),
-      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      Set(object.keys) == ["version", "followups"],
-      let items = object["followups"] as? [[String: Any]],
-      items.allSatisfy({
-        Set($0.keys).isSubset(of: ["prompt", "kind", "generationType"])
-          && ($0["generationType"] == nil || $0["generationType"] is String)
-      }),
-      let document = try? JSONDecoder().decode(Document.self, from: data), document.version == 1
-    else { return [] }
-    return document.followups.filter { $0.generationType != .video }
-  }
-
-  private struct Document: Decodable {
-    let version: Int
-    let followups: [ChatRecommendedFollowup]
-  }
 }
 
+/// The follow-up shown for one completed user input.
 public struct ChatRecommendedFollowupSource: Equatable, Sendable {
+  /// The completed user input the follow-ups were suggested for.
   public let eventID: String
   public let followups: [ChatRecommendedFollowup]
 
@@ -53,16 +35,14 @@ public struct ChatRunCompletion: Equatable, Sendable {
   /// The final UTF-16 code unit of the event ID, used by both clients to select the phrase.
   public let phraseSeed: UInt16
   public let createdAt: Date
-  public let recommendedFollowups: ChatRecommendedFollowupSource?
 }
 
-/// Completion and recommendation ownership follow the same run-turn ordering as the PWA,
+/// Completion and the follow-up key follow the same run-turn ordering as the PWA,
 /// independently of the transcript's rendering window and collapsed work rows.
 enum ChatCompletionProjection {
-  static func completion(rows: [ChatEvent], active: Bool) throws
-    -> ChatRunCompletion?
-  {
-    guard !active else { return nil }
+  /// Visible semantic events in run-turn order. Hidden inputs, bookkeeping and queued
+  /// automation are omitted; an interrupt reads as its run's cancellation.
+  static func semanticTurns(rows: [ChatEvent]) -> [ChatEvent] {
     let revoked = Set(rows.compactMap(\.revokesEventId))
     let automation = Set(rows.filter { $0.eventType == .inputAutomation }.map(\.id))
     // Canonical rows carry the interrupt target in runId; the PWA's wire
@@ -91,7 +71,11 @@ enum ChatCompletionProjection {
         turns.append([semantic])
       }
     }
-    let ordered = turns.flatMap { $0 }
+    return turns.flatMap { $0 }
+  }
+
+  static func completion(ordered: [ChatEvent], active: Bool) throws -> ChatRunCompletion? {
+    guard !active else { return nil }
     guard let last = ordered.last, isAssistant(last.eventType), last.runId != nil,
       last.eventType != .runCancelled, last.eventType != .runFailed
     else { return nil }
@@ -99,25 +83,23 @@ enum ChatCompletionProjection {
     guard let phraseSeed = last.id.utf16.last else {
       throw ChatError.invalidContract("A chat completion event is missing its ID.")
     }
-    return ChatRunCompletion(
-      phraseSeed: phraseSeed, createdAt: last.createdAt,
-      recommendedFollowups: followups(in: ordered))
+    return ChatRunCompletion(phraseSeed: phraseSeed, createdAt: last.createdAt)
   }
 
-  private static func followups(in ordered: [ChatEvent]) -> ChatRecommendedFollowupSource? {
-    for row in ordered.reversed() {
-      guard isAssistant(row.eventType) else { return nil }
-      if row.eventType == .outputFollowups {
-        let followups = ChatRecommendedFollowup.parse(row.payload?.content)
-        return followups.isEmpty ? nil : .init(eventID: row.id, followups: followups)
-      }
-      if row.eventType == .outputMessage || row.eventType == .outputError,
-        !(row.payload?.content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-      {
-        return nil
-      }
-    }
-    return nil
+  /// The key of the recommended follow-up, matching the PWA and the server: the latest visible
+  /// user input, once its run completed and nothing newer was sent. A rejected input has none.
+  static func latestCompletedUserEventID(ordered: [ChatEvent]) -> String? {
+    guard let last = ordered.last, isAssistant(last.eventType),
+      let index = ordered.lastIndex(where: {
+        $0.eventType == .inputPrompt || $0.eventType == .inputAutomation
+          || $0.eventType == .inputRejected
+      })
+    else { return nil }
+    let input = ordered[index]
+    guard input.eventType != .inputRejected, let runID = input.runId,
+      ordered[index...].contains(where: { $0.eventType == .runCompleted && $0.runId == runID })
+    else { return nil }
+    return input.id
   }
 
   /// Inputs start a work phase; bookkeeping alone does not retire the previous

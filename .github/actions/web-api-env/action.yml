@@ -21,10 +21,6 @@ inputs:
     description: "Preview job reference, such as pr-123 or staging"
     required: false
     default: ""
-  web-url:
-    description: "Preview or production web URL"
-    required: false
-    default: ""
   app-url:
     description: "Preview or production platform app URL"
     required: false
@@ -53,7 +49,6 @@ runs:
         INPUT_ENVIRONMENT: ${{ inputs.environment }}
         INPUT_DATABASE_URL: ${{ inputs.database-url }}
         INPUT_JOB_REF: ${{ inputs.job-ref }}
-        INPUT_WEB_URL: ${{ inputs.web-url }}
         INPUT_APP_URL: ${{ inputs.app-url }}
         INPUT_API_BACKEND_URL: ${{ inputs.api-backend-url }}
         INPUT_BROWSER_EXTENSION_RELEASE_CREATED: ${{ inputs.browser-extension-release-created }}
@@ -194,7 +189,6 @@ runs:
         fi
 
         if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
-          web_url="${INPUT_WEB_URL:-https://www.okou.ai}"
           app_url="${INPUT_APP_URL:-https://app.okou.ai}"
           axiom_dataset_suffix="prod"
           deploy_env="production"
@@ -214,7 +208,6 @@ runs:
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_PROD)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.okou.io")"
           atom_url="$(repo_var ATOM_URL)"
         else
-          web_url="$INPUT_WEB_URL"
           app_url="$INPUT_APP_URL"
           axiom_dataset_suffix="dev"
           deploy_env="preview"
@@ -267,7 +260,6 @@ runs:
           add_var GCP_LLM_SERVICE_ACCOUNT_EMAIL GCP_LLM_SERVICE_ACCOUNT_EMAIL
           add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
           add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
-          add_env OKOU_WEB_URL "$web_url"
           add_env ENV "$deploy_env"
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
@@ -285,7 +277,6 @@ runs:
         # vars, and we don't want runtime to depend on Vercel auto-injection.
         build_commit_sha="$(bash .github/scripts/resolve-build-commit-sha.sh)"
         add_env GIT_COMMIT_SHA "$build_commit_sha"
-        add_env BLOG_BASE_URL "$web_url"
         add_env STRAPI_URL "$strapi_url"
         add_var CLERK_PUBLISHABLE_KEY CLERK_PUBLISHABLE_KEY
         add_secret CLERK_SECRET_KEY CLERK_SECRET_KEY

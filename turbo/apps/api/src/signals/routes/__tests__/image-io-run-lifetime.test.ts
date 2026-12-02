@@ -35,7 +35,6 @@ test.each(["completed", "failed"] as const)(
   "keeps the lifetime limit after the fiftieth image is %s",
   async (outcome) => {
     mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
-    mockEnv("OKOU_WEB_URL", "https://www.okou.test");
     context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const fixture = await createImageRun(context, "gpt-image-1", 0);

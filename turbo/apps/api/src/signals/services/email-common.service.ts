@@ -61,7 +61,6 @@ import {
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
-import { webUrl } from "../../lib/web-url";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { db$, writeDb$ } from "../external/db";
@@ -256,10 +255,6 @@ function getResendClient(): Resend {
   return new Resend(apiKey);
 }
 
-function apiUrl(): string {
-  return apiBackendUrl() ?? webUrl();
-}
-
 function appUrl(): string {
   return env("APP_URL");
 }
@@ -324,7 +319,7 @@ export function buildUnsubscribeUrl(userId: string): string {
 }
 
 export function buildOneClickUnsubscribeUrl(userId: string): string {
-  return `${apiUrl()}/api/email/unsubscribe?token=${generateUnsubscribeToken(
+  return `${apiBackendUrl()}/api/email/unsubscribe?token=${generateUnsubscribeToken(
     userId,
   )}`;
 }
@@ -374,7 +369,7 @@ function renderTemplate(
       return renderCreditLowBalanceEmail({
         ...template.props,
         title: CREDIT_LOW_BALANCE_EMAIL_SUBJECT,
-        websiteUrl: webUrl(),
+        websiteUrl: "https://www.okou.ai",
       });
     }
   }

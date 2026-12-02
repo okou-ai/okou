@@ -316,7 +316,8 @@ import {
   STRUCTURED_INLINE_REFERENCE_CLASS,
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
-import type { RecommendedFollowupSource } from "../../signals/chat-page/chat-event-projection-signals.ts";
+import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
+import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
 import { hasPptxArtifact } from "../../signals/chat-page/markdown-artifacts.ts";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
@@ -4297,7 +4298,7 @@ function FinishedStatusRow({
   finalEvent: EnrichedChatEvent | undefined;
 }) {
   const switches = useLastResolved(featureSwitches$);
-  const source = useGet(thread.composer.recommendedFollowupSource$);
+  const source = useRecommendedFollowupSource(thread.composer.followup);
   const sharingPhase = useGet(thread.sharing.phase$);
   const showPresentationActions =
     switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&

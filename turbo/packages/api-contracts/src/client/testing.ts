@@ -109,6 +109,8 @@ import { chatResponseFeedbackContract as OriginalChatResponseFeedbackContract } 
 import { chatResponseFeedbackContract } from "./chat-response-feedback";
 import { chatThreadActivitySummaryContract as OriginalChatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadActivitySummaryContract } from "./chat-thread-activity-summary";
+import { chatThreadFollowupContract as OriginalChatThreadFollowupContract } from "../contracts/chat-thread-followup";
+import { chatThreadFollowupContract } from "./chat-thread-followup";
 import { chatThreadPdfFilenameContract as OriginalChatThreadPdfFilenameContract } from "../contracts/chat-thread-pdf-filename";
 import { chatThreadPdfFilenameContract } from "./chat-thread-pdf-filename";
 import {
@@ -876,6 +878,7 @@ export const clientDescriptorContracts: readonly (readonly [
     chatThreadActivitySummaryContract,
     OriginalChatThreadActivitySummaryContract,
   ],
+  [chatThreadFollowupContract, OriginalChatThreadFollowupContract],
   [chatThreadPdfFilenameContract, OriginalChatThreadPdfFilenameContract],
   [chatSearchContract, OriginalChatSearchContract],
   [chatThreadArchiveContract, OriginalChatThreadArchiveContract],

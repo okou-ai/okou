@@ -80,7 +80,6 @@ function apiPreviewAliasFromWebUrl(
 }
 
 function runtimeBaseUrl(): string {
-  const configuredWebUrl = process.env.OKOU_WEB_URL;
   const configuredApiUrl = process.env.OKOU_API_BACKEND_URL;
   if (configuredApiUrl && !isPreviewPlaceholder(configuredApiUrl)) {
     return (
@@ -93,7 +92,7 @@ function runtimeBaseUrl(): string {
     return apiPreviewAliasFromWebUrl(vercelUrl) ?? vercelUrl;
   }
 
-  const configuredFallbackUrls = [configuredWebUrl, process.env.APP_URL];
+  const configuredFallbackUrls = [process.env.APP_URL];
   const concreteConfiguredFallbackUrl = configuredFallbackUrls.find((url) => {
     return url && !isPreviewPlaceholder(url);
   });

@@ -52,7 +52,6 @@ function mockSession(actor: TestActor): void {
 
 function mockSteamRuntimeEnv(): void {
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
 }
 
 async function startSteamOpenId(
@@ -162,8 +161,7 @@ function expectConnectorErrorRedirect(
   args: { readonly connectorSlug: string; readonly message: string },
 ): void {
   const url = redirectLocation(response);
-  expect(url.pathname).toBe("/connector/error");
-  expect(url.searchParams.get("connectorSlug")).toBe(args.connectorSlug);
+  expect(url.pathname).toBe(`/connectors/${args.connectorSlug}/callback/error`);
   expect(url.searchParams.get("message")).toBe(args.message);
 }
 
