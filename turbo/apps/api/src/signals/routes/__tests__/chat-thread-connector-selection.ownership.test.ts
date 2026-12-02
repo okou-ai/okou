@@ -102,14 +102,14 @@ describe("chat-thread connector account ownership", () => {
     const threadParams = { threadId: created.body.id };
     for (const selection of requested) {
       const updated = await accept(
-        access.setThreadCurrent({
+        selections.update({
           headers,
-          params: threadParams,
+          params,
           body: selection,
         }),
         [200],
       );
-      expect(updated.body.currentConnectionId).toBe(selection.connectionId);
+      expect(updated.body.connectionId).toBe(selection.connectionId);
     }
     const initial = await accept(selections.get({ headers, params }), [200]);
     expect(initial.body.selections).toHaveLength(2);
@@ -139,16 +139,16 @@ describe("chat-thread connector account ownership", () => {
     ];
     for (const selection of rejected) {
       const deniedUpdate = await accept(
-        access.setThreadCurrent({
+        selections.update({
           headers,
-          params: threadParams,
+          params,
           body: selection,
         }),
         [400],
       );
       expect(deniedUpdate.body.error).toStrictEqual({
         code: "BAD_REQUEST",
-        message: "Account is not allowed or available in this chat",
+        message: "Account is unavailable or not allowed in this Chat",
       });
       const retained = await accept(selections.get({ headers, params }), [200]);
       expect(retained.body.selections).toStrictEqual(initial.body.selections);
@@ -168,20 +168,20 @@ describe("chat-thread connector account ownership", () => {
       expect(denied.body.error.message).toBe("Chat thread not found");
 
       const deniedUpdate = await accept(
-        access.setThreadCurrent({
+        selections.update({
           headers,
-          params: threadParams,
+          params,
           body: { connectionId: builtin.id, target: builtinTarget },
         }),
-        [404],
+        [400],
       );
       const missingUpdate = await accept(
-        access.setThreadCurrent({
+        selections.update({
           headers,
-          params: { threadId: randomUUID() },
+          params: { id: randomUUID() },
           body: { connectionId: builtin.id, target: builtinTarget },
         }),
-        [404],
+        [400],
       );
       expect(deniedUpdate.body).toStrictEqual(missingUpdate.body);
     }
@@ -210,9 +210,9 @@ describe("chat-thread connector account ownership", () => {
       const retained = await accept(selections.get({ headers, params }), [200]);
       expect(retained.body.selections).toStrictEqual(initial.body.selections);
       await accept(
-        access.setThreadCurrent({
+        selections.update({
           headers,
-          params: threadParams,
+          params,
           body: selection,
         }),
         [400],

@@ -1,5 +1,6 @@
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { randomUUID } from "node:crypto";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
@@ -18,7 +19,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorAccountRoutes } from "../connector-accounts";
-import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClerkMembership } from "./helpers/api-bdd-clerk";
@@ -104,14 +104,14 @@ async function createRunForAgent(
     }),
     [201],
   );
-  const chatAccess = setupApp({ context, routes: chatConnectorAccessRoutes })(
-    chatConnectorAccessContract,
-  );
+
   for (const selection of selections) {
     await accept(
-      chatAccess.setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: headers("clerk-session"),
-        params: { threadId: thread.body.id },
+        params: { id: thread.body.id },
         body: selection,
       }),
       [200],

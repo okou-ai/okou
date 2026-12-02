@@ -1,3 +1,5 @@
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
@@ -142,9 +144,11 @@ describe("Chat connector execution", () => {
     const thread = { threadId: value.threadId };
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: sessionHeaders,
-        params: thread,
+        params: { id: thread.threadId },
         body: { target: builtin, connectionId: selected.id },
       }),
       [200],
@@ -192,9 +196,11 @@ describe("Chat connector execution", () => {
       expiresAt: new Date(expiry).toISOString(),
     });
     await accept(
-      access().setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: sessionHeaders,
-        params: thread,
+        params: { id: thread.threadId },
         body: { target: builtin, connectionId: selected.id },
       }),
       [400],
@@ -276,9 +282,11 @@ describe("Chat connector execution", () => {
     };
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: sessionHeaders,
-        params: { threadId: sibling.id },
+        params: { id: sibling.id },
         body: { target: builtin, connectionId: fallback.id },
       }),
       [200],
@@ -436,9 +444,11 @@ describe("Chat connector execution", () => {
     ] as const) {
       session(value.actor);
       await accept(
-        access().setThreadCurrent({
+        setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+          chatThreadConnectorSelectionContract,
+        ).update({
           headers: sessionHeaders,
-          params: { threadId: value.threadId },
+          params: { id: value.threadId },
           body: { target, connectionId },
         }),
         [200],
@@ -483,9 +493,11 @@ describe("Chat connector execution", () => {
     const b = await addAccount(value.actor, "B");
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: sessionHeaders,
-        params: { threadId: value.threadId },
+        params: { id: value.threadId },
         body: { target: builtin, connectionId: b.id },
       }),
       [200],
@@ -884,9 +896,11 @@ describe("Chat connector execution", () => {
     } as const;
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: sessionHeaders,
-        params: { threadId: value.threadId },
+        params: { id: value.threadId },
         body: { target, connectionId: b.connectionId },
       }),
       [200],

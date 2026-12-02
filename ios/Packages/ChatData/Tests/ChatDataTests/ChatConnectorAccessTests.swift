@@ -30,8 +30,9 @@ final class ChatConnectorAccessTests: XCTestCase {
     let target = ChatConnectorTarget.builtin("slack")
     try await service.setAccountPolicy(
       target: target, connectionID: FixtureData.siblingID, policy: .allowAlways)
-    try await service.setCurrentAccount(
-      target: target, connectionID: FixtureData.siblingID, threadID: FixtureData.threadID)
+    fixture.state.withLock {
+      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
+    }
     let other = try await service.connectorAccess(target: target, threadID: FixtureData.attemptID)
     XCTAssertEqual(other.currentConnectionId, FixtureData.accountID)
 
@@ -72,9 +73,9 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertNil(off.currentConnectionId)
     try await service.setAccountPolicy(
       target: .builtin("slack"), connectionID: FixtureData.siblingID, policy: .allowAlways)
-    try await service.setCurrentAccount(
-      target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: FixtureData.threadID
-    )
+    fixture.state.withLock {
+      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
+    }
     let afterSwitch = try await service.permissions(slug: "slack")
     XCTAssertEqual(afterSwitch.grants, saved.grants)
   }

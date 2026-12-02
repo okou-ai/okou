@@ -1,3 +1,4 @@
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -1341,17 +1342,16 @@ describe("POST /api/webhooks/google-calendar", () => {
     await subscribe(sharedWorkflowId, sharedCalendar);
     await subscribe(sharedWorkflowId, movedCalendar);
 
-    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
-      chatConnectorAccessContract,
-    );
     const target = {
       kind: "builtin",
       connectorSlug: "google-calendar",
     } as const;
     await accept(
-      access.setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers: authHeaders(),
-        params: { threadId: originalThreadId },
+        params: { id: originalThreadId },
         body: { target, connectionId: first.id },
       }),
       [200],

@@ -1,7 +1,7 @@
 import { command, computed } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 
-import { badRequestMessage, notFound } from "../../lib/error";
+import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
@@ -11,7 +11,6 @@ import type { RouteEntry } from "../route-entry";
 import {
   chatConnectorAccess,
   connectorAccountPolicies,
-  setChatConnectorCurrent$,
   updateConnectorAccountPolicy$,
 } from "../services/chat-connector-access.service";
 
@@ -88,21 +87,7 @@ const threadHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   return body ? { status: 200 as const, body } : missing;
 });
 
-const currentScope$ = computed(async (get) => {
-  const body = await get(
-    bodyResultOf(chatConnectorAccessContract.setThreadCurrent),
-  );
-  return body.ok
-    ? {
-        ...get(owner$),
-        chatThreadId: get(
-          pathParamsOf(chatConnectorAccessContract.setThreadCurrent),
-        ).threadId,
-        target: body.data.target,
-      }
-    : null;
-});
-const currentAccess$ = chatConnectorAccess(currentScope$);
+// Retain the response shape for older iOS clients after retiring this write.
 const currentHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const body = await get(
@@ -112,27 +97,15 @@ const currentHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const owner = {
-    ...get(owner$),
-    chatThreadId: get(
-      pathParamsOf(chatConnectorAccessContract.setThreadCurrent),
-    ).threadId,
-    target: body.data.target,
+  return {
+    status: 200 as const,
+    body: {
+      target: body.data.target,
+      accounts: [],
+      currentConnectionId: null,
+      available: false,
+    },
   };
-  const saved = await set(
-    setChatConnectorCurrent$,
-    owner,
-    body.data.connectionId,
-    signal,
-  );
-  const response = await get(currentAccess$);
-  signal.throwIfAborted();
-  if (!response) {
-    return missing;
-  }
-  return saved
-    ? { status: 200 as const, body: response }
-    : badRequestMessage("Account is not allowed or available in this chat");
 });
 
 // Installed clients may still send these requests. A Chat-scoped write must

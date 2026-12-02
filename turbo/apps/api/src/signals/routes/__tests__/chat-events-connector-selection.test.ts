@@ -1,3 +1,4 @@
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { describe, expect, it } from "vitest";
@@ -73,9 +74,11 @@ describe("thread connector selection", () => {
     const openAITarget = { kind: "builtin", connectorSlug: "openai" } as const;
     await own(() => {
       return accept(
-        access.setThreadCurrent({
+        setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+          chatThreadConnectorSelectionContract,
+        ).update({
           headers: sessionHeaders(actor),
-          params: { threadId: thread.id },
+          params: { id: thread.id },
           body: {
             connectionId: connection.id,
             target: openAITarget,
@@ -86,9 +89,11 @@ describe("thread connector selection", () => {
     });
     await own(() => {
       return accept(
-        access.setThreadCurrent({
+        setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+          chatThreadConnectorSelectionContract,
+        ).update({
           headers: sessionHeaders(actor),
-          params: { threadId: thread.id },
+          params: { id: thread.id },
           body: {
             connectionId: runtimeConnection.id,
             target: { kind: "builtin", connectorSlug: "runtime" },
