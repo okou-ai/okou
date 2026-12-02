@@ -458,7 +458,8 @@ class CanonicalWorkspaceSession(
             .takeIf { summary.status == RunActivitySummaryStatus.AVAILABLE }
     }
 
-    override suspend fun markRead(threadId: String) = api.markRead(threadId)
+    override suspend fun markRead(threadId: String, throughEventId: String?) =
+        api.markRead(threadId, throughEventId)
 
     override suspend fun markUnread(threadId: String) = api.markUnread(threadId)
 

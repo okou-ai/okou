@@ -31,7 +31,8 @@ class ConversationActivityTest {
 
                 override suspend fun threadDetail(threadId: String) = error("Unexpected read")
 
-                override suspend fun markRead(threadId: String) = error("Unexpected write")
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    error("Unexpected write")
 
                 override suspend fun summarizeRunActivity(threadId: String, runId: String): String {
                     requests += threadId to runId

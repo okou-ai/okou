@@ -19,7 +19,7 @@ interface ConversationHistoryService {
 
     suspend fun threadDetail(threadId: String): ThreadDetail
 
-    suspend fun markRead(threadId: String): ReadState
+    suspend fun markRead(threadId: String, throughEventId: String? = null): ReadState
 
     suspend fun summarizeRunActivity(threadId: String, runId: String): String? = null
 }

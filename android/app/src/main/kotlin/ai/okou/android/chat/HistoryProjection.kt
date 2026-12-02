@@ -95,7 +95,7 @@ internal constructor(
     val pendingInputIds: Set<String> = emptySet(),
     val revocableInputIds: Set<String> = emptySet(),
     internal val resources: ChatResourceReferences? = null,
-    internal val readThrough: String? = null,
+    internal val readBoundary: HistoryReadBoundary? = null,
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -312,9 +312,26 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         pending,
         controls.revocableInputIds,
         chatResourceReferences(checkpoint.rows),
-        // The history and indicator endpoints use the same fixed-width UTC timestamps.
-        checkpoint.rows.asSequence().mapNotNull(HistoryEvent::terminalReadAt).maxOrNull(),
+        historyReadBoundary(checkpoint.rows),
     )
+}
+
+/** The event fixes the server's sequence prefix. The watermark covers that same prefix locally. */
+internal data class HistoryReadBoundary(val eventId: String, val seqId: Long, val watermark: String)
+
+private fun historyReadBoundary(rows: List<HistoryEvent>): HistoryReadBoundary? {
+    var terminal: HistoryEvent? = null
+    var watermark: String? = null
+    for (row in rows) {
+        if (!row.terminal) continue
+        // The history and indicator endpoints use the same fixed-width UTC timestamps.
+        val at = row.terminalReadAt ?: return null
+        terminal = row
+        if (watermark == null || at > watermark) watermark = at
+    }
+    return if (terminal != null && watermark != null)
+        HistoryReadBoundary(terminal.id, terminal.seqId, watermark)
+    else null
 }
 
 /** Match Web's run indicator: old activity cannot revive a newer terminal's settled state. */
