@@ -4313,6 +4313,7 @@ function FinishedStatusRow({
   const presentationActionsLoadable = useLoadable(
     showPresentationActions ? presentationActions$ : emptyPresentationActions$,
   );
+  // Advisory buttons remain usable while loading or failed; the loadable keeps the error.
   const presentationActions =
     presentationActionsLoadable.state === "hasData"
       ? presentationActionsLoadable.data

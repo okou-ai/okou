@@ -219,6 +219,34 @@ test("keeps the existing actions available while inspection is pending", async (
   });
 });
 
+test("keeps advisory requests editable when the inspection read fails", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  context.mocks.api(artifactReferencesContract.byUrl, ({ respond }) => {
+    return respond(500, {
+      error: {
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Inspection unavailable",
+      },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  const composer = screen.getByRole("textbox", { name: "Message" });
+  await fill(composer, "Keep my draft.");
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual(labels);
+  click(await findButton(labels[0]));
+  expect(composer).toHaveTextContent("Keep my draft.");
+  expect(composer).toHaveTextContent(labels[0]);
+  expect(screen.getAllByText("Make a presentation.")).toHaveLength(1);
+});
+
 test("retains actions needed by any of the delivered PPTX files", async () => {
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,

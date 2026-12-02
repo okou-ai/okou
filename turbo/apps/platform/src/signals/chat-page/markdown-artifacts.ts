@@ -55,7 +55,7 @@ function presentationActions(
   artifacts: readonly ArtifactSignals[],
 ): Computed<Promise<readonly PresentationDeliveryAction[]>> {
   return computed(async (get) => {
-    const details = await Promise.allSettled(
+    const details = await Promise.all(
       artifacts.map((artifact) => {
         return artifact.artifactReads
           ? get(artifact.artifactReads.detail$)
@@ -63,9 +63,7 @@ function presentationActions(
       }),
     );
     const inspections = details.map((detail) => {
-      return detail.status === "fulfilled"
-        ? detail.value?.presentationInspection
-        : undefined;
+      return detail?.presentationInspection;
     });
     const notesPresent = inspections.every((inspection) => {
       return inspection?.hasSpeakerNotes === true;
