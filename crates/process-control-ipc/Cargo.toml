@@ -1,6 +1,6 @@
 [package]
 name = "process-control-ipc"
-version = "0.5.124"
+version = "0.5.125"
 edition.workspace = true
 
 [dependencies]

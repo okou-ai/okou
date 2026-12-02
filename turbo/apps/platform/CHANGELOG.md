@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1211.0](https://github.com/okou-ai/okou/compare/app-v0.1210.2...app-v0.1211.0) (2026-12-02)
+
+
+### Features
+
+* **app:** add a persistent remote access guide ([#52350](https://github.com/okou-ai/okou/issues/52350)) ([2f06a2d](https://github.com/okou-ai/okou/commit/2f06a2d05685e473bd75fd78ce776cf89eeb4e98))
+* **app:** attribute billing conversion entry points ([#52834](https://github.com/okou-ai/okou/issues/52834)) ([091f62f](https://github.com/okou-ai/okou/commit/091f62f3073b2983e62b26df2871419c53284c5b))
+
+
+### Bug Fixes
+
+* **billing:** use plan and usage packs for queue upgrades ([#52839](https://github.com/okou-ai/okou/issues/52839)) ([7d9fe5a](https://github.com/okou-ai/okou/commit/7d9fe5a8cdcfb1841da1144c72aa1fdefc9090b4))
+* **pi:** classify detail-free provider stream failures ([#52816](https://github.com/okou-ai/okou/issues/52816)) ([ae8c380](https://github.com/okou-ai/okou/commit/ae8c380ec8f41ce9c3220fc04a6810426d24178a))
+
+
+### Refactoring
+
+* **app:** remove legacy /activity redirect routes ([#52837](https://github.com/okou-ai/okou/issues/52837)) ([fb83bc6](https://github.com/okou-ai/okou/commit/fb83bc6c9327709eaf2b4ef23469c4aa2b113fca))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.2
+    * @okouai/core bumped to 8.897.2
+    * @okouai/ui bumped to 1.23.2
+
 ## [0.1210.2](https://github.com/okou-ai/okou/compare/app-v0.1210.1...app-v0.1210.2) (2026-12-02)
 
 
