@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadByIdContract,
+  chatThreadEventsContract,
+  chatThreadUsageContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
+import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
   type webhookUsageEventContract,
@@ -13,7 +19,10 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
+import { usageMembersRoutes } from "../usage-members";
+import { usageRecordRoutes } from "../usage-record";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -260,5 +269,195 @@ test(
     expect((await runs.readBillingStatus(scene.actor)).credits).toBe(
       before - 3,
     );
+  },
+);
+
+test(
+  "billing-model-reporting-004 retains captured providers and settled totals after thread deletion",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await startRun(true);
+    expect((await usage(scene)).body.runs).toStrictEqual([]);
+
+    const settledAt = new Date(now() + 60_000);
+    mockNow(settledAt);
+    await report(scene, [
+      modelOutput(10_000),
+      {
+        kind: "image",
+        provider: "gpt-image-1",
+        category: "output_image.low.standard",
+        quantity: 2,
+        idempotencyKey: randomUUID(),
+      },
+    ]);
+    await expect(complete(scene)).resolves.toMatchObject({
+      body: { success: true, status: "completed" },
+    });
+    await flushWaitUntilForTest();
+
+    const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
+      usageRecordContract,
+    );
+    const usageMembersApi = setupApp({ context, routes: usageMembersRoutes })(
+      usageMembersContract,
+    );
+    const chatThreadsByIdApi = setupApp({ context, routes: chatThreadRoutes })(
+      chatThreadByIdContract,
+    );
+    const chatThreadEventsApi = setupApp({ context, routes: chatThreadRoutes })(
+      chatThreadEventsContract,
+    );
+
+    const expectedRecordBreakdown = [
+      {
+        kind: "model",
+        credits: 10,
+        providers: [
+          expect.objectContaining({
+            provider: "@preset/okou-1-0",
+            credits: 10,
+          }),
+        ],
+      },
+      {
+        kind: "image",
+        credits: 22,
+        providers: [
+          expect.objectContaining({
+            provider: "gpt-image-1",
+            credits: 22,
+          }),
+        ],
+      },
+    ];
+    const expectedThreadBreakdown = [
+      expect.objectContaining({
+        kind: "image",
+        credits: 22,
+        providers: [{ provider: "gpt-image-1", credits: 22 }],
+      }),
+      expect.objectContaining({
+        kind: "model",
+        credits: 10,
+        providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+      }),
+    ];
+
+    const recordBefore = (
+      await accept(
+        usageRecordApi.get({
+          headers: session(scene.actor),
+          query: { range: "7d", tz: "UTC" },
+        }),
+        [200],
+      )
+    ).body;
+    expect(recordBefore.totalCredits).toBe(32);
+    expect(recordBefore.rows).toStrictEqual([
+      expect.objectContaining({
+        threadId: scene.run.threadId,
+        tokens: 10_000,
+        credits: 32,
+        breakdown: expectedRecordBreakdown,
+      }),
+    ]);
+
+    const membersBefore = (
+      await accept(
+        usageMembersApi.get({
+          headers: session(scene.actor),
+          query: { range: "7d", tz: "UTC" },
+        }),
+        [200],
+      )
+    ).body;
+    expect(membersBefore.members).toStrictEqual([
+      expect.objectContaining({
+        userId: scene.actor.userId,
+        outputTokens: 10_000,
+        creditsCharged: 32,
+        breakdown: expectedRecordBreakdown,
+      }),
+    ]);
+
+    const threadUsage = (await usage(scene)).body;
+    expect(threadUsage.runs).toStrictEqual([
+      {
+        runId: scene.run.runId,
+        usage: expect.objectContaining({
+          version: 1,
+          totalCredits: 32,
+          settledAt: settledAt.toISOString(),
+          breakdown: expectedThreadBreakdown,
+        }),
+      },
+    ]);
+
+    const eventRows = (
+      await accept(
+        chatThreadEventsApi.rows({
+          headers: session(scene.actor),
+          params: { threadId: scene.run.threadId },
+          query: { sinceSeqId: 0 },
+        }),
+        [200],
+      )
+    ).body.rows;
+    expect(eventRows).toContainEqual(
+      expect.objectContaining({
+        eventType: "usage.recorded",
+        runId: scene.run.runId,
+        payload: {
+          usage: expect.objectContaining({
+            totalCredits: 32,
+            breakdown: expectedThreadBreakdown,
+          }),
+        },
+      }),
+    );
+
+    await accept(
+      chatThreadsByIdApi.delete({
+        headers: session(scene.actor),
+        params: { id: scene.run.threadId },
+      }),
+      [204],
+    );
+
+    const recordAfter = (
+      await accept(
+        usageRecordApi.get({
+          headers: session(scene.actor),
+          query: { range: "7d", tz: "UTC" },
+        }),
+        [200],
+      )
+    ).body;
+    expect(recordAfter).toStrictEqual({
+      ...recordBefore,
+      rows: recordBefore.rows.map((row) => {
+        return {
+          ...row,
+          threadId: null,
+          title: "Unavailable thread",
+        };
+      }),
+    });
+
+    const membersAfter = (
+      await accept(
+        usageMembersApi.get({
+          headers: session(scene.actor),
+          query: { range: "7d", tz: "UTC" },
+        }),
+        [200],
+      )
+    ).body;
+    expect(membersAfter).toStrictEqual(membersBefore);
+
+    await expect(
+      runs.readRun(scene.actor, scene.run.runId),
+    ).resolves.toMatchObject({ status: "completed" });
   },
 );
