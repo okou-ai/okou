@@ -11,6 +11,7 @@ import {
 } from "./helpers/chat-events-fixture";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
@@ -66,6 +67,27 @@ test(
     const input = await owner.executionInput(sent.runId);
     expect(input.cliAgentType).toBe("pi");
     expect(namedSkills(input)).toStrictEqual(BUILT_IN_SKILLS);
+    await finish(input, sent.threadId);
+  },
+);
+
+test(
+  "cron-sync-skills-006 leaves image generation out of the starter skills after the member disables it",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context);
+    const actor = owner.actor;
+    await setPaidToolDisabled(context, actor, "image-generation", true);
+
+    const sent = await owner.sendChatRun(actor, {
+      prompt: "Draft the launch checklist",
+    });
+    const input = await owner.executionInput(sent.runId);
+
+    expect(namedSkills(input)).toStrictEqual([
+      "computer-use",
+      "workflow-setup",
+    ]);
     await finish(input, sent.threadId);
   },
 );
