@@ -14,6 +14,7 @@ struct MessageArtifactCard: View {
   let group: MessageArtifactGroup?
   let viewer: MessageArtifactStore
   let loadsContent: Bool
+  fileprivate var displaysImageStack: Bool { group == .imageStack }
 
   fileprivate var needsThumbnail: Bool {
     resource.kind == .image || resource.kind == .video || resource.hasCover
@@ -122,7 +123,20 @@ private struct MessageArtifactCardContent: View {
     } label: {
       switch layout {
       case .tile:
-        OkouResultTile(state: preview, isVideo: card.resource.kind == .video)
+        if card.displaysImageStack {
+          OkouImageStack(count: card.images.count) { index in
+            if index == 0 {
+              OkouResultTile(state: preview)
+            } else if card.loadsContent {
+              ArtifactStackLayer(read: card.viewer.reads.card(card.images[index], thumbnail: true))
+                .id(card.images[index].id)
+            } else {
+              OkouResultTile(state: .loading)
+            }
+          }
+        } else {
+          OkouResultTile(state: preview, isVideo: card.resource.kind == .video)
+        }
       case .cover:
         OkouResultCard(
           title: title, detail: detail, icon: artifact.symbol, cover: preview,
@@ -133,11 +147,27 @@ private struct MessageArtifactCardContent: View {
     }
     .buttonStyle(.plain)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityLabel("Preview \(title)")
+    .accessibilityLabel(
+      card.displaysImageStack ? Text("\(card.images.count) images") : Text("Preview \(title)")
+    )
     .accessibilityHint(detail)
     .accessibilityIdentifier("generated-result-card")
     .contextMenu {
       if error != nil, let retry { Button("Retry preview", action: retry) }
+    }
+  }
+}
+
+private struct ArtifactStackLayer: View {
+  @LoadableValue private var card: Loadable<MessageArtifactStore.Card>
+
+  init(read: MessageArtifactCardRead) { _card = LoadableValue(task: read.value) }
+
+  var body: some View {
+    if let image = card.data?.thumbnail.flatMap(UIImage.init(data:)) {
+      OkouResultTile(state: .image(image))
+    } else {
+      OkouResultTile(state: card.state == .loading ? .loading : .placeholder(icon: "image"))
     }
   }
 }
