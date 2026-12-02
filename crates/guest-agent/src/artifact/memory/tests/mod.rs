@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod empty;
+mod validation;
 
 const STORAGE: &str = "00000000-0000-4000-8000-000000000001";
 
@@ -97,6 +98,15 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
         ];
         let base_version = version(&base_files);
         let original_version = version(&entries(&ours));
+        let expected_first = [
+            ("shared.md", "candidate wins"),
+            ("inherited.md", "first head"),
+            ("restored.md", "candidate restores"),
+            ("own/new.md", "candidate addition"),
+            ("foreign.md", "first head"),
+            (deep_head_path.as_str(), "deep first head"),
+        ];
+        let first_version = version(&entries(&expected_first));
         let expected = [
             ("shared.md", "candidate wins"),
             ("inherited.md", "second head"),
@@ -114,12 +124,14 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
             then.json_body(json!({"files": base_files}));
         });
         let mut heads = Vec::new();
+        let mut head_versions = Vec::new();
         for (index, tree) in head_trees.iter().enumerate() {
             let files = entries(tree);
             let id = version(&files);
             heads.push(json!({"versionId": id, "empty": false,
                 "manifestUrl": format!("{base_url}/head-{index}-manifest"),
                 "archiveUrl": format!("{base_url}/head-{index}-archive")}));
+            head_versions.push(id);
             server.mock(|when, then| {
                 when.method(GET).path(format!("/head-{index}-manifest"));
                 then.json_body(json!({"files": files}));
@@ -183,10 +195,16 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
         let captured_base = base_version.clone();
         let live_file = mount.path().join("own/new.md");
         let inherited_file = mount.path().join("inherited.md");
-        let commit = server.mock(|when, then| {
+        let commits = Arc::new(Mutex::new(Vec::new()));
+        let observed_commits = Arc::clone(&commits);
+        server.mock(|when, then| {
             when.method(POST).path("/api/webhooks/run/storages/commit");
             then.respond_with(move |request| {
                 let body: serde_json::Value = serde_json::from_slice(request.body_ref()).unwrap();
+                observed_commits.lock().unwrap().push((
+                    body["parentVersionId"].as_str().unwrap().to_owned(),
+                    body["versionId"].as_str().unwrap().to_owned(),
+                ));
                 if body["versionId"] == successful_version {
                     HttpMockResponse::builder().status(200).body(json!({"success": true,
                         "versionId": successful_version, "storageName": "memory", "size": successful_size, "fileCount": 7}).to_string()).build()
@@ -228,15 +246,26 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
         assert!(matches!(result.publication, SnapshotPublication::Published));
         assert_eq!(result.version_id, final_version);
         assert_eq!(refreshes.load(Ordering::SeqCst), 2);
-        commit.assert_calls(3);
-        let saved = uploads.lock().unwrap();
         assert_eq!(
-            archive_contents(saved.get(&format!("/archive/{final_version}")).unwrap()).unwrap(),
-            expected
-                .into_iter()
-                .map(|(p, c)| (p.to_string(), c.to_string()))
-                .collect()
+            *commits.lock().unwrap(),
+            [
+                (base_version, original_version),
+                (head_versions[0].clone(), first_version.clone()),
+                (head_versions[1].clone(), final_version.clone()),
+            ],
         );
+        let saved = uploads.lock().unwrap();
+        for (version, tree) in [
+            (first_version, expected_first.as_slice()),
+            (final_version, expected.as_slice()),
+        ] {
+            assert_eq!(
+                archive_contents(saved.get(&format!("/archive/{version}")).unwrap()).unwrap(),
+                tree.iter()
+                    .map(|(path, content)| (path.to_string(), content.to_string()))
+                    .collect(),
+            );
+        }
         assert_eq!(
             fs::read_to_string(mount.path().join("inherited.md")).unwrap(),
             "late unrelated local change"
