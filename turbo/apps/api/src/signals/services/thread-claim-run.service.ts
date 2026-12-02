@@ -746,6 +746,7 @@ type PendingClaimRun = {
   readonly kind: "pending";
   readonly admittedLaunch: AdmittedRunLaunch;
   readonly marketingRewardEventId: string | null;
+  readonly threadHidden: boolean;
   readonly apiStartTime: number;
   readonly head: ChatQueueHeadContext;
   readonly launchRecord: ClaimLaunchRecord;
@@ -2588,6 +2589,7 @@ export function createThreadClaimRunObjects(
         kind: "pending",
         admittedLaunch: committed.result.admittedLaunch,
         marketingRewardEventId: committed.result.marketingRewardEventId,
+        threadHidden: committed.result.threadHidden,
         apiStartTime: input.args.apiStartTime,
         head: context.head,
         launchRecord: context.launchRecord,
@@ -2715,12 +2717,14 @@ export function createThreadClaimRunObjects(
   const publishPendingRun$ = command(
     async (_context, pending: PendingClaimRun, signal: AbortSignal) => {
       signal.throwIfAborted();
-      // The committed pending Run is the active indicator's only start edge.
-      await publishChatIndicatorsChangedSafely({
-        userId: pending.head.userId,
-        orgId: pending.head.orgId,
-      });
-      signal.throwIfAborted();
+      if (!pending.threadHidden) {
+        // The committed pending Run is the active indicator's only start edge.
+        await publishChatIndicatorsChangedSafely({
+          userId: pending.head.userId,
+          orgId: pending.head.orgId,
+        });
+        signal.throwIfAborted();
+      }
       recordThreadRunActivationMarkers(
         {
           runId: pending.admittedLaunch.run.id,
@@ -2776,16 +2780,18 @@ export function createThreadClaimRunObjects(
           signal,
         );
       } else {
-        await set(
-          finalizeClaimedRunUserMessage$,
-          {
-            orgId: launched.orgId,
-            threadId: launched.threadId,
-            userId: launched.userId,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
+        if (!pending.threadHidden) {
+          await set(
+            finalizeClaimedRunUserMessage$,
+            {
+              orgId: launched.orgId,
+              threadId: launched.threadId,
+              userId: launched.userId,
+            },
+            signal,
+          );
+          signal.throwIfAborted();
+        }
         const database = set(writeDb$);
         const lastRunFields = () => {
           return {
@@ -2814,9 +2820,10 @@ export function createThreadClaimRunObjects(
         signal.throwIfAborted();
       }
       // The initiating send publishes both invalidations after its sort touch.
+      // Hidden threads never appear in browser lists or transcripts.
       if (
-        dispatched.kind !== "accepted" ||
-        pending.head.id !== requestInput?.id
+        !pending.threadHidden &&
+        (dispatched.kind !== "accepted" || pending.head.id !== requestInput?.id)
       ) {
         await set(publishChatQueueHeadConsumed$, pending.head, signal);
       }
@@ -3000,6 +3007,7 @@ interface PersistedAtomicLaunchRows {
   readonly marketingRewardEventId: string | null;
   readonly createdAt: Date;
   readonly isFirstRun: boolean;
+  readonly threadHidden: boolean;
 }
 
 interface PreparedRunnerLaunch {
@@ -3024,6 +3032,7 @@ type AtomicLaunchCommitResult =
   | {
       readonly kind: "pending";
       readonly marketingRewardEventId: string | null;
+      readonly threadHidden: boolean;
       readonly admittedLaunch: AdmittedRunLaunch;
       readonly publicationReturnedAt: number;
     }
@@ -3318,7 +3327,7 @@ function launchThreadBindingCte({
   }
   return new QueryBuilder().$with("validated_launch_thread").as(
     new QueryBuilder()
-      .select({ id: chatThreads.id })
+      .select({ id: chatThreads.id, hidden: chatThreads.hidden })
       .from(chatThreads)
       .where(
         and(
@@ -3761,6 +3770,7 @@ async function pendingLaunchCommitResult(
   return {
     kind: "pending",
     marketingRewardEventId: persisted.marketingRewardEventId,
+    threadHidden: persisted.threadHidden,
     admittedLaunch: {
       ...args.dispatchInput,
       run: { ...args.dispatchInput.run, isFirstRun: persisted.isFirstRun },
@@ -3806,6 +3816,7 @@ const pendingLaunchRowSchema = discriminatedUnion("kind", [
     kind: literal("pending"),
     createdAt: pgTimestampWithoutTimezoneToDateSchema,
     isFirstRun: boolean(),
+    threadHidden: boolean(),
     marketingRewardEventId: uuid().nullable(),
   }),
   object({ kind: literal("claim-lost") }),
@@ -3915,7 +3926,8 @@ function pendingAtomicLaunchPlan(
       (SELECT ${returnedCteColumn(context.insertedRun, "created_at")} FROM ${context.insertedRun})::text AS "createdAt",
       CASE WHEN EXISTS (SELECT 1 FROM ${context.insertedRun}) THEN
         ${notExists(earlierRunEvents)}
-      END AS "isFirstRun"
+      END AS "isFirstRun",
+      (SELECT ${returnedCteColumn(context.updatedThread, "hidden")} FROM ${context.updatedThread}) AS "threadHidden"
     WHERE (SELECT ${count()} FROM launch_active) >= 0`;
 }
 
@@ -4044,6 +4056,7 @@ function pendingLaunchActivePublication(
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
       lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,
+      createdAt: sql`CASE WHEN ${barrier} >= 0 THEN ${context.createdAt.toISOString()}::timestamp ELSE NULL END`,
     },
     ["runId"],
     sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,

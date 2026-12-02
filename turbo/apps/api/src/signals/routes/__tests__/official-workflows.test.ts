@@ -873,6 +873,8 @@ describe("Standalone proactive dispatch", () => {
       return runs.registerDirectRunner(owned.runnerGroup);
     });
     const scheduled = createProactiveCronApi(context);
+    await flushWaitUntilForTest();
+    context.mocks.ably.publish.mockClear();
     await expect(scheduled.dispatch()).resolves.toMatchObject({ enqueued: 1 });
     const runId = await scheduled.latestRun(actor, "Morning Brief");
     const { execution, sandboxHeaders } = await owned.runExecution(runId);
@@ -889,6 +891,19 @@ describe("Standalone proactive dispatch", () => {
       [200],
     );
     await flushWaitUntilForTest();
+
+    // Hidden threads never appear in indicators or the sidebar, so neither
+    // their pending start nor their terminal marker notifies browsers.
+    const hiddenTopics = context.mocks.ably.publish.mock.calls.map(
+      ([topic]) => {
+        return String(topic);
+      },
+    );
+    expect(hiddenTopics).not.toContain("chatIndicatorsChanged");
+    expect(hiddenTopics).not.toContain("threadListChanged");
+    expect(hiddenTopics).not.toContain(
+      `chatThreadMessageCreated:${hiddenThreadId}`,
+    );
 
     const { results } = await chat.searchChat(actor, "Morning Brief");
     expect(

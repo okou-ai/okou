@@ -234,3 +234,62 @@ test("message-port-033 Unread and read-cursor updates leave the transcript alone
   ).resolves.toBeInTheDocument();
   expect(screen.getByText("Train arrived")).toBeInTheDocument();
 });
+
+test("read-cursor bursts share the indicator refresh throttle and clear unread immediately", async () => {
+  const { thread, witness, start } = feeds();
+  const monotonic = 10_000;
+  mockMonotonicNow(() => {
+    return monotonic;
+  }, context.signal);
+  let indicatorRequests = 0;
+  let unread = true;
+  const trailing = context.mocks.deferred<void>();
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    indicatorRequests += 1;
+    if (!unread && !trailing.settled()) {
+      trailing.resolve();
+    }
+    return respond(200, {
+      threads: unread ? { [thread.id]: "unread" } : {},
+      unreadAt: unread ? { [thread.id]: thread.updatedAt } : {},
+    });
+  });
+  await start();
+  await screen.findByText(thread.title!);
+  const link = threadLinkByTitle(thread.title!);
+  await waitFor(() => {
+    return expect(link).toHaveAccessibleName("Release review Unread");
+  });
+  const baselineRequests = indicatorRequests;
+
+  // Leading refresh via chatIndicatorsChanged starts the shared 1s window.
+  notify();
+  await waitFor(() => {
+    expect(indicatorRequests).toBe(baselineRequests + 1);
+  });
+
+  // Burst of read-cursor updates inside the same throttle window should
+  // immediately hide the unread dot via the payload watermark and coalesce into
+  // a single trailing indicators fetch.
+  unread = false;
+  const readAt = new Date(Date.parse(thread.updatedAt) + 1000).toISOString();
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: thread.id,
+    lastReadAt: readAt,
+  });
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: witness.id,
+    lastReadAt: readAt,
+  });
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: thread.id,
+    lastReadAt: readAt,
+  });
+  await waitFor(() => {
+    return expect(link).toHaveAccessibleName("Release review");
+  });
+  expect(indicatorRequests).toBe(baselineRequests + 1);
+
+  await trailing.promise;
+  expect(indicatorRequests).toBe(baselineRequests + 2);
+});

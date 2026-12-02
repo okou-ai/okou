@@ -14,6 +14,7 @@ import { command } from "ccstate";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { settle, settleIncludingAbort } from "../utils";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
@@ -115,6 +116,11 @@ interface ChatThreadTouchOptions {
   readonly unarchive?: boolean;
   /** External notification delivery consumes unread state for the whole thread. */
   readonly markRead?: boolean;
+  /**
+   * Monotonic Run terminal marker timestamp (`run.completed`, `run.failed`, or
+   * `run.cancelled`). Rides on the same single-row UPDATE as `lastMessageAt`.
+   */
+  readonly terminalAt?: Date;
   /**
    * Optional already-loaded thread identity, archived and hidden state. When
    * present without `authorizedScope`, skips the redundant pre-update SELECT on
@@ -286,6 +292,66 @@ const appendThreadSortTouch$ = command(
   },
 );
 
+function chatThreadTouchSetValues(
+  touchedAt: Date,
+  options: ChatThreadTouchOptions,
+  unarchive: boolean,
+) {
+  return {
+    lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt}, ${touchedAt.toISOString()}::timestamp)`,
+    ...(options.terminalAt
+      ? {
+          lastTerminalAt: sql`GREATEST(${chatThreads.lastTerminalAt}, ${options.terminalAt.toISOString()}::timestamp)`,
+        }
+      : {}),
+    ...(options.markRead
+      ? {
+          lastReadAt: sql`GREATEST(${chatThreads.lastReadAt}, ${chatThreads.lastMessageAt}, ${touchedAt.toISOString()}::timestamp)`,
+        }
+      : {}),
+    ...(unarchive
+      ? {
+          archived: sql`CASE WHEN ${chatThreads.muted} THEN ${chatThreads.archived} ELSE false END`,
+        }
+      : {}),
+  };
+}
+
+const resolveTouchThread$ = command(
+  async (
+    { set },
+    threadId: string,
+    options: ChatThreadTouchOptions,
+    signal: AbortSignal,
+  ) => {
+    if (!options.authorizedScope && options.threadSnapshot) {
+      return options.threadSnapshot;
+    }
+    const [thread] = await set(writeDb$)
+      .select({
+        id: chatThreads.id,
+        userId: chatThreads.userId,
+        archived: chatThreads.archived,
+        hidden: chatThreads.hidden,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          options.authorizedScope
+            ? and(
+                eq(chatThreads.userId, options.authorizedScope.userId),
+                chatThreadOrganizationCondition(options.authorizedScope.orgId),
+              )
+            : undefined,
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return thread;
+  },
+);
+
 export const touchChatThreadLastMessageAtIndependently$ = command(
   async (
     { set },
@@ -294,37 +360,11 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const database = set(writeDb$);
     const { touchedAt = nowDate(), eventId, authorizedScope } = options;
     const orgId = authorizedScope?.orgId ?? options.orgId;
     // Resolve identity before either independent write. Failure of the weak
     // timestamp update must not suppress the separate ordering event attempt.
-    const thread =
-      !authorizedScope && options.threadSnapshot
-        ? options.threadSnapshot
-        : (
-            await database
-              .select({
-                id: chatThreads.id,
-                userId: chatThreads.userId,
-                archived: chatThreads.archived,
-                hidden: chatThreads.hidden,
-              })
-              .from(chatThreads)
-              .where(
-                and(
-                  eq(chatThreads.id, threadId),
-                  authorizedScope
-                    ? and(
-                        eq(chatThreads.userId, authorizedScope.userId),
-                        chatThreadOrganizationCondition(authorizedScope.orgId),
-                      )
-                    : undefined,
-                ),
-              )
-              .limit(1)
-          )[0];
-    signal.throwIfAborted();
+    const thread = await set(resolveTouchThread$, threadId, options, signal);
     if (!thread) {
       return;
     }
@@ -333,27 +373,24 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     // acceptable for a best-effort sidebar state.
     const unarchive = options.unarchive === true && thread.archived;
     const timestampStartedAt = performance.now();
+    const previousThread = alias(chatThreads, "previous_chat_thread");
     const timestampWrite = await settleIncludingAbort(
-      database
+      set(writeDb$)
         .update(chatThreads)
-        .set({
-          lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt}, ${touchedAt.toISOString()}::timestamp)`,
-          ...(options.markRead
-            ? {
-                lastReadAt: sql`GREATEST(${chatThreads.lastReadAt}, ${chatThreads.lastMessageAt}, ${touchedAt.toISOString()}::timestamp)`,
-              }
-            : {}),
-          ...(unarchive
-            ? {
-                archived: sql`CASE WHEN ${chatThreads.muted} THEN ${chatThreads.archived} ELSE false END`,
-              }
-            : {}),
-        })
-        .where(eq(chatThreads.id, threadId))
+        .set(chatThreadTouchSetValues(touchedAt, options, unarchive))
+        .from(previousThread)
+        .where(
+          and(
+            eq(chatThreads.id, threadId),
+            eq(previousThread.id, chatThreads.id),
+          ),
+        )
         .returning({
           id: chatThreads.id,
           archived: chatThreads.archived,
           lastReadAt: chatThreads.lastReadAt,
+          prevLastReadAt: previousThread.lastReadAt,
+          prevLastMessageAt: previousThread.lastMessageAt,
         }),
     );
     signal.throwIfAborted();
@@ -363,25 +400,32 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
       timestampStartedAt,
       timestampWrite,
     );
-    const lastReadAt = timestampWrite.ok && timestampWrite.value[0]?.lastReadAt;
-    if (options.markRead && orgId && lastReadAt) {
+    const updatedRow = timestampWrite.ok ? timestampWrite.value[0] : undefined;
+    const hadUnread =
+      updatedRow !== undefined &&
+      (updatedRow.prevLastReadAt === null ||
+        updatedRow.prevLastReadAt.getTime() <
+          updatedRow.prevLastMessageAt.getTime());
+    if (
+      options.markRead &&
+      !thread.hidden &&
+      orgId &&
+      updatedRow?.lastReadAt &&
+      hadUnread
+    ) {
       await publishChatThreadReadCursorUpdatedSafely(
         { userId: thread.userId, orgId },
-        { threadId, lastReadAt: lastReadAt.toISOString() },
+        { threadId, lastReadAt: updatedRow.lastReadAt.toISOString() },
       );
       signal.throwIfAborted();
     }
-    const unarchived =
-      unarchive &&
-      timestampWrite.ok &&
-      timestampWrite.value[0]?.archived === false;
     await set(
       appendThreadSortTouch$,
       thread,
       { orgId, chatThreadId: threadId, eventId, createdAt: touchedAt },
       signal,
     );
-    if (!unarchived) {
+    if (!unarchive || updatedRow?.archived !== false) {
       return;
     }
     const unarchiveStartedAt = performance.now();
