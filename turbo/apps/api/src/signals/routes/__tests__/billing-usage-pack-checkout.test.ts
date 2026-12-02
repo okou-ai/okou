@@ -884,3 +884,97 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     ).not.toHaveBeenCalled();
   });
 });
+
+describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
+  it("billing-checkout-003 refuses Plan checkout for a member who is not an organization admin", async () => {
+    const { admin, checkout } = setup();
+    createRouteMocks(context).clerk.session(
+      admin.userId,
+      admin.orgId,
+      "org:member",
+    );
+
+    const response = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      }),
+      [403],
+    );
+
+    expect(response.body.error).toStrictEqual({
+      message: "Only org admins can manage billing",
+      code: "FORBIDDEN",
+    });
+    expect(
+      context.mocks.stripe.checkout.sessions.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("billing-checkout-004 returns a hosted Stripe Checkout URL for an admin's Pro Plan", async () => {
+    const { admin, customerId, checkout } = setup();
+    const sessions = trackedCheckoutSessions();
+
+    const response = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      }),
+      [200],
+    );
+
+    expect(sessions).toHaveLength(1);
+    expect(response.body).toMatchObject({ url: sessions[0]?.url });
+    expect(context.mocks.stripe.customers.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ orgId: admin.orgId }),
+      }),
+      expect.anything(),
+    );
+    expect(sessions[0]?.params).toMatchObject({
+      mode: "subscription",
+      customer: customerId,
+      allow_promotion_codes: true,
+      success_url: redirects.successUrl,
+      cancel_url: redirects.cancelUrl,
+      line_items: [
+        { price: PLAN_PRO, quantity: 1 },
+        { price: PACK_PRICE[20], quantity: 1 },
+      ],
+      metadata: expect.objectContaining({ orgId: admin.orgId, tier: "pro" }),
+    });
+  });
+
+  it("billing-checkout-022 refuses a success URL outside the platform origin", async () => {
+    const { admin, checkout } = setup();
+
+    const response = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          memberUsagePacks: packs([admin.userId, 20]),
+          successUrl: "https://evil.example.com/billing?usage=success",
+          cancelUrl: redirects.cancelUrl,
+        },
+      }),
+      [400],
+    );
+
+    expect(response.body.error).toStrictEqual({
+      message: "successUrl and cancelUrl must match the platform origin",
+      code: "BAD_REQUEST",
+    });
+    expect(
+      context.mocks.stripe.checkout.sessions.create,
+    ).not.toHaveBeenCalled();
+  });
+});
