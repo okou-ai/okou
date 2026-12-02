@@ -150,7 +150,7 @@ const expectedVercelCrons = [
   },
   {
     path: cronPruneStoragePresignedUrlsContract.prune.path,
-    schedule: "* * * * *",
+    schedule: "0 * * * *",
   },
   {
     path: cronComputerUseScreenshotCleanupContract.cleanup.path,
