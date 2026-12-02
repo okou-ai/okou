@@ -1,6 +1,16 @@
 import {
+  attributeBillingReturnUrl,
+  billingCheckoutAttribution$,
+  recordBillingEntry$,
+  type BillingEntryPoint,
+  type BillingCheckoutAttribution,
+} from "../../billing-attribution.ts";
+import { captureBillingFunnelEvent } from "../../../lib/posthog.ts";
+import {
   beginBillingUpgrade$,
   finishBillingUpgrade$,
+  markBillingCheckoutStarted$,
+  markBillingPurchaseCompleted$,
 } from "../../billing-feedback-flow.ts";
 import { command, computed, state } from "ccstate";
 import { animationFrame } from "signal-timers";
@@ -192,18 +202,20 @@ export const setBillingPlansStandalone$ = command(({ set }, value: boolean) => {
   set(internalBillingPlansStandalone$, value);
 });
 
-export const setBillingSubPage$ = command(({ set }, value: boolean) => {
-  if (value) {
-    set(beginBillingUpgrade$);
-  } else {
-    set(finishBillingUpgrade$);
-  }
-  set(internalBillingSubPage$, value ? "plans" : null);
-  if (!value) {
-    // Leaving the plans sub-page ends the standalone upgrade flow it belonged to.
-    set(internalBillingPlansStandalone$, false);
-  }
-});
+export const setBillingSubPage$ = command(
+  ({ set }, value: boolean, entryPoint?: BillingEntryPoint) => {
+    if (value) {
+      set(beginBillingUpgrade$, entryPoint);
+    } else {
+      set(finishBillingUpgrade$);
+    }
+    set(internalBillingSubPage$, value ? "plans" : null);
+    if (!value) {
+      // Leaving the plans sub-page ends the standalone upgrade flow it belonged to.
+      set(internalBillingPlansStandalone$, false);
+    }
+  },
+);
 
 export const openBillingMigrationSubPage$ = command(
   ({ set }, targetTier: "pro" | "team") => {
@@ -288,6 +300,7 @@ export const setInviteDialogOpen$ = command(({ set }, open: boolean) => {
 });
 
 interface InvitePurchasePreview {
+  readonly attribution: BillingCheckoutAttribution;
   readonly email: string;
   readonly role: OrgRole;
   readonly payment: OrgInvitationPurchasePreviewResponse;
@@ -559,6 +572,8 @@ export const inviteMember$ = command(
     const createClient = get(apiClient$);
     const client = createClient(orgInviteContract);
     if (usagePackUsd !== null && usagePackUsd !== 0) {
+      set(recordBillingEntry$, "member_invitation");
+      const attribution = set(billingCheckoutAttribution$, "member_invitation");
       const result = await accept(
         client.previewPurchase({
           body: {
@@ -566,18 +581,24 @@ export const inviteMember$ = command(
             role,
             usagePackUsd,
             supportsInAppPreview: true,
-            returnUrl: window.location.href,
+            returnUrl: attributeBillingReturnUrl(
+              new URL(window.location.href),
+              attribution,
+            ).toString(),
           },
           fetchOptions: { signal },
         }),
         [200],
       );
       signal.throwIfAborted();
+      captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
       if (result.body.checkoutUrl) {
+        set(markBillingCheckoutStarted$, "member_invitation", attribution);
         window.location.href = result.body.checkoutUrl;
         return;
       }
       set(internalInvitePurchasePreview$, {
+        attribution,
         email,
         role,
         payment: result.body,
@@ -614,6 +635,7 @@ export const confirmInvitePurchase$ = command(
     if (!preview) {
       throw new Error("Invitation purchase preview is not open");
     }
+    set(markBillingCheckoutStarted$, "member_invitation", preview.attribution);
     const createClient = get(apiClient$);
     const client = createClient(orgInviteContract);
     const result = await accept(
@@ -638,6 +660,11 @@ export const confirmInvitePurchase$ = command(
       window.location.href = result.body.checkoutUrl;
       return;
     }
+    set(
+      markBillingPurchaseCompleted$,
+      "member_invitation",
+      preview.attribution,
+    );
     toast.success(
       i18n.t(
         ($) => {

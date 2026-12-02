@@ -56,7 +56,9 @@ export function SidebarUpgradeCard({
   }
 
   const handleClick = () => {
-    openBillingPlans();
+    openBillingPlans(
+      placement === "sidebar" ? "sidebar_upgrade" : "pwa_me_upgrade",
+    );
     detach(openSettings(true, pageSignal), Reason.DomCallback);
   };
   const nextLabel =

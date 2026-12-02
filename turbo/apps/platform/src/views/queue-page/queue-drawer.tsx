@@ -683,7 +683,10 @@ function ConcurrencyPurchaseCardMount({
           );
           return;
         }
-        detach(checkout(quantity, newTab, pageSignal), Reason.DomCallback);
+        detach(
+          checkout(quantity, newTab, "queue", pageSignal),
+          Reason.DomCallback,
+        );
       }}
       onQuantityChange={setQuantity}
       quantity={quantity}
@@ -748,7 +751,7 @@ function QueueDrawerContent() {
               checkout(
                 visibleUpgrade.targetTier,
                 newTab,
-                undefined,
+                { entryPoint: "queue_upgrade" },
                 pageSignal,
               ),
               Reason.DomCallback,

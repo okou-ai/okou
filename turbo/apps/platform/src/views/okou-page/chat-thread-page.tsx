@@ -4727,7 +4727,10 @@ function CreditRecoveryActions({
     creditPurchaseOrigin === "chat";
 
   const handleUpgradeClick = () => {
-    detach(openBillingPlans(pageSignal), Reason.DomCallback);
+    detach(
+      openBillingPlans("chat_insufficient_credits", pageSignal),
+      Reason.DomCallback,
+    );
   };
 
   const handleCreditClick = (

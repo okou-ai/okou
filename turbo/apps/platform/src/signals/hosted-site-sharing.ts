@@ -181,7 +181,10 @@ function createSiteUrlEditorSignals(
   const edit$ = command(async ({ get, set }, signal: AbortSignal) => {
     const details = await get(details$);
     signal.throwIfAborted();
-    if (!details?.isActive || !(await set(passArtifactPaywall$, signal))) {
+    if (
+      !details?.isActive ||
+      !(await set(passArtifactPaywall$, "hosted_site_url", signal))
+    ) {
       return;
     }
     set(draft$, details.publicSlug);
