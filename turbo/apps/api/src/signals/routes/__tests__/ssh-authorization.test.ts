@@ -4,6 +4,7 @@ import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-thread
 import { sshHostsContract } from "@okouai/api-contracts/contracts/ssh-access";
 import { sshAuthorizationContract } from "@okouai/api-contracts/contracts/ssh-authorization";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -28,6 +29,7 @@ import {
   createWebhookCallbackApi,
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
@@ -562,6 +564,82 @@ describe("SSH chat authorization", () => {
       );
       expect(secondRevoke.body.status).toBe("revoked");
       expect(approveAfterRevoke.status).toBe(409);
+    },
+  );
+
+  it(
+    "pf-271 directs device-mode Runs to Remote Devices and keeps legacy requests available when the switch is off",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupActiveSshRun({ disableOverride: false });
+      const actorOrgId = setup.actor.orgId;
+      if (!actorOrgId) {
+        throw new Error("Expected organization ID for SSH actor");
+      }
+      const switchActor = {
+        userId: setup.actor.userId,
+        orgId: actorOrgId,
+        orgRole: setup.actor.orgRole,
+      };
+
+      // With RemoteDevices off, legacy SSH authorization creation succeeds.
+      const legacy = await accept(
+        sshAuthApi.create({
+          headers: setup.agentHeaders,
+          body: {
+            connectionId: setup.connectionId,
+            reason: "Check service status on Work Mac",
+            callbackPrompt: "Continue checking service status on Work Mac",
+          },
+        }),
+        [200],
+      );
+      expect(legacy.body).toMatchObject({
+        connectionId: setup.connectionId,
+        status: "pending",
+      });
+
+      // Turning RemoteDevices on directs agent Runs to okou remote request-access (409).
+      await updateFeatureSwitchesForUser(context, switchActor, {
+        [FeatureSwitchKey.RemoteDevices]: true,
+      });
+      const deviceMode = await accept(
+        sshAuthApi.create({
+          headers: setup.agentHeaders,
+          body: {
+            connectionId: setup.connectionId,
+            reason: "Check service status under Remote Devices",
+            callbackPrompt: "Continue after Remote Device access approval",
+          },
+        }),
+        [409],
+      );
+      expect(deviceMode.body).toMatchObject({
+        error: {
+          code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+          message: expect.stringContaining("okou remote request-access"),
+        },
+      });
+
+      // Turning RemoteDevices back off restores legacy SSH authorization creation.
+      await updateFeatureSwitchesForUser(context, switchActor, {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
+      const restored = await accept(
+        sshAuthApi.create({
+          headers: setup.agentHeaders,
+          body: {
+            connectionId: setup.connectionId,
+            reason: "Retry legacy SSH request after switch off",
+            callbackPrompt: "Continue legacy SSH check on Work Mac",
+          },
+        }),
+        [200],
+      );
+      expect(restored.body).toMatchObject({
+        connectionId: setup.connectionId,
+        status: "pending",
+      });
     },
   );
 });
