@@ -1,6 +1,8 @@
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadConnectorSelectionContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { randomUUID } from "node:crypto";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
