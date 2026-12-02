@@ -1,25 +1,27 @@
 import { screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
-  type PresentationDeliveryAction,
-  presentationDeliveryContentSchema,
-} from "@okouai/api-contracts/contracts/presentation-delivery";
-import {
+  click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { setMockFeatureSwitches } from "../../../mocks/handlers/api-feature-switches.helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import {
   assistantEvent,
   completedEvent,
   createChatRunFixtures,
   findButton,
-  queryButton,
+  findEnabledButton,
+  findLink,
+  findWorkHistoryToggle,
   promptEvent,
+  queryButton,
   RUN_PATH,
+  sendText,
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
@@ -27,12 +29,9 @@ const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 const { installRunChat } = createChatRunFixtures(context);
 const firstRunId = "fb2e1767-b285-4019-9a5b-a24d88d78c5a";
 const secondRunId = "e9ca7317-f05b-452e-a181-66cbedf40c25";
-const firstFileId = "0ef7db48-b268-47df-90d3-d7366978fe40";
-const secondFileId = "071596b6-cddf-473f-9964-d623a1cae33c";
-const firstDeliveryId = "7dc1e2df-edc6-453b-9eaa-f8b61a1e6885";
-const secondDeliveryId = "aa33267f-a1cc-4d10-803e-8bf704e113cd";
 const answer = "Your editable PowerPoint is ready.";
-const editedAnswer = "The speaker notes are ready.";
+const deckLink = `[Download presentation](${publicArtifactUrl("deck.pptx")})`;
+const deliveredAnswer = `${answer}\n\n${deckLink}`;
 const labels = [
   "Add speaker notes",
   "Add animations",
@@ -49,50 +48,19 @@ function staffAuth() {
   };
 }
 
-function generalFollowup() {
+function generalFollowup(runId = firstRunId, seqId = 4) {
   return {
     id: "general-followups",
-    runId: firstRunId,
-    seqId: 5,
-    createdAt: "2026-12-01T10:00:05Z",
+    runId,
+    seqId,
+    createdAt: `2026-08-01T10:00:${String(seqId).padStart(2, "0")}.000Z`,
     eventType: "output.followups" as const,
     content: null,
     followups: [{ kind: "talk" as const, prompt: "Create a handout" }],
   };
 }
 
-function delivery(
-  id: string,
-  runId: string,
-  fileId: string,
-  seqId: number,
-  previous?: {
-    readonly completedActions: PresentationDeliveryAction[];
-    readonly sourceEventId: string;
-  },
-) {
-  const content = presentationDeliveryContentSchema.parse({
-    version: 1,
-    followups: [],
-    presentation: {
-      fileId,
-      filename: "deck.pptx",
-      url: `https://app.okou.ai/artifacts/${fileId}.pptx`,
-      completedActions: previous?.completedActions ?? [],
-      sourceEventId: previous?.sourceEventId,
-    },
-  });
-  return {
-    id,
-    runId,
-    seqId,
-    eventType: "output.followups" as const,
-    content: JSON.stringify(content),
-    createdAt: "2026-12-01T10:00:00Z",
-  };
-}
-
-function firstTurn(receiptSequence: number) {
+function firstTurn(text = deliveredAnswer) {
   return [
     promptEvent({
       id: "ask",
@@ -100,123 +68,228 @@ function firstTurn(receiptSequence: number) {
       runId: firstRunId,
       text: "Make a presentation.",
     }),
-    assistantEvent({ id: "reply", seqId: 2, runId: firstRunId, text: answer }),
-    delivery(firstDeliveryId, firstRunId, firstFileId, receiptSequence),
+    assistantEvent({ id: "reply", seqId: 2, runId: firstRunId, text }),
+    completedEvent({ id: "done", seqId: 3, runId: firstRunId }),
   ];
 }
 
-test.each([3, 4])(
-  "shows fixed, ordered actions at the assistant message footer when delivery arrives at sequence %i",
-  async (receiptSequence) => {
+async function openPresentation() {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  return screen.findByRole("group", { name: "Keep going" });
+}
+
+test.each([false, true])(
+  "offers one ordered suggestion row from the final PPTX links with placeholder mode %s",
+  async (placeholder) => {
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: true,
-      [FeatureSwitchKey.FollowupPlaceholder]: receiptSequence === 3,
+      [FeatureSwitchKey.FollowupPlaceholder]: placeholder,
     });
+    const links = placeholder
+      ? `[Download presentation](${publicArtifactUrl("deck.PPTX")}?download=1#slides)\n\n[Alternate presentation](${publicArtifactUrl("alternate.PPTX")})`
+      : `${deckLink}\n\n${deckLink}`;
     installRunChat({
-      chatEvents: [
-        ...firstTurn(receiptSequence),
-        completedEvent({
-          id: "done",
-          seqId: receiptSequence === 3 ? 4 : 3,
-          runId: firstRunId,
-        }),
-        generalFollowup(),
-      ],
+      chatEvents: [...firstTurn(`${answer}\n\n${links}`), generalFollowup()],
     });
     await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
     const body = await screen.findByText(answer);
-    const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
-    const footer = await within(turn).findByRole("group", {
-      name: "deck.pptx",
-    });
+    const footer = await screen.findByRole("group", { name: "Keep going" });
+    expect(body.closest('[data-role="assistant"]')).toContainElement(footer);
     expect(
       body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    const buttons = queryAllByRoleFast("button", footer);
     expect(
-      buttons.map((button) => {
-        return button.textContent;
+      queryAllByRoleFast("button", footer).map((button) => {
+        return button.textContent?.trim();
       }),
     ).toStrictEqual(labels);
-    expect(screen.queryByText("Create a handout")).toBeNull();
-    await userEvent.click(await findButton(labels[0]));
-    expect(document.querySelector(".tiptap")).toHaveTextContent(firstFileId);
-    expect(document.querySelector(".tiptap")).toHaveTextContent(
-      firstDeliveryId,
+    expect(screen.getAllByRole("group", { name: "Keep going" })).toHaveLength(
+      1,
     );
-    expect(screen.getAllByText(answer)).toHaveLength(1);
+  },
+);
+
+test("inserts editable plain requests without submitting or replacing an existing draft", async () => {
+  const footer = await openPresentation();
+  const composer = screen.getByRole("textbox", { name: "Message" });
+  for (const label of labels) {
+    await fill(composer, "");
+    click(await findButton(label));
+    expect(composer.textContent?.trim()).toBe(label);
+    click(await findButton(label));
+    expect(composer.textContent?.trim()).toBe(label);
+    expect(footer).toBeInTheDocument();
+  }
+  await fill(composer, "Keep my existing sentence.");
+  click(await findButton(labels[0]));
+  expect(composer).toHaveTextContent("Keep my existing sentence.");
+  expect(composer).toHaveTextContent(labels[0]);
+  expect(screen.getAllByText("Make a presentation.")).toHaveLength(1);
+  expect(footer).toBeInTheDocument();
+});
+
+test("hides suggestions on an unacknowledged user message and offers them for the next PPTX reply", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  const acknowledgement = context.mocks.deferred<void>();
+  const service = installRunChat({
+    chatEvents: firstTurn(),
+    sendGate: acknowledgement.promise,
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await findButton(labels[0]);
+  await sendText("Change the title.");
+  await screen.findByText("Thinking...");
+  expect(
+    screen.getByText("Change the title.", { selector: '[data-role="user"] *' }),
+  ).toBeInTheDocument();
+  expect(queryButton(labels[0])).toBeNull();
+  await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
+  acknowledgement.resolve();
+  await findEnabledButton("Stop");
+  service.completeRun(
+    `The title is updated.\n\n[Updated presentation](${publicArtifactUrl("updated.pptx")})`,
+  );
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(within(footer).getByText(labels[0])).toBeInTheDocument();
+  expect(screen.getAllByRole("group", { name: "Keep going" })).toHaveLength(1);
+});
+
+test("uses only the final answer even when the earlier PPTX work is expanded", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+    [FeatureSwitchKey.FollowupPlaceholder]: false,
+  });
+  const summary = "I need your feedback before delivering a presentation.";
+  installRunChat({
+    chatEvents: [
+      promptEvent({
+        id: "ask",
+        seqId: 1,
+        runId: firstRunId,
+        text: "Make a presentation.",
+      }),
+      assistantEvent({
+        id: "work",
+        seqId: 2,
+        runId: firstRunId,
+        text: deliveredAnswer,
+      }),
+      assistantEvent({
+        id: "final",
+        seqId: 3,
+        runId: firstRunId,
+        text: summary,
+      }),
+      completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
+      generalFollowup(firstRunId, 5),
+    ],
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await findButton("Create a handout");
+  expect(screen.getByText(summary)).toBeInTheDocument();
+  expect(queryButton(labels[0])).toBeNull();
+  click(await findWorkHistoryToggle("collapsed"));
+  await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
+  expect(queryButton(labels[0])).toBeNull();
+});
+
+test("does not retain an older presentation's suggestions after a newer text-only answer", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+    [FeatureSwitchKey.FollowupPlaceholder]: false,
+  });
+  installRunChat({
+    chatEvents: [
+      ...firstTurn(),
+      promptEvent({
+        id: "ask2",
+        seqId: 4,
+        runId: secondRunId,
+        text: "Explain the conclusion.",
+      }),
+      assistantEvent({
+        id: "reply2",
+        seqId: 5,
+        runId: secondRunId,
+        text: "The conclusion is to simplify.",
+      }),
+      completedEvent({ id: "done2", seqId: 6, runId: secondRunId }),
+      generalFollowup(secondRunId, 7),
+    ],
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await findButton("Create a handout");
+  expect(
+    screen.getByText("The conclusion is to simplify."),
+  ).toBeInTheDocument();
+  await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
+  expect(queryButton(labels[0])).toBeNull();
+});
+
+test.each([
+  {
+    name: "HTML slides",
+    body: `[Slides](${publicArtifactUrl("slides.html")})`,
+  },
+  { name: "a video", body: `[Video](${publicArtifactUrl("slides.mp4")})` },
+  { name: "a code example", body: `\`\`\`markdown\n${deckLink}\n\`\`\`` },
+  {
+    name: "an ordinary external link",
+    body: "[A reference](https://example.com/reference.pptx)",
+  },
+])(
+  "keeps ordinary suggestions for $name rather than a delivered PPTX",
+  async ({ body }) => {
+    setMockFeatureSwitches({
+      [FeatureSwitchKey.PresentationDeliveryActions]: true,
+      [FeatureSwitchKey.FollowupPlaceholder]: false,
+    });
+    installRunChat({ chatEvents: [...firstTurn(body), generalFollowup()] });
+    await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+    await findButton("Create a handout");
+    expect(queryButton(labels[0])).toBeNull();
   },
 );
 
 test.each([
-  { enabled: false, completed: true, isStaff: true },
-  { enabled: true, completed: true, isStaff: false },
-  { enabled: true, completed: false, isStaff: true },
+  { enabled: false, isStaff: true },
+  { enabled: true, isStaff: false },
 ])(
-  "hides actions with switch $enabled, staff access $isStaff, and completion $completed",
-  async ({ enabled, completed, isStaff }) => {
+  "preserves ordinary suggestions with switch $enabled and staff access $isStaff",
+  async ({ enabled, isStaff }) => {
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
       [FeatureSwitchKey.FollowupPlaceholder]: false,
     });
-    installRunChat({
-      activeRunIds: completed ? [] : [firstRunId],
-      chatEvents: [
-        ...firstTurn(3),
-        ...(completed
-          ? [
-              completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
-              generalFollowup(),
-            ]
-          : []),
-      ],
-    });
+    installRunChat({ chatEvents: [...firstTurn(), generalFollowup()] });
     await setupPage({
       context,
       path: RUN_PATH,
       auth: isStaff ? staffAuth() : undefined,
     });
-    await screen.findByText(answer);
-    if (completed) {
-      await findButton("Create a handout");
-    }
+    await findButton("Create a handout");
     expect(queryButton(labels[0])).toBeNull();
   },
 );
 
-test("moves remaining actions to the newly published version", async () => {
+test("offers suggestions only after the PPTX response finishes", async () => {
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,
   });
-  installRunChat({
-    chatEvents: [
-      ...firstTurn(3),
-      completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
-      promptEvent({
-        id: "ask2",
-        seqId: 5,
-        runId: secondRunId,
-        text: "Add notes.",
-      }),
-      assistantEvent({
-        id: "reply2",
-        seqId: 6,
-        runId: secondRunId,
-        text: editedAnswer,
-      }),
-      completedEvent({ id: "done2", seqId: 7, runId: secondRunId }),
-      delivery(secondDeliveryId, secondRunId, secondFileId, 8, {
-        completedActions: ["notes"],
-        sourceEventId: firstDeliveryId,
-      }),
-    ],
+  const service = installRunChat({
+    activeRunIds: [firstRunId],
+    chatEvents: firstTurn().slice(0, 2),
   });
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
-  const body = await screen.findByText(editedAnswer);
-  const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
-  const animationButton = await findButton(labels[1]);
-  expect(turn).toContainElement(animationButton);
+  await screen.findByText("Thinking...");
+  await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
   expect(queryButton(labels[0])).toBeNull();
-  const videoButton = await findButton(labels[2]);
-  expect(videoButton).toBeVisible();
+  service.completeRun(deliveredAnswer);
+  await expect(findButton(labels[0])).resolves.toBeInTheDocument();
 });

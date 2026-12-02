@@ -1,10 +1,6 @@
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { writeDb$ } from "../external/db";
 import { publishFirstAssistantEventCreatedSafely$ } from "./chat-first-assistant-event-metric.service";
-import {
-  presentationDeliveryContentSchema,
-  type PresentationDelivery,
-} from "@okouai/api-contracts/contracts/presentation-delivery";
 import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
 import { serializeChatFollowupsContent } from "@okouai/api-contracts/validators/chat-threads";
 import {
@@ -138,36 +134,16 @@ export const insertRecommendedFollowupsEvent$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly markRead: boolean;
-    } & (
-      | {
-          readonly followups: readonly ChatRecommendedFollowup[];
-          readonly presentation?: never;
-        }
-      | {
-          readonly presentation: PresentationDelivery;
-          readonly outputFileId: string;
-          readonly followups?: never;
-        }
-    ),
+      readonly followups: readonly ChatRecommendedFollowup[];
+    },
     signal: AbortSignal,
   ): Promise<boolean> => {
     signal.throwIfAborted();
     const database = set(writeDb$);
-    const content = args.presentation
-      ? JSON.stringify(
-          presentationDeliveryContentSchema.parse({
-            version: 1,
-            followups: [],
-            presentation: args.presentation,
-          }),
-        )
-      : serializeChatFollowupsContent(args.followups);
+    const content = serializeChatFollowupsContent(args.followups);
     const query = chatEventInsertSql(
       {
-        id: followupsEventIdForRun(
-          args.runId,
-          args.presentation ? args.outputFileId : undefined,
-        ),
+        id: followupsEventIdForRun(args.runId),
         chatThreadId: args.threadId,
         eventType: "output.followups",
         content,

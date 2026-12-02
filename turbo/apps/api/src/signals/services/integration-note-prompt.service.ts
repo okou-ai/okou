@@ -14,14 +14,10 @@ import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
  */
 const INTEGRATION_NOTE_HEADING = "# Integration Note";
 
-const WEB_PPTX_DELIVERY_NOTE =
-  "- Final PowerPoint delivery in this chat: add `--presentation-output` when publishing the finished .pptx with `okou web upload-file`. If the request specifies `--presentation-action`, use its upload instructions for that result.";
-
 interface IntegrationNotePromptInputs {
   readonly triggerSource: TriggerSource;
   readonly larkEnabled: boolean;
   readonly whatsappEnabled: boolean;
-  readonly presentationDeliveryActionsEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
 
@@ -62,9 +58,6 @@ function integrationNoteLines(
     case "agent": {
       return [
         "- Web chat files: use `okou web download-file -h` when a web chat message includes a `[Web file]` block. `okou web upload-file -h` can share a local file back to the web chat user when file delivery is needed.",
-        ...(args.presentationDeliveryActionsEnabled
-          ? [WEB_PPTX_DELIVERY_NOTE]
-          : []),
         `- Cross-integration messages from web chat: if the user explicitly asks you to send or post through another integration, use the integration CLI and ask for the destination when it is missing. Feishu: \`okou feishu message send --help\` for chats, DMs, and replies.${args.larkEnabled ? " Lark: `okou lark message send --help` for chats, DMs, and replies." : ""} Microsoft Teams: \`okou teams message send --help\` for conversations and thread replies. Telegram: \`okou telegram message send --help\` for chats, replies, and forum topics through the official Okou bot. iMessage groups: \`okou imessage group list --help\` to discover shared groups and \`okou imessage message send --help\` to send to a discovered groupId. Phone/SMS to the connected user: \`okou phone message --help\`.${args.whatsappEnabled ? " WhatsApp: `okou whatsapp message send --help`; sends only to your independently verified WhatsApp account. Free-form text requires the 24-hour service window. For a completed-task notification from the current run, add `--task-completed` to allow the approved en_US result-link template if Meta explicitly rejects the first part because the window is closed. Ordinary reminders cannot use this template, and unknown or partial sends must not be retried." : ""}`,
         ...(args.whatsappEnabled
           ? [
@@ -196,10 +189,6 @@ export function resolveIntegrationNotePrompt(args: {
   return buildIntegrationNotePrompt({
     triggerSource: args.triggerSource,
     agentPhoneChannel: args.agentPhoneChannel,
-    presentationDeliveryActionsEnabled: isFeatureEnabled(
-      FeatureSwitchKey.PresentationDeliveryActions,
-      args.featureSwitchContext,
-    ),
     whatsappEnabled: isFeatureEnabled(
       FeatureSwitchKey.WhatsappIntegration,
       args.featureSwitchContext,

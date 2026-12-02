@@ -9759,108 +9759,10 @@ object PrepareChatUploadResultSerializer : KSerializer<PrepareChatUploadResult> 
     }
 }
 
-@Serializable(with = CompleteChatUploadRequestPresentationOutputSerializer::class)
-sealed interface CompleteChatUploadRequestPresentationOutput
-
-@Serializable
-enum class CompleteChatUploadRequestPresentationOutputVariant1Kind {
-    @SerialName("deck") DECK,
-}
-
-@Serializable
-data class CompleteChatUploadRequestPresentationOutputVariant1(
-    val `kind`: CompleteChatUploadRequestPresentationOutputVariant1Kind,
-) : CompleteChatUploadRequestPresentationOutput
-
-@Serializable
-enum class CompleteChatUploadRequestPresentationOutputVariant2Kind {
-    @SerialName("action") ACTION,
-}
-
-@Serializable
-enum class CompleteChatUploadRequestPresentationOutputVariant2Action {
-    @SerialName("animation") ANIMATION,
-    @SerialName("notes") NOTES,
-    @SerialName("video") VIDEO,
-}
-
-@Serializable
-data class CompleteChatUploadRequestPresentationOutputVariant2(
-    val `kind`: CompleteChatUploadRequestPresentationOutputVariant2Kind,
-    val `action`: CompleteChatUploadRequestPresentationOutputVariant2Action,
-    val `sourceEventId`: String,
-) : CompleteChatUploadRequestPresentationOutput
-
-object CompleteChatUploadRequestPresentationOutputSerializer :
-    KSerializer<CompleteChatUploadRequestPresentationOutput> {
-    override val descriptor =
-        buildClassSerialDescriptor(
-            "ai.okou.android.api.generated.CompleteChatUploadRequestPresentationOutput",
-        )
-
-    override fun deserialize(decoder: Decoder): CompleteChatUploadRequestPresentationOutput {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for CompleteChatUploadRequestPresentationOutput",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException(
-                    "Expected object for CompleteChatUploadRequestPresentationOutput",
-                )
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("deck")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("action")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException(
-                "Unknown or ambiguous CompleteChatUploadRequestPresentationOutput variant",
-            )
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    CompleteChatUploadRequestPresentationOutputVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    CompleteChatUploadRequestPresentationOutputVariant2.serializer(),
-                    value,
-                )
-            else ->
-                throw SerializationException(
-                    "Unknown CompleteChatUploadRequestPresentationOutput variant",
-                )
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: CompleteChatUploadRequestPresentationOutput) {
-        when (value) {
-            is CompleteChatUploadRequestPresentationOutputVariant1 ->
-                encoder.encodeSerializableValue(
-                    CompleteChatUploadRequestPresentationOutputVariant1.serializer(),
-                    value,
-                )
-            is CompleteChatUploadRequestPresentationOutputVariant2 ->
-                encoder.encodeSerializableValue(
-                    CompleteChatUploadRequestPresentationOutputVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
 @Serializable
 data class CompleteChatUploadRequest(
     val `id`: String,
     val `contentType`: String? = null,
-    val `presentationOutput`: CompleteChatUploadRequestPresentationOutput? = null,
 )
 
 @Serializable
