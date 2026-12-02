@@ -88,6 +88,76 @@ class ConversationActivityTest {
     }
 
     @Test
+    fun requestsTheFollowupOnceForEachNewCompletedInputKey() = runTest {
+        val requests = mutableListOf<String>()
+        val firstKey = CompletableDeferred<ConversationFollowup?>()
+        val service =
+            object : ConversationHistoryService {
+                override suspend fun historySnapshot(threadId: String) = error("Unexpected read")
+
+                override suspend fun historyArchive(url: String) = error("Unexpected read")
+
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    error("Unexpected read")
+
+                override suspend fun threadDetail(threadId: String) = error("Unexpected read")
+
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    error("Unexpected write")
+
+                override suspend fun suggestFollowup(
+                    threadId: String,
+                    userEventId: String,
+                ): ConversationFollowup? {
+                    requests += userEventId
+                    if (userEventId == "input-a") return firstKey.await()
+                    return ConversationFollowup(
+                        "Next after $userEventId",
+                        ConversationFollowupKind.Talk,
+                    )
+                }
+            }
+        val visit =
+            ConversationReadSession(
+                CHAT_PERSONAL,
+                service,
+                backgroundScope,
+                { true },
+                { null },
+                { throw it },
+                {},
+                { null },
+                markRead = { id, _ ->
+                    service.markRead(id)
+                    true
+                },
+            )
+        try {
+            visit.showFollowup("input-a")
+            runCurrent()
+            visit.showFollowup("input-b")
+            runCurrent()
+            firstKey.complete(ConversationFollowup("Older key", ConversationFollowupKind.Talk))
+            runCurrent()
+            val current =
+                ConversationFollowupResult(
+                    "input-b",
+                    ConversationFollowup("Next after input-b", ConversationFollowupKind.Talk),
+                )
+            assertEquals(current, visit.followup.value)
+
+            // A new message clears the key without discarding the resolved suggestion.
+            visit.showFollowup(null)
+            visit.showFollowup("input-b")
+            runCurrent()
+            assertEquals(current, visit.followup.value)
+            assertEquals(listOf("input-a", "input-b"), requests)
+        } finally {
+            visit.close()
+        }
+    }
+
+    @Test
     fun stopUsesTheToolbarWhenAnyPartOfTheInlineTargetIsCovered() {
         val placement = ConversationStopPlacement()
         val hitArea = Rect(300f, 600f, 348f, 648f)

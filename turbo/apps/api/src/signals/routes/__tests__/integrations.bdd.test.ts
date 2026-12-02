@@ -5895,7 +5895,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
 
   it("keeps GitHub OAuth install and connect-start errors visible through redirects", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     integrations.clearGithubAppProvider();
 
@@ -6022,7 +6021,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
       }),
     );
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     integrations.clearGithubAppProvider();
     mockOptionalEnv("GH_OAUTH_CLIENT_ID", "bdd-github-client-id");
@@ -6066,7 +6064,9 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
     expect(callbackLocation.searchParams.get("message")).toBeNull();
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe(
+      "/connectors/github/callback/success",
+    );
 
     expect(tokenRedirectUris).toStrictEqual([
       "https://api.okou.ai/api/connectors/github/callback",
@@ -6087,7 +6087,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
 
   it("signs the GitHub install callback redirect in provider state", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     integrations.clearGithubAppProvider();
     integrations.configureGithubAppInstallProvider();
@@ -6149,7 +6148,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
 
   it("keeps GitHub app setup callback errors visible through redirects", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     integrations.clearGithubAppProvider();
     const unconfiguredSetup = await integrations.requestGithubAppSetupCallback(
@@ -6271,7 +6269,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
 
   it("keeps GitHub no-install read and upload-init surfaces visible through APIs", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     integrations.configureGithubAppInstallProvider();
     const actor = integrations.user();

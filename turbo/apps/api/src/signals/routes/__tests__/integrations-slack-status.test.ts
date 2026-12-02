@@ -54,8 +54,7 @@ describe("GET /api/integrations/slack", () => {
     mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", "test-slack-client-secret");
     mockEnv("SECRETS_ENCRYPTION_KEY", "0".repeat(64));
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_API_BACKEND_URL", undefined);
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
+    mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     context.mocks.slack.chat.postMessage.mockResolvedValue({
       ok: true,
       ts: "mock.ts",

@@ -37,7 +37,6 @@ import {
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { webUrl } from "../../lib/web-url";
 import { db$, writeDb$ } from "../external/db";
 import { settle, onRejection, tapError } from "../utils";
 import {
@@ -337,8 +336,7 @@ function calendarEventsUrl(calendarId: string): string {
 }
 
 function googleCalendarWebhookUrl(): string {
-  const baseUrl = apiBackendUrl() ?? webUrl();
-  return new URL("/api/webhooks/google-calendar", baseUrl).toString();
+  return new URL("/api/webhooks/google-calendar", apiBackendUrl()).toString();
 }
 
 function googleCalendarProviderReason(status: number): string {

@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory() as temporary:
                        GITHUB_OUTPUT=str(Path(temporary) / 'outputs'),
                        INPUT_APP='api', INPUT_ENVIRONMENT='preview',
                        INPUT_DATABASE_URL='postgres://database.invalid/staging',
-                       INPUT_JOB_REF='staging', INPUT_WEB_URL='https://staging.invalid',
+                       INPUT_JOB_REF='staging',
                        INPUT_APP_URL='https://staging-app.invalid',
                        INPUT_API_BACKEND_URL='https://staging-api.invalid',
                        INPUT_BROWSER_EXTENSION_RELEASE_CREATED='true',

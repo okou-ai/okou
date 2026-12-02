@@ -24,6 +24,7 @@ import {
   RUN_PATH,
   sendText,
 } from "./chat-run-test-fixtures.ts";
+import { mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
 const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
@@ -49,22 +50,20 @@ function staffAuth() {
   };
 }
 
-function generalFollowup(runId = firstRunId, seqId = 4) {
-  return {
-    id: "general-followups",
-    runId,
-    seqId,
-    createdAt: `2026-08-01T10:00:${String(seqId).padStart(2, "0")}.000Z`,
-    eventType: "output.followups" as const,
-    content: null,
-    followups: [{ kind: "talk" as const, prompt: "Create a handout" }],
-  };
+const askEventId = "5c7d2e10-3b4f-4a8e-9d61-2f0e8c4b7a93";
+const secondAskEventId = "8b1f4c2a-6d3e-4f7a-9c05-1e2d3f4a5b6c";
+
+/** The thread's own follow-up for the completed input `userEventId`. */
+function mockGeneralFollowup(userEventId = askEventId) {
+  mockThreadFollowups(context, {
+    [userEventId]: { kind: "talk", prompt: "Create a handout" },
+  });
 }
 
 function firstTurn(text = deliveredAnswer) {
   return [
     promptEvent({
-      id: "ask",
+      id: askEventId,
       seqId: 1,
       runId: firstRunId,
       text: "Make a presentation.",
@@ -93,9 +92,8 @@ test.each([false, true])(
     const links = placeholder
       ? `[Download presentation](${publicArtifactUrl("deck.PPTX")}?download=1#slides)\n\n[Alternate presentation](${publicArtifactUrl("alternate.PPTX")})`
       : `${deckLink}\n\n${deckLink}`;
-    installRunChat({
-      chatEvents: [...firstTurn(`${answer}\n\n${links}`), generalFollowup()],
-    });
+    installRunChat({ chatEvents: firstTurn(`${answer}\n\n${links}`) });
+    mockGeneralFollowup();
     await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
     const body = await screen.findByText(answer);
     const footer = await screen.findByRole("group", { name: "Keep going" });
@@ -170,7 +168,7 @@ test("uses only the final answer even when the earlier PPTX work is expanded", a
   installRunChat({
     chatEvents: [
       promptEvent({
-        id: "ask",
+        id: askEventId,
         seqId: 1,
         runId: firstRunId,
         text: "Make a presentation.",
@@ -188,12 +186,11 @@ test("uses only the final answer even when the earlier PPTX work is expanded", a
         text: summary,
       }),
       completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
-      generalFollowup(firstRunId, 5),
       {
         id: "delivery-receipt",
         runId: firstRunId,
-        seqId: 6,
-        createdAt: "2026-08-01T10:00:06.000Z",
+        seqId: 5,
+        createdAt: "2026-08-01T10:00:05.000Z",
         eventType: "output.followups",
         content: JSON.stringify(
           presentationDeliveryContentSchema.parse({
@@ -210,6 +207,7 @@ test("uses only the final answer even when the earlier PPTX work is expanded", a
       },
     ],
   });
+  mockGeneralFollowup();
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
   await findButton("Create a handout");
   expect(screen.getByText(summary)).toBeInTheDocument();
@@ -228,7 +226,7 @@ test("does not retain an older presentation's suggestions after a newer text-onl
     chatEvents: [
       ...firstTurn(),
       promptEvent({
-        id: "ask2",
+        id: secondAskEventId,
         seqId: 4,
         runId: secondRunId,
         text: "Explain the conclusion.",
@@ -240,9 +238,9 @@ test("does not retain an older presentation's suggestions after a newer text-onl
         text: "The conclusion is to simplify.",
       }),
       completedEvent({ id: "done2", seqId: 6, runId: secondRunId }),
-      generalFollowup(secondRunId, 7),
     ],
   });
+  mockGeneralFollowup(secondAskEventId);
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
   await findButton("Create a handout");
   expect(
@@ -270,7 +268,8 @@ test.each([
       [FeatureSwitchKey.PresentationDeliveryActions]: true,
       [FeatureSwitchKey.FollowupPlaceholder]: false,
     });
-    installRunChat({ chatEvents: [...firstTurn(body), generalFollowup()] });
+    installRunChat({ chatEvents: firstTurn(body) });
+    mockGeneralFollowup();
     await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
     await findButton("Create a handout");
     expect(queryButton(labels[0])).toBeNull();
@@ -287,7 +286,8 @@ test.each([
       [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
       [FeatureSwitchKey.FollowupPlaceholder]: false,
     });
-    installRunChat({ chatEvents: [...firstTurn(), generalFollowup()] });
+    installRunChat({ chatEvents: firstTurn() });
+    mockGeneralFollowup();
     await setupPage({
       context,
       path: RUN_PATH,

@@ -371,13 +371,14 @@ const resolveChatRunSourceById$ = command(
     { get },
     auth: OrganizationAuthContext,
     sourceRunId: string,
+    timing: ChatEnqueueTimingCollector | undefined,
     signal: AbortSignal,
   ): Promise<{
     readonly annotation: ChatRunSourceAnnotation | null;
     readonly autonomyBudget: number;
   } | null> => {
     const db = get(db$);
-    const [source] = await db
+    const statement = db
       .select({
         runId: agentRuns.id,
         threadId: chatThreads.id,
@@ -402,6 +403,9 @@ const resolveChatRunSourceById$ = command(
         ),
       )
       .limit(1);
+    const [source] = await (timing
+      ? timing.observeSourceRunQuery(statement)
+      : statement);
     signal.throwIfAborted();
     if (!source || source.autonomyBudget === null) {
       return null;
@@ -424,6 +428,7 @@ const resolveNormalSendChatRunSource$ = command(
       readonly auth: OrganizationAuthContext;
       readonly userMessage: UserMessageDocument;
       readonly sourceRunId: string | undefined;
+      readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
   ): Promise<
@@ -457,6 +462,7 @@ const resolveNormalSendChatRunSource$ = command(
         resolveChatRunSourceById$,
         params.auth,
         params.sourceRunId,
+        params.enqueueTiming,
         signal,
       );
       if (resolved === null) {
@@ -478,6 +484,7 @@ const resolveNormalSendChatRunSource$ = command(
       resolveChatRunSourceById$,
       params.auth,
       params.auth.runId,
+      params.enqueueTiming,
       signal,
     );
     if (resolved === null) {
@@ -2722,7 +2729,7 @@ const prepareNormalSendAuthorization$ = command(
     _context,
     args: Pick<
       NormalSendArgs,
-      "auth" | "body" | "requiredOfficialWorkflowIds"
+      "auth" | "body" | "requiredOfficialWorkflowIds" | "enqueueTiming"
     > & {
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
@@ -2758,6 +2765,7 @@ const prepareNormalSendAuthorization$ = command(
         return invalidTemplate;
       }
       if (attachmentRecords?.voiceIds.length) {
+        args.enqueueTiming?.recordVoiceValidationStarted();
         const voiceError = await validateIncomingVoiceClips(
           args.auth,
           attachmentRecords,
@@ -2915,6 +2923,7 @@ const startNormalSendReads$ = command(
           auth,
           userMessage: body.userMessage,
           sourceRunId: body.sourceRunId,
+          enqueueTiming: args.enqueueTiming,
         },
         signal,
       ),

@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
-import { array, object, string } from "zod";
+import { array, object, string, uuid } from "zod";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
@@ -21,7 +21,13 @@ const WEBHOOK_SECRET = "recovery-webhook";
 const keyboardSchema = object({
   reply_markup: object({
     inline_keyboard: array(
-      array(object({ text: string(), callback_data: string().optional() })),
+      array(
+        object({
+          text: string(),
+          callback_data: string().optional(),
+          url: string().optional(),
+        }),
+      ),
     ),
   }),
 });
@@ -33,6 +39,7 @@ describe("integration model recovery in Telegram", () => {
     const integrations = createBddIntegrationApi(context);
     const chat = createChatEventsFixture(context);
 
+    mockEnv("APP_URL", "https://app.okou.test");
     mockEnv("TELEGRAM_OFFICIAL_BOT_TOKEN", BOT_TOKEN);
     mockEnv("TELEGRAM_OFFICIAL_BOT_USERNAME", "model_recovery_bot");
     mockEnv("TELEGRAM_OFFICIAL_WEBHOOK_SECRET", WEBHOOK_SECRET);
@@ -146,6 +153,14 @@ describe("integration model recovery in Telegram", () => {
     const choices = keyboardSchema
       .parse(messages.at(-1))
       .reply_markup.inline_keyboard.flat();
+    const threadId = uuid().parse(
+      execution.platformEnvironment.OKOU_CHAT_THREAD_ID,
+    );
+    expect(
+      choices.find((choice) => {
+        return choice.url !== undefined;
+      })?.url,
+    ).toBe(`https://app.okou.test/chats/${threadId}`);
     const automatic = choices.find((choice) => {
       return choice.text.startsWith("Auto —");
     });

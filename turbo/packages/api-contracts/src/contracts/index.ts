@@ -1417,6 +1417,13 @@ export {
 } from "./chat-thread-activity-summary";
 
 export {
+  chatThreadFollowupContract,
+  chatThreadFollowupResponseSchema,
+  type ChatThreadFollowup,
+  type ChatThreadFollowupResponse,
+} from "./chat-thread-followup";
+
+export {
   CHAT_INPUT_STATUS_MAX_RESPONSE_BYTES,
   chatInputStatusContract,
   chatInputStatusResponseSchema,

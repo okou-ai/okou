@@ -77,6 +77,7 @@ const MOCK_UNREACHABLE_MESSAGE = "Unable to connect (network unreachable)";
 let capturedAuthCallback: AuthCallback | null = null;
 let tokenBodies: AuthCallbackToken[] = [];
 let nextSubscribeError: Error | null = null;
+let presenceError: Error | null = null;
 interface SubscribeGate {
   readonly onSubscribed?: () => void;
   readonly started: ReturnType<typeof createDeferredPromise<void>>;
@@ -118,12 +119,14 @@ class FakeChannel {
   presenceEntered = false;
   readonly presence = {
     enter: async (): Promise<void> => {
+      this.throwIfPresenceUnavailable();
       await this.attach();
       this.presenceEntered = true;
     },
-    leave: (): Promise<void> => {
+    leave: async (): Promise<void> => {
+      await Promise.resolve();
+      this.throwIfPresenceUnavailable();
       this.presenceEntered = false;
-      return Promise.resolve();
     },
   };
   readonly subscriptions = new Map<string, Set<Callback>>();
@@ -278,6 +281,12 @@ class FakeChannel {
       await this.attach();
     }
     subscribeGate?.onSubscribed?.();
+  }
+
+  private throwIfPresenceUnavailable(): void {
+    if (presenceError) {
+      throw presenceError;
+    }
   }
 
   /**
@@ -686,6 +695,22 @@ export function rejectNextAblySubscribe(message: string): void {
   nextSubscribeError = new Error(message);
 }
 
+/** Reject every presence write until the returned release is called. */
+export function rejectAblyPresence(
+  message: string,
+  signal: AbortSignal,
+): () => void {
+  const error = new Error(message);
+  presenceError = error;
+  const release = (): void => {
+    if (presenceError === error) {
+      presenceError = null;
+    }
+  };
+  signal.addEventListener("abort", release, { once: true });
+  return release;
+}
+
 export function deferNextAblySubscribe(signal: AbortSignal): {
   readonly started: Promise<void>;
   readonly attach: () => void;
@@ -812,6 +837,7 @@ export function resetAblySubscriptions(): void {
   capturedAuthCallback = null;
   tokenBodies = [];
   nextSubscribeError = null;
+  presenceError = null;
   nextSubscribeGate = null;
   channelSubscribeGates.clear();
   subscribeErrors.clear();

@@ -4,7 +4,7 @@ import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { env } from "../../lib/env";
-import { webUrl } from "../../lib/web-url";
+import { apiBackendUrl } from "../../lib/api-backend-url";
 import { db$ } from "../external/db";
 import {
   decryptPersistentSecretValue,
@@ -36,8 +36,8 @@ export function hashWorkflowWebhookToken(token: string): string {
 }
 
 function workflowWebhookUrlForToken(token: string): string {
-  const baseUrl = env("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN") ?? webUrl();
-  return `${baseUrl}/api/webhooks/workflow-automations/${encodeURIComponent(
+  const publicOrigin = env("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN") ?? apiBackendUrl();
+  return `${publicOrigin}/api/webhooks/workflow-automations/${encodeURIComponent(
     token,
   )}`;
 }

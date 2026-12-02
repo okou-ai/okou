@@ -2040,7 +2040,10 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         val saved = ByteArrayOutputStream()
-        compose.runOnIdle { model.save(fixture.checklist.id) { saved } }
+        compose.runOnIdle {
+            model.expectSaveConfirmation(fixture.checklist.id)
+            model.save(fixture.checklist.id) { saved }
+        }
         awaitSaveResult(ArtifactSaveResult.Saved)
         compose.onNodeWithText("File saved").assertIsDisplayed()
         assertEquals(fixture.checklistBody, saved.toString(Charsets.UTF_8.name()))
@@ -2056,7 +2059,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun saveStaysDisabledAfterSelectingAnotherArtifactDuringDownload() {
+    fun reopeningTheOriginalArtifactWhileSavingDoesNotRepeatTheOldConfirmation() {
         val fixture = ArtifactApiFixture(app.fixture, summaryDownloadAllowed = true)
         val finishDownload = CountDownLatch(1)
         fixture.beforeDownload = { finishDownload.await() }
@@ -2071,10 +2074,19 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val model = artifactModel
         try {
-            compose.runOnIdle { model.save(fixture.checklist.id) { saved } }
+            compose.runOnIdle {
+                model.expectSaveConfirmation(fixture.checklist.id)
+                model.save(fixture.checklist.id) { saved }
+            }
             compose.waitUntil(10_000) { fixture.requestedDownloads.isNotEmpty() }
 
             compose.onNodeWithText(fixture.summary.title).performClick()
+            awaitFileAction("Save file")
+            compose.onNodeWithText("Save file").assertIsNotEnabled()
+            closeArtifactActions()
+
+            compose.onNodeWithText(fixture.checklist.title).performClick()
+            awaitText(fixture.checklistBody, partial = true)
             awaitFileAction("Save file")
             compose.onNodeWithText("Save file").assertIsNotEnabled()
         } finally {
@@ -2116,6 +2128,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val destinationAttempts = AtomicInteger()
         compose.runOnIdle {
+            model.expectSaveConfirmation(fixture.checklist.id)
             model.save(fixture.checklist.id) {
                 destinationAttempts.incrementAndGet()
                 saved

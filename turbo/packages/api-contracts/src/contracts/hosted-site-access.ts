@@ -13,6 +13,9 @@ import {
   type infer as zInfer,
 } from "zod";
 
+/** Whether the delivery decision depended on a verified site browser session. */
+export const HOSTED_SITE_VIEWER_HEADER = "X-Okou-Site-Viewer";
+
 export const HOSTED_SITE_AUTHORIZATION_PATH = "/hosted-site-authorize";
 export const HOSTED_SITE_AUTH_CALLBACK_PATH = "/.okou/auth/callback";
 export const HOSTED_SITE_AUTH_START_PATH = "/.okou/auth/start";

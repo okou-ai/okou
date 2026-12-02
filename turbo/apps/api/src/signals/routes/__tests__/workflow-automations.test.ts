@@ -1360,9 +1360,9 @@ describe("okou workflow automations", () => {
     expect(remaining.body).toStrictEqual([]);
   });
 
-  it("uses configured webhook URLs for agent run tokens", async () => {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
-    mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", "https://api.okou.ai");
+  it("keeps existing webhook credentials valid across an ingress migration and rollback", async () => {
+    mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", "https://www.okou.ai");
+    mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     const owned = await publicChatActor(context, {
       tier: "team",
     });
@@ -1390,7 +1390,8 @@ describe("okou workflow automations", () => {
         throw new Error("Expected a webhook automation with credentials");
       }
       const createdUrl = new URL(created.body.webhookUrl);
-      expect(createdUrl.hostname).toBe("api.okou.ai");
+      expect(createdUrl.hostname).toBe("www.okou.ai");
+      mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", undefined);
 
       const sourceRun = await owned.sendChatRun(actor, {
         prompt: "read configured webhook credentials",
@@ -1413,8 +1414,8 @@ describe("okou workflow automations", () => {
       expect(revealedUrl.hostname).toBe("api.okou.ai");
       expect(revealedUrl.pathname).toBe(createdUrl.pathname);
       expect(revealed.body.webhookSecret).toBe(created.body.webhookSecret);
-      mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", undefined);
-      const rolledBack = await accept(
+      mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", "https://www.okou.ai");
+      const restored = await accept(
         automationsClient().revealWebhookSecret({
           headers: { authorization: `Bearer ${token}` },
           params: { id: created.body.id },
@@ -1422,10 +1423,8 @@ describe("okou workflow automations", () => {
         }),
         [200],
       );
-      const legacy = new URL(rolledBack.body.webhookUrl);
-      expect(legacy.origin).toBe("https://www.okou.ai");
-      expect(legacy.pathname).toBe(createdUrl.pathname);
-      expect(rolledBack.body.webhookSecret).toBe(created.body.webhookSecret);
+      expect(restored.body.webhookUrl).toBe(created.body.webhookUrl);
+      expect(restored.body.webhookSecret).toBe(created.body.webhookSecret);
     });
   });
 

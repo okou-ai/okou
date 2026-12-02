@@ -5,6 +5,7 @@ import {
   expect,
   it,
   onTestFinished,
+  vi,
 } from "vitest";
 import { ARTIFACT_OG_BRAND } from "@okouai/core/artifact-og";
 import { http, HttpResponse } from "msw";
@@ -41,18 +42,24 @@ function environment(
   registered = false,
   html: string | Uint8Array<ArrayBuffer> = "<p>ok</p>",
   encoding?: string,
+  publication: {
+    id?: string;
+    spaFallback?: boolean;
+    files?: { path: string; contentType: string; body: string }[];
+  } = {},
 ): Env {
+  const versionId = publication.id ?? deploymentId;
   const pointerRoot = segment === "okou" ? "sites/brands/okou" : "sites";
-  const storedPrefix = `${pointerRoot}/publications/${deploymentId}`;
+  const storedPrefix = `${pointerRoot}/publications/${versionId}`;
   const pointer = {
     version: 1,
     publicBrand: segment,
     publicSlug: "demo",
     siteId,
-    deploymentId,
+    deploymentId: versionId,
     prefix: storedPrefix,
     manifestKey: `${storedPrefix}/manifest.json`,
-    spaFallback: false,
+    spaFallback: publication.spaFallback ?? false,
     updatedAt: "2026-10-08T00:00:00Z",
   };
   const manifest = {
@@ -61,10 +68,18 @@ function environment(
     publicBrand: segment,
     publicSlug: "demo",
     siteId,
-    deploymentId,
+    deploymentId: versionId,
     createdAt: pointer.updatedAt,
-    spaFallback: false,
+    spaFallback: publication.spaFallback ?? false,
     files: {
+      ...Object.fromEntries(
+        (publication.files ?? []).map(({ path, contentType, body }) => {
+          return [
+            path,
+            { path, contentType, size: body.length, sha256: "d".repeat(64) },
+          ];
+        }),
+      ),
       "/index.html": {
         path: "/index.html",
         size: 9,
@@ -89,17 +104,16 @@ function environment(
   };
   const objects = new Map<string, string | Uint8Array<ArrayBuffer>>([
     [`${pointerRoot}/demo/active.json`, JSON.stringify(pointer)],
-    [
-      `${pointerRoot}/deployments/${deploymentId}.json`,
-      JSON.stringify(pointer),
-    ],
+    [`${pointerRoot}/deployments/${versionId}.json`, JSON.stringify(pointer)],
     [`${storedPrefix}/manifest.json`, JSON.stringify(manifest)],
     [`${storedPrefix}/index.html`, html],
     [`${storedPrefix}/style-12345678.css`, "a{color:red}"],
     [`${storedPrefix}/report-12345678.js`, "window.privateReport = 42;"],
   ]);
+  for (const file of publication.files ?? [])
+    objects.set(storedPrefix + file.path, file.body);
   if (registered) {
-    for (const alias of ["demo", `dpl-${deploymentId}`]) {
+    for (const alias of ["demo", `dpl-${versionId}`]) {
       objects.set(
         `artifact-delivery/${segment}/html/${alias}.json`,
         JSON.stringify({
@@ -110,7 +124,7 @@ function environment(
           pointerKey:
             alias === "demo"
               ? `${pointerRoot}/demo/active.json`
-              : `${pointerRoot}/deployments/${deploymentId}.json`,
+              : `${pointerRoot}/deployments/${versionId}.json`,
         }),
       );
     }
@@ -1238,7 +1252,7 @@ it.each(["https://demo.okou.app", "https://www.customer-example.net"])(
 
 it("routes exact custom hostnames through live delivery authority before reading cached website files", async () => {
   const hostname = "www.customer-example.net";
-  const revision = "00000000-0000-4000-8000-000000000031";
+  let revision = "00000000-0000-4000-8000-000000000031";
   let denied = false;
   let reads = 0;
   server.use(
@@ -1275,9 +1289,12 @@ it("routes exact custom hostnames through live delivery authority before reading
       );
     }),
   );
-  const env = environment(true, async () => {
-    reads++;
-  });
+  const env = {
+    ...environment(true, async () => {
+      reads++;
+    }),
+    HOSTED_SITE_ASSET_GRANT_KEY: "ab".repeat(32),
+  };
   const request = () => {
     return new Request(`https://${hostname}/`);
   };
@@ -1286,7 +1303,16 @@ it("routes exact custom hostnames through live delivery authority before reading
   expect(await first.text()).toBe("<p>ok</p>");
   expect(first.headers.get("Cache-Control")).toContain("no-store");
   expect(reads).toBe(1);
+  const [grant] = first.headers.getSetCookie();
+  const asset = () => {
+    return new Request(`https://${hostname}/report-12345678.js`, {
+      headers: { Cookie: grant!.split(";")[0]! },
+    });
+  };
   denied = true;
+  expect((await fetchWorker(asset(), env)).status).toBe(200);
+  revision = "00000000-0000-4000-8000-000000000032";
+  expect((await fetchWorker(asset(), env)).status).toBe(404);
   const next = await fetchWorker(request(), env);
   expect(next.status).toBe(404);
   expect(reads).toBe(1);
@@ -1326,4 +1352,249 @@ it("keeps pending domain probes separate from website content", async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ proof });
   expect(response.headers.get("Cache-Control")).toBe("no-store");
+});
+
+const assetOrigin = "https://demo.okou.app";
+const assetSession = `okou_site_${"c".repeat(64)}`;
+const sessionCookie = `__Host-okou-site-session=${assetSession}`;
+const fixtureGrantKey = "ab".repeat(32);
+function browserRequest(
+  path: string,
+  cookies = sessionCookie,
+  headers?: Record<string, string>,
+) {
+  return new Request(new URL(path, assetOrigin), {
+    headers: { Cookie: cookies, ...headers },
+  });
+}
+
+function browserCookies(response: Response) {
+  const [cookie] = response.headers.getSetCookie();
+  expect(cookie).toContain("__Host-okou-site-assets=");
+  expect(cookie).toContain("Path=/; Secure; HttpOnly; SameSite=Lax");
+  return `${sessionCookie}; ${cookie!.split(";")[0]}`;
+}
+
+function assetAuthority() {
+  let calls = 0;
+  let revoked = false;
+  server.use(
+    http.get(endpoint, ({ request }) => {
+      calls++;
+      const authenticated =
+        request.headers.get("Authorization") === `Bearer ${assetSession}`;
+      return HttpResponse.json(
+        authenticated
+          ? { allowed: !revoked, decision: revoked ? "deny" : "allow" }
+          : { allowed: false, decision: "authenticate" },
+        {
+          headers: {
+            "X-Okou-Site-Viewer": authenticated ? "session" : "anonymous",
+          },
+        },
+      );
+    }),
+  );
+  return {
+    count: () => {
+      return calls;
+    },
+    revoke: () => {
+      revoked = true;
+    },
+  };
+}
+
+it("admits one document and 100 distinct private assets with one delivery check, then revalidates stored bytes", async () => {
+  const authority = assetAuthority();
+  const files = Array.from({ length: 100 }, (_, index) => {
+    return {
+      path: `/assets/data-${index}.json`,
+      contentType: "application/json",
+      body: JSON.stringify(index),
+    };
+  });
+  const env = {
+    ...environment(true, undefined, "okou", true, undefined, undefined, {
+      files,
+    }),
+    HOSTED_SITE_ASSET_GRANT_KEY: fixtureGrantKey,
+  };
+  const reads = vi.spyOn(env.HOSTED_SITES_BUCKET, "get");
+  const document = await fetchWorker(browserRequest("/"), env);
+  expect(document.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(document.headers.getSetCookie()[0]).toContain("Max-Age=3600");
+  const cookies = browserCookies(document);
+  const responses = await Promise.all(
+    files.map(({ path }) => {
+      return fetchWorker(browserRequest(path, cookies), env);
+    }),
+  );
+  expect(
+    await Promise.all(
+      responses.map((response) => {
+        return response.text();
+      }),
+    ),
+  ).toEqual(
+    files.map((file) => {
+      return file.body;
+    }),
+  );
+  expect(authority.count()).toBe(1);
+  expect(
+    reads.mock.calls.filter(([key]) => {
+      return key === prefix + "/manifest.json";
+    }),
+  ).toHaveLength(1);
+  const first = responses[0]!;
+  expect(first.headers.get("Cache-Control")).toBe("private, no-cache");
+  expect(first.headers.getSetCookie()).toEqual([]);
+  const file = files[0]!;
+  const fresh = await fetchWorker(
+    browserRequest(file.path, cookies, {
+      "If-None-Match": `W/${first.headers.get("ETag")}`,
+    }),
+    env,
+  );
+  expect(fresh.status).toBe(304);
+  expect(await fresh.text()).toBe("");
+  expect(authority.count()).toBe(1);
+  expect(
+    reads.mock.calls.filter(([key]) => {
+      return key === prefix + file.path;
+    }),
+  ).toHaveLength(1);
+});
+
+it("checks all documents and downloads live, and rejects a stored asset at the original one-hour expiry", async () => {
+  const authority = assetAuthority();
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  onTestFinished(() => {
+    clock.mockRestore();
+  });
+  const env = {
+    ...environment(true, undefined, "okou", true, undefined, undefined, {
+      spaFallback: true,
+      files: [
+        {
+          path: "/document.data",
+          contentType: " Text/HTML; charset=utf-8",
+          body: "<p>page</p>",
+        },
+      ],
+    }),
+    HOSTED_SITE_ASSET_GRANT_KEY: fixtureGrantKey,
+  };
+  const asset = "/style-12345678.css";
+  const cookies = browserCookies(await fetchWorker(browserRequest("/"), env));
+  authority.revoke();
+  clock.mockReturnValue(start + 3_599_999);
+  const lastRead = await fetchWorker(browserRequest(asset, cookies), env);
+  expect(lastRead.status).toBe(200);
+  expect(lastRead.headers.getSetCookie()).toEqual([]);
+  for (const path of [
+    "/",
+    "/index.html",
+    "/document.data",
+    "/.okou/files",
+    "/missing",
+    "/unlisted.jpg",
+  ]) {
+    const response = await fetchWorker(
+      browserRequest(path, cookies, { Accept: "*/*" }),
+      env,
+    );
+    expect(response.status).toBe(403);
+  }
+  clock.mockReturnValue(start + 3_600_000);
+  const denied = await fetchWorker(
+    browserRequest(asset, cookies, {
+      "If-None-Match": lastRead.headers.get("ETag")!,
+    }),
+    env,
+  );
+  expect(denied.status).toBe(403);
+  expect(denied.headers.get("Cache-Control")).toContain("no-store");
+});
+
+it("binds an asset grant to the current session, origin, deployment and signature", async () => {
+  const authority = assetAuthority();
+  const env = {
+    ...environment(true, undefined, "okou", true),
+    HOSTED_SITE_ASSET_GRANT_KEY: fixtureGrantKey,
+  };
+  const asset = "/style-12345678.css";
+  const cookies = browserCookies(await fetchWorker(browserRequest("/"), env));
+  const grant = cookies.split("; ")[1]!;
+  const first = await fetchWorker(browserRequest(asset, cookies), env);
+  const conditional = { "If-None-Match": first.headers.get("ETag")! };
+  authority.revoke();
+  expect(
+    (await fetchWorker(browserRequest(asset, grant, conditional), env)).status,
+  ).toBe(401);
+  const switched = cookies.replace(assetSession, `okou_site_${"e".repeat(64)}`);
+  expect(
+    (await fetchWorker(browserRequest(asset, switched, conditional), env))
+      .status,
+  ).toBe(401);
+  const edited = cookies.slice(0, -1) + (cookies.endsWith("f") ? "0" : "f");
+  expect(
+    (await fetchWorker(browserRequest(asset, edited, conditional), env)).status,
+  ).toBe(403);
+  expect(
+    (
+      await fetchWorker(
+        browserRequest(
+          `https://dpl-${deploymentId}.okou.app${asset}`,
+          cookies,
+          conditional,
+        ),
+        env,
+      )
+    ).status,
+  ).toBe(403);
+  const redeployed = {
+    ...environment(true, undefined, "okou", true, undefined, undefined, {
+      id: "00000000-0000-4000-8000-000000000099",
+    }),
+    HOSTED_SITE_ASSET_GRANT_KEY: fixtureGrantKey,
+  };
+  expect(
+    (await fetchWorker(browserRequest(asset, cookies, conditional), redeployed))
+      .status,
+  ).toBe(403);
+});
+
+it("renews simultaneous ordinary asset reads through one in-flight check per session", async () => {
+  const authority = assetAuthority();
+  const env = {
+    ...environment(),
+    HOSTED_SITE_ASSET_GRANT_KEY: fixtureGrantKey,
+  };
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  onTestFinished(() => {
+    clock.mockRestore();
+  });
+  const expired = browserCookies(await fetchWorker(browserRequest("/"), env));
+  clock.mockReturnValue(start + 3_600_000);
+  const responses = await Promise.all(
+    Array.from({ length: 12 }, () => {
+      return fetchWorker(browserRequest("/report-12345678.js", expired), env);
+    }),
+  );
+  expect(
+    responses.every((response) => {
+      return response.status === 200;
+    }),
+  ).toBe(true);
+  expect(authority.count()).toBe(2);
+  const next = await fetchWorker(
+    browserRequest("/style-12345678.css", browserCookies(responses[0]!)),
+    env,
+  );
+  expect(next.status).toBe(200);
+  expect(authority.count()).toBe(2);
 });

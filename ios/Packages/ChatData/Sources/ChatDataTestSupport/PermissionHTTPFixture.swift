@@ -62,6 +62,7 @@ public final class PermissionHTTPFixture: Sendable {
           ])
           return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
         }
+        if path == threadPath + "/followup" { return try unavailableFollowupResponse(request) }
         if path == threadPath + "/metadata" {
           return ChatHTTPResponse(
             body: """

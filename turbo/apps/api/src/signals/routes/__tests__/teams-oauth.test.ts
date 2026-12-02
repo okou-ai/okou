@@ -12,7 +12,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockEnv, optionalEnv } from "../../../lib/env";
+import { env, mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -35,7 +35,6 @@ const store = createStore();
 const API_ORIGIN = "https://api.okou.ai";
 const CALLBACK_REDIRECT_URI = `${API_ORIGIN}/api/integrations/teams/oauth/callback`;
 const OKOU_APP_ORIGIN = "https://app.okou.ai";
-const WEB_ORIGIN = "https://www.okou.ai";
 const APP_ORIGIN = "https://app.okou.test";
 const MICROSOFT_TOKEN_URL =
   "https://login.microsoftonline.com/common/oauth2/v2.0/token";
@@ -95,7 +94,7 @@ async function callbackPath(args: {
     throw new Error("Expected an authenticated Teams OAuth actor");
   }
   mocks.clerk.session(userId, orgId, "org:admin");
-  const previousOrigin = optionalEnv("OKOU_API_BACKEND_URL");
+  const previousOrigin = env("OKOU_API_BACKEND_URL");
   mockEnv("OKOU_API_BACKEND_URL", new URL(redirectUri).origin);
   const started = await appRequest(
     `/api/teams/oauth/connect?${new URLSearchParams({ orgId, userId })}`,
@@ -177,7 +176,6 @@ describe("Teams OAuth API routes", () => {
 
   beforeEach(() => {
     setupTeamsConnectTestEnv(APP_ORIGIN, API_ORIGIN);
-    mockEnv("OKOU_WEB_URL", WEB_ORIGIN);
     mockEnv("MICROSOFT_OAUTH_CLIENT_ID", "test-microsoft-client-id");
     mockEnv("MICROSOFT_OAUTH_CLIENT_SECRET", "test-microsoft-client-secret");
   });

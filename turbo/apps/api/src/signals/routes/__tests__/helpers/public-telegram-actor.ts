@@ -33,7 +33,6 @@ export function createPublicTelegramActor(
     "TELEGRAM_OFFICIAL_BOT_TOKEN",
     "TELEGRAM_OFFICIAL_BOT_USERNAME",
     "TELEGRAM_OFFICIAL_WEBHOOK_SECRET",
-    "OKOU_WEB_URL",
     "R2_USER_STORAGES_BUCKET_NAME",
     "SECRETS_KMS_KEY_ID",
   ] as const;
