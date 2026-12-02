@@ -47,14 +47,16 @@ data class ConversationUiState(
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
-data class HistoryConfirmation(
+@ConsistentCopyVisibility
+data class HistoryConfirmation
+internal constructor(
     val generation: Long,
     val revision: Long,
     val cursor: HistoryCursor,
-    internal val readThrough: String? = null,
+    internal val readBoundary: HistoryReadBoundary?,
 ) {
     internal fun covers(terminalAt: String?): Boolean =
-        terminalAt == null || readThrough != null && terminalAt <= readThrough
+        terminalAt == null || readBoundary != null && terminalAt <= readBoundary.watermark
 }
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
@@ -68,9 +70,9 @@ class ConversationHistoryModel(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val precedingReadWrite: (String) -> Job? = { null },
     private val wallMillis: () -> Long = System::currentTimeMillis,
-    private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, _ ->
-        service.markRead(id)
-        true
+    private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, confirmation ->
+        val boundary = checkNotNull(confirmation.readBoundary)
+        service.markRead(id, boundary.eventId).lastReadAt != null
     },
     private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
 ) {
@@ -307,7 +309,7 @@ class ConversationHistoryModel(
                         ?: withContext(dispatcher) { projectHistory(next.checkpoint) }
                 requireCurrent(ticket)
                 confirmed = ConfirmedTimeline(next, transcript)
-                readQueues[thread.id]?.observeHistory(transcript.readThrough)
+                readQueues[thread.id]?.observeHistory(transcript.readBoundary?.watermark)
                 accessEvictions.remove(thread.id)
                 publish(
                     mutable.value.copy(
@@ -325,7 +327,7 @@ class ConversationHistoryModel(
                                 ticket,
                                 ++revision,
                                 next.checkpoint.cursor,
-                                transcript.readThrough,
+                                transcript.readBoundary,
                             ),
                     ),
                 )

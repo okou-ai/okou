@@ -422,7 +422,9 @@ class ApiClient(
         searchChatMessages(it, keyword)
     }
 
-    suspend fun markRead(threadId: String) = write { markRead(it, threadId) }
+    suspend fun markRead(threadId: String, throughEventId: String? = null) = write {
+        markRead(it, threadId, throughEventId)
+    }
 
     suspend fun markUnread(threadId: String) = write { markUnread(it, threadId) }
 

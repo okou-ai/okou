@@ -98,6 +98,7 @@ internal constructor(
         if (
             !current() ||
                 !automaticRead ||
+                confirmation.readBoundary == null ||
                 confirmation != currentConfirmation() ||
                 lastMarked == confirmation.cursor ||
                 attempted == confirmation
@@ -110,8 +111,7 @@ internal constructor(
             outstanding != null &&
                 !outstanding.stopped &&
                 outstanding.visit === this &&
-                confirmation.readThrough != null &&
-                outstanding.confirmation.readThrough == confirmation.readThrough
+                outstanding.confirmation.readBoundary == confirmation.readBoundary
         )
             return
         attempted = confirmation
