@@ -1205,4 +1205,4 @@ This continuation accepted and pushed 3 distinct IDs. Round 82 has 23 of 50, wit
 
 `chat-events-attachments-026` is held again. The rebuilt case overlaps only the owner's two private publications, sends the four rejected picks in turn, and verifies unchanged storage, signatures and credits before the post-share Run. Every assertion passes, but six cold samples peak at 1151.5 ms. The member setup and publication cannot overlap because Clerk session mocks are global.
 
-Main is synchronized at `7d9fe5a8`. #52839 changed only Platform files. The API production source diff is empty, and the inherited non-test API differences are unchanged.
+Main is synchronized at `0cda6fdb`, the T+55 final sync for this continuation. #52839 and #52845 changed only Platform and iOS files. #52843 stopped reading the retired official workflow Run provenance, and no rebuilt test reads that column or completes an official workflow Run. The API production source diff is empty, and the inherited non-test API differences are unchanged.
