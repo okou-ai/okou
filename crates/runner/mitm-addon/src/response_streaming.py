@@ -19,6 +19,7 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import body_decoding
+import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import http_response_classification
@@ -59,7 +60,7 @@ _SseUsageParseErrorLogger = Callable[[str, str], None]
 class _ResponseStreamSetup(NamedTuple):
     parser: _ResponseChunkParser | None
     needs_buffered_fallback: bool
-    reject_uninspectable: bool = False
+    rejection_reason: str | None = None
 
 
 def _log_response_inspection_interruption(
@@ -141,19 +142,6 @@ def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol:
     return "anthropic_messages"
 
 
-def _make_response_decode_session(
-    feed: _ResponseChunkParser,
-    headers: http.Headers,
-    *,
-    should_continue: Callable[[], bool] | None = None,
-) -> body_decoding.StreamDecodeSession | None:
-    return body_decoding.create_stream_decode_session(
-        headers,
-        feed,
-        should_continue=should_continue,
-    )
-
-
 def _make_model_sse_parse_error_logger(
     flow: http.HTTPFlow,
     *,
@@ -182,11 +170,9 @@ def _make_model_sse_parse_error_logger(
 
 def _log_response_encoding_fail_closed(
     flow: http.HTTPFlow,
-    response: http.Response,
+    upstream_status_code: int,
+    skip_reason: str,
 ) -> None:
-    skip_reason = body_decoding.stream_decode_skip_reason(response.headers)
-    if skip_reason is None:
-        raise RuntimeError("fail-closed response encoding is stream-decodable")
     log_usage_underbilling(
         flow_metadata.proxy_log_path(flow.metadata),
         "Response encoding has no bounded usage accounting path",
@@ -195,7 +181,7 @@ def _log_response_encoding_fail_closed(
         run_id=flow_metadata.run_id(flow.metadata),
         firewall_name=flow_metadata.firewall_name(flow.metadata),
         firewall_billable=flow_metadata.is_firewall_billable(flow.metadata),
-        status_code=response.status_code,
+        status_code=upstream_status_code,
         inspection_disposition="fail_closed",
         request_encoding_negotiation=flow.metadata.get(metadata_keys.RESPONSE_ENCODING_NEGOTIATION),
         decode_skip_reason=skip_reason,
@@ -204,7 +190,7 @@ def _log_response_encoding_fail_closed(
 
 def _configure_buffered_connector_inspection(flow: http.HTTPFlow) -> None:
     """Defer bounded capture inspection to the normal response hook's owner."""
-    parser = usage.create_connector_response_parser(flow)
+    parser = usage.create_connector_response_parser(flow, buffered_response=True)
     if parser is None or parser.feed_steps is None or parser.finish_decode_error is None:
         raise RuntimeError("buffered connector inspection requires cooperative parser hooks")
     feed_steps = parser.feed_steps
@@ -276,13 +262,16 @@ def _configure_model_sse_inspection(
             on_parse_error=log_parse_error,
             on_accounting_event=observe_anthropic_event,
         )
-    decode_session = _make_response_decode_session(parser_fn, response.headers)
+    encoding = content_encoding.read_folded(response.headers)
+    decode_session = body_decoding.create_stream_decode_session(encoding, parser_fn)
     if decode_session is None:
         run_usage.mark(flow, "parse_error")
         return _ResponseStreamSetup(
             None,
             False,
-            reject_uninspectable=reject_uninspectable,
+            rejection_reason=(
+                body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
+            ),
         )
 
     finished = False
@@ -369,17 +358,20 @@ def _configure_model_json_inspection(
             routing.on_data(chunk)
         yield from extractor.feed_steps(chunk)
 
-    decode_session = _make_response_decode_session(
+    encoding = content_encoding.read_folded(response.headers)
+    decode_session = body_decoding.create_stream_decode_session(
+        encoding,
         extractor.feed,
-        response.headers,
         should_continue=accepts_more_input if routing is not None else extractor.accepts_more_input,
     )
-    if decode_session is None and not body_decoding.can_decode_json_usage_body(response.headers):
+    if decode_session is None and not body_decoding.can_decode_json_usage_body(encoding):
         run_usage.mark(flow, "parse_error")
         return _ResponseStreamSetup(
             None,
             False,
-            reject_uninspectable=reject_uninspectable,
+            rejection_reason=(
+                body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
+            ),
         )
 
     inspection: usage.ModelJsonResponseInspection | None = None
@@ -465,17 +457,19 @@ def _configure_connector_response_inspection(
     *,
     is_billable_flow: bool,
 ) -> _ResponseStreamSetup:
-    if not is_billable_flow:
+    if (
+        not is_billable_flow
+        or not _HTTP_STATUS_OK_MIN <= response.status_code < _HTTP_STATUS_REDIRECT_MIN
+        or not usage.has_connector_response_parser(flow_metadata.firewall_name(flow.metadata))
+    ):
         return _ResponseStreamSetup(None, False)
-    if not body_decoding.can_stream_decode_usage(response.headers):
-        firewall_name = flow_metadata.firewall_name(flow.metadata)
-        requires_response_inspection = (
-            _HTTP_STATUS_OK_MIN <= response.status_code < _HTTP_STATUS_REDIRECT_MIN
-            and usage.has_connector_response_parser(firewall_name)
-        )
+
+    encoding = content_encoding.read_folded(response.headers)
+    skip_reason = body_decoding.stream_decode_skip_reason(encoding)
+    if skip_reason is not None:
         needs_buffered_fallback = (
             http_response_classification.can_have_body(flow, response)
-            and body_decoding.can_decode_json_usage_body(response.headers)
+            and body_decoding.can_decode_json_usage_body(encoding)
             and usage.needs_connector_response_buffer_fallback(flow)
         )
         if needs_buffered_fallback:
@@ -483,13 +477,13 @@ def _configure_connector_response_inspection(
         return _ResponseStreamSetup(
             None,
             needs_buffered_fallback,
-            reject_uninspectable=(requires_response_inspection and not needs_buffered_fallback),
+            rejection_reason=None if needs_buffered_fallback else skip_reason,
         )
-    connector_parser = usage.create_connector_response_parser(flow)
+    connector_parser = usage.create_connector_response_parser(flow, buffered_response=False)
     if connector_parser is not None:
-        decode_session = _make_response_decode_session(
+        decode_session = body_decoding.create_stream_decode_session(
+            encoding,
             connector_parser.feed,
-            response.headers,
             should_continue=connector_parser.should_continue,
         )
         if decode_session is None:
@@ -614,11 +608,11 @@ def configure_response_stream(
         flow,
         websocket_header_work_limit=websocket_header_work_limit,
     )
-    if setup.reject_uninspectable:
-        upstream_response = flow.response
-        # Diagnostics must not prevent rejection; keep the upstream response for their context.
+    if setup.rejection_reason is not None:
+        upstream_status_code = flow.response.status_code
+        # Diagnostics must not prevent rejection.
         _reject_uninspectable_response(flow)
-        _log_response_encoding_fail_closed(flow, upstream_response)
+        _log_response_encoding_fail_closed(flow, upstream_status_code, setup.rejection_reason)
         return
 
     response_parser = setup.parser

@@ -642,7 +642,7 @@ def needs_response_buffer_fallback(flow: http.HTTPFlow) -> bool:
 
 
 def create_response_parser(
-    flow: http.HTTPFlow, original_url: str
+    flow: http.HTTPFlow, original_url: str, buffered_response: bool
 ) -> ConnectorResponseParser | None:
     """Compose validated stream observations with the existing X billing policy."""
     if is_stream_path(runtime_url_path(original_url)):
@@ -653,7 +653,9 @@ def create_response_parser(
         if run_id:
             _report_usage(flow, run_id, original_url, response=response, row=ordinal)
 
-    return create_x_response_parser(flow, original_url, on_row=report_row)
+    return create_x_response_parser(
+        flow, original_url, buffered_response=buffered_response, on_row=report_row
+    )
 
 
 def report_usage(flow: http.HTTPFlow, run_id: str, original_url: str) -> None:

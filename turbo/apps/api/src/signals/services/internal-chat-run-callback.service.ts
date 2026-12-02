@@ -418,12 +418,16 @@ const publishAssistantErrorEventSignals$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly threadId: string;
+      readonly threadHidden: boolean;
       readonly syncThroughSeqId?: number;
       readonly lifecycleEvent: "failed" | "cancelled";
       readonly hasCancellationRecoveryState: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
+    if (args.threadHidden) {
+      return;
+    }
     await set(
       publishChatThreadMessageCreated$,
       {
@@ -464,10 +468,14 @@ const publishRunLifecycleMarkerSignals$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly threadId: string;
+      readonly threadHidden: boolean;
       readonly syncThroughSeqId?: number;
     },
     signal: AbortSignal,
   ): Promise<void> => {
+    if (args.threadHidden) {
+      return;
+    }
     await set(
       publishChatThreadMessageCreated$,
       {
@@ -531,8 +539,13 @@ interface DuplicateTerminalCallback {
   readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
 }
 
-function assistantErrorEventTouchOptions(args: AssistantErrorEventArgs) {
+function assistantErrorEventTouchOptions(
+  args: AssistantErrorEventArgs,
+  markerCreatedAt: Date,
+) {
   return {
+    touchedAt: markerCreatedAt,
+    terminalAt: markerCreatedAt,
     orgId: args.orgId,
     unarchive:
       args.lifecycleEvent === "failed" &&
@@ -779,7 +792,7 @@ const insertAssistantErrorEvent$ = command(
     await set(
       touchChatThreadLastMessageAtIndependently$,
       input.threadId,
-      assistantErrorEventTouchOptions(input),
+      assistantErrorEventTouchOptions(input, inserted.markerCreatedAt),
       signal,
     );
     if (shouldDispatchProjectRecall(input)) {
@@ -987,6 +1000,7 @@ function runLifecycleMarkerTouchOptions(
 ) {
   return {
     touchedAt: markerCreatedAt,
+    terminalAt: markerCreatedAt,
     orgId: args.orgId,
     unarchive:
       args.event === "completed" &&

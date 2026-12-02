@@ -4,9 +4,8 @@ import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
 import { syncActiveChatEvents$ } from "../chat-page/chat-event-signal-registry.ts";
 import { catchUpChatThreadEventSource$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
-  applyChatThreadReadCursorUpdated$,
   chatThreadIndicators$,
-  refreshChatThreadIndicators$,
+  handleChatThreadReadCursorUpdated$,
   startChatThreadIndicatorsRefresh$,
 } from "../chat-page/chat-thread-indicators.ts";
 import { logger } from "../log.ts";
@@ -213,10 +212,9 @@ const startChatThreadIndicatorsRefreshFromRealtime$ = command(
 );
 
 const reloadChatIndicatorsFromReadCursor$ = command(
-  async ({ set }, payload: unknown, signal: AbortSignal): Promise<boolean> => {
-    await set(refreshChatThreadIndicators$, signal);
-    set(applyChatThreadReadCursorUpdated$, payload);
+  ({ set }, payload: unknown, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
+    set(handleChatThreadReadCursorUpdated$, payload);
     return false;
   },
 );

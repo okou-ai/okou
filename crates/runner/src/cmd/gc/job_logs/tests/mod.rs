@@ -1,5 +1,5 @@
 use super::*;
-use crate::cmd::gc::test_support::test_home;
+use crate::cmd::gc::test_support::{old_gc_time, set_mtime, test_home};
 
 #[tokio::test]
 async fn gc_job_logs_deletes_stale() {
@@ -52,6 +52,8 @@ async fn gc_job_logs_deletes_stale_runner_logs() {
     // Old runner log file — should be deleted.
     let runner_log = logs_dir.join("runner-default.2026-02-10.log");
     std::fs::write(&runner_log, "log content").unwrap();
+    let allocated_bytes = std::fs::metadata(&runner_log).unwrap().blocks() * 512;
+    assert!(allocated_bytes > 0);
     let old_time = SystemTime::now() - Duration::from_secs(30 * 24 * 3600);
     std::fs::File::open(&runner_log)
         .unwrap()
@@ -60,7 +62,33 @@ async fn gc_job_logs_deletes_stale_runner_logs() {
 
     let report = gc_job_logs(&home, false).await.unwrap();
     assert_eq!(report.activity_count, 1);
+    assert_eq!(report.freed_bytes, allocated_bytes);
     assert!(!runner_log.exists());
+}
+
+#[tokio::test]
+async fn gc_job_logs_skips_log_removed_before_unlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = test_home(dir.path());
+    let logs_dir = home.logs_dir();
+    std::fs::create_dir_all(&logs_dir).unwrap();
+
+    let runner_log = logs_dir.join("runner-default.2026-02-10.log");
+    std::fs::write(&runner_log, "log content").unwrap();
+    set_mtime(&runner_log, old_gc_time());
+
+    let report = gc_job_logs_with_clock_and_remove(&home, false, SystemTime::now, async |path| {
+        // Simulate rotation after GC has read the metadata.
+        tokio::fs::remove_file(&path).await.unwrap();
+        let error = tokio::fs::remove_file(path).await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        Err(error)
+    })
+    .await
+    .unwrap();
+
+    assert!(!runner_log.exists());
+    assert_eq!((report.activity_count, report.freed_bytes), (0, 0));
 }
 
 #[tokio::test]
@@ -92,14 +120,21 @@ async fn gc_job_logs_respects_age_boundary() {
     let mtime = std::fs::metadata(&boundary).unwrap().modified().unwrap();
     let now = mtime + JOB_LOG_MAX_AGE;
 
-    let report = gc_job_logs_with_clock(&home, false, || now).await.unwrap();
+    let report = gc_job_logs_with_clock_and_remove(&home, false, || now, tokio::fs::remove_file)
+        .await
+        .unwrap();
     assert_eq!(report.activity_count, 0);
     assert!(boundary.exists(), "file at max age should be kept");
 
     // Advance only the reference, avoiding another mtime write and its rounding.
-    let report = gc_job_logs_with_clock(&home, false, || now + Duration::from_nanos(1))
-        .await
-        .unwrap();
+    let report = gc_job_logs_with_clock_and_remove(
+        &home,
+        false,
+        || now + Duration::from_nanos(1),
+        tokio::fs::remove_file,
+    )
+    .await
+    .unwrap();
     assert_eq!(report.activity_count, 1);
     assert!(
         !boundary.exists(),
