@@ -235,11 +235,29 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
             auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
         }
 
+    @Test
+    fun deferredMembershipListEndsPendingFirstSendWhenItRemovesTheOpenWorkspace() {
+        val auth =
+            TestAuthentication(
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )
+        val memberships = CompletableDeferred<List<WorkspaceMembership>>()
+        auth.membershipsAction = { memberships.await() }
+        verifyFirstSendEndsOnAccessLoss(SessionStage.ChooseWorkspace, auth) { _, current ->
+            current.membershipsAction = { current.available }
+            memberships.complete(current.available.filter { it.id != "org-a" })
+        }
+    }
+
     private fun verifyFirstSendEndsOnAccessLoss(
         expectedStage: SessionStage,
+        auth: TestAuthentication = TestAuthentication(),
         loseAccess: (SessionModel, TestAuthentication) -> Unit,
     ) {
-        val auth = TestAuthentication()
         val memberships = auth.available
         val submissions = mutableListOf<SendRequestVariant4>()
         val observations = mutableListOf<Pair<String, String>>()

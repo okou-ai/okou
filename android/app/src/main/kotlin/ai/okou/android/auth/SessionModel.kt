@@ -830,6 +830,7 @@ class SessionModel(
             requireCurrent(ticket, snapshot)
             membershipsComplete = true
             if (memberships.none { it.id == session.workspaceId }) {
+                session.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
                 retire()
                 publishSessionState(
                     SessionUiState(generation, SessionStage.ChooseWorkspace, memberships),
