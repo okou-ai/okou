@@ -66,10 +66,12 @@ describe("computer-use shell", () => {
       expect(output).toContain("select an Okou Desktop host");
       expect(output).toContain("Use a Web Chat");
       expect(output).toContain("okou remote request-access <device-id>");
-      expect(output).toContain("pass the same `--connection-id`");
+      expect(output).toContain(
+        "Pass the Desktop `--connection-id` to Shell commands",
+      );
       expect(output).not.toContain("Slack");
       expect(output).toContain("Shell Access in Desktop Developer Tools");
-      expect(output).toContain("start a new run");
+      expect(output).toContain("Start a new run to get the capability");
     },
   );
 

@@ -160,18 +160,19 @@ async function approveAndResume(
 
 describe("Desktop Shell command pipeline", () => {
   it(
-    "requires both the Remote Device policy and the chat's Shell grant",
+    "uses live Remote Device access to admit and claim Shell operations",
     { timeout: 30_000 },
     async () => {
       const scenario = createPublicComputerUseScenario(context);
       await scenario.run(async () => {
         const actor = scenario.user();
         const api = scenario.computerUse;
-        await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
+        const featureSwitches = createAuthDeviceSupportApi(context);
+        await featureSwitches.updateFeatureSwitches(actor, {
           desktopShell: true,
           remoteDevices: true,
         });
-        const { hostId } = await api.startComputerUseHost(actor, {
+        const { hostId, connection } = await api.startComputerUseHost(actor, {
           supportedCapabilities: capabilities,
         });
         const run = await scenario.launchRun(actor);
@@ -188,8 +189,24 @@ describe("Desktop Shell command pipeline", () => {
         });
         const execution = await scenario.executionInput(actor, run.runId);
         expect(execution.appendSystemPrompt).toContain(
-          "okou computer-use shell request-access --help",
+          "Desktop Shell uses the same Remote Device access policy",
         );
+        expect(execution.appendSystemPrompt).not.toContain(
+          "okou computer-use shell request-access",
+        );
+        const runAuth = { bearer: run.token };
+        const body = { hostId, kind: "shell.list" as const, waitMs: 1000 };
+        const denied = await api.requestCreateDesktopShellCommand(
+          runAuth,
+          body,
+          [404],
+        );
+        expect(denied.body).toMatchObject({
+          error: {
+            message: expect.stringContaining("okou remote request-access"),
+          },
+        });
+
         const authorization = setupApp({
           context,
           routes: desktopShellAuthorizationRoutes,
@@ -198,13 +215,16 @@ describe("Desktop Shell command pipeline", () => {
           headers: { authorization: `Bearer ${run.token}` },
           body: { hostId, reason: "Inspect the project in Terminal" },
         };
-        const needsDeviceAccess = await accept(
+        const legacyShellRequest = await accept(
           authorization.create(requestAccess),
           [409],
         );
-        expect(needsDeviceAccess.body.error.message).toContain(
-          "okou remote list --json",
-        );
+        expect(legacyShellRequest.body).toMatchObject({
+          error: {
+            code: "REMOTE_DEVICE_ACCESS_REQUIRED",
+            message: expect.stringContaining("okou remote request-access"),
+          },
+        });
         createRouteMocks(context).clerk.session(
           actor.userId,
           actor.orgId,
@@ -219,50 +239,100 @@ describe("Desktop Shell command pipeline", () => {
         if (!device) {
           throw new Error("Expected the Desktop's Remote Device");
         }
+        const setAccess = async (mode: "always" | "denied") => {
+          await accept(
+            policy.setAccess({
+              headers,
+              params: { deviceId: device.id },
+              body: { mode },
+            }),
+            [200],
+          );
+        };
+
         await accept(
-          policy.setAccess({
+          policy.approve({
             headers,
-            params: { deviceId: device.id },
-            body: { mode: "always" },
+            params: { threadId: run.threadId },
+            body: { deviceId: device.id },
           }),
           [200],
         );
-        const body = { hostId, kind: "shell.list" as const, waitMs: 1000 };
-        const needsShellGrant = await api.requestCreateDesktopShellCommand(
-          { bearer: run.token },
+        const submitted = await api.requestCreateDesktopShellCommand(
+          runAuth,
           body,
-          [403],
+          [200],
         );
-        expect(needsShellGrant.body).toMatchObject({
-          error: { code: "SHELL_AUTHORIZATION_REQUIRED" },
+        if (!("commandId" in submitted.body)) {
+          throw new Error("Expected Shell operation");
+        }
+        const commandId = submitted.body.commandId;
+        await expect(
+          api.claimNextComputerUseCommand(connection, capabilities),
+        ).resolves.toMatchObject({
+          status: "command",
+          command: {
+            id: commandId,
+            kind: "shell.list",
+            payload: { shellPermissionId: permission },
+          },
         });
-        const request = await accept(
-          authorization.create(requestAccess),
-          [200],
-        );
-        await scenario.cancelRun(actor, run.runId);
-        await scenario.run(flushWaitUntilForTest);
-        await api.actDesktopShellAccess(actor, request.body.id, "approve");
-        const next = await scenario.launchRun(actor, undefined, run.threadId);
+        await api.completeComputerUseCommandWith(connection, commandId, {
+          status: "succeeded",
+          result: { sessions: [] },
+        });
+        await expect(
+          api.readComputerUseCommand(runAuth, commandId),
+        ).resolves.toMatchObject({
+          status: "succeeded",
+          result: { sessions: [] },
+        });
+
         const queued = await api.requestCreateDesktopShellCommand(
-          { bearer: next.token },
+          runAuth,
           body,
           [200],
         );
-        expect(queued.body).toMatchObject({ status: "queued" });
-        await accept(
-          policy.setAccess({
-            headers,
-            params: { deviceId: device.id },
-            body: { mode: "denied" },
-          }),
+        if (!("commandId" in queued.body)) {
+          throw new Error("Expected queued Shell operation");
+        }
+        await setAccess("denied");
+        await expect(
+          api.claimNextComputerUseCommand(connection, capabilities),
+        ).resolves.toMatchObject({ status: "idle" });
+        await api.requestCreateDesktopShellCommand(runAuth, body, [404]);
+
+        await setAccess("always");
+        await expect(
+          api.readComputerUseCommand(runAuth, queued.body.commandId),
+        ).resolves.toMatchObject({
+          status: "failed",
+          error: { code: "permission_denied" },
+        });
+
+        const deviceOnly = await api.requestCreateDesktopShellCommand(
+          runAuth,
+          body,
           [200],
         );
-        await api.requestCreateDesktopShellCommand(
-          { bearer: next.token },
-          body,
-          [404],
-        );
+        if (!("commandId" in deviceOnly.body)) {
+          throw new Error("Expected device-authorized Shell operation");
+        }
+        await featureSwitches.updateFeatureSwitches(actor, {
+          remoteDevices: false,
+        });
+        await expect(
+          api.claimNextComputerUseCommand(connection, capabilities),
+        ).resolves.toMatchObject({ status: "idle" });
+        await featureSwitches.updateFeatureSwitches(actor, {
+          remoteDevices: true,
+        });
+        await expect(
+          api.readComputerUseCommand(runAuth, deviceOnly.body.commandId),
+        ).resolves.toMatchObject({
+          status: "failed",
+          error: { code: "permission_denied" },
+        });
       });
     },
   );

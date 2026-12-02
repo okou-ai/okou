@@ -33,10 +33,10 @@ interface ShellOptions {
 }
 
 const SHELL_CAPABILITY_REQUIRED_MESSAGE = [
-  "Shell authorization required. Use a Web Chat. Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
-  "With Remote Devices enabled, find the Desktop connection with `okou remote list --json` and request device access if needed with `okou remote request-access <device-id> --reason <purpose>`.",
-  "In legacy mode, run `okou connector permission-request computer-use --permission computer-use:write`, share the authorization link, and ask the user to select an Okou Desktop host for this Web Chat.",
-  "Then start a new run and use `okou computer-use shell request-access`. With Remote Devices enabled, pass the same `--connection-id` to the request and the Shell command. Existing run tokens cannot gain computer-use:shell:write in place.",
+  "Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
+  "With Remote Devices enabled, find the Desktop connection with `okou remote list --json` and request device access if needed with `okou remote request-access <device-id> --reason <purpose>`. Pass the Desktop `--connection-id` to Shell commands.",
+  "Use a Web Chat in legacy mode. Run `okou connector permission-request computer-use --permission computer-use:write`, share the authorization link, and ask the user to select an Okou Desktop host.",
+  "Existing run tokens cannot gain computer-use:shell:write in place. Start a new run to get the capability. In legacy mode, use `okou computer-use shell request-access` in that run.",
 ].join("\n");
 
 function throwShellAuthorizationGuidanceError(error: unknown): never {
@@ -196,9 +196,8 @@ No session + a command creates one. One live session is reused; multiple require
 An observation returning running is not command completion. Never replay uncertain input.
 Use the returned nextCursor to observe more output. list/status do not renew the 15-minute idle timer.
 Output and background jobs do not prevent idle closure. Desktop Stop, logout and Shell Access off close sessions.
-All Shell operations also require one-hour approval for this chat and computer.
-With Remote Devices, pass the same --connection-id from okou remote list --json to request-access and every Shell command.
-Use request-access, share its link, and end this Run. Add --callback-prompt only when Shell approval is the only access action in this turn; approval then starts the next round.
+With Remote Devices enabled, Shell uses the device's access policy. Pass the Desktop --connection-id from okou remote list --json to Shell commands. Use okou remote request-access if the device needs approval.
+In legacy mode, use request-access for one-hour approval for this chat and computer. Share the link and end this Run. Add --callback-prompt only when Shell approval is the only access action in this turn. Approval then starts the next round.
 Expiry or revocation blocks new operations without closing PTYs; existing idle cleanup still applies.
 
 Examples:
@@ -214,7 +213,7 @@ Examples:
     .addCommand(
       addRemoteConnectionOption(new Command("request-access"), "Desktop")
         .description(
-          "Ask the user to allow Shell access for this chat and computer for one hour",
+          "Ask for one-hour Shell access for this chat and computer in legacy mode",
         )
         .requiredOption(
           "--reason <text>",

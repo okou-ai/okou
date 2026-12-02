@@ -2,9 +2,11 @@ import { and, eq, exists, gt, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { computerUseCommands } from "@okouai/db/schema/computer-use-host";
+import { computerUseDeviceCommandAllowed } from "./computer-use-device-access";
+import { remoteDeviceMode } from "./remote-device-access";
 
-/** Only the exact grant captured at admission can authorize a queued command. */
-export function computerUseCommandHasShellGrant(now: Date) {
+/** In legacy mode, queued commands require the exact grant captured at admission. */
+function computerUseCommandHasShellGrant(now: Date) {
   return exists(
     new QueryBuilder()
       .select({ id: desktopShellAuthorizations.id })
@@ -28,19 +30,25 @@ export function computerUseCommandHasShellGrant(now: Date) {
   );
 }
 
-const shellGrantDeniedResult = Object.freeze({
+export function queuedShellCommandAllowed(now: Date) {
+  return sql`CASE WHEN ${remoteDeviceMode(computerUseCommands)}
+    THEN ${computerUseDeviceCommandAllowed(computerUseCommands)}
+    ELSE ${computerUseCommandHasShellGrant(now)} END`;
+}
+
+const shellAccessDeniedResult = Object.freeze({
   error: Object.freeze({
     code: "permission_denied",
     message:
-      "Shell authorization expired or was revoked. Request access again; do not replay input.",
+      "Shell access changed before dispatch. No input was delivered. Confirm access before retrying.",
   }),
 });
 
-export function queuedShellGrantDeniedValues(now: Date) {
+export function queuedShellAccessDeniedValues(now: Date) {
   return {
     status: "failed",
-    result: shellGrantDeniedResult,
-    error: shellGrantDeniedResult.error.message,
+    result: shellAccessDeniedResult,
+    error: shellAccessDeniedResult.error.message,
     completedAt: now,
     updatedAt: now,
   };

@@ -25,9 +25,9 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
-  computerUseCommandHasShellGrant,
+  queuedShellCommandAllowed,
   queuedShellCommandCondition,
-  queuedShellGrantDeniedValues,
+  queuedShellAccessDeniedValues,
 } from "./desktop-shell-grant";
 import {
   and,
@@ -40,7 +40,6 @@ import {
   isNotNull,
   isNull,
   not,
-  or,
   sql,
 } from "drizzle-orm";
 import {
@@ -1649,7 +1648,7 @@ const publishComputerUseCommand$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const shell = params.kind.startsWith("shell.");
+    const legacyShell = params.kind.startsWith("shell.") && !params.deviceMode;
     const deviceRun = params.deviceMode ? params.runId : undefined;
     const values = {
       orgId: params.orgId,
@@ -1660,7 +1659,7 @@ const publishComputerUseCommand$ = command(
       payload,
       timeoutMs: params.timeoutMs,
     };
-    if (!shell && !deviceRun) {
+    if (!legacyShell && !deviceRun) {
       const [row] = await db
         .insert(computerUseCommands)
         .values({ ...values, createdAt: at, updatedAt: at })
@@ -1690,12 +1689,12 @@ const publishComputerUseCommand$ = command(
         ),
       )
       .as("desktop_shell_grant");
-    const source = shell ? sql`FROM ${shellGrant}` : sql.empty();
-    const deviceGate = deviceRun
-      ? sql`AND ${remoteDeviceMode(params)}
+    const source = legacyShell ? sql`FROM ${shellGrant}` : sql.empty();
+    const accessGate = deviceRun
+      ? sql`${remoteDeviceMode(params)}
           AND ${remoteDeviceRunActive(params, deviceRun)}
           AND ${computerUseHostDeviceAllowed(params, hostId)}`
-      : sql.empty();
+      : not(remoteDeviceMode(params));
     const [row] = parseRawRows(
       object({ id: uuid() }),
       await db.execute(sql`
@@ -1703,11 +1702,10 @@ const publishComputerUseCommand$ = command(
         timeout_ms, shell_authorization_id, created_at, updated_at)
       SELECT ${values.orgId}, ${values.userId}, ${values.runId}, ${values.hostId}::uuid,
         ${values.kind}, ${JSON.stringify(values.payload)}::jsonb, ${values.timeoutMs},
-        ${shell ? shellGrant.id : sql`NULL`},
+        ${legacyShell ? shellGrant.id : sql`NULL`},
         ${atIso}::timestamp, ${atIso}::timestamp
       ${source}
-      WHERE TRUE
-      ${deviceGate}
+      WHERE ${accessGate}
       RETURNING id
     `),
     );
@@ -1792,11 +1790,11 @@ export const createComputerUseCommand$ = command(
     );
     signal.throwIfAborted();
     if (!row) {
-      if (params.kind.startsWith("shell.")) {
-        return { status: "shell_authorization_required" };
-      }
       if (params.deviceMode) {
         return { status: "no_host" };
+      }
+      if (params.kind.startsWith("shell.")) {
+        return { status: "shell_authorization_required" };
       }
       throw new Error("Failed to create computer-use command");
     }
@@ -1824,13 +1822,13 @@ const failUnauthorizedQueuedShellCommands$ = command(
     const now = nowDate();
     await set(writeDb$)
       .update(computerUseCommands)
-      .set(queuedShellGrantDeniedValues(now))
+      .set(queuedShellAccessDeniedValues(now))
       .where(
         and(
           eq(computerUseCommands.orgId, owner.orgId),
           eq(computerUseCommands.userId, owner.userId),
           queuedShellCommandCondition(),
-          not(computerUseCommandHasShellGrant(now)),
+          not(queuedShellCommandAllowed(now)),
           ...(owner.commandId
             ? [eq(computerUseCommands.id, owner.commandId)]
             : []),
@@ -2217,11 +2215,9 @@ export const claimNextComputerUseHostCommand$ = command(
             eq(computerUseCommands.id, row.id),
             eq(computerUseCommands.status, "queued"),
             queuedCommandIsUnexpired(),
-            computerUseRunCommandAllowed(computerUseCommands),
-            or(
-              sql`${computerUseCommands.kind} NOT LIKE 'shell.%'`,
-              computerUseCommandHasShellGrant(nowDate()),
-            ),
+            sql`CASE WHEN ${computerUseCommands.kind} LIKE 'shell.%'
+              THEN ${queuedShellCommandAllowed(nowDate())}
+              ELSE ${computerUseRunCommandAllowed(computerUseCommands)} END`,
             exists(
               db
                 .select({ id: computerUseHosts.id })
