@@ -143,6 +143,22 @@ async fn run_reconnect_phase<T>(
     }
 }
 
+// Combine completed actions in shutdown order. The first error is the one
+// returned to the caller, and a second error is reported separately.
+fn combine_close_results(
+    first: Result<(), Error>,
+    second: Result<(), Error>,
+    report_secondary: impl FnOnce(&Error),
+) -> Result<(), Error> {
+    match (first, second) {
+        (Ok(()), result) | (result, Ok(())) => result,
+        (Err(first), Err(second)) => {
+            report_secondary(&second);
+            Err(first)
+        }
+    }
+}
+
 // Caller-requested shutdown should send Ably CLOSE before closing the WebSocket
 // so the connection state is explicitly terminated.
 async fn send_close_message(p: &mut EventLoopState) -> Result<(), Error> {
@@ -168,16 +184,9 @@ async fn send_close_message(p: &mut EventLoopState) -> Result<(), Error> {
                 Err(error) => Err(error),
             };
             let websocket_result = close_websocket_sink(&mut ws_write).await;
-            match (protocol_result, websocket_result) {
-                (Ok(()), result) | (result, Ok(())) => result,
-                (Err(error), Err(close_error)) => {
-                    tracing::warn!(
-                        error = %close_error,
-                        "Additional websocket close failure"
-                    );
-                    Err(error)
-                }
-            }
+            combine_close_results(protocol_result, websocket_result, |error| {
+                tracing::warn!(%error, "Additional websocket close failure");
+            })
         })
         .await
         {
@@ -202,16 +211,9 @@ async fn complete_close_request(
     // handlers, so a canceled reconnect registers its cleanup before this wait.
     let direct_result = send_close_message(p).await;
     let cleanup_result = p.transport_close_tracker.close_and_wait().await;
-    let result = match (direct_result, cleanup_result) {
-        (Ok(()), result) | (result, Ok(())) => result,
-        (Err(error), Err(cleanup_error)) => {
-            tracing::warn!(
-                error = %cleanup_error,
-                "Additional websocket transport close failure"
-            );
-            Err(error)
-        }
-    };
+    let result = combine_close_results(direct_result, cleanup_result, |error| {
+        tracing::warn!(%error, "Additional websocket transport close failure");
+    });
     match request {
         Ok(request) => request.complete(result),
         Err(_) => {
