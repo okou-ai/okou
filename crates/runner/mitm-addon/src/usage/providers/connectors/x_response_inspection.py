@@ -9,7 +9,6 @@ from typing import TypedDict
 
 from mitmproxy import http
 
-import body_decoding
 import flow_metadata_keys as metadata_keys
 import response_inspection
 import stream_capture
@@ -422,6 +421,7 @@ def create_response_parser(
     flow: http.HTTPFlow,
     original_url: str,
     *,
+    buffered_response: bool,
     on_row: Callable[[dict, int], None],
 ) -> ConnectorResponseParser | None:
     """Create the X response-body parser needed for this flow, if any."""
@@ -460,7 +460,6 @@ def create_response_parser(
         )
 
     extractor = _XJsonResponseExtractor()
-    buffered_response = not body_decoding.can_stream_decode_usage(flow.response.headers)
 
     def finish_json_state() -> None:
         state, error = extractor.finish()

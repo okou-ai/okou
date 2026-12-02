@@ -6,9 +6,12 @@ from mitmproxy import http
 from mitmproxy.test import tutils
 
 import body_decoding
+import content_encoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import stream_capture
+from tests.body_decode_helpers import compress_one_shot_body
+from tests.content_encoding_cases import TrackedEncodingValue
 from tests.flow_helpers import header_map, response_stream
 from tests.jsonl_log_helpers import jsonl_exists_after_flush, read_jsonl_entries_after_flush
 from tests.x_flow_helpers import make_x_pipeline_flow
@@ -193,7 +196,12 @@ class TestResponseEncodingInspectionRisk:
         flow.response.headers["retry-after"] = "60"
         upstream_headers = flow.response.headers.fields
         # Keep this fixture on the decoder-unavailable branch if codec support changes.
-        assert not body_decoding.can_stream_decode_usage(flow.response.headers)
+        assert (
+            body_decoding.stream_decode_skip_reason(
+                content_encoding.read_folded(flow.response.headers)
+            )
+            is not None
+        )
 
         with mitm_ctx():
             mitm_addon.responseheaders(flow)
@@ -254,20 +262,32 @@ class TestResponseEncodingInspectionRisk:
         assert not jsonl_exists_after_flush(tmp_path / "proxy.jsonl")
         assert stream_capture.captured_response_stream_body(flow) is None
 
-    def test_successful_billable_connector_uses_bounded_fallback_without_encoding_risk(
-        self, real_flow, tmp_path, mitm_ctx
+    @pytest.mark.parametrize("consumer", ["model", "connector"])
+    @pytest.mark.parametrize(("encoding", "buffered"), [("gzip", False), ("zstd", True)])
+    def test_json_inspection_reads_encoding_once(
+        self, real_flow, tmp_path, mitm_ctx, consumer: str, encoding: str, *, buffered: bool
     ) -> None:
-        flow = make_x_pipeline_flow(real_flow, tmp_path, content_encoding="zstd")
+        flow = (
+            self._model_flow(real_flow, tmp_path, content_encoding=encoding)
+            if consumer == "model"
+            else make_x_pipeline_flow(real_flow, tmp_path)
+        )
+        assert flow.response is not None
+        value = TrackedEncodingValue(encoding.encode())
+        flow.response.headers.fields = (
+            (b"Content-Type", b"application/json"),
+            (b"Content-Encoding", value),
+        )
 
         with mitm_ctx():
             mitm_addon.responseheaders(flow)
 
+        assert value.inspections == ["decode"]
         assert not jsonl_exists_after_flush(tmp_path / "proxy.jsonl")
-        assert flow.response is not None
         assert flow.response.status_code == 200
-        upstream_chunk = b"bounded-json-fallback"
-        assert response_stream(flow)(upstream_chunk) == upstream_chunk
-        assert stream_capture.captured_response_stream_body(flow) is not None
+        assert (stream_capture.captured_response_stream_body(flow) is not None) is buffered
+        wire_body = compress_one_shot_body(encoding, b"{}")
+        assert response_stream(flow)(wire_body) == wire_body
 
     @pytest.mark.parametrize(
         "negotiation_outcome",
@@ -343,19 +363,17 @@ class TestResponseEncodingInspectionRisk:
         firewall_billable: bool,
         response_status: int,
     ) -> None:
-        flow = make_x_pipeline_flow(
-            real_flow,
-            tmp_path,
-            response_status=response_status,
-            content_encoding="zstd",
-        )
+        flow = make_x_pipeline_flow(real_flow, tmp_path, response_status=response_status)
         flow.metadata[metadata_keys.FIREWALL_NAME] = firewall_name
         flow.metadata[metadata_keys.FIREWALL_BILLABLE] = firewall_billable
+        assert flow.response is not None
+        encoding = TrackedEncodingValue(b"zstd")
+        flow.response.headers.fields += ((b"Content-Encoding", encoding),)
 
         with mitm_ctx():
             mitm_addon.responseheaders(flow)
 
+        assert encoding.inspections == []
         assert not jsonl_exists_after_flush(tmp_path / "proxy.jsonl")
-        assert flow.response is not None
         assert flow.response.status_code == response_status
         assert stream_capture.captured_response_stream_body(flow) is None
