@@ -17,9 +17,10 @@ import {
   verifySandboxToken,
   verifyOkouToken,
 } from "./tokens";
-import { clerkSessionAuth$ } from "./clerk-session";
+import { clerkSessionAuth$, clerkSessionRejection$ } from "./clerk-session";
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
+import { AUTH_REJECTION_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { AgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
 import {
   cliTokenRecord,
@@ -300,6 +301,27 @@ const resolvedAuthContext$ = command(
   },
 );
 
+/**
+ * Why a request reached the generic 401 without a session. Only browser-style
+ * session credentials have a reason; PAT, sandbox and OAuth tokens return null.
+ */
+const sessionRejection$ = computed(async (get): Promise<string | null> => {
+  const authHeader = get(authorization$);
+  if (authHeader?.startsWith("Bearer ")) {
+    const token = authHeader.substring(7);
+    if (
+      isPatToken(token) ||
+      isSandboxToken(token) ||
+      isClerkOAuthAccessToken(token)
+    ) {
+      return null;
+    }
+  } else if (!get(cookie$)) {
+    return "credentials-missing";
+  }
+  return await get(clerkSessionRejection$);
+});
+
 function missingCapabilityError(capability: Capability): AuthErrorResponse {
   const message =
     capability === "computer-use:write"
@@ -424,9 +446,11 @@ export const requiredAuthContext$ = command(
         };
       }
       if (options.requireOrganization && !authContext.orgId) {
-        return missingOrganizationError(
-          options.missingOrganizationStatus ?? 400,
-        );
+        const status = options.missingOrganizationStatus ?? 400;
+        if (status === 401) {
+          set(setResHeader$, AUTH_REJECTION_HEADER, "organization-missing");
+        }
+        return missingOrganizationError(status);
       }
       return authContext;
     }
@@ -438,6 +462,11 @@ export const requiredAuthContext$ = command(
       }
     }
 
+    const rejection = await get(sessionRejection$);
+    signal.throwIfAborted();
+    if (rejection) {
+      set(setResHeader$, AUTH_REJECTION_HEADER, rejection);
+    }
     return {
       status: 401 as const,
       body: {

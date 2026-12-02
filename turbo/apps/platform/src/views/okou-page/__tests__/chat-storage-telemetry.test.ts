@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { AUTH_REJECTION_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { openDB } from "idb";
 import { HttpResponse } from "msw";
 import { screen, waitFor } from "@testing-library/react";
@@ -103,6 +104,41 @@ test("indexeddb-client-006 Opening a private chat reports its event-rows route w
     }),
   );
   for (const value of [RUN_THREAD_ID, "test-token", "sinceSeqId"]) {
+    expect(JSON.stringify(events)).not.toContain(value);
+  }
+});
+
+test("indexeddb-client-007 A rejected credential reports the API's rejection reason with its route, without the token", async () => {
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      {
+        role: "assistant",
+        content: "The last review ended",
+        runId: "99100000-0000-4000-a000-000000000001",
+        createdAt: "2026-08-11T18:00:00Z",
+      },
+    ],
+  });
+  sink.mockClear();
+  context.mocks.http.post("*/api/chat-threads/:threadId/mark-read", () => {
+    return HttpResponse.json(
+      { error: { message: "Not authenticated", code: "UNAUTHORIZED" } },
+      { status: 401, headers: { [AUTH_REJECTION_HEADER]: "token-expired" } },
+    );
+  });
+  const page = await startPage({ ...settings, path: RUN_PATH });
+  await expect(page.ready).rejects.toMatchObject({ status: 401 });
+  const events = reports("POST /api/chat-threads/:id/mark-read");
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      "attributes.http.response.status_code": 401,
+      "attributes.custom": expect.objectContaining({
+        "okou.http.auth_rejection": "token-expired",
+      }),
+    }),
+  );
+  for (const value of [RUN_THREAD_ID, "test-token"]) {
     expect(JSON.stringify(events)).not.toContain(value);
   }
 });
