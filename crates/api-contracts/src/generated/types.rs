@@ -3659,7 +3659,7 @@ pub mod webhooks {
                     pub storage_id: String,
                     /// Storage version identifier being committed.
                     pub version_id: String,
-                    /// Optional parent version used when committing an incremental upload.
+                    /// Optional parent version for Storage publication lineage.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub parent_version_id: Option<String>,
                     /// Content-addressed file list included in the committed upload.
@@ -3691,18 +3691,6 @@ pub mod webhooks {
 
             /// DTOs for preparing direct sandbox storage uploads.
             pub mod prepare {
-                /// Incremental file change set sent while preparing a partial storage upload.
-                #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-                #[serde(rename_all = "camelCase")]
-                pub struct RequestChanges {
-                    /// Paths added since the base storage version.
-                    pub added: Vec<String>,
-                    /// Paths modified since the base storage version.
-                    pub modified: Vec<String>,
-                    /// Paths deleted since the base storage version.
-                    pub deleted: Vec<String>,
-                }
-
                 /// Request body for preparing a direct sandbox storage upload.
                 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
                 #[serde(rename_all = "camelCase")]
@@ -3716,12 +3704,6 @@ pub mod webhooks {
                     /// Request immutable inputs for recovering a Memory publication conflict.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub include_memory_merge: Option<bool>,
-                    /// Optional base version identifier for an incremental upload.
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    pub base_version: Option<String>,
-                    /// Optional incremental file changes from the base version.
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    pub changes: Option<RequestChanges>,
                 }
 
                 /// Presigned upload target for the storage archive object.

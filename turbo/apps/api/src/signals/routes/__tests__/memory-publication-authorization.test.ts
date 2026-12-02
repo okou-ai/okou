@@ -93,16 +93,13 @@ describe("Memory publication authorization", () => {
         { path: "head.md", content: "Newest HEAD" },
       ]);
 
-      // A legacy prepare request cannot replace the captured base with HEAD.
-      const legacyPrepare = {
-        runId: stale.run.runId,
-        storageId: stale.memory.storageId,
-        parentVersionId: head,
-        files: [],
-        includeMemoryMerge: true,
-      };
       const prepared = await fixture.webhooks.requestAgentStoragePrepare(
-        legacyPrepare,
+        {
+          runId: stale.run.runId,
+          storageId: stale.memory.storageId,
+          files: [],
+          includeMemoryMerge: true,
+        },
         stale.headers,
         [200],
       );
