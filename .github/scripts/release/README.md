@@ -26,3 +26,9 @@ rollback floors and workflow signing/notarization ordering intact. Running tests
 or moving tools does not publish a release. Follow the
 [GitHub scripts standard](../../../docs/github-scripts.md) and
 [deployment compatibility](../../../docs/deployment-compatibility.md).
+
+Paired production rollback validates the API release commit independently of
+the Runner release tag. API targets must include the Run events
+column-independent runtime, even when their Runner satisfies the earlier
+protocol floor. Treat the dashboard as release history and use the current
+resolver to determine eligibility.

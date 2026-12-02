@@ -9,7 +9,7 @@ import {
   normalizeRunFailureReason,
   type RunFailureReasonToken,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";

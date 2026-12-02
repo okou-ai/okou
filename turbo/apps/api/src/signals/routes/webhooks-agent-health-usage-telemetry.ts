@@ -14,7 +14,7 @@ import {
   type StorageStageWrite,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import { activeAgentRuns } from "@okouai/db/runtime/active-agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { and, eq, inArray } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
