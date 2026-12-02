@@ -1005,6 +1005,46 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
     });
   });
 
+  it("billing-checkout-013 refreshes a saved-card Plan preview whose card was replaced instead of charging the old card", async () => {
+    const { admin, customerId, checkout } = setup();
+    savedCard(customerId, admin.orgId);
+    stripeQuote(2000);
+    const body = {
+      tier: "pro" as const,
+      supportsInAppPreview: true,
+      memberUsagePacks: packs([admin.userId, 20]),
+      ...redirects,
+    };
+    const preview = await accept(checkout.create({ headers, body }), [200]);
+    const token = previewTokenOf(preview.body);
+    context.mocks.stripe.customers.retrieve.mockResolvedValue({
+      id: customerId,
+      metadata: { orgId: admin.orgId },
+      invoice_settings: { default_payment_method: "pm_replacement_card" },
+      default_source: null,
+    });
+
+    const stale = await accept(
+      checkout.confirm({ headers, body: { previewToken: token } }),
+      [409],
+    );
+    const refreshed = await accept(checkout.create({ headers, body }), [200]);
+
+    expect(stale.body.error).toStrictEqual({
+      message: "Usage pack purchase preview is no longer valid",
+      code: "CONFLICT",
+    });
+    expect(context.mocks.stripe.subscriptions.create).not.toHaveBeenCalled();
+    expect(refreshed.body).toMatchObject({
+      status: "preview",
+      tier: "pro",
+      immediateAmountCents: 2000,
+      nextRecurringAmountCents: 2000,
+      currency: "usd",
+    });
+    expect(previewTokenOf(refreshed.body)).not.toBe(token);
+  });
+
   it("billing-checkout-015 gives an opted-in admin without a saved card hosted Checkout instead of a preview", async () => {
     const { admin, customerId, checkout } = setup();
     context.mocks.stripe.customers.retrieve.mockResolvedValue({
