@@ -431,6 +431,17 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         finally:
             self._exception_alias_scopes.pop()
 
+    @contextmanager
+    def _loop_control_alias_scope(self, collector: _LoopControlAliasState | None) -> Iterator[None]:
+        if collector is None:
+            yield
+            return
+        self._loop_control_alias_scopes.append(collector)
+        try:
+            yield
+        finally:
+            self._loop_control_alias_scopes.pop()
+
     def _record_exception_aliases(self, aliases: set[str] | None = None) -> None:
         if not self._exception_alias_scopes:
             return
@@ -535,15 +546,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if transfer is None:
             exception_state = _AliasExitState()
             loop_control_state = _LoopControlAliasState()
-            with self._exception_alias_scope(exception_state):
-                if key.in_loop:
-                    self._loop_control_alias_scopes.append(loop_control_state)
+            with (
+                self._exception_alias_scope(exception_state),
+                self._loop_control_alias_scope(loop_control_state if key.in_loop else None),
+            ):
                 previous_state_only = self._state_only
                 self._state_only = True
                 result_aliases, falls_through = self._visit_branch_body(body, aliases)
                 self._state_only = previous_state_only
-                if key.in_loop:
-                    self._loop_control_alias_scopes.pop()
             transfer = _FinallyTransfer(
                 aliases=frozenset(result_aliases),
                 falls_through=falls_through,
@@ -1083,9 +1093,8 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         self, body: list[ast.stmt], aliases: set[str]
     ) -> tuple[set[str], bool, _LoopControlAliasState]:
         loop_control_state = _LoopControlAliasState()
-        self._loop_control_alias_scopes.append(loop_control_state)
-        body_aliases, body_falls_through = self._visit_branch_body(body, aliases)
-        self._loop_control_alias_scopes.pop()
+        with self._loop_control_alias_scope(loop_control_state):
+            body_aliases, body_falls_through = self._visit_branch_body(body, aliases)
         backedge_aliases = set(loop_control_state.continues.collected_aliases())
         if body_falls_through:
             backedge_aliases.update(body_aliases)
@@ -1237,14 +1246,12 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         body_loop_control_state = (
             _LoopControlAliasState() if try_loop_control_state is not None else None
         )
-        if body_loop_control_state is not None:
-            self._loop_control_alias_scopes.append(body_loop_control_state)
-        base_aliases = set(self._metadata_aliases)
-        body_aliases, body_falls_through, body_exception_state = (
-            self._visit_branch_body_capturing_exceptions(node.body, base_aliases)
-        )
+        with self._loop_control_alias_scope(body_loop_control_state):
+            base_aliases = set(self._metadata_aliases)
+            body_aliases, body_falls_through, body_exception_state = (
+                self._visit_branch_body_capturing_exceptions(node.body, base_aliases)
+            )
         if body_loop_control_state is not None and try_loop_control_state is not None:
-            self._loop_control_alias_scopes.pop()
             try_loop_control_state.merge(body_loop_control_state)
         handler_start_aliases = (
             base_aliases | body_aliases | body_exception_state.collected_aliases()
@@ -1254,17 +1261,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             handler_loop_control_state = (
                 _LoopControlAliasState() if try_loop_control_state is not None else None
             )
-            if handler_loop_control_state is not None:
-                self._loop_control_alias_scopes.append(handler_loop_control_state)
-            handler_results.append(
-                self._visit_except_handler_branch_capturing_exceptions(
-                    handler, handler_start_aliases
+            with self._loop_control_alias_scope(handler_loop_control_state):
+                handler_results.append(
+                    self._visit_except_handler_branch_capturing_exceptions(
+                        handler, handler_start_aliases
+                    )
                 )
-            )
-            if handler_loop_control_state is not None and try_loop_control_state is not None:
-                self._loop_control_alias_scopes.pop()
-                if body_exception_state.aliases is not None:
-                    try_loop_control_state.merge(handler_loop_control_state)
+            if (
+                handler_loop_control_state is not None
+                and try_loop_control_state is not None
+                and body_exception_state.aliases is not None
+            ):
+                try_loop_control_state.merge(handler_loop_control_state)
         exit_aliases: set[str] = set()
         has_normal_exit = False
         exception_state = _AliasExitState()
@@ -1275,13 +1283,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
                 orelse_loop_control_state = (
                     _LoopControlAliasState() if try_loop_control_state is not None else None
                 )
-                if orelse_loop_control_state is not None:
-                    self._loop_control_alias_scopes.append(orelse_loop_control_state)
-                orelse_aliases, orelse_falls_through, orelse_exception_state = (
-                    self._visit_branch_body_capturing_exceptions(node.orelse, body_aliases)
-                )
+                with self._loop_control_alias_scope(orelse_loop_control_state):
+                    orelse_aliases, orelse_falls_through, orelse_exception_state = (
+                        self._visit_branch_body_capturing_exceptions(node.orelse, body_aliases)
+                    )
                 if orelse_loop_control_state is not None and try_loop_control_state is not None:
-                    self._loop_control_alias_scopes.pop()
                     try_loop_control_state.merge(orelse_loop_control_state)
                 exception_state.merge(orelse_exception_state)
                 if orelse_falls_through:
