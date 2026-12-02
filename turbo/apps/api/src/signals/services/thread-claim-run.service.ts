@@ -1495,8 +1495,7 @@ export function createThreadClaimRunObjects(
       const { event, target } = input;
       if (
         target.workflow.officialDefinitionName !== null ||
-        target.automation.officialBlueprintKey !== null ||
-        event.eventType === "morning-brief-debug"
+        target.automation.officialBlueprintKey !== null
       ) {
         return {
           kind: "rejected",

@@ -19,12 +19,10 @@ import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
-import { debugMorningBriefContract } from "@okouai/api-contracts/contracts/debug-morning-brief";
 import {
   MORNING_BRIEF_OFFICIAL_DEFINITION_NAMES,
   morningBriefPreferenceContract,
 } from "@okouai/api-contracts/contracts/morning-brief-preference";
-import { debugMorningBriefRoutes } from "../debug-morning-brief";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { launchBudgetRun } from "./helpers/public-autonomy-budget";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -36,7 +34,6 @@ import {
   workflowsDetailContract,
   type WorkflowAutomationSummary,
 } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { feedRoutes } from "../feed";
@@ -60,7 +57,6 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
@@ -1444,36 +1440,6 @@ describe("Morning Brief initialization", () => {
       [200],
     );
     expect(saved.body.timezone).toBe("Asia/Tokyo");
-  });
-});
-
-describe("Debug Morning Brief", () => {
-  it("requires a signed-in session and Okou Debug", async () => {
-    const app = setupApp({
-      context,
-      routes: debugMorningBriefRoutes,
-    });
-    const anonymous = await accept(
-      app(debugMorningBriefContract).get({ params: { id: randomUUID() } }),
-      [401],
-    );
-    expect(anonymous.status).toBe(401);
-    const { actor } = await workflowBdd.setupWorkflowOrg();
-    if (!actor.orgId) {
-      throw new Error("Expected a workspace");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId: actor.orgId },
-      { [FeatureSwitchKey.OkouDebug]: false },
-    );
-    await accept(
-      app(debugMorningBriefContract).get({
-        headers: authHeaders(actor),
-        params: { id: randomUUID() },
-      }),
-      [403],
-    );
   });
 });
 

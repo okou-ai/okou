@@ -198,10 +198,7 @@ export function pendingWorkflowScheduleTickCondition(args: {
     eq(chatAutomationContext.automationId, args.automationId),
     or(
       isNull(chatAutomationContext.eventType),
-      and(
-        ne(chatAutomationContext.eventType, "manual"),
-        ne(chatAutomationContext.eventType, "morning-brief-debug"),
-      ),
+      ne(chatAutomationContext.eventType, "manual"),
     ),
     ne(chatEvents.id, args.eventId),
     notExists(

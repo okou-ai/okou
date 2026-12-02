@@ -253,7 +253,6 @@
     "src/lib/email-markdown.ts",
     "src/lib/morning-brief-email-renderer.ts",
     "src/lib/agent-notification-email-renderer.ts",
-    "src/lib/debug-morning-brief-email.ts",
     "src/lib/morning-brief-notification-source.ts",
     "src/lib/canonical-json.ts",
     "src/signals/services/builtin-workflows.ts",
