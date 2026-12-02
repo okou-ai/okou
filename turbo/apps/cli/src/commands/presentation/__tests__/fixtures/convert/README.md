@@ -69,8 +69,8 @@ Inspect S01 for native `p:grpSp`/`p:sp`/`a:custGeom` and text, with no SVG
 picture objects. Inspect S02 for three complete SVG pictures and three explicit
 diagnostics, and S03 for two SVG pictures, two native shapes and two diagnostics.
 Inspect S04 for four native shapes with identical paths within each pair.
-Compare the HTML and PPTX renders, then upload this PPTX to Okou
-and use its **Upload to Google Slides** action. Verify ungrouping, recoloring
+Compare the HTML and PPTX renders. For separate Google Slides viewer acceptance,
+import the PPTX directly through Google's own UI. Verify ungrouping, recoloring
 and label editing on S01 in Google Slides; compare positions, curves and stroke
 widths against the HTML/PPTX. This external import needs separate acceptance:
 native DrawingML alone does not prove Google's import behavior. SVG charts

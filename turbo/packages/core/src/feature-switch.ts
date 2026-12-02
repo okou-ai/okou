@@ -349,15 +349,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Try the official Google Drive file picker without importing files.",
     enabled: false,
   },
-  [FeatureSwitchKey.GoogleSlidesConversion]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Sync presentation artifacts to Drive as native Google Slides decks instead of storing the uploaded file.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
-  },
 };
 
 interface ResolvedHashes {
