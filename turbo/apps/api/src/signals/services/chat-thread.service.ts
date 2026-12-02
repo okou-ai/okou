@@ -40,6 +40,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   notExists,
   or,
@@ -186,20 +187,9 @@ type IndicatorScope = {
 type IndicatorThreadRow = {
   readonly threadId: string;
 };
-type UnreadIndicatorRow = IndicatorThreadRow & {
-  readonly unreadAt: Date;
+type UnreadCandidateRow = IndicatorThreadRow & {
+  readonly lastTerminalAt: Date | null;
 };
-
-function newestUnreadIndicators(rows: UnreadIndicatorRow[]) {
-  rows.sort((left, right) => {
-    const byTime = right.unreadAt.getTime() - left.unreadAt.getTime();
-    if (byTime !== 0) {
-      return byTime;
-    }
-    return right.threadId < left.threadId ? -1 : 1;
-  });
-  return rows.slice(0, INDICATOR_UNREAD_LIMIT);
-}
 
 const activeRunTerminalEvent = alias(chatEvents, "indicator_active_terminal");
 
@@ -219,14 +209,7 @@ function activeRunWithoutTerminalPredicate() {
 
 function buildIndicatorsResult(args: {
   readonly activeRows: readonly IndicatorThreadRow[];
-  readonly candidates: readonly {
-    readonly threadId: string;
-    readonly lastReadAt: Date | null;
-  }[];
-  readonly terminalRows: readonly {
-    readonly threadId: string;
-    readonly createdAt: Date;
-  }[];
+  readonly candidates: readonly UnreadCandidateRow[];
   readonly activeIds: ReadonlySet<string>;
   readonly includeActiveUnread: boolean;
 }): Indicators {
@@ -235,35 +218,26 @@ function buildIndicatorsResult(args: {
   for (const row of args.activeRows) {
     threads[row.threadId] = "active";
   }
-  const latestTerminalAt = new Map<string, Date>();
-  for (const row of args.terminalRows) {
-    latestTerminalAt.set(row.threadId, row.createdAt);
-  }
-  const unreadRows: UnreadIndicatorRow[] = [];
+  let unreadCount = 0;
   for (const candidate of args.candidates) {
-    const candidateUnreadAt = latestTerminalAt.get(candidate.threadId);
+    if (unreadCount >= INDICATOR_UNREAD_LIMIT) {
+      break;
+    }
     if (
-      candidateUnreadAt === undefined ||
-      args.activeIds.has(candidate.threadId) ||
-      (candidate.lastReadAt !== null &&
-        candidateUnreadAt.getTime() <= candidate.lastReadAt.getTime())
+      candidate.lastTerminalAt === null ||
+      args.activeIds.has(candidate.threadId)
     ) {
       continue;
     }
-    unreadRows.push({
-      threadId: candidate.threadId,
-      unreadAt: candidateUnreadAt,
-    });
-  }
-  for (const row of newestUnreadIndicators(unreadRows)) {
-    const active = threads[row.threadId] === "active";
+    const active = threads[candidate.threadId] === "active";
     if (active && !args.includeActiveUnread) {
       continue;
     }
-    unreadAt[row.threadId] = row.unreadAt.toISOString();
+    unreadAt[candidate.threadId] = candidate.lastTerminalAt.toISOString();
     if (!active) {
-      threads[row.threadId] = "unread";
+      threads[candidate.threadId] = "unread";
     }
+    unreadCount += 1;
   }
   return { threads, unreadAt };
 }
@@ -271,16 +245,16 @@ function buildIndicatorsResult(args: {
 /**
  * Bounded, non-atomic presentation indicators, not per-Run lifecycle status.
  * Active reflects eligible active Runs; unread reflects unread terminal
- * markers, including failed and cancelled Runs. Independent reads can observe
- * different states during transitions. Missing entries do not prove inactivity
- * or completion, and exclusions do not promise eventual appearance.
+ * markers, including failed and cancelled Runs, read directly from the
+ * denormalized `chat_threads.last_terminal_at` column and its partial index.
+ * Independent reads can observe different states during transitions. Missing
+ * entries do not prove inactivity or completion, and exclusions do not promise
+ * eventual appearance.
  *
- * Each indicator source returns at most 50 rows. Only Run terminal markers
- * contribute unread indicators; they are resolved for at most 128 candidate
- * threads with sequential reads on one pooled connection to avoid cold
- * connection fan-out in serverless pools. Active wins for a thread in the
- * active window. Clients can request unread watermarks independently from that
- * window.
+ * Each indicator source returns at most 50 rows with sequential reads on one
+ * pooled connection to avoid cold connection fan-out in serverless pools.
+ * Active wins for a thread in the active window. Clients can request unread
+ * watermarks independently from that window.
  */
 export function chatIndicators(
   args: IndicatorScope,
@@ -305,12 +279,15 @@ export function chatIndicators(
       .limit(args.activeLimit);
 
     const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
-    // The newest threads with messages after their read watermark are the only
-    // candidates, so the per-thread reads below have a fixed upper bound.
+    const unreadCandidateLimit = args.includeActiveUnread
+      ? INDICATOR_UNREAD_LIMIT
+      : activeRows.length < args.activeLimit
+        ? INDICATOR_UNREAD_LIMIT + activeRows.length
+        : INDICATOR_UNREAD_CANDIDATE_LIMIT;
     const candidates = await db
       .select({
         threadId: chatThreads.id,
-        lastReadAt: chatThreads.lastReadAt,
+        lastTerminalAt: chatThreads.lastTerminalAt,
       })
       .from(chatThreads)
       .where(
@@ -319,48 +296,25 @@ export function chatIndicators(
           eq(chatThreads.orgId, args.orgId),
           eq(chatThreads.muted, false),
           eq(chatThreads.hidden, false),
-          gte(chatThreads.lastMessageAt, unreadCutoff),
+          isNotNull(chatThreads.lastTerminalAt),
+          gte(chatThreads.lastTerminalAt, unreadCutoff),
           or(
             isNull(chatThreads.lastReadAt),
-            gt(chatThreads.lastMessageAt, chatThreads.lastReadAt),
+            gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
           ),
         ),
       )
-      .orderBy(desc(chatThreads.lastMessageAt), desc(chatThreads.id))
-      .limit(INDICATOR_UNREAD_CANDIDATE_LIMIT);
+      .orderBy(desc(chatThreads.lastTerminalAt), desc(chatThreads.id))
+      .limit(unreadCandidateLimit);
 
     if (candidates.length === 0) {
       return buildIndicatorsResult({
         activeRows,
         candidates,
-        terminalRows: [],
         activeIds: new Set(),
         includeActiveUnread: args.includeActiveUnread,
       });
     }
-
-    const candidateIds = candidates.map((row) => {
-      return row.threadId;
-    });
-
-    const terminalRows = await db
-      .selectDistinctOn([chatEvents.chatThreadId], {
-        threadId: chatEvents.chatThreadId,
-        createdAt: chatEvents.createdAt,
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          inArray(chatEvents.chatThreadId, candidateIds),
-          chatEventTerminalPredicate(chatEvents.eventType),
-          gte(chatEvents.createdAt, unreadCutoff),
-        ),
-      )
-      .orderBy(
-        chatEvents.chatThreadId,
-        desc(chatEvents.createdAt),
-        desc(chatEvents.id),
-      );
 
     // When activeRows did not saturate activeLimit, it already contains every
     // active visible thread in scope, so a separate active-candidate lookup is
@@ -375,6 +329,9 @@ export function chatIndicators(
         }),
       );
     } else {
+      const candidateIds = candidates.map((row) => {
+        return row.threadId;
+      });
       const activeCandidates = await db
         .select({ threadId: activeAgentRuns.chatThreadId })
         .from(activeAgentRuns)
@@ -394,7 +351,6 @@ export function chatIndicators(
     return buildIndicatorsResult({
       activeRows,
       candidates,
-      terminalRows,
       activeIds,
       includeActiveUnread: args.includeActiveUnread,
     });
