@@ -1263,12 +1263,6 @@ function useCollectionSwitching(): boolean {
 }
 
 /**
- * Keeping the last content through a refetch only holds within one collection:
- * the other collection's items, or its empty state, would be wrong content.
- * The content arrives as children, so a request state change renders this
- * gate alone.
- */
-/**
  * The results on screen answer an older query that is still refetching. A
  * favorite change refreshes card statuses under the same query, so starring a
  * card is not a reload.
@@ -1280,6 +1274,12 @@ function useQueryReloading(): boolean {
   return loading && shown !== undefined && shown !== current;
 }
 
+/**
+ * Keeping the last content through a refetch only holds within one collection:
+ * the other collection's items, or its empty state, would be wrong content.
+ * The content arrives as children, so a request state change renders this
+ * gate alone.
+ */
 function ArtifactLibraryCollectionGate({
   view,
   children,
