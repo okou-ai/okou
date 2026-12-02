@@ -692,3 +692,56 @@ describe("Stripe billing purpose isolation", () => {
     expect(outcome.observed).toStrictEqual(planAndConcurrencyOnly(outcome));
   });
 });
+
+describe("signed subscription deletion", () => {
+  it("subscription-deletion-001 keeps paid credits and grants while a deleted and redelivered Pro plan falls back to free", async () => {
+    const admin = bdd.user();
+    const runs = createRunsApi(context);
+    const pro = await runs.grantProEntitlement(admin);
+    const before = await runs.readBillingStatus(admin);
+    const deleted = {
+      id: stripeId("evt"),
+      type: "customer.subscription.deleted",
+      created: nowSeconds(),
+      data: {
+        object: {
+          id: pro.subscriptionId,
+          customer: pro.customerId,
+          status: "canceled",
+          metadata: {},
+          cancel_at_period_end: false,
+          cancel_at: null,
+          schedule: null,
+          trial_end: null,
+          items: { data: [{ price: { id: "price_bdd_pro" } }] },
+        },
+      },
+    };
+    const webhooks = createWebhookCallbackApi(context);
+
+    const first = await webhooks.postStripeEvent(deleted, [200]);
+    const redelivered = await webhooks.postStripeEvent(deleted, [200]);
+    const after = await runs.readBillingStatus(admin);
+
+    expect([first.status, redelivered.status]).toStrictEqual([200, 200]);
+    expect(before).toMatchObject({ tier: "pro", credits: 20_000 });
+    expect(before.creditGrants).toContainEqual(
+      expect.objectContaining({ remaining: 20_000 }),
+    );
+    expect(after).toMatchObject({
+      tier: "limited-free-1",
+      status: "active",
+      subscriptionStatus: "canceled",
+      hasSubscription: false,
+      currentPeriodEnd: null,
+      scheduledChange: null,
+      concurrencyLimit: 2,
+      restrictedBuiltInModels: true,
+      canBuyConcurrency: false,
+      autoRechargeAllowed: false,
+      workflowWebhookAutomationAllowed: false,
+      credits: before.credits,
+    });
+    expect(after.creditGrants).toStrictEqual(before.creditGrants);
+  });
+});
