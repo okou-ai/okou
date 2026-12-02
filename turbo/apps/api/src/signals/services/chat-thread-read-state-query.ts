@@ -4,14 +4,17 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
   isNull,
   lt,
+  lte,
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   chatEventTerminalPredicate,
   chatEvents,
@@ -19,6 +22,7 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -33,10 +37,74 @@ function terminalWatermarkCondition(threadIds: readonly string[]) {
   );
 }
 
+function latestTerminalWatermark(threadId: string) {
+  return computed(async (get) => {
+    const rows = await get(db$)
+      .selectDistinctOn([chatEvents.chatThreadId], {
+        threadId: chatEvents.chatThreadId,
+        createdAt: chatEvents.createdAt,
+      })
+      .from(chatEvents)
+      .where(terminalWatermarkCondition([threadId]))
+      .orderBy(
+        chatEvents.chatThreadId,
+        desc(chatEvents.createdAt),
+        desc(chatEvents.id),
+      );
+    return (
+      rows[0] && { watermark: rows[0].createdAt, overlapsLaterTerminal: false }
+    );
+  });
+}
+
+function displayedTerminalWatermark(threadId: string, throughEventId: string) {
+  return computed(async (get) => {
+    const db = get(db$);
+    const terminalCondition = terminalWatermarkCondition([threadId]);
+    const boundary = db
+      .select({ seqId: chatEvents.seqId })
+      .from(chatEvents)
+      .where(and(terminalCondition, eq(chatEvents.id, throughEventId)))
+      .as("displayed_terminal");
+    const prefix = db
+      .select({ createdAt: chatEvents.createdAt })
+      .from(chatEvents)
+      .where(and(terminalCondition, lte(chatEvents.seqId, boundary.seqId)))
+      // Match the terminal-only index ordering so this skips nonterminal rows.
+      .orderBy(sql`${chatEvents.createdAt} DESC NULLS LAST`)
+      .limit(1)
+      .as("displayed_watermark");
+
+    // History has a strict sequence order. A timestamp watermark cannot
+    // represent this prefix if it would also cover a later terminal.
+    const later = alias(chatEvents, "later_terminal");
+    const overlap = db
+      .select({ id: later.id })
+      .from(later)
+      .where(
+        and(
+          eq(later.chatThreadId, threadId),
+          chatEventTerminalPredicate(later.eventType),
+          gt(later.seqId, boundary.seqId),
+          lte(later.createdAt, prefix.createdAt),
+        ),
+      );
+    const [terminal] = await db
+      .select({
+        watermark: prefix.createdAt,
+        overlapsLaterTerminal: exists(overlap).mapWith(pgBooleanDecoder),
+      })
+      .from(boundary)
+      .crossJoinLateral(prefix);
+    return terminal;
+  });
+}
+
 export function createChatThreadReadPreparation(args: {
   readonly orgId: string;
   readonly threadId: string;
   readonly userId: string;
+  readonly throughEventId?: string;
 }) {
   const thread$ = computed(async (get) => {
     const [thread] = await get(db$)
@@ -54,34 +122,23 @@ export function createChatThreadReadPreparation(args: {
       .limit(1);
     return thread;
   });
-  const watermark$ = computed(async (get) => {
-    const rows = await get(db$)
-      .selectDistinctOn([chatEvents.chatThreadId], {
-        threadId: chatEvents.chatThreadId,
-        createdAt: chatEvents.createdAt,
-      })
-      .from(chatEvents)
-      .where(terminalWatermarkCondition([args.threadId]))
-      .orderBy(
-        chatEvents.chatThreadId,
-        desc(chatEvents.createdAt),
-        desc(chatEvents.id),
-      );
-    return rows[0]?.createdAt;
-  });
+  const terminal$ =
+    args.throughEventId === undefined
+      ? latestTerminalWatermark(args.threadId)
+      : displayedTerminalWatermark(args.threadId, args.throughEventId);
 
   return computed(async (get) => {
     const thread = await get(thread$);
     if (!thread) {
       return null;
     }
-    const watermark = await get(watermark$);
+    const terminal = await get(terminal$);
     return {
       threadId: args.threadId,
       userId: args.userId,
       orgId: args.orgId,
       lastReadAt: thread.lastReadAt,
-      watermark,
+      ...terminal,
     };
   });
 }

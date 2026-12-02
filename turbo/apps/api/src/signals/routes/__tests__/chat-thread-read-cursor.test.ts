@@ -1,24 +1,36 @@
 import { randomUUID } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
+import {
+  chatThreadMarkReadContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { createProjectOperationId } from "@okouai/core/project-operation-id";
 
 import { testContext, accept } from "../../../__tests__/test-context";
 import { mockOptionalEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadMarkReadRoutes } from "../chat-threads-mark-read";
+import { createChatIndicatorsRoute } from "../chat-threads";
+import { projectRoutes } from "../projects";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const bdd = createBddApi(context);
 const chat = createChatFilesBddApi(context);
 const runs = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
+const webhooks = createWebhookCallbackApi(context);
 
 interface CursorFixture {
   readonly actor: ApiTestUser;
@@ -100,6 +112,167 @@ async function unreadThreadIds(
   fixture: CursorFixture,
 ): Promise<readonly string[]> {
   return await chat.listUnreadChatThreadIds(fixture.actor);
+}
+
+function headers(actor: ApiTestUser) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return { authorization: "Bearer clerk-session" };
+}
+
+function readClient() {
+  return setupApp({ context, routes: chatThreadMarkReadRoutes })(
+    chatThreadMarkReadContract,
+  );
+}
+
+function confirmDisplayed(
+  actor: ApiTestUser,
+  threadId: string,
+  throughEventId: string,
+) {
+  return readClient().markRead({
+    headers: headers(actor),
+    params: { id: threadId },
+    query: { throughEventId },
+  });
+}
+
+/** Let another public operation finish while the request awaits Clerk. */
+async function duringAuthentication<T, R>(
+  request: () => Promise<T>,
+  action: () => Promise<R>,
+) {
+  const authenticate = context.mocks.clerk.authenticateRequest;
+  const currentSession = authenticate.getMockImplementation();
+  const entered = createDeferredPromise<void>(context.signal);
+  const resumed = createDeferredPromise<void>(context.signal);
+  authenticate.mockImplementationOnce(async (...args) => {
+    entered.resolve(undefined);
+    await resumed.promise;
+    return currentSession?.(...args);
+  });
+  const response = request();
+  const concurrent = (async () => {
+    await Promise.race([
+      entered.promise,
+      response.then(() => {
+        throw new Error("Expected the read confirmation to wait for Clerk");
+      }),
+    ]);
+    return await action();
+  })().finally(() => {
+    if (!resumed.settled()) {
+      resumed.resolve(undefined);
+    }
+  });
+  return await Promise.all([response, concurrent]);
+}
+
+async function createReplyThread(args: { readonly inProject?: boolean } = {}) {
+  await prepareChatRuntime();
+  const actor = bdd.user();
+  await runs.grantProEntitlement(actor);
+  await runs.ensurePersonalSubscriptionModel(actor, {
+    model: "claude-fable-5-1",
+  });
+  const projectId = args.inProject
+    ? createProjectOperationId(now(), randomUUID())
+    : undefined;
+  if (projectId !== undefined) {
+    await accept(
+      setupApp({ context, routes: projectRoutes })(projectsContract).create({
+        headers: headers(actor),
+        body: { id: projectId, eventId: projectId, name: "Research" },
+      }),
+      [201],
+    );
+  }
+  const { id: threadId } = await chat.createThread(actor, {
+    title: "Displayed replies",
+    model: "claude-fable-5-1",
+    projectId,
+  });
+  return { actor, threadId, projectId };
+}
+
+async function startReply(actor: ApiTestUser, threadId: string, reply: string) {
+  return await chat.sendAndLaunch(actor, {
+    threadId,
+    prompt: `Draft reply ${reply}`,
+    model: "claude-fable-5-1",
+  });
+}
+
+async function finishReply(
+  actor: ApiTestUser,
+  run: { readonly runId: string; readonly threadId: string },
+  reply: string,
+) {
+  const { sandboxToken } = await runs.executionInput(run.runId);
+  const sandboxHeaders = { authorization: `Bearer ${sandboxToken}` };
+  await webhooks.requestAgentEvents(
+    {
+      runId: run.runId,
+      events: [
+        {
+          type: "assistant",
+          sequenceNumber: 0,
+          message: { content: [{ type: "text", text: reply }] },
+        },
+      ],
+    },
+    sandboxHeaders,
+    [200],
+  );
+  await webhooks.requestAgentComplete(
+    {
+      runId: run.runId,
+      exitCode: 0,
+      lastEventSequence: 0,
+      completion: {
+        cliAgentType: "claude-code",
+        cliAgentSessionId: `bdd-cli-${run.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    sandboxHeaders,
+    [200],
+  );
+  await flushWaitUntilForTest();
+  const history = await chat.listThreadEventRows(actor, run.threadId);
+  expect(history).toContainEqual(
+    expect.objectContaining({
+      eventType: "output.message",
+      runId: run.runId,
+      payload: { content: reply },
+    }),
+  );
+  const terminal = history.find((row) => {
+    return row.eventType === "run.completed" && row.runId === run.runId;
+  });
+  if (!terminal) {
+    throw new Error(
+      "Expected the completed reply's terminal in private history",
+    );
+  }
+  return terminal;
+}
+
+async function readIndicators(actor: ApiTestUser) {
+  const { body } = await accept(
+    setupApp({ context, routes: [createChatIndicatorsRoute(50)] })(
+      chatThreadsContract,
+    ).indicators({
+      headers: headers(actor),
+      query: { includeActiveUnread: "true" },
+    }),
+    [200],
+  );
+  return body;
 }
 
 describe("chat thread read cursor", () => {
@@ -222,5 +395,171 @@ describe("chat thread read cursor", () => {
 
     await expect(readCursor(fixture)).resolves.toBeNull();
     await expect(unreadThreadIds(fixture)).resolves.toContain(fixture.threadId);
+  });
+});
+
+describe("displayed chat read boundary", () => {
+  it("leaves B unread across confirmation and realtime readback when B completes before A is processed", async () => {
+    const { actor, threadId, projectId } = await createReplyThread({
+      inProject: true,
+    });
+    const replyA = await startReply(actor, threadId, "A");
+    const displayedA = await finishReply(actor, replyA, "A");
+    const replyB = await startReply(actor, threadId, "B");
+    await chat.markThreadUnread(actor, threadId);
+    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
+      displayedA.createdAt,
+    );
+
+    const [response, completedB] = await duringAuthentication(
+      () => {
+        return confirmDisplayed(actor, threadId, displayedA.id);
+      },
+      async () => {
+        const result = await finishReply(actor, replyB, "B");
+        context.mocks.ably.channelGet.mockClear();
+        context.mocks.ably.publish.mockClear();
+        return result;
+      },
+    );
+    expect(completedB.seqId).toBeGreaterThan(displayedA.seqId);
+    expect(response).toMatchObject({
+      status: 200,
+      body: { lastReadAt: displayedA.createdAt },
+    });
+    expect(context.mocks.ably.channelGet.mock.calls).toStrictEqual([
+      [`user-org:${actor.userId}:${actorOrgId(actor)}`],
+    ]);
+    expect(context.mocks.ably.publish.mock.calls).toStrictEqual([
+      [
+        "chatThreadReadCursorUpdated",
+        { threadId, lastReadAt: displayedA.createdAt },
+      ],
+    ]);
+    await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
+      lastReadAt: displayedA.createdAt,
+    });
+    const afterA = await readIndicators(actor);
+    expect(afterA.threads[threadId]).toBe("unread");
+    expect(afterA.unreadAt[threadId]).toBe(completedB.createdAt);
+    const list = await accept(
+      chat.requestThreadEvents(actor, {}, [200]),
+      [200],
+    );
+    expect(list.body.events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: threadId,
+        projectId,
+      }),
+    );
+
+    context.mocks.ably.publish.mockClear();
+    const repeat = await accept(
+      confirmDisplayed(actor, threadId, displayedA.id),
+      [200],
+    );
+    expect(repeat.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
+    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
+      completedB.createdAt,
+    );
+
+    const token = createMcpWebApi(context).authorize(actor)({
+      scope: "user:org:read okou:chat:read",
+    });
+    const confirmedB = await accept(
+      readClient().markRead({
+        headers: { authorization: `Bearer ${token}` },
+        params: { id: threadId },
+        query: { throughEventId: completedB.id },
+      }),
+      [200],
+    );
+    expect(confirmedB.body).toStrictEqual({ lastReadAt: completedB.createdAt });
+    expect(context.mocks.ably.publish).toHaveBeenCalledExactlyOnceWith(
+      "chatThreadReadCursorUpdated",
+      { threadId, lastReadAt: completedB.createdAt },
+    );
+
+    context.mocks.ably.publish.mockClear();
+    const lateA = await accept(
+      confirmDisplayed(actor, threadId, displayedA.id),
+      [200],
+    );
+    expect(lateA.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
+    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
+      lastReadAt: completedB.createdAt,
+    });
+    expect((await readIndicators(actor)).unreadAt[threadId]).toBeUndefined();
+  });
+
+  it("rejects an older displayed terminal when its timestamp also covers a later terminal", async () => {
+    mockNow(now());
+    const { actor, threadId } = await createReplyThread();
+    const a = await finishReply(
+      actor,
+      await startReply(actor, threadId, "A"),
+      "A",
+    );
+    const b = await finishReply(
+      actor,
+      await startReply(actor, threadId, "B"),
+      "B",
+    );
+    expect(b.createdAt).toBe(a.createdAt);
+    expect(b.seqId).toBeGreaterThan(a.seqId);
+    await chat.markThreadUnread(actor, threadId);
+    const rejected = await accept(
+      confirmDisplayed(actor, threadId, a.id),
+      [400],
+    );
+    expect(rejected.body.error.message).toBe(
+      "Read boundary overlaps a later terminal event",
+    );
+    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(b.createdAt);
+    expect((await chat.readThread(actor, threadId)).lastReadAt).toBeNull();
+    const accepted = await accept(
+      confirmDisplayed(actor, threadId, b.id),
+      [200],
+    );
+    expect(accepted.body.lastReadAt).toBe(b.createdAt);
+    expect((await readIndicators(actor)).unreadAt[threadId]).toBeUndefined();
+  });
+
+  it("rejects malformed, unavailable, nonterminal and unowned event IDs without an advance", async () => {
+    const { actor, threadId, orgId } = await createUnreadCursorFixture();
+    const history = await chat.listThreadEventRows(actor, threadId);
+    const terminal = history.find((row) => {
+      return row.eventType === "run.cancelled";
+    })!;
+    const input = history.find((row) => {
+      return row.eventType === "input.prompt";
+    })!;
+    const detail = await chat.readThread(actor, threadId);
+    const otherThread = await chat.createThread(actor, {
+      title: "Another chat",
+    });
+    const otherOwner = bdd.user({ orgId });
+    const otherWorkspace = bdd.user({ userId: actor.userId });
+    context.mocks.ably.publish.mockClear();
+
+    await accept(confirmDisplayed(actor, threadId, "not-a-uuid"), [400]);
+    await accept(confirmDisplayed(actor, threadId, randomUUID()), [404]);
+    await accept(confirmDisplayed(actor, threadId, input.id), [404]);
+    await accept(confirmDisplayed(actor, otherThread.id, terminal.id), [404]);
+    await accept(confirmDisplayed(otherOwner, threadId, terminal.id), [404]);
+    await accept(
+      confirmDisplayed(otherWorkspace, threadId, terminal.id),
+      [404],
+    );
+    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(chat.readThread(actor, threadId)).resolves.toStrictEqual(
+      detail,
+    );
+    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
+      terminal.createdAt,
+    );
   });
 });
