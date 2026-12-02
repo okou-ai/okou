@@ -1,6 +1,6 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import type { KnownRunFailureReason } from "@okouai/api-contracts/contracts/run-failure-reasons";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -8,6 +8,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -53,6 +54,54 @@ async function finish(run: Awaited<ReturnType<typeof active>>) {
   await flushWaitUntilForTest();
   return run.threadId;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+afterEach(() => {
+  clearMockNow();
+});
+
+test(
+  "chat-thread-mark-all-read-003 leaves unread threads older than the seven-day window untouched",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const base = now();
+    mockNow(base);
+    const owner = await publicChatActor(context, { clockTime: base });
+    const { actor } = owner;
+
+    const staleThreadId = await finish(
+      await active(owner, "Summarize last quarter's risks"),
+    );
+    const staleOriginal = await chat.readThread(actor, staleThreadId);
+    await expect(chat.listUnreadChatThreadIds(actor)).resolves.toStrictEqual([
+      staleThreadId,
+    ]);
+
+    mockNow(base + 8 * DAY_MS);
+    await expect(chat.listUnreadChatThreadIds(actor)).resolves.toStrictEqual(
+      [],
+    );
+    await chat.markAllThreadsRead(actor);
+    await expect(chat.readThread(actor, staleThreadId)).resolves.toMatchObject({
+      lastReadAt: staleOriginal.lastReadAt,
+    });
+
+    mockNow(base + 6 * DAY_MS);
+    await expect(chat.listUnreadChatThreadIds(actor)).resolves.toStrictEqual([
+      staleThreadId,
+    ]);
+    await chat.markAllThreadsRead(actor);
+    await expect(chat.listUnreadChatThreadIds(actor)).resolves.toStrictEqual(
+      [],
+    );
+    await expect(
+      chat.readThread(actor, staleThreadId),
+    ).resolves.not.toMatchObject({
+      lastReadAt: staleOriginal.lastReadAt,
+    });
+  },
+);
 
 test(
   "chat-thread-mark-all-read-004 scopes bulk marking to the signed-in member and workspace",
