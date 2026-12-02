@@ -185,7 +185,7 @@ export async function pickGoogleDriveFiles(
     },
     error_callback: fail,
   });
-  // Run before the first await, while the Open picker click owns user activation.
+  // Run before the first await, while the Google Drive item owns user activation.
   client.requestAccessToken({ prompt: "select_account" });
   return await selected.promise;
 }
