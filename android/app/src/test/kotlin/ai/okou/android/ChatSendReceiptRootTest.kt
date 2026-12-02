@@ -8,6 +8,8 @@ import ai.okou.android.chat.TextDisposition
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
@@ -35,7 +38,7 @@ import org.robolectric.annotation.Config
 )
 internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     @Test
-    fun rejectedExistingChatSendReplacesProgressInTheSameSlot() {
+    fun rejectedExistingChatSendCanBeRetriedInTheSameSlot() {
         val app = compose.activity.application as ComposerRootApplication
         app.fixture.rejectSend = true
         app.contextGate.countDown()
@@ -67,6 +70,39 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertEquals(sendingBubble, bubble.getUnclippedBoundsInRoot())
         assertEquals(sendingIndicator, indicator.getUnclippedBoundsInRoot())
         compose.onAllNodes(hasText(prompt), useUnmergedTree = true).assertCountEquals(1)
+
+        val retryGate = CountDownLatch(1)
+        app.fixture.beforeSendReturn = { retryGate.await() }
+        app.fixture.rejectSend = false
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextInput("Keep this newer draft")
+        try {
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.composer_retry))
+                .assertIsEnabled()
+                .performTouchInput { click(center) }
+            awaitConversation { app.fixture.inputs.containsKey(eventId) }
+            messageDelivery(eventId, "Sending…").assertIsDisplayed()
+            assertEquals(sendingBubble, bubble.getUnclippedBoundsInRoot())
+            assertEquals(sendingIndicator, indicator.getUnclippedBoundsInRoot())
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.composer_retry))
+                .assertDoesNotExist()
+            compose.onAllNodes(hasText(prompt), useUnmergedTree = true).assertCountEquals(1)
+            val sends =
+                app.fixture.requests.filter { it.requestUrl?.encodedPath == "/api/chat/events" }
+            assertEquals(2, sends.size)
+            assertEquals(sends[0].body.clone().readUtf8(), sends[1].body.clone().readUtf8())
+            input.assertTextContains("Keep this newer draft")
+        } finally {
+            retryGate.countDown()
+        }
+        awaitConversation {
+            editor?.uiState?.value?.entry(target)?.receipt?.disposition == TextDisposition.Accepted
+        }
+        messageDelivery(eventId, "Sending…").assertDoesNotExist()
+        messageText(eventId, prompt).assertIsDisplayed()
+        input.assertTextContains("Keep this newer draft")
     }
 
     @Test

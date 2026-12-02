@@ -147,6 +147,9 @@ class ChatComposerModel(
 
     fun retry(target: ComposerTarget) = owner.retry(connection, target)
 
+    internal fun retryRejectedSend(threadId: String, eventId: String) =
+        owner.retryRejectedSend(connection, threadId, eventId)
+
     fun observe(target: ComposerTarget) = owner.observe(connection, target)
 
     fun restoreDraft(target: ComposerTarget, key: String) =
