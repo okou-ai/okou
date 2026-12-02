@@ -242,6 +242,7 @@ import {
 } from "./thread-activity-summary.ts";
 import {
   createThreadFollowupSignals,
+  noThreadFollowup,
   type ThreadFollowupSignals,
 } from "./thread-followup.ts";
 import { unreadThroughAt } from "./unread-through-at.ts";
@@ -3836,11 +3837,16 @@ function createThreadComposerSignalsWithContext(
     messageActions,
     cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
-    followup: createThreadFollowupSignals(
-      threadId,
-      chatEvents,
-      context.threadMeta$,
-    ),
+    // A dialog composer replies from another page, which does not show the
+    // thread's follow-up.
+    followup:
+      context.inPlace === true
+        ? noThreadFollowup()
+        : createThreadFollowupSignals(
+            threadId,
+            chatEvents,
+            context.threadMeta$,
+          ),
     forward: context.forward,
     inPlace: context.inPlace === true,
     onOptimisticSend: context.onOptimisticSend,

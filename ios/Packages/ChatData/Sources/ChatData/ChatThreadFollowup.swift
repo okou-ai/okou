@@ -8,13 +8,12 @@ struct ChatThreadFollowup: Decodable, Sendable {
     case available, ineligible, unavailable
   }
 
-  let userEventId: String
   let followup: ChatRecommendedFollowup?
   let status: Status
 }
 
 extension APIClient {
-  /// The follow-up for `userEventID`, or nil when the server offers none for that same input.
+  /// The follow-up for `userEventID`, or nil when the server offers none for that input.
   /// A chat that is gone or no longer readable has no follow-up rather than an error.
   public func recommendedFollowup(threadID: String, userEventID: String) async throws
     -> ChatRecommendedFollowup?
@@ -28,7 +27,7 @@ extension APIClient {
     } catch let error as APIClientError where [401, 403, 404].contains(error.statusCode ?? 0) {
       return nil
     }
-    guard response.status == .available, response.userEventId == userEventID else { return nil }
+    guard response.status == .available else { return nil }
     return response.followup
   }
 }

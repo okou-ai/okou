@@ -1,4 +1,5 @@
 import CCStateSwiftUI
+import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import SwiftUI
@@ -172,6 +173,56 @@ final class RecommendedFollowupTests: XCTestCase {
         source, for: conversation.currentTranscript.followupKey))
   }
 
+  func testUpgradeRequiredReachesTheWorkspaceAndStaysInTheOriginalRead() async throws {
+    let fixture = ChatHTTPFixture { _ in
+      ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade required"}}"#)
+    }
+    let upgrades = FollowupUpgradeLog()
+    let followup = ConversationRecommendedFollowup(
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.threadID,
+      graph: makeTestWorkspaceGraph(),
+      didRequireUpgrade: { upgrades.statuses.append(($0 as? APIClientError)?.statusCode) })
+    defer { followup.close() }
+
+    followup.demand(ConversationHistoryFixture.id(1))
+    let original = try followup.store.get(followup.value)
+    guard case .failure(let error) = await original.result else {
+      return XCTFail("The original read must keep its upgrade failure")
+    }
+    XCTAssertEqual((error as? APIClientError)?.statusCode, 426)
+    XCTAssertEqual(upgrades.statuses, [426])
+  }
+
+  func testClosingCancelsTheInFlightRequestAndRetiresTheRead() async throws {
+    let gate = HTTPResponseGate()
+    defer { gate.open() }
+    let started = expectation(description: "The follow-up request reached HTTP")
+    let cancelled = expectation(description: "Closing cancelled the follow-up request")
+    let fixture = ChatHTTPFixture { _ in
+      started.fulfill()
+      await gate.wait()
+      if Task.isCancelled { cancelled.fulfill() }
+      return ChatHTTPResponse(body: #"{"userEventId":"","followup":null,"status":"ineligible"}"#)
+    }
+    let followup = ConversationRecommendedFollowup(
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.threadID,
+      graph: makeTestWorkspaceGraph(),
+      didRequireUpgrade: { _ in XCTFail("A cancelled read must not require an upgrade") })
+    defer { followup.close() }
+
+    followup.demand(ConversationHistoryFixture.id(1))
+    let original = try followup.store.get(followup.value)
+    await fulfillment(of: [started], timeout: 3)
+    followup.close()
+    await fulfillment(of: [cancelled], timeout: 3)
+    guard case .failure = await original.result else {
+      return XCTFail("Closing must cancel the original request Task")
+    }
+    // A closed owner neither accepts a new key nor exposes a read.
+    followup.demand(ConversationHistoryFixture.id(2))
+    XCTAssertThrowsError(try followup.store.get(followup.value))
+  }
+
   private func followupRow(_ index: Int, type: String, run: String, content: String = "") throws
     -> String
   {
@@ -190,6 +241,10 @@ final class RecommendedFollowupTests: XCTestCase {
     input.selectedRange = NSRange(location: 0, length: input.text.utf16.count)
     if text.isEmpty { input.deleteBackward() } else { input.insertText(text) }
   }
+}
+
+@MainActor private final class FollowupUpgradeLog {
+  var statuses: [Int?] = []
 }
 
 /// Hosts the feedback composer the way `ChatComposerView` does: the draft's presentation comes

@@ -4,7 +4,6 @@ import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/ch
 import { chatThreadFollowupResponseSchema } from "@okouai/api-contracts/validators/chat-thread-followup";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import type { ChatEventProjectionSignals } from "./chat-event-projection-signals.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 
@@ -40,7 +39,9 @@ export function noThreadFollowup(): ThreadFollowupSignals {
 
 /**
  * Requests one follow-up for the thread's latest completed user input on
- * demand, the way the activity summary is requested for a running turn.
+ * demand, the way the activity summary is requested for a running turn. The
+ * request starts only while a view reads `source$`, so a thread shown in
+ * either pane asks for its own follow-up.
  */
 export function createThreadFollowupSignals(
   threadId: string,
@@ -50,7 +51,7 @@ export function createThreadFollowupSignals(
   threadMeta$: Computed<ThreadMeta | null>,
 ): ThreadFollowupSignals {
   const key$ = computed((get): string | null => {
-    if (get(currentChatThreadId$) !== threadId || get(threadMeta$) === null) {
+    if (get(threadMeta$) === null) {
       return null;
     }
     return get(latestCompletedUserEventId$);
@@ -74,11 +75,7 @@ export function createThreadFollowupSignals(
         return null;
       }
       const data = chatThreadFollowupResponseSchema.parse(response.body);
-      if (
-        data.userEventId !== userEventId ||
-        data.status !== "available" ||
-        data.followup === null
-      ) {
+      if (data.status !== "available" || data.followup === null) {
         return null;
       }
       return { eventId: userEventId, followups: [data.followup] };

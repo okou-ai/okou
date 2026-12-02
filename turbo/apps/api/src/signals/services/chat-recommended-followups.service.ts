@@ -81,21 +81,9 @@ function normalizeFollowupItem(item: unknown): ChatThreadFollowup | null {
   };
 }
 
-/**
- * The model is asked for one JSON object; an array is accepted as well and
- * contributes its first usable item.
- */
+/** The model is asked for one JSON object describing the follow-up. */
 export function normalizeRecommendedFollowup(
   value: unknown,
 ): ChatThreadFollowup | null {
-  if (!Array.isArray(value)) {
-    return normalizeFollowupItem(value);
-  }
-  for (const item of value) {
-    const followup = normalizeFollowupItem(item);
-    if (followup) {
-      return followup;
-    }
-  }
-  return null;
+  return normalizeFollowupItem(value);
 }

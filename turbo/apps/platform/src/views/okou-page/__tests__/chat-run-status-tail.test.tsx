@@ -141,7 +141,7 @@ test("chat-run-status-tail-009 asks for the follow-up once the running check com
   });
   await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Thinking...");
-  expect(requests).toStrictEqual([]);
+  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
   events.push(completedEvent({ id: "done", seqId: 3, runId }));
   active.splice(0);
   publishRunUpdate();

@@ -33,11 +33,11 @@ final class ChatFollowupSyncTests: XCTestCase {
         prompt: "Turn this into slides", kind: .generate, generationType: .presentation))
   }
 
-  func testAnotherKeyOrAnUnreadableChatHasNoFollowup() async throws {
+  func testAnIneligibleInputOrAnUnreadableChatHasNoFollowup() async throws {
     let responses = [
       ChatHTTPResponse(
         body: """
-          {"userEventId":"10000000-0000-4000-8000-000000000009","followup":{"prompt":"Older","kind":"talk"},"status":"available"}
+          {"userEventId":"\(input)","followup":null,"status":"ineligible"}
           """),
       ChatHTTPResponse(
         status: 404, body: "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"Chat not found\"}}")

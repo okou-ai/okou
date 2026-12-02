@@ -1021,6 +1021,54 @@ describe("CHAT-02: completed chat callback", () => {
     }
   }, 90_000);
 
+  it("hides another member's or a missing thread's follow-up before asking the model", async () => {
+    const { actor, runnerGroup } = await entitledChatActor();
+    const followupSystemPrompts: string[] = [];
+    chatCallbacks.mockVertexCompletions((body) => {
+      if (
+        body.messages[0]?.content.includes(
+          "recommended follow-up message for a chat",
+        )
+      ) {
+        followupSystemPrompts.push(body.messages[0].content);
+        return JSON.stringify({ prompt: "Compare the totals", kind: "talk" });
+      }
+      return "Totals summary";
+    });
+    const run = await startChatRun(actor, { prompt: "Add up these totals" });
+    const headers = await runExecution(runnerGroup, run.runId);
+    chatCallbacks.mockChatOutputEvents([
+      assistantEvent(0, "The totals add up to 42."),
+    ]);
+    await completeChatRunOk(run.runId, headers, { lastEventSequence: 0 });
+    await flushWaitUntilForTest();
+    const inputId = await runInputEventId(actor, run.threadId, run.runId);
+
+    await accept(
+      requestFollowup(bdd.user({ orgId: actor.orgId }), run.threadId, inputId),
+      [404],
+    );
+    await accept(
+      requestFollowup(
+        { ...actor, orgId: `org_${randomUUID()}` },
+        run.threadId,
+        inputId,
+      ),
+      [404],
+    );
+    await accept(requestFollowup(actor, randomUUID(), inputId), [404]);
+    expect(followupSystemPrompts).toHaveLength(0);
+
+    await expect(
+      suggestFollowup(actor, run.threadId, inputId),
+    ).resolves.toStrictEqual({
+      userEventId: inputId,
+      followup: { prompt: "Compare the totals", kind: "talk" },
+      status: "available",
+    });
+    expect(followupSystemPrompts).toHaveLength(1);
+  });
+
   it("recommends a workflow follow-up for ordinary members", async () => {
     const { actor, runnerGroup } = await entitledChatActor();
     const followupSystemPrompts: string[] = [];
@@ -1035,12 +1083,8 @@ describe("CHAT-02: completed chat callback", () => {
         )
       ) {
         followupSystemPrompts.push(body.messages[0].content);
-        // An array still contributes its first usable item.
-        return JSON.stringify([
-          { prompt: "Track the reply", kind: "chat" },
-          { ...workflow, generationType: "website" },
-          { prompt: "Check the reconciliation totals", kind: "talk" },
-        ]);
+        // A generation type belongs only to a generate follow-up.
+        return JSON.stringify({ ...workflow, generationType: "website" });
       }
       return "Reconciliation summary";
     });
