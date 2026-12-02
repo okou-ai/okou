@@ -348,26 +348,22 @@ async function verifyAccessProtectedRefresh(
       },
     });
     expect(refreshCalls).toBe(1);
-    await expect(
+    if ("tokenHeaders" in custom.provider) {
+      expect(
+        custom.provider.tokenHeaders.at(-1)?.get("CF-Access-Client-Secret"),
+      ).toBe("network-secret");
+    }
+    const [accounts, retained] = await Promise.all([
       custom.connectors.listCustomConnectorAccounts(custom.actor, connector.id),
-    ).resolves.toMatchObject([
+      custom.request(custom.account.id, false, false, intent),
+    ]);
+    expect(accounts).toMatchObject([
       {
         id: custom.account.id,
         connectionStatus: "connected",
         reconnectReason: null,
       },
     ]);
-    if ("tokenHeaders" in custom.provider) {
-      expect(
-        custom.provider.tokenHeaders.at(-1)?.get("CF-Access-Client-Secret"),
-      ).toBe("network-secret");
-    }
-    const retained = await custom.request(
-      custom.account.id,
-      false,
-      false,
-      intent,
-    );
     expect(retained.status).toBe(200);
     expect(refreshCalls).toBe(1);
     const recovered = await custom.request(
@@ -427,6 +423,38 @@ test(
       verifyAccessProtectedRefresh(
         "configured",
         "cimd",
+        401,
+        "Basic",
+        "invalid_client",
+      ),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer explicitly-recovered" } },
+    });
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-custom-oauth-021 preserves DCR automatic OAuth when Access rejects the refresh with 401",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      verifyAccessProtectedRefresh("automatic", "dcr", 401),
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { headers: { Authorization: "Bearer explicitly-recovered" } },
+    });
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-custom-oauth-027 preserves DCR automatic OAuth after an Access-protected Basic invalid_client rejection",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      verifyAccessProtectedRefresh(
+        "automatic",
+        "dcr",
         401,
         "Basic",
         "invalid_client",
