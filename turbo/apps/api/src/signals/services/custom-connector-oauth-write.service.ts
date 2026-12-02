@@ -9,7 +9,7 @@ import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contr
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 import { boolean, object, uuid } from "zod";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import {

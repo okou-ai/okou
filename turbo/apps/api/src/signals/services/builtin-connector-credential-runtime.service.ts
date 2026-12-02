@@ -4,7 +4,7 @@ import type { ConnectorCredentialReconnectReason } from "@okouai/api-contracts/c
 import { refreshConnectorAuthProviderAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
 import {

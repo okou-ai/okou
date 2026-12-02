@@ -1,5 +1,5 @@
 import { connectorConnectionExternalPrincipal } from "./connector-account-mutation.service";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import {
   and,
   count,

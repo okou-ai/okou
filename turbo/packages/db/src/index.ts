@@ -56,7 +56,7 @@ import * as modelProviderAccountSchema from "./schema/model-provider-account";
 import * as runModelCatalogSchema from "./schema/run-model-catalog";
 import * as modelRouteSchema from "./schema/model-route";
 import * as variableSchema from "./schema/variable";
-import * as connectorSchema from "./schema/connector";
+import * as connectorSchema from "./runtime/connector";
 import * as chatThreadConnectorSelectionSchema from "./schema/chat-thread-connector-selection";
 import * as connectorPermissionGrantSchema from "./schema/connector-permission-grant";
 import * as chatThreadSshAccessOverrideSchema from "./schema/chat-thread-ssh-access-override";
