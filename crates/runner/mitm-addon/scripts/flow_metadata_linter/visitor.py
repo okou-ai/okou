@@ -484,11 +484,13 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         """Restore shadowed outer aliases and retain the expression's other writes."""
         outer_aliases = set(self._metadata_aliases)
         self._metadata_aliases.difference_update(shadowed_names)
-        self.visit(node)
-        expression_aliases = set(self._metadata_aliases)
-        self._replace_current_aliases(
-            (expression_aliases - shadowed_names) | (outer_aliases & shadowed_names)
-        )
+        try:
+            self.visit(node)
+        finally:
+            expression_aliases = set(self._metadata_aliases)
+            self._replace_current_aliases(
+                (expression_aliases - shadowed_names) | (outer_aliases & shadowed_names)
+            )
 
     def _visit_deferred_expression(
         self, node: ast.AST, shadowed_names: set[str] | None = None
