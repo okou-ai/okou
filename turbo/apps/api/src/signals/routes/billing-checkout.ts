@@ -1,6 +1,6 @@
 import { command, computed } from "ccstate";
 import {
-  billingCheckoutCompletionContract,
+  billingCheckoutContract,
   billingUsagePackCatalogContract,
   billingUsagePackCheckoutContract,
   billingUsagePackManagementContract,
@@ -37,11 +37,14 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import {
+  activePriceId,
   activeUsagePackPlanPriceId,
   activeUsagePackPriceId,
   completeCheckoutSession$,
+  confirmPlanPurchase$,
   checkoutTierConflictMessage,
   checkoutWouldReplaceWithSameOrLowerTier,
+  startPlanPurchase$,
   type SubscriptionCheckoutTier,
 } from "../services/billing-checkout.service";
 import {
@@ -418,6 +421,177 @@ function usagePackCheckoutTierConflicts(
     })
   );
 }
+
+const confirmPlanPurchaseForOrg$ = command(
+  async ({ set }, orgId: string, previewToken: string, signal: AbortSignal) => {
+    const result = await set(confirmPlanPurchase$, orgId, previewToken, signal);
+    signal.throwIfAborted();
+    if (result.status === "invalid_preview") {
+      return conflict("Plan purchase preview is no longer valid");
+    }
+    if (result.paidInvoice) {
+      const reconciledOrgId = await set(
+        reconcilePaidStripeInvoice$,
+        result.paidInvoice,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (reconciledOrgId !== orgId) {
+        throw new Error(
+          `Paid Plan purchase invoice ${result.paidInvoice.id} did not reconcile to org ${orgId}`,
+        );
+      }
+    }
+    return {
+      status: 200 as const,
+      body: result.response,
+    };
+  },
+);
+
+const checkoutAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  if (auth.orgRole !== "admin") {
+    return adminRequired;
+  }
+  signal.throwIfAborted();
+
+  const bodyResult = await get(bodyResultOf(billingCheckoutContract.create));
+  signal.throwIfAborted();
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  if (bodyResult.data.previewToken) {
+    const confirmation = await set(
+      confirmPlanPurchaseForOrg$,
+      auth.orgId,
+      bodyResult.data.previewToken,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (confirmation.status !== 409) {
+      return confirmation;
+    }
+  }
+  const { tier, supportsInAppPreview, successUrl, cancelUrl, trialDays } =
+    bodyResult.data;
+  const previewEnabled = supportsInAppPreview === true;
+
+  if (!checkoutRedirectsAllowed(successUrl, cancelUrl)) {
+    return badRequestMessage(
+      "successUrl and cancelUrl must match the platform origin",
+    );
+  }
+
+  const priceId = activePriceId(tier);
+  if (!priceId) {
+    return badRequestMessage(`Price not configured for ${tier} tier`);
+  }
+
+  const db = get(db$);
+  const [metadata] = await db
+    .select({
+      onboardingPaymentPending: orgMetadata.onboardingPaymentPending,
+      stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
+      tier: orgMetadata.tier,
+    })
+    .from(orgMetadata)
+    .where(eq(orgMetadata.orgId, auth.orgId))
+    .limit(1);
+  signal.throwIfAborted();
+
+  if (
+    checkoutWouldReplaceWithSameOrLowerTier({
+      currentTier: metadata?.tier,
+      targetTier: tier,
+    })
+  ) {
+    return badRequestMessage(
+      checkoutTierConflictMessage({
+        currentTier: metadata?.tier,
+        targetTier: tier,
+      }),
+    );
+  }
+
+  if (trialDays !== undefined) {
+    if (tier !== "pro") {
+      return badRequestMessage("Trial checkout is only available for Pro tier");
+    }
+    if (metadata?.onboardingPaymentPending !== true) {
+      return badRequestMessage(
+        "Pro trial checkout is only available during onboarding",
+      );
+    }
+  }
+
+  const result = await set(
+    startPlanPurchase$,
+    {
+      orgId: auth.orgId,
+      tier,
+      priceId,
+      trialDays,
+      successUrl,
+      cancelUrl,
+      supportsInAppPreview: previewEnabled,
+      subscriptionId: metadata?.stripeSubscriptionId ?? null,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: result.status === "preview" ? result.preview : { url: result.url },
+  };
+});
+
+const checkout$ = command(async ({ set }, signal: AbortSignal) => {
+  if (!optionalEnv("STRIPE_SECRET_KEY")) {
+    return providerUnavailable("Billing not configured");
+  }
+
+  return await set(
+    authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      checkoutAuthed$,
+    ),
+    signal,
+  );
+});
+
+const checkoutConfirmAuthed$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    if (auth.orgRole !== "admin") {
+      return adminRequired;
+    }
+    const bodyResult = await get(bodyResultOf(billingCheckoutContract.confirm));
+    signal.throwIfAborted();
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    return await set(
+      confirmPlanPurchaseForOrg$,
+      auth.orgId,
+      bodyResult.data.previewToken,
+      signal,
+    );
+  },
+);
+
+const checkoutConfirm$ = command(async ({ set }, signal: AbortSignal) => {
+  if (!optionalEnv("STRIPE_SECRET_KEY")) {
+    return providerUnavailable("Billing not configured");
+  }
+  return await set(
+    authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      checkoutConfirmAuthed$,
+    ),
+    signal,
+  );
+});
 
 const confirmUsagePackPurchaseForOrg$ = command(
   async (
@@ -1559,7 +1733,7 @@ const checkoutCompleteAuthed$ = command(
     signal.throwIfAborted();
 
     const bodyResult = await get(
-      bodyResultOf(billingCheckoutCompletionContract.complete),
+      bodyResultOf(billingCheckoutContract.complete),
     );
     signal.throwIfAborted();
     if (!bodyResult.ok) {
@@ -1633,7 +1807,15 @@ const checkoutComplete$ = command(async ({ set }, signal: AbortSignal) => {
 
 export const billingCheckoutRoutes: readonly RouteEntry[] = [
   {
-    route: billingCheckoutCompletionContract.complete,
+    route: billingCheckoutContract.create,
+    handler: checkout$,
+  },
+  {
+    route: billingCheckoutContract.confirm,
+    handler: checkoutConfirm$,
+  },
+  {
+    route: billingCheckoutContract.complete,
     handler: checkoutComplete$,
   },
   {

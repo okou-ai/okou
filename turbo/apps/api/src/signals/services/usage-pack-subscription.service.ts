@@ -117,7 +117,7 @@ import {
   UsagePackPendingSnapshotConflict,
 } from "./usage-pack-pending-snapshot-plan";
 import {
-  LEGACY_PLAN_PURCHASE_CLAIM_STALE_MS,
+  PLAN_PURCHASE_CLAIM_STALE_MS,
   USAGE_PACK_PURCHASE_CLAIM_STALE_MS,
   USAGE_PACK_PURCHASE_CLAIM_STATUS,
 } from "./billing-purchase-claim.service";
@@ -1291,7 +1291,7 @@ const claimUsagePackPurchase$ = command(async function claimUsagePackPurchase(
 ): Promise<boolean> {
   const at = nowDate();
   const planClaimStaleBefore = new Date(
-    at.getTime() - LEGACY_PLAN_PURCHASE_CLAIM_STALE_MS,
+    at.getTime() - PLAN_PURCHASE_CLAIM_STALE_MS,
   );
   return pendingSnapshotResult(
     await set(writeUsagePackPendingSnapshots$, {

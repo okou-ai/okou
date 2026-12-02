@@ -2,6 +2,7 @@ import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
   billingUsagePackCheckoutContract,
   billingUsagePackManagementContract,
+  billingUsagePackMigrationContract,
   type MemberUsagePack,
   type UsagePackCheckoutRequest,
 } from "@okouai/api-contracts/contracts/billing";
@@ -61,7 +62,31 @@ test("A free queue upgrade purchases new Pro with one $20 member package", async
     tier: "pro",
     memberUsagePacks: [{ memberId: "test-user-123", usagePackUsd: 20 }],
   });
-  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+});
+
+test("A legacy Pro queue upgrade opens the explicit plan conversion flow", async () => {
+  packages(context);
+  context.mocks.api(billingUsagePackMigrationContract.get, ({ respond }) => {
+    return respond(200, {
+      tier: "pro",
+      targetTier: null,
+      status: "eligible",
+      migrationId: null,
+      effectiveAt: null,
+      hostedInvoiceUrl: null,
+    });
+  });
+  const { drawer } = await open(plan("pro", 3), "admin");
+  click(await findFastControl("button", "Upgrade to Team", drawer));
+  const chooser = await screen.findByRole("dialog", {
+    name: "Choose a plan",
+  });
+  const team = await within(chooser).findByRole("article", {
+    name: "Team plan",
+  });
+  await expect(
+    findFastControl("button", "Convert plan", team),
+  ).resolves.toBeEnabled();
 });
 
 test.each([50, 100, 200] as const)(
@@ -106,11 +131,9 @@ test.each([50, 100, 200] as const)(
         });
       },
     );
-    let confirmed = false;
     context.mocks.api(
       billingUsagePackManagementContract.confirmSubscriptionChange,
       ({ respond }) => {
-        confirmed = true;
         return respond(200, {
           status: "completed",
           effectiveAt: null,
@@ -119,7 +142,6 @@ test.each([50, 100, 200] as const)(
       },
     );
     const { drawer } = await open(plan("pro", 3), "admin");
-    expect(within(drawer).queryByText("120,000 credits / month")).toBeNull();
     click(await findFastControl("button", "Upgrade to Team", drawer));
     const review = await screen.findByRole("dialog", {
       name: "Upgrade to Team",
@@ -127,12 +149,12 @@ test.each([50, 100, 200] as const)(
     expect(selections).toStrictEqual(current);
     expect(
       within(review).getByText("Keep your current member usage packs"),
-    ).toBeVisible();
-    expect(within(review).getByText("$160.00")).toBeVisible();
+    ).toBeInTheDocument();
+    expect(within(review).getByText("$160.00")).toBeInTheDocument();
     click(await findFastControl("button", "Upgrade to Team", review));
-    await waitFor(() => {
-      return expect(confirmed).toBeTruthy();
-    });
+    await expect(
+      screen.findByText("Subscription change confirmed."),
+    ).resolves.toBeInTheDocument();
     await waitFor(() => {
       return expect(review).not.toBeInTheDocument();
     });

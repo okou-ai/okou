@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  billingCheckoutCompletionContract,
+  billingCheckoutContract,
   billingUsagePackCheckoutContract,
   billingUsagePackCreditsContract,
   type UsagePackCreditsResponse,
@@ -25,6 +25,7 @@ import { createBillingCheckoutFixture } from "./helpers/billing-checkout-fixture
 const {
   context,
   mocks,
+  APP_ORIGIN,
   TEST_PRICE_PRO,
   TEST_PRICE_USAGE_PACK_PLAN_PRO,
   TEST_PRICE_USAGE_PACK_20,
@@ -126,13 +127,17 @@ describe("POST /api/billing/checkout/complete", () => {
           [200],
         );
       } else {
-        await createStripeCustomerOrgForFixture(fixture, customerId);
-        metadata = {
-          orgId: fixture.orgId,
-          tier: "pro",
-          priceId: TEST_PRICE_PRO,
-          purchaseCreatedAt: new Date(now()).toISOString(),
-        };
+        await accept(
+          app(billingCheckoutContract).create({
+            body: {
+              tier: "pro",
+              successUrl: `${APP_ORIGIN}/billing?billing=success`,
+              cancelUrl: `${APP_ORIGIN}/billing?billing=canceled`,
+            },
+            headers: { authorization: "Bearer clerk-session" },
+          }),
+          [200],
+        );
       }
 
       const items =
@@ -206,7 +211,7 @@ describe("POST /api/billing/checkout/complete", () => {
       });
       const complete = async () => {
         return await accept(
-          app(billingCheckoutCompletionContract).complete({
+          app(billingCheckoutContract).complete({
             body: { sessionId },
             headers: { authorization: "Bearer clerk-session" },
           }),
@@ -351,7 +356,7 @@ describe("POST /api/billing/checkout/complete", () => {
     });
 
     const client = setupApp({ context, routes: billingCheckoutRoutes })(
-      billingCheckoutCompletionContract,
+      billingCheckoutContract,
     );
 
     const response = await accept(
@@ -401,7 +406,7 @@ describe("POST /api/billing/checkout/complete", () => {
     });
 
     const client = setupApp({ context, routes: billingCheckoutRoutes })(
-      billingCheckoutCompletionContract,
+      billingCheckoutContract,
     );
 
     const response = await accept(
@@ -455,7 +460,7 @@ describe("POST /api/billing/checkout/complete", () => {
     });
 
     const client = setupApp({ context, routes: billingCheckoutRoutes })(
-      billingCheckoutCompletionContract,
+      billingCheckoutContract,
     );
 
     const response = await accept(
@@ -496,7 +501,7 @@ describe("POST /api/billing/checkout/complete", () => {
     });
 
     const client = setupApp({ context, routes: billingCheckoutRoutes })(
-      billingCheckoutCompletionContract,
+      billingCheckoutContract,
     );
 
     const response = await accept(
@@ -526,7 +531,7 @@ describe("POST /api/billing/checkout/complete", () => {
     });
 
     const client = setupApp({ context, routes: billingCheckoutRoutes })(
-      billingCheckoutCompletionContract,
+      billingCheckoutContract,
     );
     const response = await accept(
       client.complete({
@@ -559,7 +564,7 @@ describe("POST /api/billing/checkout/complete", () => {
       });
 
       const client = setupApp({ context, routes: billingCheckoutRoutes })(
-        billingCheckoutCompletionContract,
+        billingCheckoutContract,
       );
 
       const response = await accept(

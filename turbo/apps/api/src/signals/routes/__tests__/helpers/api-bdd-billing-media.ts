@@ -4,7 +4,7 @@ import { mockClerkUsers } from "./clerk-users";
 import { bankingContract } from "@okouai/api-contracts/contracts/banking";
 import {
   billingAutoRechargeContract,
-  billingCheckoutCompletionContract,
+  billingCheckoutContract,
   billingCreditCheckoutContract,
   billingDowngradeContract,
   billingInvoicesContract,
@@ -94,6 +94,13 @@ interface StripeInvoice {
   readonly amount_paid: number;
   readonly status: string | null;
   readonly hosted_invoice_url: string | null;
+}
+
+interface CheckoutBody {
+  readonly tier: "pro" | "team";
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+  readonly trialDays?: 7;
 }
 
 interface PortalBody {
@@ -240,13 +247,37 @@ export function createBillingMediaApi(context: TestContext) {
       return response.body;
     },
 
+    async startCheckout(actor: ApiTestUser, body: CheckoutBody) {
+      const client = setupApp({ context, routes: billingCheckoutRoutes })(
+        billingCheckoutContract,
+      );
+      return await accept(
+        client.create({ headers: authenticate(actor), body }),
+        [200],
+      );
+    },
+
+    async requestCheckout(
+      actor: ApiTestUser | null,
+      body: CheckoutBody,
+      statuses: readonly CheckoutStatus[],
+    ) {
+      const client = setupApp({ context, routes: billingCheckoutRoutes })(
+        billingCheckoutContract,
+      );
+      return await accept(
+        client.create({ headers: authenticate(actor), body }),
+        statuses,
+      );
+    },
+
     async completeCheckout(
       actor: ApiTestUser,
       body: { readonly sessionId: string },
       statuses: readonly (200 | 400 | 401 | 403 | 500 | 503)[],
     ) {
       const client = setupApp({ context, routes: billingCheckoutRoutes })(
-        billingCheckoutCompletionContract,
+        billingCheckoutContract,
       );
       return await accept(
         client.complete({ headers: authenticate(actor), body }),

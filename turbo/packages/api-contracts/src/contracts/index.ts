@@ -1089,7 +1089,7 @@ export {
 } from "./acquisition-attribution";
 export {
   billingStatusContract,
-  billingCheckoutCompletionContract,
+  billingCheckoutContract,
   billingConcurrencyCheckoutContract,
   billingPortalContract,
   billingAutoRechargeContract,
@@ -1098,7 +1098,7 @@ export {
   billingRestoreContract,
   billingRedeemContract,
   type BillingStatusContract,
-  type BillingCheckoutCompletionContract,
+  type BillingCheckoutContract,
   type BillingConcurrencyCheckoutContract,
   type BillingPortalContract,
   type BillingAutoRechargeContract,

@@ -1,5 +1,5 @@
 import {
-  billingCheckoutCompletionContract,
+  billingCheckoutContract,
   billingUsagePackCheckoutContract,
 } from "@okouai/api-contracts/contracts/billing";
 import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks";
@@ -261,7 +261,7 @@ export async function purchaseUsagePacks(
     });
     const completed = await accept(
       setupApp({ context, routes: billingCheckoutRoutes })(
-        billingCheckoutCompletionContract,
+        billingCheckoutContract,
       ).complete({
         headers: { authorization: "Bearer clerk-session" },
         body: { sessionId },

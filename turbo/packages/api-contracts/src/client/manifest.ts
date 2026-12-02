@@ -66,7 +66,7 @@ export const clientDescriptorManifest = [
     module: "billing",
     contracts: [
       "billingAutoRechargeContract",
-      "billingCheckoutCompletionContract",
+      "billingCheckoutContract",
       "billingConcurrencyCheckoutContract",
       "billingConcurrencySubscriptionContract",
       "billingCreditCheckoutContract",

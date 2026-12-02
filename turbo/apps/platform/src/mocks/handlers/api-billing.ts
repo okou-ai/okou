@@ -1,7 +1,7 @@
 import {
   billingStatusContract,
   billingFeedbackRewardContract,
-  billingCheckoutCompletionContract,
+  billingCheckoutContract,
   billingUsagePackCheckoutContract,
   billingUsagePackCreditsContract,
   billingUsagePackMigrationContract,
@@ -132,7 +132,13 @@ export const apiBillingHandlers = [
     return respond(200, mockBillingStatus);
   }),
 
-  mockApi(billingCheckoutCompletionContract.complete, ({ respond }) => {
+  mockApi(billingCheckoutContract.create, ({ body, respond }) => {
+    return respond(200, {
+      url: `https://checkout.stripe.com/test?tier=${body.tier}`,
+    });
+  }),
+
+  mockApi(billingCheckoutContract.complete, ({ respond }) => {
     return respond(200, { completed: true });
   }),
 

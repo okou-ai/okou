@@ -123,6 +123,10 @@ describe("BILL-01: billing status and Stripe-backed actions through public API",
     });
     context.mocks.stripe.checkout.sessions.create
       .mockResolvedValueOnce({
+        id: subscriptionSessionId,
+        url: "https://checkout.stripe.test/subscription",
+      })
+      .mockResolvedValueOnce({
         id: `cs_credit_${stripeIdSuffix}`,
         url: "https://checkout.stripe.test/credits",
       })
@@ -131,13 +135,23 @@ describe("BILL-01: billing status and Stripe-backed actions through public API",
         url: "https://checkout.stripe.test/campaign",
       });
 
-    context.mocks.stripe.billingPortal.configurations.list.mockResolvedValue({
-      data: [RESTRICTED_PORTAL_CONFIGURATION],
+    const memberCheckout = await api.requestCheckout(
+      member,
+      { tier: "pro", ...checkoutUrls() },
+      [403],
+    );
+    expectApiError(memberCheckout.body);
+    expect(memberCheckout.body.error.message).toBe(
+      "Only org admins can manage billing",
+    );
+
+    const checkout = await api.startCheckout(admin, {
+      tier: "pro",
+      ...checkoutUrls(),
     });
-    context.mocks.stripe.billingPortal.sessions.create.mockResolvedValue({
-      url: "https://billing.stripe.test/setup-customer",
+    expect(checkout.body).toStrictEqual({
+      url: "https://checkout.stripe.test/subscription",
     });
-    await api.openPortal(admin, { returnUrl: `${appUrl}/settings/billing` });
 
     context.mocks.stripe.checkout.sessions.retrieve.mockResolvedValue({
       id: subscriptionSessionId,

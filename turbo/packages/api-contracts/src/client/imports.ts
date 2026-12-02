@@ -118,7 +118,7 @@ export const clientContractImportManifest = [
     module: "billing",
     contracts: [
       "billingAutoRechargeContract",
-      "billingCheckoutCompletionContract",
+      "billingCheckoutContract",
       "billingConcurrencyCheckoutContract",
       "billingConcurrencySubscriptionContract",
       "billingCreditCheckoutContract",
