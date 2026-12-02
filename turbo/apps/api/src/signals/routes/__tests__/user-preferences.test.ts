@@ -402,7 +402,7 @@ test("members who opt out retain legacy preferences without saving a presentatio
   );
 });
 
-test("ordinary members can save HTML and PPTX presentation preferences by default", async () => {
+test("ordinary members can use and save HTML and PPTX presentation preferences by default", async () => {
   mocks.clerk.session(
     `user_${randomUUID()}`,
     `org_${randomUUID()}`,
@@ -420,6 +420,26 @@ test("ordinary members can save HTML and PPTX presentation preferences by defaul
     [200],
   );
   expect(initialized.body.presentationFormat).toBeNull();
+
+  const optedIn = await accept(
+    featureClient().update({
+      headers: headers(),
+      body: { switches: { [presentationFormatKey]: true } },
+    }),
+    [200],
+  );
+  expect(optedIn.body.effectiveSwitches).toMatchObject({
+    [presentationFormatKey]: true,
+  });
+  const enabled = await accept(
+    featureClient().get({ headers: headers() }),
+    [200],
+  );
+  expect(enabled.body.effectiveSwitches).toMatchObject({
+    [presentationFormatKey]: true,
+  });
+  const unchosen = await accept(client().get({ headers: headers() }), [200]);
+  expect(unchosen.body.presentationFormat).toBeNull();
 
   const html = await accept(
     client().update({

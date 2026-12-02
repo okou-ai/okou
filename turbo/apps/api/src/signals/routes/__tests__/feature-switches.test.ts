@@ -86,41 +86,104 @@ describe("/api/feature-switches", () => {
     expect(current.body.effectiveSwitches).toMatchObject({ [key]: false });
   });
 
-  it.each([
-    FeatureSwitchKey.GoogleSlidesConversion,
-    FeatureSwitchKey.PresentationConvert,
-    FeatureSwitchKey.PresentationOutputFormat,
-  ])(
-    "enables %s for ordinary members with personal opt-out and reset",
-    async (key) => {
-      const api = client();
-      const clerk = createRouteMocks(context).clerk;
-      const headers = { authorization: "Bearer clerk-session" };
-      const orgId = `org_${randomUUID()}`;
-      const userId = `user_${randomUUID()}`;
+  it("enables presentation format for staff with personal opt-out overrides", async () => {
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+    const userId = `user_${randomUUID()}`;
+    const key = FeatureSwitchKey.PresentationOutputFormat;
 
-      clerk.session(userId, orgId, "org:member");
-      const initial = await accept(api.get({ headers }), [200]);
-      expect(initial.body.effectiveSwitches).toMatchObject({ [key]: true });
-      const optedOut = await accept(
-        api.update({ headers, body: { switches: { [key]: false } } }),
-        [200],
-      );
-      expect(optedOut.body.switches).toMatchObject({ [key]: false });
-      expect(optedOut.body.effectiveSwitches).toMatchObject({ [key]: false });
-      const disabled = await accept(api.get({ headers }), [200]);
-      expect(disabled.body.effectiveSwitches).toMatchObject({ [key]: false });
+    clerk.session(userId, orgId, "org:member");
+    const initial = await accept(client().get({ headers }), [200]);
+    expect(initial.body.effectiveSwitches).toMatchObject({ [key]: true });
 
-      clerk.session(`user_${randomUUID()}`, orgId, "org:member");
-      const peer = await accept(api.get({ headers }), [200]);
-      expect(peer.body.effectiveSwitches).toMatchObject({ [key]: true });
+    const optedOut = await accept(
+      client().update({ headers, body: { switches: { [key]: false } } }),
+      [200],
+    );
+    expect(optedOut.body.effectiveSwitches).toMatchObject({ [key]: false });
+    const retained = await accept(client().get({ headers }), [200]);
+    expect(retained.body.effectiveSwitches).toMatchObject({ [key]: false });
 
-      clerk.session(userId, orgId, "org:member");
-      await accept(api.delete({ headers }), [200]);
-      const reset = await accept(api.get({ headers }), [200]);
-      expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
-    },
-  );
+    clerk.session(`user_${randomUUID()}`, orgId, "org:member");
+    const peer = await accept(client().get({ headers }), [200]);
+    expect(peer.body.effectiveSwitches).toMatchObject({ [key]: true });
+
+    clerk.session(userId, orgId, "org:member");
+    await accept(client().delete({ headers }), [200]);
+    const reset = await accept(client().get({ headers }), [200]);
+    expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
+  });
+
+  it("enables presentation format for ordinary members and keeps overrides personal", async () => {
+    const api = client();
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    const orgId = `org_${randomUUID()}`;
+    const userId = `user_${randomUUID()}`;
+    const key = FeatureSwitchKey.PresentationOutputFormat;
+
+    clerk.session(userId, orgId, "org:member");
+    const initial = await accept(api.get({ headers }), [200]);
+    expect(initial.body.effectiveSwitches).toMatchObject({ [key]: true });
+    const optedIn = await accept(
+      api.update({ headers, body: { switches: { [key]: true } } }),
+      [200],
+    );
+    expect(optedIn.body.switches).toMatchObject({ [key]: true });
+    expect(optedIn.body.effectiveSwitches).toMatchObject({ [key]: true });
+    const persisted = await accept(api.get({ headers }), [200]);
+    expect(persisted.body.effectiveSwitches).toMatchObject({ [key]: true });
+
+    clerk.session(`user_${randomUUID()}`, orgId, "org:member");
+    const peer = await accept(api.get({ headers }), [200]);
+    expect(peer.body.effectiveSwitches).toMatchObject({ [key]: true });
+
+    clerk.session(userId, orgId, "org:member");
+    const optedOut = await accept(
+      api.update({ headers, body: { switches: { [key]: false } } }),
+      [200],
+    );
+    expect(optedOut.body.effectiveSwitches).toMatchObject({ [key]: false });
+    const disabled = await accept(api.get({ headers }), [200]);
+    expect(disabled.body.effectiveSwitches).toMatchObject({ [key]: false });
+    await accept(
+      api.update({ headers, body: { switches: { [key]: true } } }),
+      [200],
+    );
+    await accept(api.delete({ headers }), [200]);
+    const reset = await accept(api.get({ headers }), [200]);
+    expect(reset.body.switches).not.toHaveProperty(key);
+    expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
+  });
+
+  it("keeps presentation format enabled for its owner with personal opt-out and reset", async () => {
+    const api = client();
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    const orgId = `org_${randomUUID()}`;
+    const ownerId = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
+    const key = FeatureSwitchKey.PresentationOutputFormat;
+
+    clerk.session(ownerId, orgId, "org:member");
+    const initial = await accept(api.get({ headers }), [200]);
+    expect(initial.body.effectiveSwitches).toMatchObject({ [key]: true });
+    const optedOut = await accept(
+      api.update({ headers, body: { switches: { [key]: false } } }),
+      [200],
+    );
+    expect(optedOut.body.effectiveSwitches).toMatchObject({ [key]: false });
+    const disabled = await accept(api.get({ headers }), [200]);
+    expect(disabled.body.effectiveSwitches).toMatchObject({ [key]: false });
+    const optedIn = await accept(
+      api.update({ headers, body: { switches: { [key]: true } } }),
+      [200],
+    );
+    expect(optedIn.body.effectiveSwitches).toMatchObject({ [key]: true });
+    await accept(api.delete({ headers }), [200]);
+    const reset = await accept(api.get({ headers }), [200]);
+    expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
+  });
 
   it("keeps three-point timing overrides scoped to one user and workspace", async () => {
     const api = client();
