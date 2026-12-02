@@ -407,18 +407,14 @@ export function ChatResponseFeedbackActions({
                 <Button
                   type="button"
                   variant="quiet"
-                  size="icon"
-                  iconSize="md"
-                  highlightWhenOpen
+                  size="icon-xs"
+                  iconSize="sm"
                   disabled={disabled}
                   focusableWhenDisabled={pending}
                   pending={liking.state === "loading"}
                   aria-label={feedbackLabel}
                   aria-description={ratingLabel}
-                  className={cn(
-                    "rounded-full border border-transparent text-gray-700",
-                    rating && "border-border bg-gray-50 text-foreground",
-                  )}
+                  className="text-muted-foreground/60"
                 >
                   {!celebrating &&
                     (rating === "up" ? (
@@ -426,7 +422,7 @@ export function ChatResponseFeedbackActions({
                     ) : rating === "down" ? (
                       <ThumbsDown aria-hidden />
                     ) : (
-                      <span className="relative size-5" aria-hidden>
+                      <span className="relative size-4" aria-hidden>
                         <ThumbsUp className="absolute left-0 top-0 origin-top-left scale-65" />
                         <ThumbsDown className="absolute bottom-0 right-0 origin-bottom-right scale-65" />
                       </span>
