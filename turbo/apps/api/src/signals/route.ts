@@ -111,7 +111,6 @@ import { discordInteractionsRoutes } from "./routes/discord-interactions";
 import { discordOauthRoutes } from "./routes/discord-oauth";
 import { emailInboundRoutes } from "./routes/email-inbound";
 import { emailSubscriptionRoutes } from "./routes/email-subscription";
-import { debugMorningBriefRoutes } from "./routes/debug-morning-brief";
 import { notificationsRoutes } from "./routes/notifications";
 import { emailUnsubscribeRoutes } from "./routes/email-unsubscribe";
 import { featureSwitchesRoutes } from "./routes/feature-switches";
@@ -454,7 +453,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...proactiveSuggestionsRoutes,
   ...emailSubscriptionRoutes,
   ...notificationsRoutes,
-  ...debugMorningBriefRoutes,
   ...workflowsRoutes,
   ...workflowAutomationsRoutes,
   ...skillImportRoutes,

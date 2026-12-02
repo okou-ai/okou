@@ -70,6 +70,8 @@ function mockGoogle(quota: GoogleQuota) {
         access_token: "test-google-sign-in-access",
         refresh_token: "test-google-refresh",
         expires_in: 3599,
+        scope:
+          "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
       });
     }),
     http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {

@@ -61,6 +61,7 @@ assert settings["toolPermission"] == "always-proceed"
 assert "GEMINI_API_KEY" not in os.environ
 assert "AGY_ADC_AUTH" not in os.environ
 assert os.environ["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
+assert os.environ["USE_AICODE"] == "false"
 
 print("OAuth challenge provider-private-marker", file=sys.stderr, flush=True)
 

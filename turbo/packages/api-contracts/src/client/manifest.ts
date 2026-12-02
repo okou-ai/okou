@@ -283,10 +283,6 @@ export const clientDescriptorManifest = [
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
   },
   {
-    module: "debug-morning-brief",
-    contracts: ["debugMorningBriefContract"],
-  },
-  {
     module: "desktop-shell-authorization",
     contracts: ["desktopShellAuthorizationContract"],
   },

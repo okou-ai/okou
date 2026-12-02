@@ -307,8 +307,6 @@ import {
   dataRouterHistoryContract,
   runDataRouterRequestContract,
 } from "./data-router";
-import { debugMorningBriefContract as OriginalDebugMorningBriefContract } from "../contracts/debug-morning-brief";
-import { debugMorningBriefContract } from "./debug-morning-brief";
 import { desktopShellAuthorizationContract as OriginalDesktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { desktopShellAuthorizationContract } from "./desktop-shell-authorization";
 import { desktopShellContract as OriginalDesktopShellContract } from "../contracts/desktop-shell";
@@ -1035,7 +1033,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [customConnectorsContract, OriginalCustomConnectorsContract],
   [dataRouterHistoryContract, OriginalDataRouterHistoryContract],
   [runDataRouterRequestContract, OriginalRunDataRouterRequestContract],
-  [debugMorningBriefContract, OriginalDebugMorningBriefContract],
   [
     desktopShellAuthorizationContract,
     OriginalDesktopShellAuthorizationContract,

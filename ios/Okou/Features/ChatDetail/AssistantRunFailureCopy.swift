@@ -91,6 +91,7 @@ extension AssistantFailureCopy {
       "This model is busy right now",
       "Try again in a moment, or choose another model to keep working."
     ),
+    providerStreamError: genericCopy,
     providerStreamTimeout: (
       "The model response timed out",
       "Try again in a moment, or choose another model to keep working."
