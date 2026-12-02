@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Mock } from "vitest";
 import { captureConnectorExternalState } from "./public-connector-actor";
 import {
-  billingCheckoutContract,
+  billingPortalContract,
   billingStatusContract,
   type BillingStatusResponse,
 } from "@okouai/api-contracts/contracts/billing";
@@ -20,7 +20,7 @@ import { createBddApi } from "./api-bdd";
 import { createAuthDeviceSupportApi } from "./api-bdd-auth-device-support";
 import { createRunsApi } from "./api-bdd-runs";
 import { publicRunOwner } from "./public-run-owner";
-import { billingCheckoutRoutes } from "../../billing-checkout";
+import { billingPortalRoutes } from "../../billing-portal";
 import { billingStatusRoutes } from "../../billing-status";
 
 import { webhooksStripeRoutes } from "../../webhooks-stripe";
@@ -353,21 +353,31 @@ export function createBillingCheckoutFixture() {
           return Promise.resolve({ id: customerId });
         },
       ]);
-      retainBillingSequence(context.mocks.stripe.checkout.sessions.create, [
-        () => {
-          return Promise.resolve({
-            url: "https://checkout.stripe.com/session/setup-customer",
-          });
-        },
-      ]);
     } else {
       context.mocks.stripe.customers.create.mockResolvedValueOnce({
         id: customerId,
       });
-      context.mocks.stripe.checkout.sessions.create.mockResolvedValueOnce({
-        url: "https://checkout.stripe.com/session/setup-customer",
-      });
     }
+    context.mocks.stripe.billingPortal.configurations.list.mockResolvedValue({
+      data: [
+        {
+          id: "bpc_payment_methods",
+          active: true,
+          features: {
+            customer_update: { enabled: false },
+            invoice_history: { enabled: false },
+            payment_method_update: { enabled: true },
+            subscription_cancel: { enabled: false },
+            subscription_update: { enabled: false },
+          },
+          login_page: { enabled: false },
+          metadata: { purpose: "payment_method_management" },
+        },
+      ],
+    });
+    context.mocks.stripe.billingPortal.sessions.create.mockResolvedValue({
+      url: "https://billing.stripe.test/portal",
+    });
 
     const run =
       lifecycle?.run ??
@@ -376,15 +386,11 @@ export function createBillingCheckoutFixture() {
       });
     await run(() => {
       return accept(
-        setupApp({ context, routes: billingCheckoutRoutes })(
-          billingCheckoutContract,
+        setupApp({ context, routes: billingPortalRoutes })(
+          billingPortalContract,
         ).create({
           headers: { authorization: "Bearer clerk-session" },
-          body: {
-            tier: "pro",
-            successUrl: `${APP_ORIGIN}/billing?billing=success`,
-            cancelUrl: `${APP_ORIGIN}/billing?billing=canceled`,
-          },
+          body: { returnUrl: `${APP_ORIGIN}/billing` },
         }),
         [200],
       );
