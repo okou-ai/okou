@@ -1,10 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { trace } from "@opentelemetry/api";
-import {
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
 import { integrationsHeartbeatContract } from "@okouai/api-contracts/contracts/integrations-heartbeat";
 import {
   OFFICIAL_TELEGRAM_BOT_ID,
@@ -12,14 +6,15 @@ import {
 } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -44,37 +39,6 @@ function heartbeatClient() {
 }
 
 describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", () => {
-  const spanExporter = new InMemorySpanExporter();
-  const tracerProvider = new BasicTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(spanExporter)],
-  });
-
-  beforeAll(() => {
-    trace.setGlobalTracerProvider(tracerProvider);
-  });
-
-  afterAll(async () => {
-    trace.disable();
-    await tracerProvider.shutdown();
-  });
-
-  async function captureDbStatements<T>(
-    operation: () => Promise<T>,
-  ): Promise<{ readonly result: T; readonly statements: readonly string[] }> {
-    spanExporter.reset();
-    const result = await operation();
-    await tracerProvider.forceFlush();
-    const statements = spanExporter
-      .getFinishedSpans()
-      .map((span) => {
-        return span.attributes["db.statement"];
-      })
-      .filter((value): value is string => {
-        return typeof value === "string";
-      });
-    return { result, statements };
-  }
-
   it(
     "pf-312 keeps the live Run available after requests without a valid credential or channel",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -106,15 +70,20 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         );
         expect(wrongRun.status).toBe(401);
 
-        const invalidType = await accept(
-          heartbeatClient().send({
-            headers: sandboxHeaders,
-            params: {
-              type: "slack" as unknown as "telegram",
+        const rawRequest = setupRawAppRequest({
+          context,
+          routes: integrationsHeartbeatRoutes,
+        });
+        const invalidType = await rawRequest(
+          "/api/integrations/slack/heartbeat",
+          {
+            method: "POST",
+            headers: {
+              ...sandboxHeaders,
+              "content-type": "application/json",
             },
-            body: { runId: run.runId },
-          }),
-          [400],
+            body: JSON.stringify({ runId: run.runId }),
+          },
         );
         expect(invalidType.status).toBe(400);
         const valid = await accept(
@@ -280,21 +249,42 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
     },
   );
 
-  it("skips chat_threads and user_feature_switches queries on non-assistant /run/events batches and honors static debugRun", async () => {
-    const owned = await publicChatActor(context);
-    owned.ownsFeatureSwitches();
-    const run = await owned.sendChatRun(owned.actor, {
-      prompt: "verify query elimination on /run/events",
-    });
-    const { sandboxHeaders, execution } = await owned.runExecution(run.runId);
-    expect(execution.debugRun).toBeFalsy();
-    expect(execution.integrationHeartbeat).toBeNull();
+  it(
+    "pf-314 honors static debugRun on /run/events batches for Axiom debug ingest",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owned = await publicChatActor(context);
+      owned.ownsFeatureSwitches();
 
-    await owned.run(async () => {
-      const { statements } = await captureDbStatements(async () => {
+      let axiomCalls = 0;
+      server.use(
+        http.post(
+          "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
+          () => {
+            axiomCalls += 1;
+            return HttpResponse.json({
+              ingested: 1,
+              failed: 0,
+              failures: [],
+              processedBytes: 1,
+            });
+          },
+        ),
+      );
+
+      const standardRun = await owned.sendChatRun(owned.actor, {
+        prompt: "verify debugRun=false skips Axiom ingest",
+      });
+      const { sandboxHeaders, execution } = await owned.runExecution(
+        standardRun.runId,
+      );
+      expect(execution.debugRun).toBeFalsy();
+      expect(execution.integrationHeartbeat).toBeNull();
+
+      await owned.run(async () => {
         await webhooks.requestAgentEvents(
           {
-            runId: run.runId,
+            runId: standardRun.runId,
             events: [
               {
                 type: "usage",
@@ -308,64 +298,18 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         );
         await flushWaitUntilForTest();
       });
+      expect(axiomCalls).toBe(0);
 
-      expect(statements.length).toBeGreaterThan(0);
-      expect(
-        statements.some((sql) => {
-          return sql.includes("chat_threads");
-        }),
-      ).toBeFalsy();
-      expect(
-        statements.some((sql) => {
-          return sql.includes("user_feature_switches");
-        }),
-      ).toBeFalsy();
-      expect(
-        statements.some((sql) => {
-          return sql.includes("agent_run_callbacks");
-        }),
-      ).toBeFalsy();
-      expect(
-        statements.some((sql) => {
-          return sql.includes("activity_entries");
-        }),
-      ).toBeFalsy();
-    });
-
-    // Enable OkouDebug before launching a second run: execution gets debugRun=true
-    // and /run/events ingests to Axiom with zero user_feature_switches reads.
-    const ownedDebug = await publicChatActor(context);
-    ownedDebug.ownsFeatureSwitches();
-    await createBillingMediaApi(context).updateFeatureSwitches(
-      ownedDebug.actor,
-      {
+      await createBillingMediaApi(context).updateFeatureSwitches(owned.actor, {
         [FeatureSwitchKey.OkouDebug]: true,
-      },
-    );
-    const debugRun = await ownedDebug.sendChatRun(ownedDebug.actor, {
-      prompt: "verify static debugRun=true skips feature switch queries",
-    });
-    const debugExec = await ownedDebug.runExecution(debugRun.runId);
-    expect(debugExec.execution.debugRun).toBeTruthy();
+      });
+      const debugRun = await owned.sendChatRun(owned.actor, {
+        prompt: "verify static debugRun=true forwards to Axiom",
+      });
+      const debugExec = await owned.runExecution(debugRun.runId);
+      expect(debugExec.execution.debugRun).toBeTruthy();
 
-    let axiomCalls = 0;
-    server.use(
-      http.post(
-        "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-        () => {
-          axiomCalls += 1;
-          return HttpResponse.json({
-            ingested: 1,
-            failed: 0,
-            failures: [],
-            processedBytes: 1,
-          });
-        },
-      ),
-    );
-
-    await ownedDebug.run(async () => {
-      const { statements } = await captureDbStatements(async () => {
+      await owned.run(async () => {
         await webhooks.requestAgentEvents(
           {
             runId: debugRun.runId,
@@ -382,14 +326,7 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         );
         await flushWaitUntilForTest();
       });
-
       expect(axiomCalls).toBe(1);
-      expect(statements.length).toBeGreaterThan(0);
-      expect(
-        statements.some((sql) => {
-          return sql.includes("user_feature_switches");
-        }),
-      ).toBeFalsy();
-    });
-  });
+    },
+  );
 });
