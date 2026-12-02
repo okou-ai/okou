@@ -1,28 +1,56 @@
 import { randomUUID } from "node:crypto";
-import { runDataRouterRequestContract } from "@okouai/api-contracts/contracts/data-router";
+import {
+  dataRouterHistoryContract,
+  runDataRouterRequestContract,
+} from "@okouai/api-contracts/contracts/data-router";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { dataRouterHistoryRoutes } from "../data-router-history";
 import { webhooksAgentDataRequestRoutes } from "../webhooks-agent-data-request";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { createRouteMocks } from "./helpers/route-test";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
 const context = testContext();
+const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
 const firewall = createFirewallApi(context);
+const freeCredentials = createRunExecutionCredentials(context, {
+  plan: "limited-free",
+  preferences: false,
+});
 const registrations = setupApp({
   context,
   routes: webhooksAgentDataRequestRoutes,
 })(runDataRouterRequestContract);
+const history = setupApp({
+  context,
+  routes: dataRouterHistoryRoutes,
+})(dataRouterHistoryContract);
+
+function session(actor: ApiTestUser) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return { authorization: "Bearer clerk-session" };
+}
 function bearer(token: string) {
   return { authorization: `Bearer ${token}` };
 }
@@ -146,5 +174,102 @@ test(
       { authHeaders, firewallBillable: true },
       [403],
     );
+  },
+);
+
+test(
+  "data-router-005 (1/2) rejects cross-Run registration and isolates history from a same-organization peer",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
+    const peer = bdd.user({
+      orgId: owner.actor.orgId,
+      orgRole: "org:member",
+    });
+    await bdd.completeOnboarding(peer);
+
+    const ownerLaunched = await owner.sendChatRun(owner.actor, {
+      prompt: "Owner data lookup",
+    });
+    const ownerInput = await owner.executionInput(ownerLaunched.runId);
+    const peerLaunched = await owner.sendChatRun(peer, {
+      prompt: "Peer data lookup",
+    });
+    const peerInput = await owner.executionInput(peerLaunched.runId);
+
+    const ownerReq = randomUUID();
+    const peerReq = randomUUID();
+    const forgedReq = randomUUID();
+
+    await register(ownerInput, ownerReq);
+    await register(peerInput, peerReq);
+    await accept(
+      registrations.register({
+        headers: bearer(peerInput.sandboxToken),
+        body: { runId: ownerInput.runId, requestId: forgedReq },
+      }),
+      [401],
+    );
+
+    const ownerSessionHistory = await accept(
+      history.list({ headers: session(owner.actor) }),
+      [200],
+    );
+    expect(ownerSessionHistory.body).toStrictEqual({ requestIds: [ownerReq] });
+
+    const ownerRunHistory = await accept(
+      history.list({
+        headers: bearer(ownerInput.platformEnvironment.OKOU_TOKEN ?? ""),
+      }),
+      [200],
+    );
+    expect(ownerRunHistory.body).toStrictEqual({ requestIds: [ownerReq] });
+  },
+);
+
+test(
+  "data-router-005 (2/2) scopes session and Run request history to the caller's organization across two workspaces",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const ownerInOrgA = bdd.user();
+    const ownerInOrgB = bdd.user({ userId: ownerInOrgA.userId });
+    const runA = await freeCredentials.forActor(ownerInOrgA);
+    const runB = await freeCredentials.forActor(ownerInOrgB);
+
+    const reqA = randomUUID();
+    const reqB = randomUUID();
+
+    await accept(
+      registrations.register({
+        headers: bearer(runA.sandboxToken),
+        body: { runId: runA.runId, requestId: reqA },
+      }),
+      [200],
+    );
+    await accept(
+      registrations.register({
+        headers: bearer(runB.sandboxToken),
+        body: { runId: runB.runId, requestId: reqB },
+      }),
+      [200],
+    );
+
+    const sessionHistoryA = await accept(
+      history.list({ headers: session(ownerInOrgA) }),
+      [200],
+    );
+    expect(sessionHistoryA.body).toStrictEqual({ requestIds: [reqA] });
+
+    const runHistoryA = await accept(
+      history.list({ headers: bearer(runA.token) }),
+      [200],
+    );
+    expect(runHistoryA.body).toStrictEqual({ requestIds: [reqA] });
+
+    const sessionHistoryB = await accept(
+      history.list({ headers: session(ownerInOrgB) }),
+      [200],
+    );
+    expect(sessionHistoryB.body).toStrictEqual({ requestIds: [reqB] });
   },
 );
