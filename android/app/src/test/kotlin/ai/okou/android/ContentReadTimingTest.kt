@@ -174,13 +174,16 @@ class ContentReadTimingTest {
         updateRead { readScope.value = Any() }
         skeleton.assertExists()
 
-        // A replacement at the same clock tick still owns a new presentation deadline.
+        updateRead { readScope.value = null }
+        skeleton.assertDoesNotExist()
+
         updateRead { readScope.value = Any() }
         skeleton.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(304)
         skeleton.assertExists()
 
-        updateRead { readScope.value = null }
+        // Both rounds have the same start time, so the scope must reset visible feedback.
+        updateRead { readScope.value = Any() }
         skeleton.assertDoesNotExist()
     }
 
