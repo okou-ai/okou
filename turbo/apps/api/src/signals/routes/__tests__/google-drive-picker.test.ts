@@ -1,14 +1,30 @@
 import { randomUUID } from "node:crypto";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import {
+  chatThreadConnectorSelectionContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
+import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { connectorAccountRoutes } from "../connector-accounts";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { googleDrivePickerRoutes } from "../google-drive-picker";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import {
+  createConnectorBddApi,
+  mockGoogleDriveConnectorOAuth,
+} from "./helpers/api-bdd-connectors";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -41,6 +57,10 @@ beforeEach(() => {
   mockOptionalEnv("GOOGLE_PICKER_APP_ID", browserConfig.appId);
   mockOptionalEnv("GOOGLE_PICKER_API_KEY", browserConfig.developerKey);
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "test-confidential-secret");
+});
+
+afterEach(() => {
+  clearMockNow();
 });
 
 test("pf-317 clears Picker access when the enabled member loses their organization session", async () => {
@@ -189,3 +209,260 @@ test.each([
     expect(hidden.headers.get("cache-control")).toBe("no-store");
   },
 );
+
+const DRIVE_TARGET = Object.freeze({
+  kind: "builtin" as const,
+  connectorSlug: "google-drive" as const,
+});
+
+function pickerSessionApis() {
+  const app = setupApp({
+    context,
+    routes: [
+      ...googleDrivePickerRoutes,
+      ...chatThreadCreateRoutes,
+      ...chatThreadConnectorSelectionRoutes,
+      ...chatConnectorAccessRoutes,
+      ...connectorAccountRoutes,
+    ],
+  });
+  return {
+    picker: app(googleDrivePickerContract),
+    threads: app(chatThreadsContract),
+    selections: app(chatThreadConnectorSelectionContract),
+    access: app(chatConnectorAccessContract),
+    accounts: app(connectorAccountsContract),
+    connectors: createConnectorBddApi(context),
+  };
+}
+
+function asUser(actor: { readonly userId: string; readonly orgId: string }) {
+  mocks.clerk.session(actor.userId, actor.orgId, "org:member");
+  return headers;
+}
+
+async function connectGoogleDriveAccount(
+  apis: ReturnType<typeof pickerSessionApis>,
+  actor: { readonly userId: string; readonly orgId: string },
+  label: string,
+) {
+  const bddUser: ApiTestUser = {
+    userId: actor.userId,
+    orgId: actor.orgId,
+    orgRole: "org:member",
+  };
+  mockGoogleDriveConnectorOAuth({
+    userInfo: { id: randomUUID(), email: `${label}@example.test`, name: label },
+  });
+  const started = await apis.connectors.startOauth(
+    bddUser,
+    "google-drive",
+    "oauth",
+  );
+  const state = new URL(started.authorizationUrl).searchParams.get("state");
+  if (!state) {
+    throw new Error("Expected Google Drive OAuth state");
+  }
+  const callback = await apis.connectors.completeOauthCallbackResult(
+    "google-drive",
+    { code: label, state },
+  );
+  expect(callback.body.status).toBe("success");
+  const receipt = await accept(
+    apis.accounts.oauthCompletion({
+      headers: asUser(actor),
+      params: { attemptId: started.oauthAttemptId },
+      query: { kind: "builtin", connectorSlug: "google-drive" },
+    }),
+    [200],
+  );
+  return receipt.body.connectionId;
+}
+
+test("pf-345 (1/3) reuses the exact Google Drive connector account per default and Chat selection", async () => {
+  const apis = pickerSessionApis();
+  const owner = session();
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.GoogleDrivePicker]: true,
+  });
+
+  // Default account serves standalone sessions; explicit Chat selection serves that Chat only.
+  const defaultId = await connectGoogleDriveAccount(
+    apis,
+    owner,
+    "picker-default",
+  );
+  const chatAccountId = await connectGoogleDriveAccount(
+    apis,
+    owner,
+    "picker-chat-selected",
+  );
+  expect(chatAccountId).not.toBe(defaultId);
+
+  const thread = await accept(
+    apis.threads.create({
+      headers: asUser(owner),
+      body: { title: "Picker Account Thread" },
+    }),
+    [201],
+  );
+  await accept(
+    apis.selections.update({
+      headers: asUser(owner),
+      params: { id: thread.body.id },
+      body: { target: DRIVE_TARGET, connectionId: chatAccountId },
+    }),
+    [200],
+  );
+
+  const chatReady = await accept(
+    apis.picker.getSession({
+      headers: asUser(owner),
+      body: { chatThreadId: thread.body.id },
+    }),
+    [200],
+  );
+  expect(chatReady.body).toMatchObject({
+    kind: "ready",
+    connectionId: chatAccountId,
+    accessToken: "drive-access-picker-chat-selected",
+  });
+  expect(chatReady.headers.get("cache-control")).toBe("no-store");
+
+  const defaultReady = await accept(
+    apis.picker.getSession({ headers: asUser(owner), body: {} }),
+    [200],
+  );
+  expect(defaultReady.body).toMatchObject({
+    kind: "ready",
+    connectionId: defaultId,
+    accessToken: "drive-access-picker-default",
+  });
+  expect(defaultReady.headers.get("cache-control")).toBe("no-store");
+});
+
+test("pf-345 (2/3) gates Picker sessions by switch, member isolation, and Chat account policy", async () => {
+  const apis = pickerSessionApis();
+  const owner = session();
+  const peer = { userId: `user_${randomUUID()}`, orgId: owner.orgId };
+
+  // Feature switch gates session access.
+  const disabled = await accept(
+    apis.picker.getSession({ headers: asUser(owner), body: {} }),
+    [404],
+  );
+  expect(disabled.headers.get("cache-control")).toBe("no-store");
+
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.GoogleDrivePicker]: true,
+  });
+  await updateFeatureSwitchesForUser(context, peer, {
+    [FeatureSwitchKey.GoogleDrivePicker]: true,
+  });
+
+  const needsConnect = await accept(
+    apis.picker.getSession({ headers: asUser(owner), body: {} }),
+    [200],
+  );
+  expect(needsConnect.body).toStrictEqual({ kind: "connect" });
+  expect(needsConnect.headers.get("cache-control")).toBe("no-store");
+
+  const connectionId = await connectGoogleDriveAccount(
+    apis,
+    owner,
+    "picker-isolated",
+  );
+  const thread = await accept(
+    apis.threads.create({
+      headers: asUser(owner),
+      body: { title: "Owner Picker Thread" },
+    }),
+    [201],
+  );
+
+  // Another org member cannot resolve the owner's thread or borrow the owner's Drive credential.
+  const peerThreadDenied = await accept(
+    apis.picker.getSession({
+      headers: asUser(peer),
+      body: { chatThreadId: thread.body.id },
+    }),
+    [404],
+  );
+  expect(JSON.stringify(peerThreadDenied.body)).not.toContain("drive-access-");
+  const peerStandalone = await accept(
+    apis.picker.getSession({ headers: asUser(peer), body: {} }),
+    [200],
+  );
+  expect(peerStandalone.body).toStrictEqual({ kind: "connect" });
+
+  // Denying the owner's Drive account for Chat execution returns account-required.
+  await accept(
+    apis.access.updateAccountPolicy({
+      headers: asUser(owner),
+      params: { connectionId },
+      body: { target: DRIVE_TARGET, policy: "deny" },
+    }),
+    [200],
+  );
+  const chatBlocked = await accept(
+    apis.picker.getSession({
+      headers: asUser(owner),
+      body: { chatThreadId: thread.body.id },
+    }),
+    [200],
+  );
+  expect(chatBlocked.body).toStrictEqual({ kind: "account-required" });
+});
+
+test("pf-345 (3/3) refreshes expiring Picker credentials and falls back to authorize on invalid_grant", async () => {
+  const apis = pickerSessionApis();
+  const owner = session();
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.GoogleDrivePicker]: true,
+  });
+
+  const baseTime = now();
+  mockNow(baseTime);
+  const connectionId = await connectGoogleDriveAccount(
+    apis,
+    owner,
+    "picker-refresh",
+  );
+
+  // Move inside the 60s expiry skew window to trigger credential refresh.
+  mockNow(baseTime + 3550 * 1000);
+  mockGoogleDriveConnectorOAuth({ refreshOutcome: { type: "server-error" } });
+  const transientFailure = await accept(
+    apis.picker.getSession({ headers: asUser(owner), body: {} }),
+    [503],
+  );
+  expect(transientFailure.headers.get("cache-control")).toBe("no-store");
+  expect(JSON.stringify(transientFailure.body)).not.toContain("drive-refresh-");
+
+  const recorder = mockGoogleDriveConnectorOAuth({
+    refreshOutcome: { type: "ok", accessToken: "picker-refreshed-access" },
+  });
+  const refreshed = await accept(
+    apis.picker.getSession({ headers: asUser(owner), body: {} }),
+    [200],
+  );
+  expect(recorder.refreshBodies).toHaveLength(1);
+  expect(refreshed.body).toMatchObject({
+    kind: "ready",
+    connectionId,
+    accessToken: "picker-refreshed-access",
+  });
+
+  // A subsequent terminal invalid_grant after expiry prompts re-authorization.
+  mockNow(baseTime + 7100 * 1000);
+  mockGoogleDriveConnectorOAuth({ refreshOutcome: { type: "invalid-grant" } });
+  const needsAuth = await accept(
+    apis.picker.getSession({ headers: asUser(owner), body: {} }),
+    [200],
+  );
+  expect(needsAuth.body).toStrictEqual({
+    kind: "authorize",
+    connectionId,
+    authMethod: "oauth",
+  });
+});
