@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1216.0](https://github.com/okou-ai/okou/compare/app-v0.1215.0...app-v0.1216.0) (2026-12-02)
+
+
+### Features
+
+* serve atom gifts with workspace-bound redemption ([#53012](https://github.com/okou-ai/okou/issues/53012)) ([c86bb13](https://github.com/okou-ai/okou/commit/c86bb13f08fc2792867ca1e8bc87ccd78a13b979))
+
+
+### Performance Improvements
+
+* **api,app,db:** optimize chat indicators queries and realtime triggers ([#52982](https://github.com/okou-ai/okou/issues/52982)) ([62952ff](https://github.com/okou-ai/okou/commit/62952ff0b6fd60ccc8fa081ab63942d12c52f5c9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+    * @okouai/core bumped to 8.902.0
+    * @okouai/ui bumped to 1.23.8
+
 ## [0.1215.0](https://github.com/okou-ai/okou/compare/app-v0.1214.0...app-v0.1215.0) (2026-12-02)
 
 

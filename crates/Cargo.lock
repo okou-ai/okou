@@ -1136,7 +1136,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "codex-mock"
-version = "0.12.129"
+version = "0.12.130"
 dependencies = [
  "chrono",
  "clap",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.116.5"
+version = "0.116.6"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.5.24"
+version = "0.5.25"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4021,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "rfb-client"
-version = "0.25.10"
+version = "0.25.11"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.255.10"
+version = "0.255.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.28.8"
+version = "0.28.9"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4374,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.24.8"
+version = "0.24.9"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4419,7 +4419,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.33.33"
+version = "0.33.34"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4497,7 +4497,7 @@ dependencies = [
 
 [[package]]
 name = "runner-rpc-client"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "libc",
  "runner-rpc-proto",
@@ -4509,7 +4509,7 @@ dependencies = [
 
 [[package]]
 name = "runner-rpc-proto"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proptest",
  "serde",
@@ -4564,7 +4564,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.31.8"
+version = "0.31.9"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4903,7 +4903,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.54.5"
+version = "0.54.6"
 dependencies = [
  "api-contracts",
  "async-trait",

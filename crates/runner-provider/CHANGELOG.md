@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.8...runner-provider-v0.24.9) (2026-12-02)
+
+
+### Performance Improvements
+
+* **runner:** track firewall catalog decode paths only on errors ([#53005](https://github.com/okou-ai/okou/issues/53005)) ([e6a29b6](https://github.com/okou-ai/okou/commit/e6a29b63ff159a3c0dc43406c541188076c4b34e))
+
 ## [0.24.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.7...runner-provider-v0.24.8) (2026-12-02)
 
 ## [0.24.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.6...runner-provider-v0.24.7) (2026-12-02)

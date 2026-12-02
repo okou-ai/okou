@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.163.0](https://github.com/okou-ai/okou/compare/api-v2.162.1...api-v2.163.0) (2026-12-02)
+
+
+### Features
+
+* serve atom gifts with workspace-bound redemption ([#53012](https://github.com/okou-ai/okou/issues/53012)) ([c86bb13](https://github.com/okou-ai/okou/commit/c86bb13f08fc2792867ca1e8bc87ccd78a13b979))
+
+
+### Performance Improvements
+
+* **api,app,db:** optimize chat indicators queries and realtime triggers ([#52982](https://github.com/okou-ai/okou/issues/52982)) ([62952ff](https://github.com/okou-ai/okou/commit/62952ff0b6fd60ccc8fa081ab63942d12c52f5c9))
+* **api:** prune presigned url cache hourly with a single indexed query ([#52964](https://github.com/okou-ai/okou/issues/52964)) ([e391a66](https://github.com/okou-ai/okou/commit/e391a66016240ab08e8d99163c7823feec81d098))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+    * @okouai/core bumped to 8.902.0
+    * @okouai/db bumped to 2.79.2
+    * @okouai/pi-agent-runtime bumped to 1.52.145
+
 ## [2.162.1](https://github.com/okou-ai/okou/compare/api-v2.162.0...api-v2.162.1) (2026-12-02)
 
 
