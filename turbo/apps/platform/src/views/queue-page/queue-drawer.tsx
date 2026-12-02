@@ -40,6 +40,11 @@ import {
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
 import { QueuePlanUpgradeDialog } from "./queue-plan-upgrade-dialog.tsx";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  numberFormat$,
+  usdFormat$,
+  usdWholeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan-capabilities.ts";
 
@@ -78,9 +83,10 @@ function concurrencyMonthlyTotalCents(
 }
 
 function formatConcurrencyMonthlyTotal(
-  language: string | undefined,
   quantity: number,
   unitAmountCents: number | undefined,
+  usdFormat: Intl.NumberFormat,
+  usdWholeFormat: Intl.NumberFormat,
 ): string | null {
   const monthlyTotalCents = concurrencyMonthlyTotalCents(
     quantity,
@@ -89,17 +95,12 @@ function formatConcurrencyMonthlyTotal(
   if (monthlyTotalCents === null) {
     return null;
   }
-  const fractionDigits = monthlyTotalCents % 100 === 0 ? 0 : 2;
-  return new Intl.NumberFormat(language, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  }).format(monthlyTotalCents / 100);
+  const format = monthlyTotalCents % 100 === 0 ? usdWholeFormat : usdFormat;
+  return format.format(monthlyTotalCents / 100);
 }
 
 function useUpgradePath(tier: string): UpgradePath | undefined {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
   const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
   const starterPack =
     catalog.state === "hasData"
@@ -107,7 +108,8 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
           return item.usagePackUsd === 20;
         })
       : undefined;
-  const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const base =
     tier in UPGRADE_PATHS
       ? UPGRADE_PATHS[tier as keyof typeof UPGRADE_PATHS]
@@ -116,13 +118,7 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
     return undefined;
   }
   const startsPro = base.targetTier === "pro";
-  const price = starterPack
-    ? new Intl.NumberFormat(i18n.resolvedLanguage, {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 0,
-      }).format(starterPack.priceUsd)
-    : "";
+  const price = starterPack ? usdWholeFormat.format(starterPack.priceUsd) : "";
   const support =
     base.targetTier === "pro"
       ? t(($) => {
@@ -214,10 +210,10 @@ function CurrentPlanStatus({
   readonly tierColor: string;
   readonly tierLabel: string;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
   const { memberUsage } = concurrency;
   const hasUsageDetails = memberUsage.length > 0;
-  const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const numberFormat = useGet(numberFormat$);
   const slotCountLabel = (count: number): string => {
     return t(
       ($) => {
@@ -311,12 +307,8 @@ function UpgradeCard({
   readonly tierColor: string;
   readonly upgrade: UpgradePath;
 }) {
-  const { i18n, t } = useTranslation();
-  const currencyFormat = new Intl.NumberFormat(i18n.resolvedLanguage, {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  });
+  const { t } = useTranslation();
+  const currencyFormat = useGet(usdWholeFormat$);
   return (
     <div className="flex-1 flex flex-col rounded-[var(--okou-card-radius)] border border-surface-border p-5">
       <div className="flex items-start justify-between mb-2">
@@ -511,12 +503,15 @@ function ConcurrencyPurchaseCard({
   readonly tierColor: string;
   readonly unitAmountCents: number | undefined;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const effectiveQuantity = quantity ?? 0;
   const monthlyTotal = formatConcurrencyMonthlyTotal(
-    i18n.resolvedLanguage,
     effectiveQuantity,
     unitAmountCents,
+    usdFormat,
+    usdWholeFormat,
   );
   return (
     <div className="flex-1 flex flex-col rounded-[var(--okou-card-radius)] border border-surface-border p-5">

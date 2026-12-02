@@ -12,7 +12,7 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -430,7 +430,15 @@ private fun ConnectorDirectory(
             failure == null &&
             startupRecovery == null &&
             key(route.connected, filter) {
-                rememberContentReadSkeleton(startedAt, waitingForWorkspace)
+                // A cold Connected category needs both results for its first presentation.
+                val readScope: Any? =
+                    if (route.connected && filtered != null && startedAt != null) Unit
+                    else startedAt
+                rememberContentPresentationSkeleton(
+                    startedAt,
+                    preparing = waitingForWorkspace,
+                    readScope = readScope,
+                )
             }
     val notices =
         when {

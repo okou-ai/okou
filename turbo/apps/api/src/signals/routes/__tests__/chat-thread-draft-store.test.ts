@@ -4,6 +4,7 @@ import type {
   PersistedAttachment,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
@@ -358,7 +359,13 @@ describe("sends and drafts", () => {
     });
     expect(stored).toMatchObject({
       eventType: "input.prompt",
-      userMessage: imageMessage(image, repairedText),
+      userMessage: {
+        version: 1,
+        parts: [
+          ...imageMessage(image, repairedText).parts,
+          presentationPreferenceContextPart({ format: null }),
+        ],
+      },
     });
   });
 

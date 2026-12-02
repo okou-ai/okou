@@ -35,7 +35,7 @@ import type {
 import { isOrgTier, type OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
-import { currentLocale, i18n } from "../../i18n/index.ts";
+import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { completePaidCheckout$ } from "../bootstrap/paid-checkout.ts";
@@ -51,6 +51,7 @@ import {
 } from "../bootstrap/paid-funnel-telemetry.ts";
 import { refreshOrgMembers$ } from "../external/org-members.ts";
 import { invalidateAvailableRunModels$ } from "../external/run-models.ts";
+import { monthDayYearFormat$ } from "../locale-formatters.ts";
 import { isOrgAdmin$ } from "../org.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { replaceSearchParams$, searchParams$ } from "../route.ts";
@@ -87,7 +88,10 @@ const downgradePaymentPendingTier$ = state<DowngradeTargetTier | null>(null);
 export const CONCURRENCY_SUBSCRIPTION_QUANTITY_MIN = 1;
 export const CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX = 1000;
 
-function formatEffectiveDate(effectiveDate: string | null): string | null {
+function formatEffectiveDate(
+  effectiveDate: string | null,
+  dateFormat: Intl.DateTimeFormat,
+): string | null {
   if (!effectiveDate) {
     return null;
   }
@@ -97,11 +101,7 @@ function formatEffectiveDate(effectiveDate: string | null): string | null {
     return null;
   }
 
-  return new Intl.DateTimeFormat(currentLocale(), {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
+  return dateFormat.format(date);
 }
 
 export function apiTierToBillingTier(tier: string | undefined): BillingTier {
@@ -119,8 +119,9 @@ const clearPendingRestorePayment$ = command(({ set }) => {
 function downgradeSuccessToastMessage(
   targetTier: DowngradeTargetTier,
   effectiveDateValue: string | null,
+  dateFormat: Intl.DateTimeFormat,
 ): string {
-  const effectiveDate = formatEffectiveDate(effectiveDateValue);
+  const effectiveDate = formatEffectiveDate(effectiveDateValue, dateFormat);
   if (targetTier === "limited-free-1") {
     return effectiveDate
       ? i18n.t(
@@ -185,6 +186,7 @@ const maybeShowPendingDowngradeToast$ = command(
       downgradeSuccessToastMessage(
         targetTier,
         scheduledChange?.effectiveDate ?? status.currentPeriodEnd,
+        get(monthDayYearFormat$),
       ),
     );
   },
@@ -1483,7 +1485,10 @@ export const cancelConcurrencySubscription$ = command(
       return x + 1;
     });
     set(internalConcurrencyConfirmDialog$, null);
-    const effectiveDate = formatEffectiveDate(result.body.currentPeriodEnd);
+    const effectiveDate = formatEffectiveDate(
+      result.body.currentPeriodEnd,
+      get(monthDayYearFormat$),
+    );
     toast.success(
       effectiveDate
         ? i18n.t(
@@ -1607,7 +1612,11 @@ export const confirmDowngrade$ = command(
       return x + 1;
     });
     toast.success(
-      downgradeSuccessToastMessage(targetTier, response.effectiveDate),
+      downgradeSuccessToastMessage(
+        targetTier,
+        response.effectiveDate,
+        get(monthDayYearFormat$),
+      ),
     );
   },
 );

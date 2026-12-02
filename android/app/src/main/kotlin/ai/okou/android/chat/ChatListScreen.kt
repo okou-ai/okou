@@ -373,7 +373,9 @@ internal fun ChatListScreen(
                 }
             if (startupRecovery != null && startedAt == null) false
             else
-                key(state.filter) { rememberContentPresentationSkeleton(startedAt, startupPending) }
+                key(state.filter) {
+                    rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
+                }
         }
     val unreadFilter = state.filter == ChatListFilter.Unread
     val startupSyncVisible =

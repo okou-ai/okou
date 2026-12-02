@@ -21,7 +21,7 @@ import { object, string } from "zod";
 
 import { accept } from "../lib/accept.ts";
 import { sortByName, sortRemoteHosts } from "../lib/remote-resource-order.ts";
-import { locale$ } from "./locale.ts";
+import { nameCollator$ } from "./locale-formatters.ts";
 import { apiClient$ } from "./api-client.ts";
 import {
   authenticatedIdentity$,
@@ -110,18 +110,18 @@ const cloudflareAccessConfigsData$ = computed(async (get) => {
     : null;
 });
 export const cloudflareAccessConfigs$ = computed(async (get) => {
-  const locale = get(locale$);
+  const collator = get(nameCollator$);
   const configs = await get(cloudflareAccessConfigsData$);
   return configs
     ? sortByName(
         configs.map((config) => {
           return {
             ...config,
-            sshHosts: sortRemoteHosts(config.sshHosts, locale),
-            vncHosts: sortRemoteHosts(config.vncHosts, locale),
+            sshHosts: sortRemoteHosts(config.sshHosts, collator),
+            vncHosts: sortRemoteHosts(config.vncHosts, collator),
           };
         }),
-        locale,
+        collator,
         (config) => {
           return { name: config.name, id: config.id };
         },

@@ -2,9 +2,14 @@ import { command, computed, state, type Computed, type State } from "ccstate";
 import {
   chatThreadDateDividers,
   type ChatDateDivider,
+  type ChatDateDividerFormats,
 } from "../../lib/chat-thread-date-dividers.ts";
 import { equalArrays } from "../../lib/equality.ts";
-import { locale$ } from "../locale.ts";
+import {
+  monthDayFormat$,
+  monthDayYearFormat$,
+  relativeTimeFormat$,
+} from "../locale-formatters.ts";
 import type { ChatEventGroup, EnrichedChatEvent } from "./chat-event.ts";
 import {
   isRenderableAssistantEvent,
@@ -166,7 +171,7 @@ function statusRowGroupId(
 
 function buildChatThreadRowDrafts(
   renderedGroups: readonly ChatEventGroup[],
-  locale: string,
+  dateDividerFormats: ChatDateDividerFormats,
   includesTail: boolean,
   hasLaterReply: boolean,
 ): ChatThreadRowDraft[] {
@@ -201,7 +206,10 @@ function buildChatThreadRowDrafts(
       group.events.find(isRenderableAssistantEvent) ?? group.events[0];
     return firstVisibleEvent === undefined ? [] : [firstVisibleEvent];
   });
-  const dateDividers = chatThreadDateDividers(timelineEvents, locale);
+  const dateDividers = chatThreadDateDividers(
+    timelineEvents,
+    dateDividerFormats,
+  );
   const keys = chatEventGroupKeys(groups, runWorkFolding);
   // A run that ends re-forms the groups around it, so the messages the user
   // sent back to back can land in separate groups with nothing rendered in
@@ -445,7 +453,11 @@ export function createChatThreadRows({
   const rowDrafts$ = computed((get): ChatThreadRowDraft[] => {
     return buildChatThreadRowDrafts(
       get(renderedGroups$),
-      get(locale$),
+      {
+        relative: get(relativeTimeFormat$),
+        monthDay: get(monthDayFormat$),
+        monthDayYear: get(monthDayYearFormat$),
+      },
       get(includesTail$),
       get(hasLaterReply$),
     );

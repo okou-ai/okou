@@ -2,9 +2,14 @@ import { ChevronRight } from "lucide-react";
 import { cn, CopyButton } from "@okouai/ui";
 import type { NetworkLogEntry } from "@okouai/api-contracts/contracts/runs";
 import { useTranslation } from "react-i18next";
-import { formatSize, InlineBadge } from "./network-badge.tsx";
+import { useGet } from "ccstate-react";
+import { formatSize, InlineBadge, type SizeFormats } from "./network-badge.tsx";
 import { i18n } from "../../../i18n/index.ts";
-import { formatAppNumber } from "../../../i18n/format.ts";
+import {
+  numberFormat$,
+  oneDecimalFormat$,
+  ungroupedNumberFormat$,
+} from "../../../signals/locale-formatters.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -13,6 +18,7 @@ import { formatAppNumber } from "../../../i18n/format.ts";
 function formatBodyForDisplay(
   body: string,
   encoding: NetworkLogEntry["request_body_encoding"],
+  sizeFormats: SizeFormats,
 ): { text: string; isBinary: boolean } {
   if (encoding === "base64") {
     const sizeEstimate = Math.round((body.length * 3) / 4);
@@ -21,7 +27,7 @@ function formatBodyForDisplay(
         ($) => {
           return $.activity.network.capture.binaryData;
         },
-        { size: formatSize(sizeEstimate) },
+        { size: formatSize(sizeEstimate, sizeFormats) },
       ),
       isBinary: true,
     };
@@ -101,6 +107,7 @@ function HeadersSection({
   truncated: boolean | undefined;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const entries = Object.entries(headers);
   const copyText = entries
     .map(([k, v]) => {
@@ -114,7 +121,7 @@ function HeadersSection({
         ($) => {
           return $.activity.network.capture.headersWithCount;
         },
-        { title, formattedCount: formatAppNumber(entries.length) },
+        { title, formattedCount: numberFormat.format(entries.length) },
       )}
       truncated={truncated}
       copyText={copyText}
@@ -146,7 +153,12 @@ function BodyBlock({
   encoding: NetworkLogEntry["request_body_encoding"];
   truncated: boolean | undefined;
 }) {
-  const { text, isBinary } = formatBodyForDisplay(body, encoding);
+  const ungroupedNumberFormat = useGet(ungroupedNumberFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
+  const { text, isBinary } = formatBodyForDisplay(body, encoding, {
+    ungrouped: ungroupedNumberFormat,
+    oneDecimal: oneDecimalFormat,
+  });
 
   return (
     <CollapsibleSection

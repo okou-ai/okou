@@ -81,6 +81,10 @@ import {
   type AttachmentLightboxState,
 } from "../../signals/okou-page/attachment-chips.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import {
+  byteFormats$,
+  monthDayTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { openThreadArtifactSplitView$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { ArtifactImageNavigationRegion } from "./artifact-image-navigation-region.tsx";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
@@ -103,6 +107,7 @@ import {
   artifactSupportsFullscreen,
   artifactTitleLink,
   artifactTitleSubtitle,
+  type ArtifactSubtitleFormats,
 } from "./artifact-display.ts";
 import { ArtifactTitle } from "./artifact-title.tsx";
 import { ZoomableArtifactImageCanvas } from "./zoomable-image-canvas.tsx";
@@ -354,9 +359,10 @@ function artifactDialogFilename(preview: AttachmentLightboxState): string {
 function artifactDialogKindLabel(
   preview: AttachmentLightboxState,
   artifact: AttachmentArtifactMetadata | undefined,
+  formats: ArtifactSubtitleFormats,
 ): string {
   if (artifact) {
-    return artifactTitleSubtitle(preview.kind, artifact, {
+    return artifactTitleSubtitle(preview.kind, artifact, formats, {
       showSize: preview.showSizeInSubtitle ?? true,
     });
   }
@@ -1511,9 +1517,14 @@ function ArtifactPreviewDialogContent({
   preview: AttachmentLightboxState;
 }) {
   const { t } = useTranslation();
+  const byteFormats = useGet(byteFormats$);
+  const generatedTimeFormat = useGet(monthDayTimeFormat$);
   const filename = artifact?.filename ?? artifactDialogFilename(preview);
   const title = artifact?.title ?? filename;
-  const subtitle = artifactDialogKindLabel(preview, artifact);
+  const subtitle = artifactDialogKindLabel(preview, artifact, {
+    bytes: byteFormats,
+    generatedTime: generatedTimeFormat,
+  });
   const titleLink = artifact ? artifactTitleLink(preview.kind, artifact) : null;
 
   return (

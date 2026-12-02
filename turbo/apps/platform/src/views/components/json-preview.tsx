@@ -9,7 +9,7 @@ import type {
   JsonPreviewNodeSignals,
   JsonPreviewPageSignals,
 } from "../../signals/json-preview.ts";
-import { formatAppNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 
 const INDENTS = Object.freeze([
   "pl-0",
@@ -64,6 +64,7 @@ function JsonRow({
   readonly signals: JsonPreviewSignals;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const toggle = useSet(signals.toggleNode$);
   const node = row.node;
   const indent = INDENTS[Math.min(row.depth, INDENTS.length - 1)];
@@ -132,7 +133,7 @@ function JsonRow({
                     return $.artifacts.jsonPreview.objectCount;
                   },
                   {
-                    formattedCount: formatAppNumber(node.children.length),
+                    formattedCount: numberFormat.format(node.children.length),
                   },
                 )
               : t(
@@ -140,7 +141,7 @@ function JsonRow({
                     return $.artifacts.jsonPreview.arrayCount;
                   },
                   {
-                    formattedCount: formatAppNumber(node.children.length),
+                    formattedCount: numberFormat.format(node.children.length),
                   },
                 )}
           </span>

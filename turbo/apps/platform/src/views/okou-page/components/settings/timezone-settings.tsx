@@ -3,6 +3,7 @@ import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Field } from "@base-ui/react/field";
+import { browserTimeZone$ } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import {
   Select,
@@ -102,11 +103,10 @@ export function TimezoneSettings() {
   const preferences = useLastResolved(userPreferences$);
   const [tzLoadable, updatePreference] = useLoadableSet(updateUserPreference$);
   const pageSignal = useGet(pageSignal$);
+  const browserTimeZone = useGet(browserTimeZone$);
 
   const loading = tzLoadable.state === "loading";
-  const currentTimezone =
-    preferences?.timezone ??
-    new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const currentTimezone = preferences?.timezone ?? browserTimeZone;
 
   const handleChange = (
     value: string | null,

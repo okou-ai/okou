@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
@@ -368,15 +369,22 @@ describe("CHAT-02 chat messages and visible validation", () => {
       return message.eventType === "output.error";
     });
 
+    const acceptedUserMessage = {
+      ...expectedUserMessage,
+      parts: [
+        ...expectedUserMessage.parts,
+        presentationPreferenceContextPart({ format: null }),
+      ],
+    };
     expect(queuedMessage).toMatchObject({
       eventType: "input.prompt",
       content: null,
-      userMessage: expectedUserMessage,
+      userMessage: acceptedUserMessage,
     });
     expect(rejectedUserMessage).toMatchObject({
       eventType: "input.rejected",
       content: null,
-      userMessage: expectedUserMessage,
+      userMessage: acceptedUserMessage,
       error: "insufficient_credits",
       revokesEventId: clientEventId,
     });

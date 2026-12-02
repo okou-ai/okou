@@ -43,6 +43,11 @@ import type { FormEvent } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { useTranslation } from "react-i18next";
 import { formatRelativeTimestamp } from "../../i18n/format.ts";
+import {
+  durationUnitFormats$,
+  monthDayTimeFormat$,
+  relativeTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
@@ -349,6 +354,8 @@ function RemoteDeviceConnectionRow({
   const { t } = useTranslation();
   const params = useGet(searchParams$);
   const navigate = useSet(updateSearchParams$);
+  const relativeTimeFormat = useGet(relativeTimeFormat$);
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const details = remoteResourceSearchParams(
     params,
     connection.kind,
@@ -375,7 +382,13 @@ function RemoteDeviceConnectionRow({
                 ($) => {
                   return $.remoteDevices.lastSeen;
                 },
-                { time: formatRelativeTimestamp(connection.lastSeenAt) },
+                {
+                  time: formatRelativeTimestamp(
+                    connection.lastSeenAt,
+                    relativeTimeFormat,
+                    monthDayTimeFormat,
+                  ),
+                },
               )}
             </>
           )}
@@ -743,6 +756,7 @@ function DeviceCard({
   readonly time: number;
 }) {
   const { t } = useTranslation();
+  const durationUnits = useGet(durationUnitFormats$);
   const paired = device.connections.find(({ kind }) => {
     return kind === "desktop" || kind === "ios";
   });
@@ -757,7 +771,7 @@ function DeviceCard({
     ),
   ];
   const summary = allowed
-    ? (permissionGrantExpiryText(device.accessExpiresAt, time, "compact") ??
+    ? (permissionGrantExpiryText(device.accessExpiresAt, time, durationUnits) ??
       t(($) => {
         return $.connectors.permissions.always;
       }))
@@ -904,6 +918,8 @@ function PairedConnectionDetails({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeRemoteResource$);
+  const relativeTimeFormat = useGet(relativeTimeFormat$);
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const connection = device.connections.find((item) => {
     return item.kind === selected.kind && item.id === selected.id;
   });
@@ -927,7 +943,13 @@ function PairedConnectionDetails({
                 ($) => {
                   return $.remoteDevices.lastSeen;
                 },
-                { time: formatRelativeTimestamp(connection.lastSeenAt) },
+                {
+                  time: formatRelativeTimestamp(
+                    connection.lastSeenAt,
+                    relativeTimeFormat,
+                    monthDayTimeFormat,
+                  ),
+                },
               )}
             </p>
           )

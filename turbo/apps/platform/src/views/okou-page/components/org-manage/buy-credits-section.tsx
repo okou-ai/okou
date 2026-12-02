@@ -15,7 +15,11 @@ import {
   type BuyCreditsSelection,
   type CreditCheckoutSelection,
 } from "../../../../signals/okou-page/billing.ts";
-import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
+import {
+  numberFormat$,
+  usdFormat$,
+  usdWholeFormat$,
+} from "../../../../signals/locale-formatters.ts";
 
 const CREDITS_PER_DOLLAR = 1000;
 const PRESETS = [10, 20, 50] as const;
@@ -45,6 +49,8 @@ function PresetTile({
   onSelect: () => void;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const credits = dollars * CREDITS_PER_DOLLAR;
   return (
     <button
@@ -54,14 +60,14 @@ function PresetTile({
       className={`${tileBaseClass} ${tileBorderClass(selected)}`}
     >
       <span className="text-sm font-semibold text-foreground">
-        {formatUsd(dollars, 0)}
+        {usdWholeFormat.format(dollars)}
       </span>
       <span className="mt-1 text-[13px] text-muted-foreground">
         {t(
           ($) => {
             return $.usage.units.credit;
           },
-          { count: credits, value: formatLocalizedNumber(credits) },
+          { count: credits, value: numberFormat.format(credits) },
         )}
       </span>
     </button>
@@ -80,6 +86,7 @@ function CustomTile({
   onChange: (next: string) => void;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   if (!selected) {
     return (
       <button
@@ -135,9 +142,7 @@ function CustomTile({
               },
               {
                 count: Number(value) * CREDITS_PER_DOLLAR,
-                value: formatLocalizedNumber(
-                  Number(value) * CREDITS_PER_DOLLAR,
-                ),
+                value: numberFormat.format(Number(value) * CREDITS_PER_DOLLAR),
               },
             )}
       </span>
@@ -207,6 +212,9 @@ export function BuyCreditsSection() {
   const customDollars = useGet(buyCreditsCustomDollars$);
   const setSelection = useSet(setBuyCreditsSelection$);
   const setCustomDollars = useSet(setBuyCreditsCustomDollars$);
+  const numberFormat = useGet(numberFormat$);
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
 
   const preparing =
     checkoutLoadable.state === "loading" || purchaseOrigin === "billing";
@@ -224,7 +232,7 @@ export function BuyCreditsSection() {
           ($) => {
             return $.billing.credits.quickBuyAmount;
           },
-          { amount: formatUsd(buyDollars) },
+          { amount: usdFormat.format(buyDollars) },
         );
 
   const handleBuy = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -235,8 +243,8 @@ export function BuyCreditsSection() {
             return $.billing.credits.amountRangeError;
           },
           {
-            minimum: formatUsd(MIN_CUSTOM_USD, 0),
-            maximum: formatUsd(MAX_CUSTOM_USD, 0),
+            minimum: usdWholeFormat.format(MIN_CUSTOM_USD),
+            maximum: usdWholeFormat.format(MAX_CUSTOM_USD),
           },
         ),
       );
@@ -273,7 +281,7 @@ export function BuyCreditsSection() {
                   return $.billing.credits.exchangeRate;
                 },
                 {
-                  credits: formatLocalizedNumber(CREDITS_PER_DOLLAR),
+                  credits: numberFormat.format(CREDITS_PER_DOLLAR),
                 },
               )}
             </p>

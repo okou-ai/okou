@@ -1,6 +1,7 @@
+import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { limitingSubscriptionUsageWindow } from "../../lib/subscription-usage-windows.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { percentFormat$ } from "../../signals/locale-formatters.ts";
 import type { AccountMenuSubscriptionUsageRow } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 
@@ -28,6 +29,7 @@ export function SubscriptionUsageRing({
   readonly rows: readonly AccountMenuSubscriptionUsageRow[];
 }) {
   const { t } = useTranslation();
+  const percentFormat = useGet(percentFormat$);
   const single = rows.length === 1 ? rows[0] : undefined;
   return (
     <>
@@ -82,10 +84,7 @@ export function SubscriptionUsageRing({
                         return $.settings.models.personal.status.left;
                       },
                       {
-                        percent: formatLocalizedNumber(remaining / 100, {
-                          style: "percent",
-                          maximumFractionDigits: 1,
-                        }),
+                        percent: percentFormat.format(remaining / 100),
                       },
                     );
             return `${label}: ${value}`;

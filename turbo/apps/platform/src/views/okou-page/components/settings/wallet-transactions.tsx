@@ -4,9 +4,13 @@ import type {
 } from "@okouai/api-contracts/contracts/wallet";
 import { Badge, cn } from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
-import { useLastLoadable } from "ccstate-react";
+import { useGet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "../../../../i18n/index.ts";
+import {
+  numericDateFormat$,
+  utcNumericDateFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { walletTransactions$ } from "../../../../signals/okou-page/settings/wallet.ts";
 
 function TransactionStatus({
@@ -118,8 +122,11 @@ function TransactionRow({
 }: {
   readonly transaction: WalletPurchaseHistoryEntry | WalletTransaction;
 }) {
+  const localDateFormat = useGet(numericDateFormat$);
+  const utcDateFormat = useGet(utcNumericDateFormat$);
   const request = "merchantName" in transaction;
   const date = request ? transaction.createdAt : transaction.date;
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: the currency comes from each transaction.
   const formatter = new Intl.NumberFormat(currentLocale(), {
     style: "currency",
     currency: transaction.currency,
@@ -139,10 +146,7 @@ function TransactionRow({
       </td>
       <td className={cn(BODY_CELL, "tabular-nums text-muted-foreground")}>
         <time dateTime={date}>
-          {new Date(date).toLocaleDateString(
-            currentLocale(),
-            request ? undefined : { timeZone: "UTC" },
-          )}
+          {(request ? localDateFormat : utcDateFormat).format(new Date(date))}
         </time>
       </td>
       <td className={cn(BODY_CELL, "tabular-nums text-foreground")}>

@@ -49,6 +49,7 @@ import {
   humanReadableAutomationRuleLabel,
   AutomationListIcon,
   automationTypeLabel,
+  useAutomationRuleLabelFormat,
   WorkflowAutomationEnabledSwitch,
 } from "../okou-page/workflow-automations-page.tsx";
 import { labelInitials, workflowTitle } from "./workflow-shared.tsx";
@@ -199,11 +200,10 @@ export function VisibilityIcon({
 /** The connector pill's list of automations, shown when the pill is clicked. */
 function ConnectorPopoverList({
   entries,
-  displayTimezone,
 }: {
   readonly entries: readonly WorkflowAutomationEntry[];
-  readonly displayTimezone: string;
 }) {
+  const ruleLabelFormat = useAutomationRuleLabelFormat();
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-xs font-semibold text-muted-foreground">
@@ -217,10 +217,10 @@ function ConnectorPopoverList({
         </span>
       </div>
       {entries.map((entry) => {
-        const ruleLabel = humanReadableAutomationRuleLabel(
-          entry.automation,
-          displayTimezone,
-        );
+        // Rule labels render in the display zone once it resolves.
+        const ruleLabel = ruleLabelFormat
+          ? humanReadableAutomationRuleLabel(entry.automation, ruleLabelFormat)
+          : null;
         const actionRequired = isActionRequiredEntry(entry);
         const title = workflowTitle(entry.workflow);
         return (
@@ -289,11 +289,9 @@ function ConnectorPopoverList({
 
 export function ConnectorCell({
   entries,
-  displayTimezone,
   redesigned = false,
 }: {
   readonly entries: readonly WorkflowAutomationEntry[];
-  readonly displayTimezone: string;
   readonly redesigned?: boolean;
 }) {
   if (entries.length === 0) {
@@ -366,10 +364,7 @@ export function ConnectorCell({
         align="end"
         className="w-max min-w-[16rem] max-w-[min(28rem,var(--available-width))] p-1"
       >
-        <ConnectorPopoverList
-          entries={entries}
-          displayTimezone={displayTimezone}
-        />
+        <ConnectorPopoverList entries={entries} />
       </PopoverContent>
     </Popover>
   );

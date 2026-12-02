@@ -18,7 +18,6 @@ import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -183,6 +182,7 @@ internal fun WorkflowScreen(
                 rememberContentPresentationSkeleton(
                     (detailStart ?: historyStart)?.startedAt,
                     preparing = waitingForDetail && model == null,
+                    readScope = Unit,
                 )
             }
     SideEffect {
@@ -652,7 +652,10 @@ private fun WorkflowDirectory(
                         Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                     catalog == null -> {
                         if (
-                            rememberContentReadSkeleton(state.catalogStartedAt, waitingForWorkspace)
+                            rememberContentPresentationSkeleton(
+                                state.catalogStartedAt,
+                                preparing = waitingForWorkspace,
+                            )
                         ) {
                             WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
                         }

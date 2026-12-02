@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "2.161.1",
+  "version": "2.161.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -71,7 +71,6 @@
     "entities": "7.0.1",
     "fflate": "^0.8.3",
     "file-type": "^21.3.4",
-    "fontkit": "2.0.4",
     "google-auth-library": "^10.9.0",
     "hash-wasm": "4.12.0",
     "hono": "^4.13.16",
@@ -102,7 +101,6 @@
     "@opentelemetry/context-async-hooks": "2.11.0",
     "@opentelemetry/sdk-trace-base": "2.12.0",
     "@types/archiver": "^8.0.0",
-    "@types/fontkit": "2.0.9",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^24.3.0",
     "@types/pg": "^8.21.0",

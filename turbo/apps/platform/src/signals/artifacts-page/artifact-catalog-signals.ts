@@ -228,9 +228,58 @@ export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
 export const artifactCatalog$ = pageCatalog.catalog$;
 
+export const artifactCatalogContent$ = pageCatalog.content$;
+
+export const artifactCatalogArtifacts$ = pageCatalog.artifacts$;
+
 export const artifactCatalogPagingState$ = pageCatalog.pagingState$;
 
 export const loadMoreArtifactCatalog$ = pageCatalog.loadMore$;
+
+/** Scroll metrics of the catalog viewport, read when the scroll event fires. */
+interface ArtifactCatalogScrollPosition {
+  readonly scrollHeight: number;
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+}
+
+/**
+ * Load the next page when the viewport is scrolled within two viewport heights
+ * of the end of the loaded results. Only a catalog that has already loaded can
+ * be extended: a pending first page or refetch returns without queueing a load
+ * from these scroll metrics, and a failed catalog keeps its retry in the
+ * results.
+ */
+export const loadMoreArtifactCatalogNearEnd$ = command(
+  async (
+    { get, set },
+    viewport: ArtifactCatalogScrollPosition,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const remaining =
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    if (
+      remaining > viewport.clientHeight * 2 ||
+      get(artifactCatalogPagingState$) !== "idle"
+    ) {
+      return;
+    }
+    // An already settled catalog wins the race because its reaction is queued
+    // before the marker's; a pending catalog yields the marker instead.
+    const [current] = await Promise.allSettled([
+      Promise.race([get(artifactCatalog$), Promise.resolve(null)]),
+    ]);
+    signal.throwIfAborted();
+    if (
+      current.status === "rejected" ||
+      current.value === null ||
+      current.value.nextCursor === null
+    ) {
+      return;
+    }
+    await set(loadMoreArtifactCatalog$, signal);
+  },
+);
 
 export const loadThroughArtifactCatalog$ = pageCatalog.loadThroughArtifact$;
 

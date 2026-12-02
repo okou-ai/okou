@@ -108,6 +108,7 @@ import {
   type ImageLoadRegistry,
 } from "../image-load.ts";
 import { locale$ } from "../locale.ts";
+import { monthDayTimeFormat$ } from "../locale-formatters.ts";
 import { logger } from "../log.ts";
 import {
   createMermaidDiagramRegistry,
@@ -277,14 +278,12 @@ function isInputChatEvent(
 
 const DONE_PHRASE_COUNT = 8;
 
-function formatDonePhrase(lastEvent: ChatEvent | undefined): string {
+function formatDonePhrase(
+  lastEvent: ChatEvent | undefined,
+  monthDayTimeFormat: Intl.DateTimeFormat,
+): string {
   const time = lastEvent
-    ? new Date(lastEvent.createdAt).toLocaleString(i18n.resolvedLanguage, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
+    ? monthDayTimeFormat.format(new Date(lastEvent.createdAt))
     : i18n.t(($) => {
         return $.chat.run.justNow;
       });
@@ -1314,7 +1313,9 @@ function createEventSemanticSignals(
     const lastEvent = get(semanticGroups$)
       .allGroups.at(-1)
       ?.events.at(-1)?.event;
-    return Promise.resolve(formatDonePhrase(lastEvent));
+    return Promise.resolve(
+      formatDonePhrase(lastEvent, get(monthDayTimeFormat$)),
+    );
   });
   return {
     thinkingIndicators$,

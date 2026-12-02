@@ -4,9 +4,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
 import {
   formatActivityDurationMs,
   formatActivityEventTime,
+  type ActivityDurationFormats,
 } from "../../../../signals/activity-page/activity-time.ts";
 import { useTranslation } from "react-i18next";
-import { formatAppNumber } from "../../../../i18n/format.ts";
+import { useGet } from "ccstate-react";
+import {
+  integerFormat$,
+  numberFormat$,
+  oneDecimalFormat$,
+} from "../../../../signals/locale-formatters.ts";
 
 type ModelUsage = Record<
   string,
@@ -20,14 +26,24 @@ type ModelUsage = Record<
 // Exported for reuse
 export function formatEventTime(
   isoString: string,
+  clockTimeFormat: Intl.DateTimeFormat,
+  clockSecondsFormat: Intl.NumberFormat,
   startedAt?: string | null,
 ): string {
-  return formatActivityEventTime(isoString, startedAt);
+  return formatActivityEventTime(
+    isoString,
+    clockTimeFormat,
+    clockSecondsFormat,
+    startedAt,
+  );
 }
 
 // Exported for reuse
-export function formatDuration(ms: number): string {
-  return formatActivityDurationMs(ms);
+export function formatDuration(
+  ms: number,
+  formats: ActivityDurationFormats,
+): string {
+  return formatActivityDurationMs(ms, formats);
 }
 
 // ============ SYSTEM EVENT (Init) ============
@@ -43,6 +59,7 @@ function CategoryPopover({
   count: number;
   items: string[];
 }) {
+  const numberFormat = useGet(numberFormat$);
   const itemKeyCounts = new Map<string, number>();
 
   return (
@@ -50,7 +67,7 @@ function CategoryPopover({
       <PopoverTrigger className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors">
         <Icon className="h-3 w-3" />
         <span>
-          {formatAppNumber(count)} {label}
+          {numberFormat.format(count)} {label}
         </span>
       </PopoverTrigger>
       <PopoverContent
@@ -194,6 +211,7 @@ export function SystemInitContent({ eventData }: { eventData: unknown }) {
 
 function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const entries = Object.entries(modelUsage).filter(([, usage]) => {
     return usage.inputTokens || usage.outputTokens;
   });
@@ -213,7 +231,7 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
             },
             {
               count: entries.length,
-              formattedCount: formatAppNumber(entries.length),
+              formattedCount: numberFormat.format(entries.length),
             },
           )}
         </span>
@@ -235,7 +253,9 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
                           return $.activity.events.inputTokens;
                         },
                         {
-                          formattedCount: formatAppNumber(usage.inputTokens),
+                          formattedCount: numberFormat.format(
+                            usage.inputTokens,
+                          ),
                         },
                       )}
                     </div>
@@ -247,7 +267,9 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
                           return $.activity.events.outputTokens;
                         },
                         {
-                          formattedCount: formatAppNumber(usage.outputTokens),
+                          formattedCount: numberFormat.format(
+                            usage.outputTokens,
+                          ),
                         },
                       )}
                     </div>
@@ -265,6 +287,9 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
 // Exported for use in EventGroupCard
 export function ResultEventContent({ eventData }: { eventData: unknown }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const integerFormat = useGet(integerFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
   const data = isRecord(eventData) ? eventData : {};
   const durationMs = toNonNegativeFiniteNumber(data.duration_ms);
   const numTurns = toNonNegativeInteger(data.num_turns);
@@ -278,7 +303,12 @@ export function ResultEventContent({ eventData }: { eventData: unknown }) {
         {durationMs !== null && durationMs !== undefined && (
           <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Clock className="h-3 w-3" />
-            <span>{formatDuration(durationMs)}</span>
+            <span>
+              {formatDuration(durationMs, {
+                integer: integerFormat,
+                oneDecimal: oneDecimalFormat,
+              })}
+            </span>
           </div>
         )}
         {numTurns !== null && numTurns !== undefined && (
@@ -291,7 +321,7 @@ export function ResultEventContent({ eventData }: { eventData: unknown }) {
                 },
                 {
                   count: numTurns,
-                  formattedCount: formatAppNumber(numTurns),
+                  formattedCount: numberFormat.format(numTurns),
                 },
               )}
             </span>

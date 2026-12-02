@@ -2,7 +2,7 @@ import type {
   UsageRecordKind,
   UsageRecordKindBreakdown,
 } from "@okouai/api-contracts/contracts/usage-record";
-import { useLastResolved } from "ccstate-react";
+import { useGet, useLastResolved } from "ccstate-react";
 import {
   Tooltip,
   TooltipContent,
@@ -10,9 +10,9 @@ import {
 } from "@okouai/ui/components/ui/tooltip";
 
 import { i18n } from "../../../i18n/index.ts";
-import { formatLocalizedNumber } from "../../../i18n/format.ts";
 import { buildCreditUsageDisplaySegments } from "../../../lib/credit-usage-display.ts";
 import { modelCatalog$ } from "../../../signals/external/model-catalog.ts";
+import { numberFormat$ } from "../../../signals/locale-formatters.ts";
 
 export const USAGE_KIND_META = {
   model: {
@@ -74,6 +74,7 @@ export function UsageBreakdownBar({
   testIdPrefix?: string;
 }) {
   const catalog = useLastResolved(modelCatalog$);
+  const numberFormat = useGet(numberFormat$);
   const segments = buildCreditUsageDisplaySegments(breakdown, catalog);
   if (credits <= 0 || segments.length === 0) {
     return null;
@@ -108,7 +109,7 @@ export function UsageBreakdownBar({
               >
                 <div className="font-medium text-foreground">
                   {usageKindLabel(segment.kind)} -{" "}
-                  {formatLocalizedNumber(segment.credits)}
+                  {numberFormat.format(segment.credits)}
                 </div>
                 <div className="mt-1 flex flex-col gap-0.5">
                   {segment.rows.map((row) => {
@@ -119,7 +120,7 @@ export function UsageBreakdownBar({
                       >
                         <span className="truncate">{row.label}</span>
                         <span className="shrink-0 tabular-nums">
-                          {formatLocalizedNumber(row.credits)}
+                          {numberFormat.format(row.credits)}
                         </span>
                       </div>
                     );

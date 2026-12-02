@@ -11,14 +11,16 @@ import {
   TooltipTrigger,
   cn,
 } from "@okouai/ui";
+import { useGet } from "ccstate-react";
 import { RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { formatLocalizedNumber } from "../../../../i18n/format.ts";
 import { i18n } from "../../../../i18n/index.ts";
+import { numberFormat$ } from "../../../../signals/locale-formatters.ts";
 import { formatCodexResetCreditExpiry } from "../../subscription-usage-format.ts";
 
 export function formatCodexResetCredits(
   value: number | null | undefined,
+  numberFormat: Intl.NumberFormat,
   expiresAt?: string | null,
 ): string {
   if (value === null || value === undefined) {
@@ -30,7 +32,9 @@ export function formatCodexResetCredits(
   // Nothing is left to expire once the count reaches zero, so the deadline is
   // suppressed there instead of contradicting the count.
   const expiry =
-    value > 0 ? formatCodexResetCreditExpiry(expiresAt ?? null) : null;
+    value > 0
+      ? formatCodexResetCreditExpiry(expiresAt ?? null, numberFormat)
+      : null;
   if (expiry) {
     return i18n.t(
       ($) => {
@@ -38,7 +42,7 @@ export function formatCodexResetCredits(
       },
       {
         count: value,
-        value: formatLocalizedNumber(value),
+        value: numberFormat.format(value),
         expiry: expiry.relativeText,
       },
     );
@@ -50,18 +54,21 @@ export function formatCodexResetCredits(
     },
     {
       count: value,
-      value: formatLocalizedNumber(value),
+      value: numberFormat.format(value),
     },
   );
 }
 
-function formatCodexResetCreditsDisplay(value: number | null): string {
+function formatCodexResetCreditsDisplay(
+  value: number | null,
+  numberFormat: Intl.NumberFormat,
+): string {
   if (value === null) {
     return i18n.t(($) => {
       return $.settings.models.reset.remainingUnknown;
     });
   }
-  return formatCodexResetCredits(value);
+  return formatCodexResetCredits(value, numberFormat);
 }
 
 export function CodexResetCreditsButton({
@@ -77,8 +84,12 @@ export function CodexResetCreditsButton({
   readonly resetPending: boolean;
   readonly onReset?: () => void;
 }) {
-  const label = formatCodexResetCredits(resetCredits);
-  const displayLabel = formatCodexResetCreditsDisplay(resetCredits);
+  const numberFormat = useGet(numberFormat$);
+  const label = formatCodexResetCredits(resetCredits, numberFormat);
+  const displayLabel = formatCodexResetCreditsDisplay(
+    resetCredits,
+    numberFormat,
+  );
   const resetDisabled =
     resetPending || resetCredits === 0 || onReset === undefined;
 
@@ -119,7 +130,11 @@ export function CodexResetCreditsButton({
           color: "hsl(var(--popover-foreground))",
         }}
       >
-        {formatCodexResetCredits(resetCredits, resetCreditsNextExpiresAt)}
+        {formatCodexResetCredits(
+          resetCredits,
+          numberFormat,
+          resetCreditsNextExpiresAt,
+        )}
       </TooltipContent>
     </Tooltip>
   );
@@ -178,7 +193,8 @@ function CodexResetUsageDialogBody({
   onConfirm,
 }: Omit<CodexResetUsageDialogProps, "open">) {
   const { t } = useTranslation();
-  const remaining = formatCodexResetCredits(resetCredits);
+  const numberFormat = useGet(numberFormat$);
+  const remaining = formatCodexResetCredits(resetCredits, numberFormat);
 
   return (
     <>

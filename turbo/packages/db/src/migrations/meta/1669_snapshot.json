@@ -1,5 +1,5 @@
 {
-  "id": "87ac7fd5-c0fc-4e56-b998-3d70c8d90af5",
+  "id": "e537135e-561a-4226-8268-ea9c558ffff6",
   "prevId": "8bcdb44e-bf11-46fd-a45c-f0a179543eb3",
   "version": "7",
   "dialect": "postgresql",
@@ -8212,99 +8212,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.chat_thread_followups": {
-      "name": "chat_thread_followups",
-      "schema": "",
-      "columns": {
-        "user_event_id": {
-          "name": "user_event_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prompt": {
-          "name": "prompt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "generation_type": {
-          "name": "generation_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_thread_followups_thread_idx": {
-          "name": "chat_thread_followups_thread_idx",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_thread_followups_thread_id_chat_threads_id_fk": {
-          "name": "chat_thread_followups_thread_id_chat_threads_id_fk",
-          "tableFrom": "chat_thread_followups",
-          "tableTo": "chat_threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_thread_followups_kind_check": {
-          "name": "chat_thread_followups_kind_check",
-          "value": "\"chat_thread_followups\".\"kind\" IN ('talk', 'generate', 'workflow', 'email')"
-        },
-        "chat_thread_followups_generation_type_check": {
-          "name": "chat_thread_followups_generation_type_check",
-          "value": "\"chat_thread_followups\".\"generation_type\" IS NULL OR (\"chat_thread_followups\".\"kind\" = 'generate' AND \"chat_thread_followups\".\"generation_type\" IN ('image', 'presentation', 'website'))"
-        },
-        "chat_thread_followups_prompt_check": {
-          "name": "chat_thread_followups_prompt_check",
-          "value": "char_length(\"chat_thread_followups\".\"prompt\") BETWEEN 1 AND 2000"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.chat_thread_snapshot_gc_state": {
       "name": "chat_thread_snapshot_gc_state",
       "schema": "",
@@ -11873,10 +11780,6 @@
         "chk_connectors_identity": {
           "name": "chk_connectors_identity",
           "value": "num_nonnulls(\"connectors\".\"connector_slug\", \"connectors\".\"custom_connector_id\") = 1"
-        },
-        "chk_connectors_default_enabled": {
-          "name": "chk_connectors_default_enabled",
-          "value": "NOT \"connectors\".\"is_default\" OR \"connectors\".\"default_enabled_for_chats\""
         },
         "chk_connectors_chat_access_expiry": {
           "name": "chk_connectors_chat_access_expiry",

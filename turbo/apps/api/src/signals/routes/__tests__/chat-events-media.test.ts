@@ -62,8 +62,9 @@ describe("CHAT-02: run image model through public prompts", () => {
       "The model cannot be changed per request. Do not pass `--model` to image generation commands.",
     );
     expect(prompt).toContain(
-      "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.\n\n# Restricted Explicit Content",
+      "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
     );
+    expect(prompt).toContain("# Restricted Explicit Content");
     await cancelChatRun(actor, second.runId);
 
     const third = await sendChatRun(actor, {

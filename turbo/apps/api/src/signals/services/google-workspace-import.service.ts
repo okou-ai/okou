@@ -3,7 +3,7 @@ import { decodeXML, escapeUTF8 } from "entities";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   googleWorkspaceConversion,
-  type GoogleWorkspaceTarget,
+  type GoogleWorkspaceConversionTarget,
 } from "@okouai/core/google-workspace-conversion";
 import { safeSync } from "../utils";
 import { prepareGoogleDocsFonts } from "./google-docs-import.service";
@@ -277,7 +277,7 @@ function checkOfficeSource(
 
 export function prepareGoogleWorkspaceImport(
   source: { readonly filename: string; readonly file: Buffer },
-  target: Exclude<GoogleWorkspaceTarget, "presentation">,
+  target: GoogleWorkspaceConversionTarget,
 ):
   | {
       readonly ok: true;

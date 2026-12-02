@@ -24,6 +24,10 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { formatRelativeTimestamp } from "../../i18n/format.ts";
+import {
+  monthDayTimeFormat$,
+  relativeTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { emptySearchImg } from "./platform-assets.ts";
 import {
   chatListQuery$,
@@ -222,6 +226,8 @@ function SpotlightThreadCommandItem({
   readonly onSelect: () => void;
   readonly shortcutNumber: number | undefined;
 }) {
+  const relativeTimeFormat = useGet(relativeTimeFormat$);
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   return (
     <CommandItem
       value={`spotlight-thread-${thread.id}`}
@@ -239,7 +245,11 @@ function SpotlightThreadCommandItem({
       <SpotlightRowMeta
         shortcutNumber={shortcutNumber}
         indicatorThreadId={thread.id}
-        timestamp={formatRelativeTimestamp(thread.sortAt)}
+        timestamp={formatRelativeTimestamp(
+          thread.sortAt,
+          relativeTimeFormat,
+          monthDayTimeFormat,
+        )}
       />
     </CommandItem>
   );
@@ -257,6 +267,8 @@ function SpotlightMessageCommandItem({
   readonly shortcutNumber: number | undefined;
 }) {
   const assistantName = useGet(assistantName$);
+  const relativeTimeFormat = useGet(relativeTimeFormat$);
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const title = thread?.title ?? assistantName;
 
   return (
@@ -281,7 +293,11 @@ function SpotlightMessageCommandItem({
       <SpotlightRowMeta
         shortcutNumber={shortcutNumber}
         indicatorThreadId={message.chatThreadId}
-        timestamp={formatRelativeTimestamp(message.matchedMessage.createdAt)}
+        timestamp={formatRelativeTimestamp(
+          message.matchedMessage.createdAt,
+          relativeTimeFormat,
+          monthDayTimeFormat,
+        )}
       />
     </CommandItem>
   );

@@ -2,7 +2,7 @@ import { command, computed, state } from "ccstate";
 import { createElement } from "react";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
-  googleWorkspaceTarget,
+  googleWorkspaceConversion,
   type GoogleDriveUploadMode,
 } from "@okouai/core/google-workspace-conversion";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -90,7 +90,7 @@ export const uploadArtifactToGoogleDrive$ = command(
     // Preserve normal error presentation for unrelated denials, without sending
     // another request or treating a generic 403 as a consent problem.
     const response = await accept(Promise.resolve(attempted), [200], signal);
-    const target = googleWorkspaceTarget(params.filename ?? "");
+    const target = googleWorkspaceConversion(params.filename ?? "")?.target;
     if (
       params.mode === "google" &&
       (!target ||

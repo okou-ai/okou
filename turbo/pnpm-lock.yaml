@@ -232,9 +232,6 @@ importers:
       file-type:
         specifier: ^21.3.4
         version: 21.3.4
-      fontkit:
-        specifier: 2.0.4
-        version: 2.0.4
       google-auth-library:
         specifier: ^10.9.0
         version: 10.9.0
@@ -320,9 +317,6 @@ importers:
       '@types/archiver':
         specifier: ^8.0.0
         version: 8.0.0
-      '@types/fontkit':
-        specifier: 2.0.9
-        version: 2.0.9
       '@types/html-to-text':
         specifier: ^9.0.4
         version: 9.0.4
@@ -5507,9 +5501,6 @@ packages:
 
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
-
-  '@types/fontkit@2.0.9':
-    resolution: {integrity: sha512-qNYerFky3muCmZPq+R+B3cUDRA5OONw/oh6aGGFxx2LOBz6yu8eamKusrhkHnC6rc2fm76+G9z9QoWSB2SaQaw==}
 
   '@types/gapi@0.0.47':
     resolution: {integrity: sha512-/ZsLuq6BffMgbKMtZyDZ8vwQvTyKhKQ1G2K6VyWCgtHHhfSSXbk4+4JwImZiTjWNXfI2q1ZStAwFFHSkNoTkHA==}
@@ -13899,10 +13890,6 @@ snapshots:
   '@types/estree@1.0.8': {}
 
   '@types/estree@1.0.9': {}
-
-  '@types/fontkit@2.0.9':
-    dependencies:
-      '@types/node': 24.13.4
 
   '@types/gapi@0.0.47': {}
 

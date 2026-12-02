@@ -125,10 +125,6 @@ export const connectors = pgTable(
         sql`num_nonnulls(${table.connectorSlug}, ${table.customConnectorId}) = 1`,
       ),
       check(
-        "chk_connectors_default_enabled",
-        sql`NOT ${table.isDefault} OR ${table.defaultEnabledForChats}`,
-      ),
-      check(
         "chk_connectors_chat_access_expiry",
         sql`${table.chatAccessExpiresAt} IS NULL OR ${table.chatAccessAllowed} IS TRUE`,
       ),

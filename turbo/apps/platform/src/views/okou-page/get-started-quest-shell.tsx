@@ -6,10 +6,11 @@
  * the connector catalog and workflow picker along with it.
  */
 import type { ReactNode } from "react";
+import { useGet } from "ccstate-react";
 import { Coins } from "lucide-react";
 import { Badge } from "@okouai/ui";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 
 /**
  * The quest drawings, from the Brand assets library.
@@ -111,9 +112,10 @@ export function QuestSplitLayout({
  * whole column.
  */
 export function QuestRewardBadge({ amount }: { readonly amount: number }) {
+  const numberFormat = useGet(numberFormat$);
   return (
     <Badge className="w-fit text-xs font-semibold tabular-nums text-brand-text">
-      <Coins />+{formatLocalizedNumber(amount)}
+      <Coins />+{numberFormat.format(amount)}
     </Badge>
   );
 }
