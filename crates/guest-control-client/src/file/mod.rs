@@ -35,43 +35,36 @@ struct FileWritePathLockReservation<'a> {
     lock: Arc<RwLock<()>>,
 }
 
-enum FileWritePathGuardKind {
-    Shared(OwnedRwLockReadGuard<()>),
-    Exclusive(OwnedRwLockWriteGuard<()>),
-}
-
-struct FileWritePathGuard<'a> {
-    guard: Option<FileWritePathGuardKind>,
-    reservation: Option<FileWritePathLockReservation<'a>>,
+struct FileWritePathGuard<'a, LockGuard> {
+    // Fields drop in declaration order. Release the lock before the last
+    // reservation can retire the entry and admit a new lock for this path.
+    _guard: LockGuard,
+    _reservation: FileWritePathLockReservation<'a>,
 }
 
 impl FileWritePathLocks {
-    async fn acquire_shared(&self, path: &str) -> FileWritePathGuard<'_> {
-        let reservation = self.reserve(PathBuf::from(path));
-        let guard = Arc::clone(&reservation.lock).read_owned().await;
-        FileWritePathGuard::new(FileWritePathGuardKind::Shared(guard), reservation)
+    async fn acquire_shared(&self, path: &str) -> FileWritePathGuard<'_, OwnedRwLockReadGuard<()>> {
+        self.reserve(PathBuf::from(path)).acquire_shared().await
     }
 
     async fn acquire_shared_many<'a>(
         &self,
         paths: impl IntoIterator<Item = &'a str>,
-    ) -> Vec<FileWritePathGuard<'_>> {
+    ) -> Vec<FileWritePathGuard<'_, OwnedRwLockReadGuard<()>>> {
         let reservations = self.reserve_many(paths);
         let mut guards = Vec::with_capacity(reservations.len());
         for reservation in reservations {
-            let guard = Arc::clone(&reservation.lock).read_owned().await;
-            guards.push(FileWritePathGuard::new(
-                FileWritePathGuardKind::Shared(guard),
-                reservation,
-            ));
+            let guard = reservation.acquire_shared().await;
+            guards.push(guard);
         }
         guards
     }
 
-    async fn acquire_exclusive(&self, path: &str) -> FileWritePathGuard<'_> {
-        let reservation = self.reserve(PathBuf::from(path));
-        let guard = Arc::clone(&reservation.lock).write_owned().await;
-        FileWritePathGuard::new(FileWritePathGuardKind::Exclusive(guard), reservation)
+    async fn acquire_exclusive(
+        &self,
+        path: &str,
+    ) -> FileWritePathGuard<'_, OwnedRwLockWriteGuard<()>> {
+        self.reserve(PathBuf::from(path)).acquire_exclusive().await
     }
 
     fn reserve_many<'a>(
@@ -113,28 +106,21 @@ impl FileWritePathLocks {
     }
 }
 
-impl<'a> FileWritePathGuard<'a> {
-    fn new(
-        guard: FileWritePathGuardKind,
-        reservation: FileWritePathLockReservation<'a>,
-    ) -> FileWritePathGuard<'a> {
+impl<'a> FileWritePathLockReservation<'a> {
+    async fn acquire_shared(self) -> FileWritePathGuard<'a, OwnedRwLockReadGuard<()>> {
+        let guard = Arc::clone(&self.lock).read_owned().await;
         FileWritePathGuard {
-            guard: Some(guard),
-            reservation: Some(reservation),
+            _guard: guard,
+            _reservation: self,
         }
     }
-}
 
-impl Drop for FileWritePathGuard<'_> {
-    fn drop(&mut self) {
-        // Release destination ownership before the reservation can remove its
-        // registry entry and allow a new lock for the same path to be created.
-        match self.guard.take() {
-            Some(FileWritePathGuardKind::Shared(guard)) => drop(guard),
-            Some(FileWritePathGuardKind::Exclusive(guard)) => drop(guard),
-            None => {}
+    async fn acquire_exclusive(self) -> FileWritePathGuard<'a, OwnedRwLockWriteGuard<()>> {
+        let guard = Arc::clone(&self.lock).write_owned().await;
+        FileWritePathGuard {
+            _guard: guard,
+            _reservation: self,
         }
-        drop(self.reservation.take());
     }
 }
 
