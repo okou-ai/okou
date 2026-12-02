@@ -543,39 +543,46 @@ describe("POST /api/billing/redeem-code", () => {
     expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
   });
 
-  it("returns only the intended workspace's public gift details", async () => {
-    const app = await setupApp({
-      context,
-      routes: billingRedeemCodeRoutes,
-      isolatePg: true,
-    });
-    const fixture = await setAdminSession(GIFT_PILOT_ORG);
-    const gift = {
-      planId: "pro",
-      creditAmount: 5000,
-      subscriptionDurationDays: 7,
-    };
-    server.use(
-      http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {
-        return HttpResponse.json({
-          redemption: {
-            ...gift,
-            org_id: fixture.orgId,
-            stripeInvoiceId: "in_private",
-          },
-        });
-      }),
-    );
-    const client = app(billingRedeemCodeContract);
-    const response = await accept(
-      client.create({
-        body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [200],
-    );
-    expect(response.body).toStrictEqual({ redeemed: true, gift });
-  });
+  it.each([
+    [{ subscriptionDurationDays: 7 }, { subscriptionDurationMonths: null }],
+    [{ subscriptionDurationMonths: 1 }, {}],
+  ])(
+    "returns only the intended workspace's public gift details (%j)",
+    async (duration, storedFields) => {
+      const app = await setupApp({
+        context,
+        routes: billingRedeemCodeRoutes,
+        isolatePg: true,
+      });
+      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      const gift = {
+        planId: "pro",
+        creditAmount: 5000,
+        ...duration,
+      };
+      server.use(
+        http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {
+          return HttpResponse.json({
+            redemption: {
+              ...gift,
+              ...storedFields,
+              org_id: fixture.orgId,
+              stripeInvoiceId: "in_private",
+            },
+          });
+        }),
+      );
+      const client = app(billingRedeemCodeContract);
+      const response = await accept(
+        client.create({
+          body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
+          headers: { authorization: "Bearer clerk-session" },
+        }),
+        [200],
+      );
+      expect(response.body).toStrictEqual({ redeemed: true, gift });
+    },
+  );
   it.each([
     {
       redemption: {

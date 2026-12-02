@@ -182,7 +182,13 @@ async function redemptionConfirmation(
   if (!isRecord(grant) || grant.org_id !== expectedOrgId) {
     return redeemed;
   }
-  const gift = giftReceiptSchema.safeParse(grant);
+  // Atom's stored day-based grants have a SQL NULL month count.
+  const gift = giftReceiptSchema.safeParse({
+    planId: grant.planId,
+    creditAmount: grant.creditAmount,
+    subscriptionDurationMonths: grant.subscriptionDurationMonths ?? undefined,
+    subscriptionDurationDays: grant.subscriptionDurationDays ?? undefined,
+  });
   return gift.success ? { ...redeemed, gift: gift.data } : redeemed;
 }
 
