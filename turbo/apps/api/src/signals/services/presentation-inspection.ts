@@ -468,10 +468,7 @@ function visibilityAnimation(node: XmlNode, inEffect: boolean): boolean {
   );
 }
 
-function slideContent(root: XmlNode): {
-  readonly animations: boolean;
-  readonly transitions: boolean;
-} {
+function hasElementAnimations(root: XmlNode): boolean {
   requireContent(is(root, PRESENTATION, "sld"));
   const common = child(root, PRESENTATION, "cSld");
   const tree = common && child(common, PRESENTATION, "spTree");
@@ -495,14 +492,10 @@ function slideContent(root: XmlNode): {
   };
   const timing = child(root, PRESENTATION, "timing");
   if (!timing) {
-    return {
-      animations: false,
-      transitions: !!child(root, PRESENTATION, "transition"),
-    };
+    return false;
   }
   visitShapes(tree);
-  let animations = false;
-  const visitTiming = (node: XmlNode, inEffect: boolean) => {
+  const visitTiming = (node: XmlNode, inEffect: boolean): boolean => {
     const effect = inEffect || isEffect(node);
     if (PRESENTATION.includes(node.tag.uri)) {
       if (
@@ -514,15 +507,14 @@ function slideContent(root: XmlNode): {
         const shape = target && child(target, PRESENTATION, "spTgt");
         const id = shape && attribute(shape, "spid");
         requireContent(id && shapes.has(id));
-        animations = true;
+        return true;
       }
     }
-    for (const item of node.children) {
-      visitTiming(item, effect);
-    }
+    return node.children.some((item) => {
+      return visitTiming(item, effect);
+    });
   };
-  visitTiming(timing, false);
-  return { animations, transitions: !!child(root, PRESENTATION, "transition") };
+  return visitTiming(timing, false);
 }
 
 function inspect(bytes: Buffer): PresentationInspection {
@@ -540,10 +532,8 @@ function inspect(bytes: Buffer): PresentationInspection {
   requireContent(slides.length > 0);
   const seen = new Set<string>();
   const result: PresentationInspection = {
-    slideCount: slides.length,
-    slidesWithNotes: 0,
-    slidesWithElementAnimations: 0,
-    slidesWithTransitions: 0,
+    hasSpeakerNotes: false,
+    hasElementAnimations: false,
   };
   for (const slide of slides) {
     const id = attribute(slide, "id", DOCUMENT_RELATIONSHIPS);
@@ -552,27 +542,28 @@ function inspect(bytes: Buffer): PresentationInspection {
     const slidePart = relationshipTarget(presentationPart, link, parts);
     requireContent(!seen.has(slidePart));
     seen.add(slidePart);
-    const content = slideContent(read(slidePart));
-    const slideLinks = relationships(slidePart, "notesSlide", parts, read);
-    const notes = [...slideLinks.values()];
-    requireContent(notes.length <= 1);
-    const note = notes[0];
-    if (note) {
-      if (notesPresent(read(relationshipTarget(slidePart, note, parts)))) {
-        result.slidesWithNotes += 1;
+    if (!result.hasElementAnimations) {
+      result.hasElementAnimations = hasElementAnimations(read(slidePart));
+    }
+    if (!result.hasSpeakerNotes) {
+      const slideLinks = relationships(slidePart, "notesSlide", parts, read);
+      const notes = [...slideLinks.values()];
+      requireContent(notes.length <= 1);
+      const note = notes[0];
+      if (note) {
+        result.hasSpeakerNotes = notesPresent(
+          read(relationshipTarget(slidePart, note, parts)),
+        );
       }
     }
-    if (content.animations) {
-      result.slidesWithElementAnimations += 1;
-    }
-    if (content.transitions) {
-      result.slidesWithTransitions += 1;
+    if (result.hasSpeakerNotes && result.hasElementAnimations) {
+      break;
     }
   }
   return result;
 }
 
-/** Unknown content never becomes a false zero. Operational failures are not handled here. */
+/** Unknown content never becomes an absent flag. Operational failures are not handled here. */
 export function inspectPresentation(
   bytes: Buffer,
 ): PresentationInspection | null {

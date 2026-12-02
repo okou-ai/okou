@@ -116,45 +116,39 @@ test.each([false, true])(
 
 test.each([
   {
-    name: "notes on every slide",
-    notes: 8,
-    animations: 0,
-    transitions: 0,
+    name: "notes on any slide",
+    notes: true,
+    animations: false,
     expected: [labels[1], labels[2]],
   },
   {
     name: "element animations",
-    notes: 0,
-    animations: 5,
-    transitions: 8,
+    notes: false,
+    animations: true,
     expected: [labels[0], labels[2]],
   },
   {
     name: "notes and element animations",
-    notes: 8,
-    animations: 5,
-    transitions: 8,
+    notes: true,
+    animations: true,
     expected: [labels[2]],
   },
   {
-    name: "partial notes and transitions only",
-    notes: 3,
-    animations: 0,
-    transitions: 8,
+    name: "neither notes nor element animations",
+    notes: false,
+    animations: false,
     expected: [...labels],
   },
 ])(
   "offers only the remaining actions for a PPTX with $name",
-  async ({ notes, animations, transitions, expected }) => {
+  async ({ notes, animations, expected }) => {
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: true,
     });
     installRunChat({ chatEvents: firstTurn() });
     const inspection: PresentationInspection = {
-      slideCount: 8,
-      slidesWithNotes: notes,
-      slidesWithElementAnimations: animations,
-      slidesWithTransitions: transitions,
+      hasSpeakerNotes: notes,
+      hasElementAnimations: animations,
     };
     context.mocks.api(
       artifactReferencesContract.byUrl,
@@ -202,10 +196,8 @@ test("keeps the existing actions available while inspection is pending", async (
           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         preview: { kind: "file", fileUrl: query.url },
         presentationInspection: {
-          slideCount: 8,
-          slidesWithNotes: 8,
-          slidesWithElementAnimations: 5,
-          slidesWithTransitions: 8,
+          hasSpeakerNotes: true,
+          hasElementAnimations: true,
         },
       });
     },
@@ -236,18 +228,16 @@ test("retains actions needed by any of the delivered PPTX files", async () => {
     chatEvents: firstTurn(`${deliveredAnswer}\n\n[Alternate](${alternate})`),
   });
   context.mocks.api(artifactReferencesContract.byUrl, ({ query, respond }) => {
-    const complete = query.url !== alternate;
+    const hasContent = query.url !== alternate;
     return respond(200, {
       url: query.url,
-      filename: complete ? "deck.pptx" : "alternate.pptx",
+      filename: hasContent ? "deck.pptx" : "alternate.pptx",
       contentType:
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       preview: { kind: "file", fileUrl: query.url },
       presentationInspection: {
-        slideCount: 8,
-        slidesWithNotes: complete ? 8 : 0,
-        slidesWithElementAnimations: complete ? 5 : 0,
-        slidesWithTransitions: 8,
+        hasSpeakerNotes: hasContent,
+        hasElementAnimations: hasContent,
       },
     });
   });

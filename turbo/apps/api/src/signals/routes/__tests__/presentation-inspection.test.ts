@@ -94,14 +94,12 @@ async function detail(url: string) {
 }
 
 const emptyInspection = Object.freeze({
-  slideCount: 1,
-  slidesWithNotes: 0,
-  slidesWithElementAnimations: 0,
-  slidesWithTransitions: 0,
+  hasSpeakerNotes: false,
+  hasElementAnimations: false,
 });
 
 describe("owned PPTX inspection through by-url", () => {
-  it("counts only ordered slides and ignores unrelated links and duplicate shape IDs without timing", async () => {
+  it("inspects only referenced slides and ignores unrelated links and duplicate shape IDs without timing", async () => {
     await owner();
     const duplicateShape =
       '<s:sp><s:nvSpPr><s:cNvPr id="6" name="Shape"/><s:cNvSpPr/><s:nvPr/></s:nvSpPr><s:spPr/></s:sp>';
@@ -125,41 +123,101 @@ describe("owned PPTX inspection through by-url", () => {
     );
   });
 
-  it("returns counts for actual body notes and targeted element effects with changed XML prefixes", async () => {
-    await owner();
-    const file = await upload(
-      presentationFixture([
-        { notes: notePlaceholder("body", noteText), timing: elementAnimation },
-        { notes: notePlaceholder("body", noteText), timing: visibilityEffect },
-        {
-          notes: notePlaceholder("body", noteText),
-          timing: selfTimedVisibilityEffect,
-        },
-      ]),
-    );
-    const result = await detail(file.url);
-    expect(result.presentationInspection).toStrictEqual({
-      slideCount: 3,
-      slidesWithNotes: 3,
-      slidesWithElementAnimations: 3,
-      slidesWithTransitions: 0,
-    });
-    expect(JSON.stringify(result)).not.toContain("Speaker text");
-  });
+  it.each([
+    { name: "fade", timing: elementAnimation },
+    { name: "ancestor-timed visibility", timing: visibilityEffect },
+    { name: "self-timed visibility", timing: selfTimedVisibilityEffect },
+  ])(
+    "finds notes and $name element effects with changed XML prefixes",
+    async ({ timing }) => {
+      await owner();
+      const file = await upload(
+        presentationFixture([
+          { notes: notePlaceholder("body", noteText), timing },
+        ]),
+      );
+      const result = await detail(file.url);
+      expect(result.presentationInspection).toStrictEqual({
+        hasSpeakerNotes: true,
+        hasElementAnimations: true,
+      });
+      expect(JSON.stringify(result)).not.toContain("Speaker text");
+    },
+  );
 
-  it("keeps partial notes distinct from complete coverage and transitions distinct from element animation", async () => {
+  it("finds notes beyond a note-free cover without treating transitions as element animations", async () => {
     await owner();
     const file = await upload(
       presentationFixture([
-        { notes: notePlaceholder("body", noteText), transition: true },
         { transition: true },
+        { notes: notePlaceholder("body", noteText), transition: true },
       ]),
     );
     expect((await detail(file.url)).presentationInspection).toStrictEqual({
-      slideCount: 2,
-      slidesWithNotes: 1,
-      slidesWithElementAnimations: 0,
-      slidesWithTransitions: 2,
+      hasSpeakerNotes: true,
+      hasElementAnimations: false,
+    });
+  });
+
+  it("stops before later slide XML once both kinds of content are found", async () => {
+    await owner();
+    const file = await upload(
+      presentationFixture(
+        [
+          {
+            notes: notePlaceholder("body", noteText),
+            timing: elementAnimation,
+          },
+          {},
+        ],
+        { "ppt/slides/slide89.xml": "<unread-later-slide" },
+      ),
+    );
+    expect((await detail(file.url)).presentationInspection).toStrictEqual({
+      hasSpeakerNotes: true,
+      hasElementAnimations: true,
+    });
+  });
+
+  it("keeps looking for animation after finding notes without reading later notes", async () => {
+    await owner();
+    const file = await upload(
+      presentationFixture(
+        [
+          {},
+          { notes: notePlaceholder("body", noteText) },
+          {
+            notes: notePlaceholder("body", noteText),
+            timing: elementAnimation,
+          },
+          {},
+        ],
+        {
+          "ppt/notesSlides/notesSlide42.xml": "<unread-later-notes",
+          "ppt/slides/slide87.xml": "<unread-later-slide",
+        },
+      ),
+    );
+    expect((await detail(file.url)).presentationInspection).toStrictEqual({
+      hasSpeakerNotes: true,
+      hasElementAnimations: true,
+    });
+  });
+
+  it("keeps looking for notes after finding animation without reading later slide XML", async () => {
+    await owner();
+    const file = await upload(
+      presentationFixture(
+        [
+          { timing: elementAnimation },
+          { notes: notePlaceholder("body", noteText) },
+        ],
+        { "ppt/slides/slide89.xml": "<unread-later-slide" },
+      ),
+    );
+    expect((await detail(file.url)).presentationInspection).toStrictEqual({
+      hasSpeakerNotes: true,
+      hasElementAnimations: true,
     });
   });
 
@@ -191,10 +249,9 @@ describe("owned PPTX inspection through by-url", () => {
         { timing: initializationOnly },
       ]),
     );
-    expect((await detail(file.url)).presentationInspection).toStrictEqual({
-      ...emptyInspection,
-      slideCount: 3,
-    });
+    expect((await detail(file.url)).presentationInspection).toStrictEqual(
+      emptyInspection,
+    );
   });
 
   it.each([
@@ -359,10 +416,8 @@ describe("owned PPTX inspection through by-url", () => {
       (await detail(`/api/web/file-url?file_id=${prepared.body.id}`))
         .presentationInspection,
     ).toStrictEqual({
-      slideCount: 1,
-      slidesWithNotes: 1,
-      slidesWithElementAnimations: 1,
-      slidesWithTransitions: 0,
+      hasSpeakerNotes: true,
+      hasElementAnimations: true,
     });
   });
 });

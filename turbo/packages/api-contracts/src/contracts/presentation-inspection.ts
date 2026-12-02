@@ -1,10 +1,8 @@
-import { number, object, type infer as Infer } from "zod";
+import { boolean, object, type infer as Infer } from "zod";
 
-/** Counts describe package content, not the quality or completeness of a script. */
+/** Presence on any referenced slide, not script coverage or presentation quality. */
 export const presentationInspectionSchema = object({
-  slideCount: number().int().positive(),
-  slidesWithNotes: number().int().nonnegative(),
-  slidesWithElementAnimations: number().int().nonnegative(),
-  slidesWithTransitions: number().int().nonnegative(),
+  hasSpeakerNotes: boolean(),
+  hasElementAnimations: boolean(),
 });
 export type PresentationInspection = Infer<typeof presentationInspectionSchema>;

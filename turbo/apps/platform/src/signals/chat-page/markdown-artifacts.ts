@@ -67,22 +67,14 @@ function presentationActions(
         ? detail.value?.presentationInspection
         : undefined;
     });
-    const notesComplete = inspections.every((inspection) => {
-      return (
-        inspection !== undefined &&
-        inspection !== null &&
-        inspection.slidesWithNotes === inspection.slideCount
-      );
+    const notesPresent = inspections.every((inspection) => {
+      return inspection?.hasSpeakerNotes === true;
     });
     const animationsPresent = inspections.every((inspection) => {
-      return (
-        inspection !== undefined &&
-        inspection !== null &&
-        inspection.slidesWithElementAnimations > 0
-      );
+      return inspection?.hasElementAnimations === true;
     });
     return [
-      ...(!notesComplete ? (["notes"] as const) : []),
+      ...(!notesPresent ? (["notes"] as const) : []),
       ...(!animationsPresent ? (["animation"] as const) : []),
       "video" as const,
     ];
