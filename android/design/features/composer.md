@@ -287,20 +287,27 @@ them from the draft to one pending message. Show the regular
 end-aligned user bubble immediately. On its outside start reserve 16dp
 with an 8dp gap and a centered 14dp indeterminate native
 `CircularProgressIndicator`, 2dp stroke, default `Primary`, accessible
-name `Sending…`. Keep the same indicator during submit, result check and
-backoff. At reduced motion use a static arc. Keep the new input editable.
+state `Sending…`. Keep the same indicator during submit, result check and
+backoff, including status-only checks after safe resend is no longer possible.
+The pending bubble and its indicator are the entire sending presentation.
+Keep status text, clock icons and delivery-check actions out of the composer
+and destination overlay. At reduced motion use a static arc. Keep the new
+input editable.
 
 Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries)
 for recoverable failures with no attempt or elapsed-time limit while the
 send remains active in the current app process. Check unknown outcomes
-against the original chat and message before resending. Each resend uses
-the same identifiers and frozen input. The server must deduplicate that
-submission even after its original events or receipt are pruned. A retry
-preserves confirmed deletions. End the attempt on confirmed acceptance,
+against the original chat and message before resending. Resend only while
+the original identifiers provide server-side deduplication. Each resend uses
+those identifiers and frozen input and preserves confirmed deletions.
+End the attempt on confirmed acceptance,
 a terminal rejection, loss of access, or the end of the app process.
 
 - In an existing chat, reconcile against the receipt, queue status, or
-  history. A terminal refusal settles with its actual result on the message.
+  history. On definitive rejection, keep the original bubble and replace
+  its progress with the centered 14dp Material Symbols Outlined `error`
+  icon in the same slot. Use `Error` and announce the `Not sent` state on
+  the bubble. Keep the bubble's content and position.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
   arrives. Merge the same message in place when it does. Queue status
@@ -325,6 +332,13 @@ destination together. A late receipt or history update can resolve the
 original submission while it is pending. Keep newer draft edits.
 Confirmation establishes acceptance, and subsequent chat state reports
 delivery and run completion.
+
+Keep the destination label visible and its selection locked until the attempt
+settles. Use the same bubble and progress indicator for all first-send
+destinations. When acceptance remains unknown and the original IDs are no
+longer safe to resend, continue checking those IDs with the shared backoff
+for the lifetime of the active attempt. On a definitive rejection, restore
+the editable draft and destination and show the existing failure feedback.
 
 ### Queue and Stop
 
@@ -387,12 +401,20 @@ and gesture context and return once.
   late receipt and verify one result per submission, including one Project,
   one chat and one first message for a new Project. Keep newer edits.
   Verify confirmed failure preserves the pending name and attachments.
+- Hold an existing-chat write and each first-send destination through a slow
+  response, unknown result, status check and backoff. Verify one original
+  bubble and one `Sending…` indicator with the same geometry and semantics
+  throughout, including the static arc at reduced motion. Verify late
+  acceptance removes progress in place. On a definitive rejection in an
+  existing chat, verify the same slot shows the error icon and the bubble
+  announces `Not sent`. On a first-send rejection, verify the restored
+  draft and destination. Check the destination while confirmation is pending.
 - For an existing chat, new chat, and new chat with a new Project, use a test
-  clock to age an active submission beyond event or receipt retention. Cover
-  a first write that never arrived and an accepted write whose receipt was
-  lost. In the accepted case, prune the original event or receipt before the
-  retry. Verify that retry uses the original identifiers, produces only one
-  accepted result, and preserves confirmed deletions.
+  clock to cover both a write that never arrived and an accepted write whose
+  receipt was lost. Within the safe resend window verify every write uses
+  the original identifiers, produces at most one accepted result, and
+  preserves confirmed deletions. After that window closes, verify automatic
+  checks continue with the same identifiers and the write count stays fixed.
 - End the app process during an unconfirmed send and relaunch. Verify that
   the abandoned attempt makes no further writes. Restore still-unsent
   drafts. If the original send was accepted, verify it appears once
