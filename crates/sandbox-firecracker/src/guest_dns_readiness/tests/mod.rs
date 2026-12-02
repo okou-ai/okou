@@ -3,14 +3,16 @@ mod attribution;
 use std::sync::Arc;
 
 use guest_control_proto::{
-    GuestDnsReadinessTermination, HEADER_SIZE, MAX_MESSAGE_SIZE, MIN_BODY_SIZE,
-    MSG_GUEST_DNS_READINESS, MSG_GUEST_DNS_READINESS_RESULT, MSG_PING, MSG_PONG, MSG_READY,
+    GuestDnsReadinessTermination, MSG_GUEST_DNS_READINESS, MSG_GUEST_DNS_READINESS_RESULT,
     RawMessage,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
 use super::*;
+use crate::guest_control_test_support::{
+    GuestFrameTimeouts, mock_vsock_handshake, read_vsock_message_with_timeouts,
+};
 
 #[derive(Default)]
 struct RecordingObserver {
@@ -33,21 +35,15 @@ const TEST_POLICY: ReadinessPolicy = ReadinessPolicy {
     max_attempts: 3,
 };
 
+const FRAME_TIMEOUTS: GuestFrameTimeouts = GuestFrameTimeouts {
+    header: Some(Duration::from_secs(1)),
+    body: None,
+};
+
 async fn read_message(stream: &mut UnixStream) -> RawMessage {
-    let mut header = [0_u8; HEADER_SIZE];
-    tokio::time::timeout(Duration::from_secs(1), stream.read_exact(&mut header))
+    read_vsock_message_with_timeouts(stream, FRAME_TIMEOUTS)
         .await
-        .unwrap()
-        .unwrap();
-    let body_len = u32::from_be_bytes(header) as usize;
-    assert!((MIN_BODY_SIZE..=MAX_MESSAGE_SIZE).contains(&body_len));
-    let mut body = vec![0_u8; body_len];
-    stream.read_exact(&mut body).await.unwrap();
-    RawMessage {
-        msg_type: body[0],
-        seq: u32::from_be_bytes(body[1..MIN_BODY_SIZE].try_into().unwrap()),
-        payload: body[MIN_BODY_SIZE..].to_vec(),
-    }
+        .expect("read DNS readiness request")
 }
 
 async fn connect_mock_guest(vsock_path: &str) -> UnixStream {
@@ -78,16 +74,7 @@ async fn setup_host_and_guest() -> (Arc<GuestControlClient>, UnixStream) {
             .unwrap()
     });
     let mut guest = connect_mock_guest(&vsock_path).await;
-    guest
-        .write_all(&guest_control_proto::encode(MSG_READY, 0, &[]).unwrap())
-        .await
-        .unwrap();
-    let ping = read_message(&mut guest).await;
-    assert_eq!(ping.msg_type, MSG_PING);
-    guest
-        .write_all(&guest_control_proto::encode(MSG_PONG, ping.seq, &[]).unwrap())
-        .await
-        .unwrap();
+    mock_vsock_handshake(&mut guest, FRAME_TIMEOUTS).await;
     (Arc::new(host_task.await.unwrap()), guest)
 }
 

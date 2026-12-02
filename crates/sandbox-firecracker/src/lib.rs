@@ -38,6 +38,8 @@ mod exec_operation_result;
 mod factory;
 mod firecracker_process;
 mod guest_connection;
+#[cfg(test)]
+mod guest_control_test_support;
 mod guest_dns_failure_diagnostics;
 mod guest_dns_probe;
 mod guest_dns_readiness;
