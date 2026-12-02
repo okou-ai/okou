@@ -9,7 +9,7 @@
   More done. Same team.
   <br><br>
   <p>
-    <a href="https://deepwiki.com/okou-ai/okou"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki" /></a>
+    <a href="https://deepwiki.com/okou-ai/okou"><img src="https://img.shields.io/badge/Ask-DeepWiki-blue" alt="Ask DeepWiki" /></a>
     <a href="https://github.com/okou-ai/okou/actions/workflows/turbo.yml?query=event%3Amerge_group"><img src="https://github.com/okou-ai/okou/actions/workflows/turbo.yml/badge.svg?event=merge_group" alt="CI" /></a>
   </p>
 </h2>
@@ -72,7 +72,7 @@ Plus maps and places, weather, video understanding, and a [cloud browser](https:
 
 ## 5,000+ connectors, and any API you need
 
-Okou works inside the tools your team already uses, You authorize each account once, and no key is ever handed to the agent.
+Okou works inside the tools your team already uses. You authorize each account once, and no key is ever handed to the agent.
 
 Slack · GitHub · Gmail · Google Calendar · Google Sheets · Notion · Linear · Sentry · HubSpot · Intercom · Figma · Vercel · Dropbox · DocuSign · Airtable · Ahrefs · Meta Ads · X · …and [5,000+ more connectors](https://www.okou.ai/en/connectors).
 
