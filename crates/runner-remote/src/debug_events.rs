@@ -185,7 +185,11 @@ struct AxiomEvent<'a> {
 fn axiom_event(run_id: RunId, event: &[u8]) -> Option<Vec<u8>> {
     let raw: &RawValue = serde_json::from_slice(event).ok()?;
     let metadata: EventMetadata = serde_json::from_str(raw.get()).ok()?;
-    if metadata.event_type.is_empty() || metadata.event_type.len() > 256 {
+    // Run detail and its pagination cursors use the webhook's signed integer range.
+    if metadata.sequence_number > i32::MAX as u32
+        || metadata.event_type.is_empty()
+        || metadata.event_type.len() > 256
+    {
         return None;
     }
     let reduced = reduce::event_data(raw, &metadata).ok()?;

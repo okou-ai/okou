@@ -43,12 +43,16 @@ async fn submit_debug_batch(h: &Harness, batch: &[u8]) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn debug_events_reach_axiom_with_host_run_id_after_rpc_cleanup() {
+async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc_cleanup() {
     let server = MockServer::start_async().await;
     let actual_run = runner_types::ids::RunId::new_v4();
+    let max_sequence = i32::MAX as u32;
     let event = json!({
-        "type": "item.completed", "sequenceNumber": 8, "runId": "guest-supplied",
+        "type": "item.completed", "sequenceNumber": max_sequence, "runId": "guest-supplied",
         "item": {"type": "command_execution", "aggregated_output": "[REDACTED]"}
+    });
+    let invalid_event = json!({
+        "type": "item.completed", "sequenceNumber": max_sequence + 1,
     });
     let ingest = server
         .mock_async(|when, then| {
@@ -57,7 +61,7 @@ async fn debug_events_reach_axiom_with_host_run_id_after_rpc_cleanup() {
                 .header("authorization", "Bearer example-axiom-token")
                 .json_body(json!([{
                     "runId": actual_run,
-                    "sequenceNumber": 8,
+                    "sequenceNumber": max_sequence,
                     "eventType": "item.completed",
                     "eventData": event,
                 }]));
@@ -73,8 +77,9 @@ async fn debug_events_reach_axiom_with_host_run_id_after_rpc_cleanup() {
     .unwrap();
     let h = debug_run(actual_run, sink);
 
+    let batch = format!("{event}\n{invalid_event}\n");
     assert_eq!(
-        submit_debug_batch(&h, format!("{event}\n").as_bytes()).await,
+        submit_debug_batch(&h, batch.as_bytes()).await,
         [json!({"type": "result", "data": null})]
     );
     h.shutdown().await;
