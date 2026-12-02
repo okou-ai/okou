@@ -338,6 +338,7 @@ function DislikeFeedbackAction({
       nativeButton
       disabled={disabled}
       aria-description={description}
+      className="w-full"
       render={
         <DialogTrigger
           data-response-feedback-run-id={runId}
