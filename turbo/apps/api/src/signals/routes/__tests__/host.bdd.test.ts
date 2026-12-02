@@ -5,6 +5,7 @@ import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
 import { createBddApi } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -160,5 +161,195 @@ describe("hosted-site deployments through host APIs", () => {
         );
       }),
     ).not.toHaveLength(0);
+  });
+
+  it("host.bdd-008 (1/3) rejects completion for a missing file, succeeds on retry, and serves owner file metadata", async () => {
+    mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "okou.app");
+    mockEnv("OKOU_HOST_SCHEME", "https");
+    const storage = host.captureHostedSitesS3();
+    const owner = bdd.user();
+    await publicPlanLifecycle(context, owner, "pro").update("active");
+    const indexFile = htmlFile("<!doctype html><html><body>App</body></html>");
+    const scriptFile = hostedFile(
+      "/assets/app-4f3a9c12.js",
+      "console.log('ready');",
+      "application/javascript; charset=utf-8",
+    );
+
+    const prepared = await host.prepareHostedSite(owner, {
+      site: siteName(),
+      title: "SPA app",
+      artifactKind: "hosted-site",
+      visibility: "public",
+      spaFallback: true,
+      files: [indexFile, scriptFile],
+    });
+    expect(prepared.publicSlug).toBeTruthy();
+    expect(prepared.deploymentVersion).toBe(1);
+    expect(
+      prepared.uploads.map((upload) => {
+        return upload.path;
+      }),
+    ).toStrictEqual(["/index.html", "/assets/app-4f3a9c12.js"]);
+
+    const scriptKey = [...storage.objects.keys()].find((key) => {
+      return key.endsWith("/assets/app-4f3a9c12.js");
+    });
+    expect(scriptKey).toBeDefined();
+    storage.missingKeys.add(scriptKey!);
+
+    const missing = await host.requestCompleteHostedSite(
+      owner,
+      prepared.deploymentId,
+      [400],
+    );
+    expect(missing.body).toMatchObject({
+      error: {
+        message:
+          "Hosted deployment file was not uploaded: /assets/app-4f3a9c12.js",
+      },
+    });
+
+    storage.missingKeys.delete(scriptKey!);
+    const completed = await host.completeHostedSite(
+      owner,
+      prepared.deploymentId,
+    );
+    expect(completed).toMatchObject({
+      status: "ready",
+      isActive: true,
+      activeDeploymentVersion: 1,
+    });
+
+    const ownerListing = await host.readHostedSiteFiles(
+      owner,
+      prepared.publicSlug,
+    );
+    expect(ownerListing).toMatchObject({
+      fileCount: 2,
+      size: indexFile.size + scriptFile.size,
+    });
+    expect(
+      ownerListing.files.map((file) => {
+        return {
+          path: file.path,
+          size: file.size,
+          contentType: file.contentType,
+        };
+      }),
+    ).toStrictEqual([
+      {
+        path: "/assets/app-4f3a9c12.js",
+        size: scriptFile.size,
+        contentType: scriptFile.contentType,
+      },
+      {
+        path: "/index.html",
+        size: indexFile.size,
+        contentType: indexFile.contentType,
+      },
+    ]);
+  });
+
+  it("host.bdd-008 (2/3) serves sorted file metadata and deployment download URLs to a Pro outsider", async () => {
+    mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "okou.app");
+    mockEnv("OKOU_HOST_SCHEME", "https");
+    host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const outsider = bdd.user();
+    await publicPlanLifecycle(context, outsider, "pro").update("active");
+    const indexFile = htmlFile("<!doctype html><html><body>App</body></html>");
+    const scriptFile = hostedFile(
+      "/assets/app-4f3a9c12.js",
+      "console.log('ready');",
+      "application/javascript; charset=utf-8",
+    );
+
+    const prepared = await host.prepareHostedSite(owner, {
+      site: siteName(),
+      title: "Public SPA",
+      artifactKind: "hosted-site",
+      visibility: "public",
+      spaFallback: true,
+      files: [indexFile, scriptFile],
+    });
+    await host.completeHostedSite(owner, prepared.deploymentId);
+
+    const outsiderListing = await host.readHostedSiteFiles(
+      outsider,
+      prepared.publicSlug,
+    );
+    expect(outsiderListing).toMatchObject({
+      fileCount: 2,
+      size: indexFile.size + scriptFile.size,
+    });
+    expect(
+      outsiderListing.files.map((file) => {
+        return {
+          path: file.path,
+          size: file.size,
+          contentType: file.contentType,
+        };
+      }),
+    ).toStrictEqual([
+      {
+        path: "/assets/app-4f3a9c12.js",
+        size: scriptFile.size,
+        contentType: scriptFile.contentType,
+      },
+      {
+        path: "/index.html",
+        size: indexFile.size,
+        contentType: indexFile.contentType,
+      },
+    ]);
+    for (const file of outsiderListing.files) {
+      const parsed = new URL(file.downloadUrl);
+      expect(parsed.origin).toBe(
+        `https://dpl-${prepared.deploymentId}.okou.app`,
+      );
+      expect(parsed.pathname.startsWith("/.okou/download/")).toBeTruthy();
+      expect(parsed.searchParams.get("path")).toBe(file.path);
+    }
+  });
+
+  it("host.bdd-008 (3/3) rejects hosted-site completion and prepare with 402 INSUFFICIENT_CREDITS when suspended", async () => {
+    host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const plan = publicPlanLifecycle(context, owner, "pro");
+    await plan.update("active");
+
+    const prepared = await host.prepareHostedSite(owner, {
+      site: siteName(),
+      title: "Suspended site",
+      artifactKind: "hosted-site",
+      spaFallback: true,
+      files: [htmlFile("<h1>Suspended</h1>")],
+    });
+    await plan.update("canceled");
+
+    const completedWhileSuspended = await host.requestCompleteHostedSite(
+      owner,
+      prepared.deploymentId,
+      [402],
+    );
+    expect(completedWhileSuspended.body).toMatchObject({
+      error: { code: "INSUFFICIENT_CREDITS" },
+    });
+
+    const preparedWhileSuspended = await host.requestPrepareHostedSite(
+      owner,
+      {
+        site: siteName(),
+        title: "Blocked site",
+        artifactKind: "hosted-site",
+        spaFallback: true,
+        files: [htmlFile("<h1>Blocked</h1>")],
+      },
+      [402],
+    );
+    expect(preparedWhileSuspended.body).toMatchObject({
+      error: { code: "INSUFFICIENT_CREDITS" },
+    });
   });
 });
