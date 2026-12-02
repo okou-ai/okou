@@ -22,6 +22,7 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -69,7 +70,8 @@ function displayedTerminalWatermark(threadId: string, throughEventId: string) {
       .select({ createdAt: chatEvents.createdAt })
       .from(chatEvents)
       .where(and(terminalCondition, lte(chatEvents.seqId, boundary.seqId)))
-      .orderBy(desc(chatEvents.createdAt))
+      // Match the terminal-only index ordering so this skips nonterminal rows.
+      .orderBy(sql`${chatEvents.createdAt} DESC NULLS LAST`)
       .limit(1)
       .as("displayed_watermark");
 
@@ -90,7 +92,7 @@ function displayedTerminalWatermark(threadId: string, throughEventId: string) {
     const [terminal] = await db
       .select({
         watermark: prefix.createdAt,
-        overlapsLaterTerminal: exists(overlap).mapWith(Boolean),
+        overlapsLaterTerminal: exists(overlap).mapWith(pgBooleanDecoder),
       })
       .from(boundary)
       .crossJoinLateral(prefix);
