@@ -40,5 +40,6 @@ func eventually(
   }
   try Task.checkCancellation()
   _ = try XCTUnwrap(
-    result == .completed && predicate() ? true : nil, message(), file: file, line: line)
+    result == .completed && predicate() ? true : nil, "Native waiter=\(result). " + message(),
+    file: file, line: line)
 }
