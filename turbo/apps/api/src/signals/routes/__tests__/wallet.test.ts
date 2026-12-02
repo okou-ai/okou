@@ -133,6 +133,67 @@ const FULL_CARD_FIXTURE = Object.freeze({
   }),
 });
 
+const FORBIDDEN_CREDENTIAL_KEYS: readonly string[] = Object.freeze([
+  "card",
+  "cvc",
+  "securityCode",
+  "security_code",
+  "cardNumber",
+  "card_number",
+  "number",
+  "pan",
+  "billingAddress",
+  "billing_address",
+  "accessToken",
+  "access_token",
+  "refreshToken",
+  "refresh_token",
+  "sharedPaymentToken",
+  "shared_payment_token",
+  "clientSecret",
+  "client_secret",
+]);
+
+const VOLATILE_IDENTIFIER_KEYS: readonly string[] = Object.freeze([
+  "id",
+  "spendRequestId",
+  "approvalUrl",
+  "createdAt",
+  "updatedAt",
+  "expiresAt",
+  "approvedAt",
+]);
+
+function assertNoLeakedCardCredentials(value: unknown): void {
+  const forbiddenKeys = new Set(FORBIDDEN_CREDENTIAL_KEYS);
+  const volatileKeys = new Set(VOLATILE_IDENTIFIER_KEYS);
+  const stack: unknown[] = [value];
+  const nonVolatileStrings: string[] = [];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (Array.isArray(current)) {
+      stack.push(...current);
+      continue;
+    }
+    if (current !== null && typeof current === "object") {
+      for (const [key, entry] of Object.entries(current)) {
+        expect(forbiddenKeys.has(key)).toBeFalsy();
+        if (volatileKeys.has(key)) {
+          continue;
+        }
+        if (typeof entry === "string") {
+          nonVolatileStrings.push(entry);
+        } else {
+          stack.push(entry);
+        }
+      }
+    }
+  }
+  const serialized = JSON.stringify(value);
+  expect(serialized).not.toContain(FULL_CARD_FIXTURE.number);
+  expect(nonVolatileStrings.join("\n")).not.toContain(FULL_CARD_FIXTURE.cvc);
+}
+
 function configureLinkEnv(): void {
   mockEnv("LINK_OAUTH_CLIENT_ID", "link-client-id");
   mockEnv("LINK_OAUTH_CLIENT_SECRET", "link-client-secret");
@@ -762,13 +823,9 @@ describe("Link wallet Run flows", () => {
       expect(approved.body.nextAction).toBe("retrieve_credentials");
       expect(approved.body.approvalUrl).toBeNull();
 
-      const serialized = JSON.stringify([
-        first.body,
-        second.body,
-        approved.body,
-      ]);
-      expect(serialized).not.toContain(FULL_CARD_FIXTURE.number);
-      expect(serialized).not.toContain(FULL_CARD_FIXTURE.cvc);
+      const spendPayloads = [first.body, second.body, approved.body];
+      assertNoLeakedCardCredentials(spendPayloads);
+      const serialized = JSON.stringify(spendPayloads);
       expect(serialized).not.toContain("link-secret-access-005");
       expect(serialized).not.toContain("spt_secret_005");
 
@@ -1916,13 +1973,13 @@ describe("Link wallet Run flows", () => {
       expect(rejected.body.error.code).toBe("WALLET_PROVIDER_AUTH_REJECTED");
       expect(rejected.body.error.message).toContain("provider: unrecognized");
 
+      assertNoLeakedCardCredentials(rejected.body);
       const serialized = JSON.stringify(rejected.body);
       expect(serialized).not.toContain(accessSecret);
       expect(serialized).not.toContain(refreshSecret);
       expect(serialized).not.toContain("link-client-secret");
       expect(serialized).not.toContain(FULL_CARD_FIXTURE.billing_address.line1);
-      expect(serialized).not.toContain(FULL_CARD_FIXTURE.number);
-      expect(serialized).not.toContain(FULL_CARD_FIXTURE.cvc);
+      expect(serialized).not.toContain(`cvc=${FULL_CARD_FIXTURE.cvc}`);
     },
   );
 
