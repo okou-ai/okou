@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1210.2](https://github.com/okou-ai/okou/compare/app-v0.1210.1...app-v0.1210.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **app:** launch google drive picker directly from the add menu ([#52815](https://github.com/okou-ai/okou/issues/52815)) ([55cae47](https://github.com/okou-ai/okou/commit/55cae4739d1bb114ef950d6223a5bc31922faae3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.1
+    * @okouai/core bumped to 8.897.1
+    * @okouai/ui bumped to 1.23.1
+
 ## [0.1210.1](https://github.com/okou-ai/okou/compare/app-v0.1210.0...app-v0.1210.1) (2026-12-02)
 
 

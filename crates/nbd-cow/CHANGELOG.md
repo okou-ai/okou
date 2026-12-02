@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.34](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.33...nbd-cow-v0.5.34) (2026-12-02)
+
+
+### Refactoring
+
+* **nbd-cow:** own dispatch tasks and shutdown together ([#52736](https://github.com/okou-ai/okou/issues/52736)) ([986208d](https://github.com/okou-ai/okou/commit/986208de75786a325e7b3ebc7e40ed21322a9dfe))
+
 ## [0.5.33](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.32...nbd-cow-v0.5.33) (2026-11-26)
 
 
