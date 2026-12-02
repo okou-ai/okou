@@ -204,6 +204,7 @@ async function postGithubWebhook(args: {
     | "issue_comment"
     | "pull_request"
     | "pull_request_review"
+    | "push"
     | "workflow_job"
     | "workflow_run";
   readonly deliveryId: string;
@@ -1117,4 +1118,60 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     expect(execution.prompt).toContain('"triggeringActor": null');
     expect(execution.appendSystemPrompt).toContain("Your name is Okou.");
   });
+
+  it("ignores signed unhandled events without parsing their JSON body", async () => {
+    mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", GITHUB_WEBHOOK_SECRET);
+
+    const invalidSig = await postGithubWebhook({
+      event: "push",
+      deliveryId: `delivery-${randomUUID()}`,
+      rawBody: "not-json",
+      signatureSecret: "incorrect-webhook-secret",
+    });
+    expect(invalidSig).toStrictEqual({
+      status: 401,
+      text: '{"error":"Invalid signature"}',
+    });
+
+    const signed = await postGithubWebhook({
+      event: "push",
+      deliveryId: `delivery-${randomUUID()}`,
+      rawBody: "not-json",
+    });
+    expect(signed).toStrictEqual({ status: 200, text: "OK" });
+  });
+
+  it.each([
+    {
+      event: "workflow_run" as const,
+      actions: ["requested", "in_progress"],
+    },
+    {
+      event: "pull_request" as const,
+      actions: ["edited", "assigned", "review_requested"],
+    },
+    {
+      event: "issue_comment" as const,
+      actions: ["edited", "deleted"],
+    },
+    {
+      event: "deployment_status" as const,
+      actions: ["updated"],
+    },
+  ])(
+    "ignores unhandled $event actions before full payload validation",
+    async ({ event, actions }) => {
+      mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", GITHUB_WEBHOOK_SECRET);
+
+      for (const action of actions) {
+        const response = await postGithubWebhook({
+          event,
+          deliveryId: `delivery-${randomUUID()}`,
+          rawBody: JSON.stringify({ action }),
+        });
+        expect(response).toStrictEqual({ status: 200, text: "OK" });
+      }
+      await flushWaitUntilForTest();
+    },
+  );
 });

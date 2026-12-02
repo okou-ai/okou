@@ -1,4 +1,7 @@
-import { automationWorkflowJoinCondition } from "./workflow-visibility";
+import {
+  automationWorkflowJoinCondition,
+  dispatchableWorkflowCondition,
+} from "./workflow-visibility";
 import {
   githubWorkflowRunCompletedEventConfigSchema,
   type GithubWorkflowRunCompletedEventConfig,
@@ -70,6 +73,14 @@ export interface GithubWorkflowRunEventPayload {
   readonly sender: GithubUser;
 }
 
+interface GithubWorkflowRunAutomationCandidate {
+  readonly automation: AutomationRow;
+  readonly workflowName: string;
+  readonly workflowDisplayName: string | null;
+  readonly chatThreadId: string | null;
+  readonly config: GithubWorkflowRunCompletedEventConfig;
+}
+
 interface GithubWorkflowRunAutomationRow {
   readonly automation: AutomationRow;
   readonly workflowName: string;
@@ -131,7 +142,7 @@ const loadGithubWorkflowRunAutomations$ = command(
       readonly orgId: string;
     },
     signal: AbortSignal,
-  ): Promise<readonly GithubWorkflowRunAutomationRow[]> => {
+  ): Promise<readonly GithubWorkflowRunAutomationCandidate[]> => {
     const db = set(writeDb$);
     const rows = await db
       .select({
@@ -141,7 +152,10 @@ const loadGithubWorkflowRunAutomations$ = command(
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
       })
       .from(workflowAutomations)
-      .innerJoin(workflows, automationWorkflowJoinCondition())
+      .innerJoin(
+        workflows,
+        and(automationWorkflowJoinCondition(), dispatchableWorkflowCondition()),
+      )
       .leftJoin(
         workflowUserAutomationThreads,
         and(
@@ -167,8 +181,7 @@ const loadGithubWorkflowRunAutomations$ = command(
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
 
-    const automations: GithubWorkflowRunAutomationRow[] = [];
-    const currentTime = nowDate();
+    const automations: GithubWorkflowRunAutomationCandidate[] = [];
     for (const row of rows) {
       const config = githubWorkflowRunCompletedEventConfigSchema.safeParse(
         row.automation.eventConfig,
@@ -176,35 +189,11 @@ const loadGithubWorkflowRunAutomations$ = command(
       if (!config.success) {
         continue;
       }
-      const canFire = await set(
-        workflowAutomationCanFire$,
-        {
-          automation: row.automation,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!canFire) {
-        continue;
-      }
-      const chatThreadId =
-        row.chatThreadId ??
-        (await set(
-          ensureWorkflowUserAutomationThread$,
-          {
-            orgId: row.automation.orgId,
-            userId: row.automation.ownerUserId,
-            workflowId: row.automation.workflowId,
-            workflowTitle: row.workflowDisplayName ?? row.workflowName,
-            currentTime,
-          },
-          signal,
-        ));
-      signal.throwIfAborted();
       automations.push({
         automation: row.automation,
         workflowName: row.workflowName,
-        chatThreadId,
+        workflowDisplayName: row.workflowDisplayName,
+        chatThreadId: row.chatThreadId,
         config: config.data,
       });
     }
@@ -345,6 +334,47 @@ const recordGithubWorkflowRunReceipt$ = command(
   },
 );
 
+const resolveMatchedGithubWorkflowRunAutomation$ = command(
+  async (
+    { set },
+    candidate: GithubWorkflowRunAutomationCandidate,
+    signal: AbortSignal,
+  ): Promise<GithubWorkflowRunAutomationRow | null> => {
+    const canFire = await set(
+      workflowAutomationCanFire$,
+      {
+        automation: candidate.automation,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!canFire) {
+      return null;
+    }
+    const chatThreadId =
+      candidate.chatThreadId ??
+      (await set(
+        ensureWorkflowUserAutomationThread$,
+        {
+          orgId: candidate.automation.orgId,
+          userId: candidate.automation.ownerUserId,
+          workflowId: candidate.automation.workflowId,
+          workflowTitle:
+            candidate.workflowDisplayName ?? candidate.workflowName,
+          currentTime: nowDate(),
+        },
+        signal,
+      ));
+    signal.throwIfAborted();
+    return {
+      automation: candidate.automation,
+      workflowName: candidate.workflowName,
+      chatThreadId,
+      config: candidate.config,
+    };
+  },
+);
+
 export const dispatchGithubWorkflowRunAutomations$ = command(
   async (
     { set },
@@ -375,7 +405,7 @@ export const dispatchGithubWorkflowRunAutomations$ = command(
       const result = await (async () => {
         const ghInstallationId = String(args.payload.installation.id);
         const [installation] = await db
-          .select()
+          .select({ orgId: githubInstallations.orgId })
           .from(githubInstallations)
           .where(
             and(
@@ -423,19 +453,27 @@ export const dispatchGithubWorkflowRunAutomations$ = command(
 
     let dispatched = 0;
     let duplicates = 0;
-    for (const automation of automations) {
+    for (const candidate of automations) {
       const runTiming = sourceTiming.createRunTiming();
       const matches = await runTiming.measure(
         "api_dispatch_pre_create_agent_automation_event_match_automations",
         () => {
           return workflowRunMatchesConfig({
-            config: automation.config,
+            config: candidate.config,
             payload: args.payload,
           });
         },
       );
       signal.throwIfAborted();
       if (!matches) {
+        continue;
+      }
+      const automation = await set(
+        resolveMatchedGithubWorkflowRunAutomation$,
+        candidate,
+        signal,
+      );
+      if (!automation) {
         continue;
       }
       const processedId = await set(
