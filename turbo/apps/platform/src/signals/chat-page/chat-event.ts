@@ -53,6 +53,10 @@ type UserMessageExternalSourcePart =
 
 export type UserMessageFeedbackNoteRenderPart =
   | {
+      readonly type: "artifact";
+      readonly part: FeedbackNotePartOfType<"artifact">;
+    }
+  | {
       readonly type: "project";
       readonly part: FeedbackNotePartOfType<"project">;
     }
@@ -70,6 +74,10 @@ export type UserMessageFeedbackNoteRenderPart =
     };
 
 export type UserMessageRenderPart =
+  | {
+      readonly type: "artifact";
+      readonly part: UserMessagePartOfType<"artifact">;
+    }
   | {
       readonly type: "project";
       readonly part: UserMessagePartOfType<"project">;

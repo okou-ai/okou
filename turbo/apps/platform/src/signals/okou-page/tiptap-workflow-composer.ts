@@ -1,4 +1,8 @@
 import {
+  createArtifactMentionNode,
+  artifactMentionText,
+} from "./composer-artifact-mention-node.ts";
+import {
   createProjectMentionNode,
   projectMentionText,
 } from "./composer-project-mention-node.ts";
@@ -83,6 +87,7 @@ import {
   type SlashWorkflowRange,
 } from "./workflow-composer-domain.ts";
 import {
+  ARTIFACT_MENTION_NODE_NAME,
   PROJECT_MENTION_NODE_NAME,
   CHAT_THREAD_MENTION_NODE_NAME,
   createEditorDocumentSnapshot,
@@ -1302,6 +1307,9 @@ function valueToWorkflowComposerDoc(value: string): JSONContent {
 }
 
 function composerLeafText(node: ProseMirrorNode): string {
+  if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
+    return artifactMentionText(node);
+  }
   if (node.type.name === PROJECT_MENTION_NODE_NAME) {
     return projectMentionText(node);
   }
@@ -1372,14 +1380,25 @@ interface ActiveTextblock {
   readonly caretIndex: number;
 }
 
+function composerQueryText(
+  node: ProseMirrorNode,
+  to: number = node.content.size,
+): string {
+  // Inline atoms occupy one document position. Their display labels are not
+  // editable query text and must not activate a mention or slash session.
+  return node.textBetween(0, to, "\n", (child) => {
+    return child.type.name === "hardBreak" ? "\n" : "\uFFFC";
+  });
+}
+
 function activeTextblock(editor: Editor): ActiveTextblock | null {
   const { $head } = editor.state.selection;
   if (!$head.parent.isTextblock) {
     return null;
   }
   return {
-    value: nodeText($head.parent),
-    caretIndex: nodeText($head.parent, $head.parentOffset).length,
+    value: composerQueryText($head.parent),
+    caretIndex: $head.parentOffset,
   };
 }
 
@@ -1517,6 +1536,7 @@ function workflowHighlightStorage(editor: Editor): WorkflowHighlightStorage {
 interface WorkflowComposerRuntime {
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
+  mentionQueryChange(): void;
   focus(editor: Editor): void;
   pointerUp(editor: Editor): void;
   blur(event: FocusEvent): void;
@@ -1662,6 +1682,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createTemplateAttachmentNode(runtime),
       createInlineTemplateNode(),
       createFeedbackItemNode(runtime),
+      createArtifactMentionNode(),
       createProjectMentionNode(),
       ChatThreadMentionNode,
       WorkflowHighlight,
@@ -1818,6 +1839,7 @@ function refreshWorkflowComposerLocalization(
 function resetMountedWorkflowRuntime(runtime: WorkflowComposerRuntime): void {
   runtime.update = () => {};
   runtime.selectionUpdate = () => {};
+  runtime.mentionQueryChange = () => {};
   runtime.focus = () => {};
   runtime.pointerUp = () => {};
   runtime.blur = () => {};
@@ -1912,7 +1934,7 @@ function mountCompositionListeners(
             compositionGate.compositionStart();
             const { $from } = view.state.selection;
             before = $from.parent.isTextblock
-              ? nodeText($from.parent, $from.parentOffset)
+              ? composerQueryText($from.parent, $from.parentOffset)
               : null;
             updateQuery(before === null ? null : { before, text: "" });
             return false;
@@ -1979,6 +2001,7 @@ function createCloseSuggestionMenuCommand(
   interactionActive$: State<boolean>,
   previewIndex$: State<number | null>,
   caretIndex$: State<number>,
+  runtime: WorkflowComposerRuntime,
 ) {
   return command(({ set }, restoreEditorFocus = false) => {
     if (restoreEditorFocus) {
@@ -1989,6 +2012,7 @@ function createCloseSuggestionMenuCommand(
     set(interactionActive$, editor.isFocused);
     set(previewIndex$, null);
     set(caretIndex$, -1);
+    runtime.mentionQueryChange();
   });
 }
 
@@ -2053,8 +2077,8 @@ function createSuggestionHintPlugin(
         ) {
           return DecorationSet.empty;
         }
-        const text = nodeText($head.parent);
-        const caretIndex = nodeText($head.parent, $head.parentOffset).length;
+        const text = composerQueryText($head.parent);
+        const caretIndex = $head.parentOffset;
         const range =
           kind === "slash"
             ? findActiveSlashWorkflowRange(text, caretIndex)
@@ -2158,11 +2182,16 @@ interface MountEditorOptions {
   compositionGate: CompositionGate;
   workflowNames: ComposerWorkflowNames;
   autoFocus: boolean;
+  onMentionQueryChange$?: WorkflowComposerOptions["onMentionQueryChange$"];
 }
 
 interface WorkflowComposerOptions {
   readonly autoFocus?: boolean;
   readonly feedbackPlaceholder?: () => string;
+  readonly onMentionQueryChange$?: Command<
+    Promise<void> | void,
+    [ChatThreadSuggestionRange | null, AbortSignal]
+  >;
 }
 
 // A mounting composer never takes focus from a field the member is already
@@ -2250,26 +2279,80 @@ function createRemoveFeedbackCommand(
   });
 }
 
-function createMountEditorCommand({
-  editor,
-  draft,
-  runtime,
-  legacyTemplateAttachment,
-  templateSelection,
-  caretIndex$,
-  mountComposition$,
-  editorInteractionActiveState$,
-  suggestionMenu,
-  selectedSuggestionIndexState$,
-  previewSuggestionIndexState$,
-  feedback,
-  compositionGate,
-  workflowNames,
-  autoFocus,
-}: MountEditorOptions) {
+function createMountFeedback(
+  editor: Editor,
+  draft: DraftSignals,
+  feedback: ComposerFeedbackModel,
+  runtime: WorkflowComposerRuntime,
+) {
   const removeFeedback$ = createRemoveFeedbackCommand(editor, draft, feedback);
+  return command(({ set }) => {
+    runtime.replaceFeedbackItems = (items) => {
+      set(feedback.replaceFromEditor$, items);
+    };
+    runtime.removeFeedback = (id) => {
+      set(removeFeedback$, id);
+    };
+  });
+}
+
+function createMentionQueryMountCommand({
+  editor,
+  runtime,
+  caretIndex$,
+  editorInteractionActiveState$,
+  onMentionQueryChange$,
+}: Pick<
+  MountEditorOptions,
+  | "editor"
+  | "runtime"
+  | "caretIndex$"
+  | "editorInteractionActiveState$"
+  | "onMentionQueryChange$"
+>) {
+  return command(({ get, set }, signal: AbortSignal) => {
+    runtime.mentionQueryChange = () => {
+      if (onMentionQueryChange$ && !signal.aborted) {
+        const textblock =
+          get(caretIndex$) >= 0 && get(editorInteractionActiveState$)
+            ? activeTextblock(editor)
+            : null;
+        const range = textblock
+          ? findActiveChatThreadSuggestionRange(
+              textblock.value,
+              textblock.caretIndex,
+            )
+          : null;
+        detach(set(onMentionQueryChange$, range, signal), Reason.DomCallback);
+      }
+    };
+  });
+}
+
+function createMountEditorCommand(options: MountEditorOptions) {
+  const {
+    editor,
+    draft,
+    runtime,
+    legacyTemplateAttachment,
+    templateSelection,
+    caretIndex$,
+    mountComposition$,
+    editorInteractionActiveState$,
+    suggestionMenu,
+    selectedSuggestionIndexState$,
+    previewSuggestionIndexState$,
+    feedback,
+    compositionGate,
+    workflowNames,
+    autoFocus,
+  } = options;
+  const mountFeedback$ = createMountFeedback(editor, draft, feedback, runtime);
+  const mountMention$ = createMentionQueryMountCommand(options);
   return onRef(
     command(async ({ get, set }, element: HTMLElement, signal: AbortSignal) => {
+      set(mountMention$, signal);
+      set(mountFeedback$);
       runtime.update = (updatedEditor) => {
         set(legacyTemplateAttachment.sync$);
         set(templateSelection.sync$);
@@ -2285,6 +2368,7 @@ function createMountEditorCommand({
         set(selectedSuggestionIndexState$, null);
         set(previewSuggestionIndexState$, null);
         set(caretIndex$, updatedEditor.state.selection.head);
+        runtime.mentionQueryChange();
         compositionGate.notifySettled();
         // Forward TipTap updates through the React-owned DOM boundary.
         element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2292,12 +2376,14 @@ function createMountEditorCommand({
       runtime.selectionUpdate = (updatedEditor) => {
         set(previewSuggestionIndexState$, null);
         set(caretIndex$, updatedEditor.state.selection.head);
+        runtime.mentionQueryChange();
       };
       runtime.focus = (focusedEditor) => {
         set(selectedSuggestionIndexState$, null);
         set(previewSuggestionIndexState$, null);
         set(editorInteractionActiveState$, true);
         set(caretIndex$, focusedEditor.state.selection.head);
+        runtime.mentionQueryChange();
       };
       runtime.pointerUp = runtime.focus;
       runtime.blur = (event) => {
@@ -2306,12 +2392,7 @@ function createMountEditorCommand({
         }
         set(previewSuggestionIndexState$, null);
         set(editorInteractionActiveState$, false);
-      };
-      runtime.replaceFeedbackItems = (items) => {
-        set(feedback.replaceFromEditor$, items);
-      };
-      runtime.removeFeedback = (id) => {
-        set(removeFeedback$, id);
+        runtime.mentionQueryChange();
       };
       runtime.removeTemplate = () => {
         set(legacyTemplateAttachment.remove$);
@@ -2351,6 +2432,8 @@ function createMountEditorCommand({
             set(legacyTemplateAttachment.sync$);
             set(templateSelection.sync$);
             set(workflowNames.syncForInput$, signal);
+            set(caretIndex$, editor.state.selection.head);
+            runtime.mentionQueryChange();
           },
         }),
       );
@@ -2359,6 +2442,8 @@ function createMountEditorCommand({
       if (autoFocus) {
         autoFocusMountedEditor(editor);
       }
+      set(caretIndex$, editor.state.selection.head);
+      runtime.mentionQueryChange();
       signal.addEventListener("abort", () => {
         compositionGate.cancel(signal.reason);
         resetMountedWorkflowRuntime(runtime);
@@ -2445,12 +2530,18 @@ function createInsertChatThreadCommand(
     const from = head - (range.end - range.start);
     const content: JSONContent[] = [
       {
-        type: chatThread.project
-          ? PROJECT_MENTION_NODE_NAME
-          : CHAT_THREAD_MENTION_NODE_NAME,
-        attrs: chatThread.project
-          ? { projectId: chatThread.id, name: chatThread.title }
-          : { threadId: chatThread.id, title: chatThread.title },
+        type:
+          chatThread.kind === "artifact"
+            ? ARTIFACT_MENTION_NODE_NAME
+            : chatThread.project
+              ? PROJECT_MENTION_NODE_NAME
+              : CHAT_THREAD_MENTION_NODE_NAME,
+        attrs:
+          chatThread.kind === "artifact"
+            ? { artifactId: chatThread.id, title: chatThread.title }
+            : chatThread.project
+              ? { projectId: chatThread.id, name: chatThread.title }
+              : { threadId: chatThread.id, title: chatThread.title },
       },
     ];
     if (!textblock.value.slice(range.end).startsWith(" ")) {
@@ -2488,6 +2579,9 @@ function createInsertTextCommands(editor: Editor) {
     const { from, to } = selection;
     const limit = VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS;
     const leafText = (node: ProseMirrorNode): string => {
+      if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
+        return artifactMentionText(node);
+      }
       if (node.type.name === CHAT_THREAD_MENTION_NODE_NAME) {
         return `@${chatThreadMentionAttributes(node).title}`;
       }
@@ -2708,6 +2802,7 @@ function createInsertUserMessageCommand(editor: Editor, draft: DraftSignals) {
       return (
         part.type === "text" ||
         part.type === "chat_thread" ||
+        part.type === "artifact" ||
         part.type === "feedback" ||
         part.type === "template"
       );
@@ -2765,6 +2860,7 @@ function createWorkflowComposerRuntime(
   return {
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
+    mentionQueryChange(): void {},
     focus(_editor: Editor): void {},
     pointerUp(_editor: Editor): void {},
     blur(_event: FocusEvent): void {},
@@ -3104,6 +3200,7 @@ export function createWorkflowComposerSignals(
     editorInteractionActiveState$,
     previewSuggestionIndexState$,
     caretIndex$,
+    runtime,
   );
   const focus$ = command(() => {
     editor.commands.focus("end");
@@ -3124,6 +3221,7 @@ export function createWorkflowComposerSignals(
     compositionGate,
     workflowNames,
     autoFocus: options.autoFocus ?? false,
+    onMentionQueryChange$: options.onMentionQueryChange$,
   });
   const suggestionInsertionCommands = createSuggestionInsertionCommands(
     editor,

@@ -41,6 +41,7 @@ interface UserMessageProjection {
   readonly templates: readonly LiveGenerationTemplate[];
   readonly hasTextContent: boolean;
   readonly presentationPreference: PresentationPreferenceContext | undefined;
+  readonly artifacts: UserMessageReferences["artifacts"];
 }
 
 interface UserMessageFile {
@@ -116,6 +117,10 @@ export function chatRunSourceAnnotation(
 }
 
 export interface UserMessageReferences {
+  readonly artifacts: readonly {
+    readonly artifactId: string;
+    readonly titleSnapshot: string;
+  }[];
   readonly projects: readonly {
     readonly projectId: string;
     readonly nameSnapshot: string;
@@ -135,9 +140,16 @@ export function userMessageReferences(
 ): UserMessageReferences {
   const chatThreads = new Map<string, string>();
   const projects = new Map<string, string>();
+  const artifacts = new Map<string, string>();
   const collect = (part: UserMessagePart | FeedbackNotePart) => {
     if (part.type === "project") {
       projects.set(part.projectId, part.nameSnapshot);
+    }
+    if (
+      part.type === "artifact" &&
+      !artifacts.has(part.artifactId.toLowerCase())
+    ) {
+      artifacts.set(part.artifactId.toLowerCase(), part.titleSnapshot);
     }
     if (
       part.type === "chat_thread" &&
@@ -157,6 +169,9 @@ export function userMessageReferences(
     }
   }
   return {
+    artifacts: [...artifacts].map(([artifactId, titleSnapshot]) => {
+      return { artifactId, titleSnapshot };
+    }),
     projects: [...projects].map(([projectId, nameSnapshot]) => {
       return { projectId, nameSnapshot };
     }),
@@ -286,6 +301,28 @@ function serializeChatThreadMention(threadId: string, title: string): string {
   return `[${escapedTitle}](/chats/${threadId})`;
 }
 
+function projectInlineReference(
+  part: Extract<
+    UserMessagePart,
+    { type: "chat_thread" | "project" | "artifact" }
+  >,
+): { readonly prompt: string; readonly displayText: string } {
+  if (part.type === "chat_thread") {
+    return {
+      prompt: serializeChatThreadMention(part.threadId, part.titleSnapshot),
+      displayText: `[Chat thread: ${part.titleSnapshot}]`,
+    };
+  }
+  if (part.type === "project") {
+    return {
+      prompt: `[${part.nameSnapshot}](/projects/${part.projectId})`,
+      displayText: `[Project: ${part.nameSnapshot}]`,
+    };
+  }
+  const marker = `[Artifact: ${part.titleSnapshot}]`;
+  return { prompt: marker, displayText: marker };
+}
+
 export function serializeFeedbackNote(
   parts: readonly FeedbackNotePart[],
   serializeTemplate: (
@@ -297,11 +334,12 @@ export function serializeFeedbackNote(
       if (part.type === "text") {
         return part.text;
       }
-      if (part.type === "chat_thread") {
-        return serializeChatThreadMention(part.threadId, part.titleSnapshot);
-      }
-      if (part.type === "project") {
-        return `[${part.nameSnapshot}](/projects/${part.projectId})`;
+      if (
+        part.type === "chat_thread" ||
+        part.type === "project" ||
+        part.type === "artifact"
+      ) {
+        return projectInlineReference(part).prompt;
       }
       return serializeTemplate(part);
     })
@@ -715,12 +753,14 @@ export function projectUserMessage(
     if (isIgnoredProjectionPart(part)) {
       continue;
     }
-    if (part.type === "chat_thread") {
-      inlinePrompt += serializeChatThreadMention(
-        part.threadId,
-        part.titleSnapshot,
-      );
-      inlineDisplayText += `[Chat thread: ${part.titleSnapshot}]`;
+    if (
+      part.type === "chat_thread" ||
+      part.type === "project" ||
+      part.type === "artifact"
+    ) {
+      const reference = projectInlineReference(part);
+      inlinePrompt += reference.prompt;
+      inlineDisplayText += reference.displayText;
       hasTextContent = true;
       continue;
     }
@@ -729,12 +769,6 @@ export function projectUserMessage(
       const attachment = projectAttachment(part);
       promptBlocks.push(attachment.prompt);
       displayBlocks.push(attachment.label);
-      continue;
-    }
-    if (part.type === "project") {
-      inlinePrompt += `[${part.nameSnapshot}](/projects/${part.projectId})`;
-      inlineDisplayText += `[Project: ${part.nameSnapshot}]`;
-      hasTextContent = true;
       continue;
     }
     const marker = registerInlineTemplate(part);
@@ -752,6 +786,7 @@ export function projectUserMessage(
     templates,
     hasTextContent,
     presentationPreference,
+    artifacts: userMessageReferences(document).artifacts,
   };
 }
 
@@ -770,6 +805,9 @@ export function projectUserMessageForPublicShare(
         return part.type !== "file" && !isChatRunReference(part);
       })
       .map((part): UserMessagePart => {
+        if (part.type === "artifact") {
+          return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
+        }
         if (part.type !== "feedback") {
           return part;
         }
@@ -781,6 +819,12 @@ export function projectUserMessageForPublicShare(
               return {
                 type: "text",
                 text: notePart.text,
+              };
+            }
+            if (notePart.type === "artifact") {
+              return {
+                type: "text",
+                text: `[Artifact: ${notePart.titleSnapshot}]`,
               };
             }
             if (notePart.type === "chat_thread") {

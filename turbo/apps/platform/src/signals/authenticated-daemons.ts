@@ -14,6 +14,7 @@ import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
 import { hydrateProjectCache$ } from "./projects/projects.ts";
+import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
 import { subscribeVncObservations$ } from "./vnc.ts";
 import { detach, Reason } from "./utils.ts";
@@ -38,6 +39,7 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeVncObservations$, signal);
     set(subscribeCloudflareAccessChanged$, signal);
     set(subscribeTailscaleChanged$, signal);
+    set(subscribeProjectArtifactCandidates$, signal);
   },
 );
 

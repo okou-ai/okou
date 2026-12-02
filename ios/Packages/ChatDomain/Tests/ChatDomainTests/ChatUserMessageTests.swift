@@ -135,6 +135,64 @@ final class ChatUserMessageTests: XCTestCase {
     XCTAssertThrowsError(try history([missingText]))
   }
 
+  func testArtifactReferencesKeepCatalogIdentityAndLiteralTitlesInHistoryAndFeedback() throws {
+    let artifact = identity(72)
+    let document = try storedMessage(
+      """
+      {"type":"text","text":"Review "},
+      {"type":"artifact","artifactId":"\(artifact)","titleSnapshot":"Original **plan**"},
+      {"type":"future","titleSnapshot":{"value":1}},
+      {"type":"feedback","quote":"Check this","note":[
+        {"type":"text","text":"Compare "},
+        {"type":"artifact","artifactId":"\(artifact)","titleSnapshot":"Saved plan"}
+      ]}
+      """)
+    let standalone = try storedMessage(
+      """
+      {"type":"artifact","artifactId":"\(artifact)","titleSnapshot":"https://example.invalid/plan"}
+      """)
+    let messages = try history([document, standalone]).messages
+    XCTAssertEqual(messages.map(\.copyText), [
+      "Review Original **plan**\nCheck this\nCompare Saved plan\n",
+      "https://example.invalid/plan"
+    ])
+    XCTAssertEqual(document.bodyParts.map(\.type), ["text", "artifact", "feedback"])
+    XCTAssertEqual(document.bodyParts[1].artifactId, artifact)
+    XCTAssertEqual(document.bodyParts[2].note?.last?.artifactId, artifact)
+    XCTAssertEqual(messages[1].userMessage?.transcriptBodyParts.first?.artifactId, artifact)
+  }
+
+  func testArtifactOnlyHistoryPreservesNonemptyTitlesAndCatalogUuidForms() throws {
+    for artifact in [
+      identity(72), "40000000-0000-7000-A000-000000000072",
+      "00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    ] {
+      let document = try storedMessage(
+        """
+        {"type":"artifact","artifactId":"\(artifact)","titleSnapshot":" "}
+        """)
+      let message = try XCTUnwrap(history([document]).messages.first)
+      XCTAssertEqual(message.copyText, " ")
+      XCTAssertEqual(message.userMessage?.transcriptBodyParts.first?.artifactId, artifact)
+    }
+  }
+
+  func testArtifactReferencesRequireTheStrictCatalogMentionShape() throws {
+    for part in [
+      #"{"type":"artifact","artifactId":"not-a-uuid","titleSnapshot":"Plan"}"#,
+      #"{"type":"artifact","artifactId":"40000000-0000-4000-1000-000000000072","titleSnapshot":"Plan"}"#,
+      #"{"type":"artifact","artifactId":"40000000-0000-4000-8000-000000000072","titleSnapshot":""}"#,
+      #"{"type":"artifact","artifactId":"40000000-0000-4000-8000-000000000072","titleSnapshot":42}"#,
+      #"{"type":"artifact","titleSnapshot":"Plan"}"#,
+      #"{"type":"artifact","artifactId":"40000000-0000-4000-8000-000000000072","titleSnapshot":"Plan","href":"https://example.invalid"}"#
+    ] {
+      XCTAssertThrowsError(try history([storedMessage(part)]), part)
+      XCTAssertThrowsError(
+        try history([storedMessage("{\"type\":\"feedback\",\"quote\":\"Plan\",\"note\":[\(part)]}")]),
+        part)
+    }
+  }
+
   func testProjectReferencesKeepTheirSavedNameAndIdentityInHistory() throws {
     let project = identity(71)
     let document = try JSONDecoder().decode(

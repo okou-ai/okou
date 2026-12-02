@@ -425,6 +425,13 @@ const userMessageChatThreadPartSchema = object({
   titleSnapshot: string().min(1),
 }).strict();
 
+export const artifactMentionSchema = object({
+  type: literal("artifact"),
+  /** Catalog row identity, not the backing file, site or shared-thread ID. */
+  artifactId: uuid(),
+  titleSnapshot: string().min(1),
+}).strict();
+
 export const projectMentionSchema = object({
   type: literal("project"),
   projectId: uuid(),
@@ -442,6 +449,7 @@ export const feedbackNotePartSchema = discriminatedUnion("type", [
   userMessageChatThreadPartSchema,
   userMessageTemplatePartSchema,
   projectMentionSchema,
+  artifactMentionSchema,
 ]);
 
 const feedbackRangeSchema = object({
@@ -488,6 +496,7 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
   userMessageChatThreadPartSchema.extend({ runId: uuid().optional() }),
   userMessageTemplatePartSchema,
   projectMentionSchema,
+  artifactMentionSchema,
   userMessageSourcePartSchema,
   object({
     /** Client-authored context included in agent prompts, not visible text. */

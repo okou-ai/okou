@@ -3009,6 +3009,7 @@ function restoreChatClipboardPayload({
     return (
       part.type === "text" ||
       part.type === "chat_thread" ||
+      part.type === "artifact" ||
       part.type === "feedback" ||
       part.type === "template"
     );

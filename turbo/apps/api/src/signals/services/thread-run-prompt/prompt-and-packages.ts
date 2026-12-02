@@ -65,6 +65,7 @@ function createIntegrationPrompts(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: AgentRunContextSignals["featureSwitches$"],
   threadContext: ThreadContext,
+  actor: { readonly orgId: string; readonly userId: string },
 ) {
   const framework$ = computed(async (get) => {
     const model = await get(threadContext.modelRoute$);
@@ -78,6 +79,7 @@ function createIntegrationPrompts(
     featureSwitches$,
     framework$,
     threadContext.projectContext$,
+    actor,
   );
   return {
     proactive: computed(async (get) => {
@@ -282,6 +284,7 @@ export function createPromptAndPackageSignals(
     pickedEvent$,
     featureSwitches$,
     threadContext,
+    { orgId: bootstrap.orgId, userId: bootstrap.userId },
   );
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
