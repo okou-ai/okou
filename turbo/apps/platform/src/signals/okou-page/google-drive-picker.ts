@@ -18,15 +18,20 @@ export const googleDrivePickerEnabled$ = computed(async (get) => {
 });
 
 export function createGoogleDrivePickerSignals() {
-  const open$ = state(false);
   const files$ = state<readonly PickedGoogleDriveFile[]>([]);
   const prepared$ = state<Promise<GoogleDrivePickerConfig> | null>(null);
+  const selection$ = state<Promise<
+    readonly PickedGoogleDriveFile[] | null
+  > | null>(null);
   const resetPreparation$ = resetSignal();
   const resetPicker$ = resetSignal();
   const ready$ = computed(async (get) => {
     return await get(prepared$);
   });
-  const prepare$ = command(async ({ get }, signal: AbortSignal) => {
+  const result$ = computed(async (get) => {
+    return await get(selection$);
+  });
+  const load$ = command(async ({ get }, signal: AbortSignal) => {
     const result = await accept(
       get(apiClient$)(googleDrivePickerContract).getConfig({
         fetchOptions: { signal },
@@ -38,18 +43,17 @@ export function createGoogleDrivePickerSignals() {
     signal.throwIfAborted();
     return result.body;
   });
-  const openDemo$ = command(({ set }, parent: AbortSignal) => {
+  const prepare$ = command(({ set }, parent: AbortSignal) => {
     const signal = set(resetPreparation$, parent);
-    set(open$, true);
-    const prepared = set(prepare$, signal);
+    const prepared = set(load$, signal);
     set(prepared$, prepared);
     return prepared;
   });
   const close$ = command(({ set }) => {
-    set(open$, false);
     set(resetPreparation$);
     set(resetPicker$);
     set(prepared$, null);
+    set(selection$, null);
   });
   const choose$ = command(
     async (
@@ -58,14 +62,16 @@ export function createGoogleDrivePickerSignals() {
       parent: AbortSignal,
     ) => {
       const signal = set(resetPicker$, parent);
-      const selected = await pickGoogleDriveFiles(config, get(locale$), signal);
+      const selection = pickGoogleDriveFiles(config, get(locale$), signal);
+      set(selection$, selection);
+      const selected = await selection;
       signal.throwIfAborted();
       if (selected) {
         set(files$, selected);
       }
     },
   );
-  return { open$, files$, openDemo$, close$, ready$, choose$ };
+  return { files$, prepare$, close$, ready$, result$, choose$ };
 }
 
 export type GoogleDrivePickerSignals = ReturnType<

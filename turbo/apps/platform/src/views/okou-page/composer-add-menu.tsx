@@ -19,6 +19,7 @@ interface ComposerAddMenuRow {
   readonly id: string;
   readonly Icon: LucideIcon;
   readonly label: string;
+  readonly disabled?: boolean;
 }
 
 /**
@@ -105,6 +106,7 @@ function ComposerAddMenuItems({
             return (
               <DropdownMenuItem
                 key={item.id}
+                disabled={item.disabled}
                 onClick={() => {
                   setRestoreFocus(item.onSelect() !== false);
                 }}
@@ -130,10 +132,12 @@ function ComposerAddMenuItems({
 export function ComposerAddMenu({
   signals,
   groups,
+  onOpen,
 }: {
   readonly signals: ComposerSignals["addMenu"];
   /** Rendered in order, separated by a rule. */
   readonly groups: readonly ComposerAddMenuGroup[];
+  readonly onOpen?: () => void;
 }) {
   const { t } = useTranslation();
   const restoreFocus = useSet(signals.restoreFocus$);
@@ -146,6 +150,7 @@ export function ComposerAddMenu({
       onOpenChange={(open) => {
         if (open) {
           setRestoreFocus(true);
+          onOpen?.();
         }
       }}
     >

@@ -1680,11 +1680,8 @@
         "action": "Google Drive (demonstração)",
         "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
         "description": "Experimente o seletor de arquivos oficial do Google. Esta demonstração apenas exibe os arquivos selecionados, sem importá-los para o chat.",
-        "open": "Abrir seletor de arquivos do Google Drive",
-        "retry": "Tentar novamente",
         "selected": "Arquivos selecionados",
-        "setupError": "O Google Picker não está configurado ou não pôde ser carregado. Verifique o cliente do Google Cloud, a chave de API, o número do projeto e as origens permitidas.",
-        "title": "Demonstração do seletor de arquivos do Google Drive"
+        "setupError": "O Google Picker não está configurado ou não pôde ser carregado. Verifique o cliente do Google Cloud, a chave de API, o número do projeto e as origens permitidas."
       },
       "imageUnavailable": "[Imagem indisponível: {{filename}}]",
       "loadingFile": "Carregando {{filename}}",
