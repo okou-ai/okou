@@ -4145,6 +4145,20 @@
       "when": 1796201605592,
       "tag": "1670_chat_thread_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 1671,
+      "version": "7",
+      "when": 1796207063013,
+      "tag": "1671_daily_check_ins",
+      "breakpoints": true
+    },
+    {
+      "idx": 1672,
+      "version": "7",
+      "when": 1796207065154,
+      "tag": "1672_checkin_legacy_owner",
+      "breakpoints": true
     }
   ]
 }

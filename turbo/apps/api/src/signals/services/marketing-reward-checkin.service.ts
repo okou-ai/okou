@@ -12,6 +12,10 @@ import {
 
 const checkinNamespace = "138d466f-471c-4b24-9611-d223ef2cac62";
 
+export function checkinRequestId(userId: string, day: string): string {
+  return uuidV5(JSON.stringify([env("ENV"), userId, day]), checkinNamespace);
+}
+
 /** Only the authenticated check-in action records a request, independently of its funding. */
 export const requestMarketingRewardCheckin$ = command(
   async (
@@ -26,10 +30,7 @@ export const requestMarketingRewardCheckin$ = command(
     const occurredAt = args.requestedAt.toISOString();
     const day = occurredAt.slice(0, 10);
     const environment = env("ENV");
-    const id = uuidV5(
-      JSON.stringify([environment, args.userId, day]),
-      checkinNamespace,
-    );
+    const id = checkinRequestId(args.userId, day);
     const input = marketingRewardCheckinEventSchema.parse({
       version: 5,
       id,

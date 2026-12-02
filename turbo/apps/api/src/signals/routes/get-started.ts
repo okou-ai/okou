@@ -2,7 +2,17 @@ import { waitUntil } from "../context/wait-until";
 import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
-import { command } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { command, computed } from "ccstate";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  reserveDailyCheckin$,
+  dailyCheckinStatus$,
+  hasAppCheckins$,
+} from "../services/daily-check-in.service";
+import { queryOf } from "../context/request";
+import { setResHeader$ } from "../context/hono";
 import { and, eq } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -14,7 +24,10 @@ import {
   getStartedUtcDay,
 } from "../services/get-started-rewards.service";
 import { ensureGetStartedRewardWallet$ } from "../services/get-started-wallet.service";
-import { requestMarketingRewardCheckin$ } from "../services/marketing-reward-checkin.service";
+import {
+  checkinRequestId,
+  requestMarketingRewardCheckin$,
+} from "../services/marketing-reward-checkin.service";
 import {
   marketingRewardCampaignConfigured,
   readMarketingRewardStatus,
@@ -23,7 +36,33 @@ import {
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { settle } from "../utils";
 
-const status$ = command(async ({ get }, signal: AbortSignal) => {
+const featureContext$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+const localCheckins$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.DailyCheckins,
+    await get(featureContext$),
+  );
+});
+
+const dailyStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const { userId } = get(organizationAuthContext$);
+  const day = getStartedUtcDay(nowDate());
+  if (
+    !(await get(localCheckins$)) &&
+    !(await set(hasAppCheckins$, userId, signal))
+  ) {
+    return createErrorResponse("NOT_FOUND", "Daily check-ins are unavailable");
+  }
+  return {
+    status: 200 as const,
+    body: await set(dailyCheckinStatus$, userId, day, signal),
+  };
+});
+
+const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   if (!marketingRewardCampaignConfigured()) {
     return createErrorResponse(
@@ -42,9 +81,31 @@ const status$ = command(async ({ get }, signal: AbortSignal) => {
     ),
   );
   signal.throwIfAborted();
-  return result.ok
-    ? { status: 200 as const, body: result.value }
-    : unavailable();
+  if (!result.ok) return unavailable();
+  // Older clients still use the combined endpoint after signing in on a newer client.
+  if (await set(hasAppCheckins$, auth.userId, signal)) {
+    const day = getStartedUtcDay(nowDate());
+    const { checkedInToday, streak } = await set(
+      dailyCheckinStatus$,
+      auth.userId,
+      day,
+      signal,
+    );
+    return {
+      status: 200 as const,
+      body: {
+        ...result.value,
+        claimedToday: checkedInToday,
+        checkinStreak: streak,
+        quests: result.value.quests.map((quest) => {
+          return quest.key === "checkin"
+            ? { ...quest, canEarnMore: !checkedInToday }
+            : quest;
+        }),
+      },
+    };
+  }
+  return { status: 200 as const, body: result.value };
 });
 
 function unavailable() {
@@ -61,13 +122,33 @@ function unavailable() {
 
 const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  await set(ensureGetStartedRewardWallet$, auth.orgId, signal);
   const db = set(writeDb$);
   const at = nowDate();
   const sourceKey = getStartedUtcDay(at);
+  const owner = await set(
+    reserveDailyCheckin$,
+    { userId: auth.userId, orgId: auth.orgId, day: sourceKey },
+    await get(localCheckins$),
+    signal,
+  );
+  if (owner.source === "app") {
+    const receipt =
+      get(queryOf(getStartedContract.checkin)).receipt === "completion"
+        ? await set(dailyCheckinStatus$, auth.userId, sourceKey, signal)
+        : undefined;
+    return {
+      status: 202 as const,
+      body: {
+        status: "pending" as const,
+        requestId: checkinRequestId(auth.userId, sourceKey),
+        ...(receipt ? { checkin: receipt } : {}),
+      },
+    };
+  }
+  await set(ensureGetStartedRewardWallet$, owner.orgId, signal);
   const request = await set(
     requestMarketingRewardCheckin$,
-    { orgId: auth.orgId, userId: auth.userId, requestedAt: at },
+    { orgId: owner.orgId, userId: auth.userId, requestedAt: at },
     signal,
   );
   waitUntil(
@@ -117,6 +198,13 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const getStartedRoutes: readonly RouteEntry[] = [
+  {
+    route: getStartedContract.dailyCheckin,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      dailyStatus$,
+    ),
+  },
   {
     route: getStartedContract.status,
     handler: authRoute(

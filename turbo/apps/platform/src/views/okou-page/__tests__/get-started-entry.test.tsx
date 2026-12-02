@@ -8,6 +8,7 @@ import {
   onboardingSourceItem,
 } from "../../onboarding-sources-first/__tests__/onboarding-catalog-test-helpers.ts";
 import { DetachedBrowserContext } from "happy-dom";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import {
   getStartedContract,
@@ -80,9 +81,12 @@ function serve(
     return respond(200, data);
   });
 }
-async function home(admin = true) {
+async function home(admin = true, nativeCheckin = false) {
   mockNow(new Date(clock), context.signal);
-  const org = { id: "org_workshop", name: "Workshop" };
+  const org = {
+    id: nativeCheckin ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_workshop",
+    name: "Workshop",
+  };
   context.mocks.api(orgContract.get, ({ respond }) => {
     return respond(200, { ...org, role: admin ? "admin" : "member" });
   });
@@ -90,6 +94,7 @@ async function home(admin = true) {
     context,
     path: "/",
     host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.DailyCheckins]: nativeCheckin },
     auth: {
       user: { id: "user_harbor", fullName: "Harbor reader" },
       organization: {
@@ -817,4 +822,30 @@ test("get-started-entry-042 A connector chosen in the rewards picker reveals the
   expect(
     within(dialog).getByRole("tabpanel", { name: "Workspace OAuth" }),
   ).toBeVisible();
+});
+
+test("native check-in updates the row and streak with Marketing unavailable and no credit receipt", async () => {
+  context.mocks.api(getStartedContract.status, ({ respond }) => {
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Campaign unavailable" },
+    });
+  });
+  const receipt = { utcDay: "2026-09-10", checkedInToday: false, streak: 4 };
+  context.mocks.api(getStartedContract.dailyCheckin, ({ respond }) => {
+    return respond(200, receipt);
+  });
+  context.mocks.api(getStartedContract.checkin, ({ respond }) => {
+    return respond(202, {
+      status: "pending",
+      requestId: "e9ab3599-56e2-4ed9-ab59-590fa0401efd",
+      checkin: { ...receipt, checkedInToday: true, streak: 5 },
+    });
+  });
+  await home(false, true);
+  await open();
+  click(await quest("checkin"));
+  const done = await screen.findByText("Checked in", { exact: true });
+  expect(done).toBeVisible();
+  expect(await screen.findByText("5-day streak")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
