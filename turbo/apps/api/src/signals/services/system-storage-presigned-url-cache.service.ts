@@ -746,7 +746,6 @@ export const pruneStoragePresignedUrls$ = command(
     input: {
       readonly scope:
         | StoragePresignedUrlCacheScope
-        | "workflow_skill_storage"
         | "hosted_site_preview"
         | "content_bundle";
       readonly limit: number;
