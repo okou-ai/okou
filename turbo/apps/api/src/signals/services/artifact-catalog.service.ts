@@ -1,5 +1,6 @@
 import {
   artifactEditorAccess,
+  artifactEditorLibraryCandidates,
   audienceRoleChanges,
 } from "./artifact-editor-access";
 import { createHash } from "node:crypto";
@@ -843,13 +844,6 @@ function artifactCatalogKeywordFilter(
   return ilike(artifacts.title, pattern);
 }
 
-function artifactCatalogOrderBy(direction: ArtifactCatalogDirection): SQL[] {
-  return [
-    direction === "asc" ? asc(artifacts.createdAt) : desc(artifacts.createdAt),
-    direction === "asc" ? asc(artifacts.id) : desc(artifacts.id),
-  ];
-}
-
 function artifactLibraryOrderBy(
   direction: ArtifactCatalogDirection,
   merged = false,
@@ -967,7 +961,11 @@ export const listArtifactCatalog$ = command(
     );
     const editorScope = args.chatThreadId
       ? undefined
-      : and(not(ownerScope!), artifactEditorAccess(args, true));
+      : and(
+          inArray(artifacts.id, artifactEditorLibraryCandidates(args)),
+          not(ownerScope!),
+          artifactEditorAccess(args, true),
+        );
     const libraryCatalog = (scope: SQL | undefined) => {
       return db
         .select({
@@ -1011,16 +1009,9 @@ export const listArtifactCatalog$ = command(
     const libraryRows = editorScope
       ? ownRows.unionAll(libraryCatalog(editorScope))
       : ownRows;
-    const rows: readonly ArtifactCatalogListRow[] = libraryQuery
-      ? await libraryRows
-          .orderBy(...artifactLibraryOrderBy(direction, true))
-          .limit(limit + 1)
-      : await db
-          .select(selection)
-          .from(artifacts)
-          .where(and(filters, or(ownerScope, editorScope)))
-          .orderBy(...artifactCatalogOrderBy(direction))
-          .limit(limit + 1);
+    const rows: readonly ArtifactCatalogListRow[] = await libraryRows
+      .orderBy(...artifactLibraryOrderBy(direction, true))
+      .limit(limit + 1);
     signal.throwIfAborted();
 
     const hasMore = rows.length > limit;
