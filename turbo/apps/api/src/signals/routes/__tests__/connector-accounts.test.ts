@@ -17,6 +17,7 @@ import {
   type CreateCustomConnectorBody,
   type CustomConnectorValueInput,
 } from "@okouai/api-contracts/contracts/custom-connectors";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -32,6 +33,7 @@ import {
   manualHttpCustomConnectorCreateBody,
   mockCustomConnectorOAuth2Provider,
 } from "./helpers/api-bdd-connectors";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -271,9 +273,14 @@ async function inspect(
     readonly connectionId: string;
     readonly target: ConnectorAccountTarget;
   }[],
+  query?: { readonly includeReconnectAction?: "true" },
 ) {
   const response = await accept(
-    accounts().inspect({ headers, body: { selections: [...selections] } }),
+    accounts().inspect({
+      headers,
+      ...(query ? { query } : {}),
+      body: { selections: [...selections] },
+    }),
     [200],
   );
   return response.body.results;
@@ -975,5 +982,105 @@ describe("connector account lifecycle routes", () => {
     );
     await deleteAccount(owner, target, unnamed);
     expect((await listAccounts(owner, target)).connections).toStrictEqual([]);
+  });
+
+  it("pf-343 marks reconnect-required custom accounts as reconnect-card capable only when requested behind the feature switch", async () => {
+    const owner = newActor();
+    const definition: CreateCustomConnectorBody = {
+      ...manualHttpCustomConnectorCreateBody({
+        displayName: "Reconnect Card API",
+        prefixTemplates: [`https://${randomUUID()}.example.test/api`],
+      }),
+      storageVersion: 1,
+      fields: [
+        {
+          key: "api_key",
+          kind: "secret",
+          label: "API key",
+          required: true,
+        },
+      ],
+      headerInjections: [
+        { name: "Authorization", valueTemplate: "Bearer {{secrets.api_key}}" },
+      ],
+      queryInjections: [],
+    };
+    const connector = await createCustomConnector(owner, definition);
+    const target = custom(connector.id);
+    const staleId = await addCustomAccount(owner, connector.id, [
+      { key: "api_key", kind: "secret", value: "key-stale" },
+    ]);
+    const healthyId = await addCustomAccount(owner, connector.id, [
+      { key: "api_key", kind: "secret", value: "key-initial" },
+    ]);
+
+    await accept(
+      setupApp({ context, routes: customConnectorsUpdateRoutes })(
+        customConnectorByIdContract,
+      ).update({
+        headers: as(owner),
+        params: { id: connector.id },
+        body: { ...definition, storageVersion: 2 },
+      }),
+      [200],
+    );
+    await addCustomAccount(
+      owner,
+      connector.id,
+      [{ key: "api_key", kind: "secret", value: "key-refreshed" }],
+      undefined,
+      healthyId,
+    );
+
+    const selections = [
+      { connectionId: staleId, target },
+      { connectionId: healthyId, target },
+    ] as const;
+
+    const withSwitchOff = await inspect(as(owner), selections, {
+      includeReconnectAction: "true",
+    });
+    expect(withSwitchOff).toMatchObject([
+      {
+        kind: "available",
+        connectionId: staleId,
+        connectionStatus: "reconnect-required",
+      },
+      {
+        kind: "available",
+        connectionId: healthyId,
+        connectionStatus: "connected",
+      },
+    ]);
+    for (const item of withSwitchOff) {
+      expect(item).not.toHaveProperty("supportsReconnectCard");
+    }
+
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.CustomConnectorReconnectCards]: true,
+    });
+
+    const withoutFlag = await inspect(as(owner), selections);
+    for (const item of withoutFlag) {
+      expect(item).not.toHaveProperty("supportsReconnectCard");
+    }
+
+    const withSwitchOn = await inspect(as(owner), selections, {
+      includeReconnectAction: "true",
+    });
+    expect(withSwitchOn).toMatchObject([
+      {
+        kind: "available",
+        connectionId: staleId,
+        connectionStatus: "reconnect-required",
+        supportsReconnectCard: true,
+      },
+      {
+        kind: "available",
+        connectionId: healthyId,
+        connectionStatus: "connected",
+      },
+    ]);
+    expect(withSwitchOn[1]).not.toHaveProperty("supportsReconnectCard");
   });
 });
