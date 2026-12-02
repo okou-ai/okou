@@ -47,15 +47,16 @@ data class ConversationUiState(
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
-data class HistoryConfirmation(
+@ConsistentCopyVisibility
+data class HistoryConfirmation
+internal constructor(
     val generation: Long,
     val revision: Long,
     val cursor: HistoryCursor,
-    internal val readThrough: String? = null,
-) {
-    internal fun covers(terminalAt: String?): Boolean =
-        terminalAt == null || readThrough != null && terminalAt <= readThrough
-}
+    internal val readBoundary: HistoryReadBoundary?,
+)
+
+private const val RecentTimelineBudget = 16L * 1024 * 1024
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
 class ConversationHistoryModel(
@@ -68,11 +69,12 @@ class ConversationHistoryModel(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val precedingReadWrite: (String) -> Job? = { null },
     private val wallMillis: () -> Long = System::currentTimeMillis,
-    private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, _ ->
-        service.markRead(id)
-        true
+    private val markRead: suspend (String, HistoryConfirmation) -> Boolean = { id, confirmation ->
+        val boundary = checkNotNull(confirmation.readBoundary)
+        service.markRead(id, boundary.eventId).lastReadAt != null
     },
     private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
+    private val recentTimelineBudget: Long = RecentTimelineBudget,
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
@@ -95,6 +97,7 @@ class ConversationHistoryModel(
     private data class ConfirmedTimeline(
         val history: CachedHistory,
         val transcript: HistoryTranscript,
+        val retentionCost: Long,
     )
 
     private var confirmed: ConfirmedTimeline? = null
@@ -166,9 +169,15 @@ class ConversationHistoryModel(
         visit?.close()
         visit = null
         output.visible(false)
-        confirmed?.let { recent[it.history.checkpoint.threadId] = it }
         val restored = recent.remove(thread.id)
-        if (recent.size > 3) recent.remove(recent.keys.first())
+        confirmed
+            ?.takeIf { it.retentionCost <= recentTimelineBudget }
+            ?.let {
+                recent[it.history.checkpoint.threadId] = it
+            }
+        while (recent.size > 3 || recent.values.sumOf { it.retentionCost } > recentTimelineBudget) {
+            recent.remove(recent.keys.first())
+        }
         confirmed = restored
         publish(
             ConversationUiState(
@@ -267,12 +276,12 @@ class ConversationHistoryModel(
                 }
             }
             if (saved != null && confirmed == null) {
-                val transcript = withContext(dispatcher) { projectHistory(saved.checkpoint) }
+                val timeline = projectTimeline(saved)
                 requireCurrent(ticket)
-                confirmed = ConfirmedTimeline(saved, transcript)
+                confirmed = timeline
                 publish(
                     mutable.value.copy(
-                        transcript = transcript,
+                        transcript = timeline.transcript,
                         source = ChatListSource.Cache,
                         initialReadFailed = false,
                         refreshStartedStale = contentReadCacheIsStale(saved.confirmedAt, startedAt),
@@ -302,12 +311,14 @@ class ConversationHistoryModel(
                     diskFailed = true
                 }
                 // Room may select a different prefix at the same cursor.
-                val transcript =
-                    confirmed?.takeIf { it.history.checkpoint === next.checkpoint }?.transcript
-                        ?: withContext(dispatcher) { projectHistory(next.checkpoint) }
+                val timeline =
+                    confirmed
+                        ?.takeIf { it.history.checkpoint === next.checkpoint }
+                        ?.copy(history = next) ?: projectTimeline(next)
                 requireCurrent(ticket)
-                confirmed = ConfirmedTimeline(next, transcript)
-                readQueues[thread.id]?.observeHistory(transcript.readThrough)
+                confirmed = timeline
+                val transcript = timeline.transcript
+                readQueues[thread.id]?.observeHistory(transcript.readBoundary)
                 accessEvictions.remove(thread.id)
                 publish(
                     mutable.value.copy(
@@ -325,7 +336,7 @@ class ConversationHistoryModel(
                                 ticket,
                                 ++revision,
                                 next.checkpoint.cursor,
-                                transcript.readThrough,
+                                transcript.readBoundary,
                             ),
                     ),
                 )
@@ -368,6 +379,18 @@ class ConversationHistoryModel(
             }
         }
     }
+
+    private suspend fun projectTimeline(history: CachedHistory): ConfirmedTimeline =
+        withContext(dispatcher) {
+            val limit = recentTimelineBudget + 1
+            var cost = 0L
+            for (row in history.checkpoint.rows) {
+                ensureActive()
+                cost += row.estimatedRetentionCost(limit - cost)
+                if (cost >= limit) break
+            }
+            ConfirmedTimeline(history, projectHistory(history.checkpoint), cost)
+        }
 
     private suspend fun readWithRetry(
         threadId: String,

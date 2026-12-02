@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.82.0](https://github.com/okou-ai/okou/compare/ios-v0.81.1...ios-v0.82.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+## [0.81.1](https://github.com/okou-ai/okou/compare/ios-v0.81.0...ios-v0.81.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pi:** classify detail-free provider stream failures ([#52816](https://github.com/okou-ai/okou/issues/52816)) ([ae8c380](https://github.com/okou-ai/okou/commit/ae8c380ec8f41ce9c3220fc04a6810426d24178a))
+
+
+### Refactoring
+
+* retire unused connector access paths ([#52812](https://github.com/okou-ai/okou/issues/52812)) ([167f10c](https://github.com/okou-ai/okou/commit/167f10c886b47db8c71c79541cf659a8fb97a301))
+
 ## [0.81.0](https://github.com/okou-ai/okou/compare/ios-v0.80.0...ios-v0.81.0) (2026-12-01)
 
 

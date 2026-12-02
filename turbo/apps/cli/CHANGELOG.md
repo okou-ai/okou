@@ -1,5 +1,48 @@
 # Changelog
 
+## [10.51.0](https://github.com/okou-ai/okou/compare/cli-v10.50.0...cli-v10.51.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.156.0
+    * @okouai/core bumped to 8.899.0
+    * @okouai/pi-agent-runtime bumped to 1.52.141
+
+## [10.50.0](https://github.com/okou-ai/okou/compare/cli-v10.49.3...cli-v10.50.0) (2026-12-02)
+
+
+### Features
+
+* authorize desktop shell through remote devices ([#52840](https://github.com/okou-ai/okou/issues/52840)) ([21263eb](https://github.com/okou-ai/okou/commit/21263eb4ddcf856b6b35cc06f4c58a61c35be922))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.155.0
+    * @okouai/core bumped to 8.898.0
+    * @okouai/pi-agent-runtime bumped to 1.52.140
+
+## [10.49.3](https://github.com/okou-ai/okou/compare/cli-v10.49.2...cli-v10.49.3) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.154.2
+    * @okouai/core bumped to 8.897.2
+    * @okouai/pi-agent-runtime bumped to 1.52.139
+
 ## [10.49.2](https://github.com/okou-ai/okou/compare/cli-v10.49.1...cli-v10.49.2) (2026-12-02)
 
 

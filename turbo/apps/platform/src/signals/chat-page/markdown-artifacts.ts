@@ -19,6 +19,25 @@ declare module "hast" {
   }
 }
 
+export function hasPptxArtifact(tree: Root | undefined): boolean {
+  if (!tree) {
+    return false;
+  }
+  const visit = (node: Root | Element): boolean => {
+    if (
+      node.type === "element" &&
+      node.data?.card?.kind === "artifact" &&
+      node.data.card.signals.filename.toLowerCase().endsWith(".pptx")
+    ) {
+      return true;
+    }
+    return node.children.some((child) => {
+      return child.type === "element" && visit(child);
+    });
+  };
+  return visit(tree);
+}
+
 function artifactDescriptor(url: unknown): ArtifactDescriptor | undefined {
   if (typeof url !== "string" || !isPreviewableChatUrl(url)) {
     return undefined;

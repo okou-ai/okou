@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.13.8](https://github.com/okou-ai/okou/compare/app-worker-v1.13.7...app-worker-v1.13.8) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.0
+    * @okouai/core bumped to 8.899.0
+
+## [1.13.7](https://github.com/okou-ai/okou/compare/app-worker-v1.13.6...app-worker-v1.13.7) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.155.0
+    * @okouai/core bumped to 8.898.0
+
+## [1.13.6](https://github.com/okou-ai/okou/compare/app-worker-v1.13.5...app-worker-v1.13.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* close the dns provider tab after domain setup ([#52831](https://github.com/okou-ai/okou/issues/52831)) ([fb037db](https://github.com/okou-ai/okou/commit/fb037db2c2d85c8aaaba301b05b9ccaf00f976bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.2
+    * @okouai/core bumped to 8.897.2
+
 ## [1.13.5](https://github.com/okou-ai/okou/compare/app-worker-v1.13.4...app-worker-v1.13.5) (2026-12-02)
 
 

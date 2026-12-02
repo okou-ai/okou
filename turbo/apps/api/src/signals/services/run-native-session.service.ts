@@ -29,7 +29,6 @@ export const captureRunNativeSession$ = command(
         frameworkSessionId: agentRuns.frameworkSessionId,
         triggerSource: agentRuns.triggerSource,
         launchSnapshot: agentRuns.launchSnapshot,
-        officialWorkflowProvenance: agentRuns.officialWorkflowProvenance,
       })
       .from(agentRuns)
       .where(
@@ -64,7 +63,7 @@ export const captureRunNativeSession$ = command(
     }
     const piSessionId =
       run.frameworkSessionId ??
-      (run.triggerSource === "proactive" || run.officialWorkflowProvenance
+      (run.triggerSource === "proactive"
         ? run.id
         : (run.chatThreadId ?? run.id));
     if (

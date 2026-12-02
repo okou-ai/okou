@@ -3,7 +3,7 @@
 
 import type {
   billingAutoRechargeContract as OriginalBillingAutoRechargeContract,
-  billingCheckoutContract as OriginalBillingCheckoutContract,
+  billingCheckoutCompletionContract as OriginalBillingCheckoutCompletionContract,
   billingConcurrencyCheckoutContract as OriginalBillingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract as OriginalBillingConcurrencySubscriptionContract,
   billingCreditCheckoutContract as OriginalBillingCreditCheckoutContract,
@@ -48,35 +48,9 @@ export const billingAutoRechargeContract: ClientDescriptor<
   },
 };
 
-export const billingCheckoutContract: ClientDescriptor<
-  typeof OriginalBillingCheckoutContract
+export const billingCheckoutCompletionContract: ClientDescriptor<
+  typeof OriginalBillingCheckoutCompletionContract
 > = {
-  create: {
-    method: "POST",
-    path: "/api/billing/checkout",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      409: true,
-      500: true,
-      503: true,
-    },
-  },
-  confirm: {
-    method: "POST",
-    path: "/api/billing/checkout/confirm",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      409: true,
-      500: true,
-      503: true,
-    },
-  },
   complete: {
     method: "POST",
     path: "/api/billing/checkout/complete",

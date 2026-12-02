@@ -212,24 +212,26 @@ does not automatically download attachments or open links. Interactive viewers
 remain later work.
 
 An authorized, resumed conversation marks read after the latest confirmed content
-is visible at the reading edge. The workspace immediately projects that read
-through the displayed terminal timestamp for the unread dot, Unread filter and
-Project summary. The projection lives in memory while confirmed indicators and
-their cache continue to update. A failed or uncertain write silently withdraws the
-projection to reveal the latest confirmed state. An earlier manual read can
-settle independently, and a manual unread action takes precedence.
+is visible at the reading edge and has a confirmed terminal boundary. The
+workspace immediately projects that read through the displayed terminal timestamp
+for the unread dot, Unread filter and Project summary. The projection lives in
+memory while confirmed indicators and their cache continue to update. A rejected
+or uncertain write silently withdraws the projection to reveal the latest
+confirmed state. An earlier manual read can settle independently, and a manual
+unread action takes precedence.
 
 The visible visit owns admission and deduplication. Cached display, hidden
 navigation and background visits cannot initiate a read. When indicators report
 a newer unread terminal, the client waits for that history to be displayed. A
 newer displayed terminal can update the projection while an earlier submission
 is pending. Submissions for that chat stay ordered. An admitted read can settle
-with bounded retries in its originating workspace after navigation. Refreshing
-the same terminal keeps the current retry budget. Newer synchronized terminal
-history stops an older retry. A success applies its receipt up to the displayed
-terminal timestamp and refreshes independent indicators. The server chooses its
-current run-finish watermark when processing the POST, so later server snapshots
-can include a run the reader had yet to display.
+with bounded retries in its originating workspace after navigation. Its
+`throughEventId` comes from the displayed history and stays fixed across attempts.
+Refreshing the same terminal keeps the current retry budget. Newer synchronized
+terminal history stops an older retry. A later terminal covered by the same
+timestamp withdraws the earlier projection as soon as its history arrives.
+A success applies the server's receipt for the requested terminal's sequence
+prefix and refreshes independent indicators.
 
 An older reading position is stored as a message identifier and viewport offset
 for the local account, workspace and conversation. Returning to the latest

@@ -34,8 +34,10 @@ open class TestChatService : ChatListService {
         threadId: String,
     ): ai.okou.android.api.generated.ThreadDetail = error("Unexpected thread detail")
 
-    override suspend fun markRead(threadId: String): ai.okou.android.api.generated.ReadState =
-        error("Unexpected mark read")
+    override suspend fun markRead(
+        threadId: String,
+        throughEventId: String?,
+    ): ai.okou.android.api.generated.ReadState = error("Unexpected mark read")
 
     override suspend fun markUnread(threadId: String): ai.okou.android.api.generated.ReadState =
         error("Unexpected mark unread")

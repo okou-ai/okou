@@ -136,15 +136,6 @@ function cancellationOwnerCondition(
     owner.userRequested
       ? sql`${agentRuns.triggerSource} IS DISTINCT FROM 'proactive'`
       : undefined,
-    owner.userRequested
-      ? or(
-          isNull(agentRuns.officialWorkflowProvenance),
-          notInArray(agentRuns.triggerSource, [
-            "automation-schedule",
-            "automation-event",
-          ]),
-        )
-      : undefined,
   );
 }
 

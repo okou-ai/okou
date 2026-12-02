@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.62](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.61...runner-storage-v0.12.62) (2026-12-02)
+
+
+### Performance Improvements
+
+* **storage:** apply ready batches in one guest call ([#52861](https://github.com/okou-ai/okou/issues/52861)) ([dee7d29](https://github.com/okou-ai/okou/commit/dee7d2932971c355ad59354e21d83f15ff60a197))
+
+## [0.12.61](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.60...runner-storage-v0.12.61) (2026-12-02)
+
 ## [0.12.60](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.59...runner-storage-v0.12.60) (2026-12-02)
 
 ## [0.12.59](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.58...runner-storage-v0.12.59) (2026-12-02)

@@ -381,9 +381,6 @@ print(json.dumps({'written':True}),flush=True)
             output = Path(directory) / "qualification"
             capture = qualify(output, SOURCE)
             raw = (output / "record.json").read_bytes()
-            self.assertEqual(
-                validate(raw, SOURCE, capture, str(output))["original_cases"], 3
-            )
             command = [
                 sys.executable,
                 "-B",
@@ -400,6 +397,7 @@ print(json.dumps({'written':True}),flush=True)
                 command, check=False, capture_output=True, timeout=10
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["original_cases"], 3)
             original = json.loads(raw)
             mutations = [
                 lambda v: v["claims"].update(native_guest_executed=True),

@@ -23,7 +23,7 @@ final class ChatConnectorTests: XCTestCase {
     XCTAssertEqual(try action("/connectors/_internal/connect").kind, .connect(slug: "_internal"))
     XCTAssertEqual(
       try action("/connectors/slack/reconnect/\(FixtureData.accountID)").kind,
-      .reconnect(slug: "slack", connectionID: FixtureData.accountID))
+      .reconnect(target: .builtin("slack"), connectionID: FixtureData.accountID))
     for origin in [
       "https://evil.invalid", "https://app.example.invalid.evil.invalid",
       "http://app.example.invalid", "https://user@app.example.invalid",
@@ -40,7 +40,9 @@ final class ChatConnectorTests: XCTestCase {
       "/connectors/slack/connect?callbackPrompt=Continue",
       "/connectors/slack/connect?threadId=\(FixtureData.threadID)&threadId=\(FixtureData.siblingID)",
       "/connectors/_internal/authorize",
-      "/connectors/slack/reconnect/not-an-id"
+      "/connectors/slack/reconnect/not-an-id",
+      "/connectors/custom:bad/reconnect/\(FixtureData.accountID)",
+      "/connectors/custom:\(FixtureData.customID)/reconnect/not-an-id"
     ] {
       XCTAssertEqual(
         ChatConnectorAction.parse(
@@ -100,6 +102,47 @@ final class ChatConnectorTests: XCTestCase {
     XCTAssertEqual(status?.account?.id, FixtureData.accountID)
     XCTAssertFalse(try XCTUnwrap(status).connected)
   }
+  func testCustomReconnectUsesItsSelectedAccountAndIgnoresTheDefault() async throws {
+    let fixture = ChatHTTPFixture { request in
+      let path = request.url?.path
+      if path == "/api/connector-accounts/\(FixtureData.accountID)" {
+        XCTAssertEqual(connectorQuery("kind", in: request), "custom")
+        XCTAssertEqual(connectorQuery("customConnectorId", in: request), FixtureData.customID)
+        return ChatHTTPResponse(
+          body: FixtureData.account(custom: true, connected: false, isDefault: false))
+      }
+      if path == "/api/custom-connectors/\(FixtureData.customID)/oauth2/start" {
+        let body =
+          try JSONSerialization.jsonObject(with: chatRequestBody(request))
+          as? [String: [String: String]]
+        XCTAssertEqual(
+          body?["account"], ["intent": "reconnect", "connectionId": FixtureData.accountID])
+        return ChatHTTPResponse(
+          body: """
+            {"result":"authorization","authorizationUrl":"https://provider.example.invalid/renew","oauthAttemptId":"\(FixtureData.attemptID)"}
+            """)
+      }
+      XCTAssertTrue(
+        [
+          "/api/custom-connectors/\(FixtureData.customID)",
+          "/api/chat-threads/\(FixtureData.threadID)/metadata"
+        ].contains(path ?? ""))
+      return try XCTUnwrap(FixtureData.response(request, customMode: "oauth"))
+    }
+    let action = try action(
+      "/connectors/custom:\(FixtureData.customID)/reconnect/\(FixtureData.accountID)")
+    XCTAssertEqual(
+      action.kind,
+      .reconnect(target: .custom(FixtureData.customID), connectionID: FixtureData.accountID))
+    let service = ChatConnectorService(client: fixture.client)
+    let result = try await service.status(action)
+    let status = try XCTUnwrap(result)
+    XCTAssertEqual(status.mutationConnectionID, FixtureData.accountID)
+    XCTAssertFalse(status.connected)
+    let receipt = try await service.start(status: status, method: nil, values: [:], options: [:])
+    XCTAssertEqual(receipt.oauthAttemptId, FixtureData.attemptID)
+  }
+
   func testWrongAccountIdentityNeverGrantsReadiness() async throws {
     for body in [
       FixtureData.account(id: FixtureData.siblingID),

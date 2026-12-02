@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -59,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -342,6 +344,20 @@ class ConversationRouteTest {
 
     @Test
     fun visibleVisitsTrackSelectionLifecycleAndReadRecovery() {
+        val originalRows =
+            listOf(
+                historyEventWire(scrollEventId(23), 23, CHAT_IN_PROJECT),
+                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed", "null"),
+                historyEventWire(scrollEventId(38), 38, CHAT_IN_PROJECT, "usage.recorded", "null"),
+            )
+        fixture.setHistoryEvents(CHAT_IN_PROJECT, originalRows)
+        val readBoundaries = CopyOnWriteArrayList<String?>()
+        fixture.beforeHistoryResponse = { request ->
+            val url = checkNotNull(request.requestUrl)
+            if (url.pathSegments.last() == "mark-read") {
+                readBoundaries += url.queryParameter("throughEventId")
+            }
+        }
         val visible = mutableStateOf(true)
         val model = createListModel()
         compose.setContent {
@@ -363,8 +379,20 @@ class ConversationRouteTest {
         compose.waitUntil(10_000) {
             compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
         }
-        compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() > 0 } }
+        awaitReadAcknowledgment(model, 1)
         compose.onNodeWithText("Native history", substring = true).assertIsDisplayed()
+        fixture.setHistoryEvents(
+            CHAT_IN_PROJECT,
+            originalRows +
+                historyEventWire(scrollEventId(39), 39, CHAT_IN_PROJECT, "usage.recorded", "null"),
+        )
+        compose.runOnIdle { model.history.refresh() }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                model.history.uiState.value.confirmation?.cursor?.seqId == 39L
+            }
+        }
+        compose.waitForIdle()
         assertEquals(1, fixture.readRequests.get())
         compose.runOnIdle {
             val threads = model.uiState.value.threads
@@ -419,6 +447,7 @@ class ConversationRouteTest {
         compose.runOnIdle { model.history.invalidate() }
         compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 6 } }
         assertEquals(6, fixture.readRequests.get())
+        assertEquals(List(6) { HISTORY_LAST_EVENT }, readBoundaries)
     }
 
     @Test
@@ -1278,14 +1307,17 @@ class ConversationRouteTest {
                         thread = CHAT_IN_PROJECT,
                         type =
                             when {
-                                sequence == 14 -> "run.completed"
-                                isReply -> "output.message"
+                                sequence == 1 || isReply -> "run.completed"
                                 else -> "input.prompt"
                             },
                         payload =
-                            if (isReply) """{"content":"The first reply"}"""
-                            else
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt number $sequence"}]}}""",
+                            when (sequence) {
+                                1 -> "null"
+                                13 -> """{"content":"The first reply"}"""
+                                14 -> """{"content":"The next reply"}"""
+                                else ->
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt number $sequence"}]}}"""
+                            },
                         run = "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}",
                     )
                 }
@@ -1396,14 +1428,21 @@ class ConversationRouteTest {
                     if (cursor.seqId >= sequence) return HistoryPage(emptyList(), cursor, false)
                     val id = "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
                     return HistoryPage(
-                        listOf(HistoryEvent.decode(historyEventWire(id, sequence, threadId))),
+                        listOf(
+                            HistoryEvent.decode(
+                                historyEventWire(id, sequence, threadId, type = "run.completed"),
+                            ),
+                        ),
                         HistoryCursor(id, sequence),
                         false,
                     )
                 }
 
-                override suspend fun markRead(threadId: String): ReadState {
-                    markedSequences += sequence
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
+                    markedSequences += checkNotNull(throughEventId).substringAfterLast('-').toLong()
                     return ReadState(CHAT_DATE)
                 }
             }

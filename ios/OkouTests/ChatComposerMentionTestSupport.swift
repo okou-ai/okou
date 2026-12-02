@@ -2,6 +2,7 @@ import CCStateSwiftUI
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import CoreFoundation
 import SwiftUI
 import Synchronization
 import XCTest
@@ -225,6 +226,107 @@ func mentionTable(in view: UIView) -> UITableView? {
     return table
   }
   return view.subviews.lazy.compactMap { mentionTable(in: $0) }.first
+}
+
+@MainActor
+func waitForVisibleMentionCandidate(
+  _ input: ComposerTextView, in host: UIView, file: StaticString = #filePath, line: UInt = #line
+) async throws {
+  let timeout = Duration.seconds(3)
+  let timing = MentionCandidateTiming(budget: timeout)
+  // Observe main run-loop turns independently of XCTest's predicate evaluations.
+  let observer = CFRunLoopObserverCreateWithHandler(
+    kCFAllocatorDefault, CFRunLoopActivity.beforeSources.rawValue, true, 0
+  ) { _, _ in
+    MainActor.assumeIsolated { timing.observeRunLoopTurn() }
+  }
+  CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+  defer { CFRunLoopObserverInvalidate(observer) }
+
+  try await eventually(
+    timeout: timeout, file: file, line: line,
+    message: "Mention candidate readiness. " + timing.summary + " After wait. "
+      + mentionState(input, in: host)
+  ) {
+    let table = mentionTable(in: host)
+    let hasVisibleRow = table?.visibleCells.first != nil
+    timing.observePredicate(input, host: host, table: table, hasVisibleRow: hasVisibleRow)
+    return hasVisibleRow
+  }
+}
+
+@MainActor
+private final class MentionCandidateTiming {
+  private let start = ContinuousClock.now
+  private let budget: Duration
+  private var firstQuery: Duration?
+  private var firstTable: Duration?
+  private var firstAttachedTable: Duration?
+  private var firstVisibleRow: Duration?
+  private var pollCount = 0
+  private var lastPoll: Duration?
+  private var lastPollWithinBudget: Poll?
+  private var lastMainTurnWithinBudget: Duration?
+  private var firstMainTurnAfterBudget: Duration?
+
+  init(budget: Duration) { self.budget = budget }
+
+  func observePredicate(
+    _ input: ComposerTextView, host: UIView, table: UITableView?, hasVisibleRow: Bool
+  ) {
+    let elapsed = start.duration(to: .now)
+    let query = input.mentionEditor?.mentionQuery
+    let tableAttached = table?.window != nil
+    if firstQuery == nil, query != nil { firstQuery = elapsed }
+    if firstTable == nil, table != nil { firstTable = elapsed }
+    if firstAttachedTable == nil, tableAttached { firstAttachedTable = elapsed }
+    if firstVisibleRow == nil, hasVisibleRow { firstVisibleRow = elapsed }
+    pollCount += 1
+    lastPoll = elapsed
+    if elapsed <= budget {
+      let window = host.window
+      lastPollWithinBudget = Poll(
+        elapsed: elapsed, query: query, tableAttached: tableAttached, hasVisibleRow: hasVisibleRow,
+        inputInHostWindow: window != nil && input.window === window,
+        inputFocused: input.isFirstResponder, hostKeyWindow: window?.isKeyWindow)
+    }
+  }
+
+  func observeRunLoopTurn() {
+    let elapsed = start.duration(to: .now)
+    if elapsed <= budget {
+      lastMainTurnWithinBudget = elapsed
+    } else if firstMainTurnAfterBudget == nil {
+      firstMainTurnAfterBudget = elapsed
+    }
+  }
+
+  var summary: String {
+    "budget=\(budget), elapsed=\(start.duration(to: .now)), polls=\(pollCount), "
+      + "firstQuery=\(String(describing: firstQuery)), firstTable=\(String(describing: firstTable)), "
+      + "firstAttachedTable=\(String(describing: firstAttachedTable)), "
+      + "firstVisibleRow=\(String(describing: firstVisibleRow)), "
+      + "lastPoll=\(String(describing: lastPoll)), "
+      + "lastPollWithinBudget=[\(lastPollWithinBudget?.summary ?? "none")], "
+      + "lastMainTurnWithinBudget=\(String(describing: lastMainTurnWithinBudget)), "
+      + "firstMainTurnAfterBudget=\(String(describing: firstMainTurnAfterBudget))."
+  }
+
+  private struct Poll {
+    let elapsed: Duration
+    let query: String?
+    let tableAttached: Bool
+    let hasVisibleRow: Bool
+    let inputInHostWindow: Bool
+    let inputFocused: Bool
+    let hostKeyWindow: Bool?
+
+    var summary: String {
+      "elapsed=\(elapsed), query=\(String(reflecting: query)), tableAttached=\(tableAttached), "
+        + "visibleRow=\(hasVisibleRow), inputInHostWindow=\(inputInHostWindow), "
+        + "inputFocused=\(inputFocused), hostKeyWindow=\(String(describing: hostKeyWindow))"
+    }
+  }
 }
 
 @MainActor

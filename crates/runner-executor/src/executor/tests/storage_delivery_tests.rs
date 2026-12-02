@@ -344,6 +344,132 @@ async fn guest_apply_telemetry_attributes_one_and_three_batches() {
 }
 
 #[tokio::test]
+async fn runner_pairs_only_ready_inline_archives_and_decoded_files_that_fit() {
+    use super::super::storage::{
+        download_storages_sequential, download_storages_with_files_until_cancelled,
+    };
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use storage_files::inline_archives;
+
+    let warm_archive_len = 1024 * 1024;
+    for (archive_len, gated, remote, ordered) in [
+        (warm_archive_len, false, false, true),
+        (
+            storage_files::MAX_PAYLOAD_BYTES - 32 * 1024,
+            false,
+            false,
+            false,
+        ),
+        (warm_archive_len, true, false, false),
+        (warm_archive_len, false, true, false),
+    ] {
+        let mut fixture = DeliveryFixture::new(3, 1, 604).await;
+        // Keep both individual archives eligible for the Host cache.
+        let archive = vec![0; archive_len / 2];
+        for ordinary in &fixture.manifest.storages[1..] {
+            let path = fixture
+                .config
+                .home
+                .storage_cache_dir(&ordinary.vas_storage_name, &ordinary.vas_version_id)
+                .join("archive.tar.gz");
+            std::fs::write(path, &archive).unwrap();
+        }
+        for (index, storage) in fixture.manifest.storages.iter_mut().enumerate() {
+            storage.mount_path = format!("/home/user/ordered-{index}");
+        }
+        let sandbox = MockSandbox::new("ordered-storage");
+        let mut plan = build_storage_plan(&fixture.manifest, None).unwrap();
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert!(
+            !pending.is_empty(),
+            "expected an inlineable warm batch of {archive_len} bytes"
+        );
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), 1);
+        let mut manifest = plan.into_guest_manifest();
+        // Force a split while keeping both manifests individually valid.
+        for (entry, size) in manifest.storages.iter_mut().zip([60_000, 6000]) {
+            entry
+                .vas_version_id
+                .as_mut()
+                .unwrap()
+                .push_str(&"v".repeat(size));
+        }
+        if remote {
+            let mut entry = manifest.storages[1].clone();
+            entry.mount_path = "/home/user/ordered-remote".into();
+            entry.archive_url = Some("https://r2.example/remote.tar.gz".into());
+            manifest.storages.push(entry);
+        }
+        if gated {
+            download_storages_with_files_until_cancelled(
+                &sandbox,
+                &context,
+                manifest,
+                &files,
+                &mut telemetry,
+                &tokio_util::sync::CancellationToken::new(),
+                pending,
+            )
+            .await
+            .unwrap();
+        } else {
+            download_storages_sequential(
+                &sandbox,
+                &context,
+                manifest,
+                &files,
+                &mut telemetry,
+                pending,
+            )
+            .await
+            .unwrap();
+        }
+        let calls = sandbox.storage_manifest_calls();
+        assert_eq!(calls.len(), if ordered { 1 } else { 2 });
+        let (json, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        let applied: Manifest = serde_json::from_slice(json).unwrap();
+        assert_eq!(applied.storages[0].mount_path, "/home/user/ordered-1");
+        let pair = inline_archives::split_ordered_payload(payload).unwrap();
+        assert_eq!(pair.is_some(), ordered);
+        let (archives, second) = match pair {
+            Some(pair) => (pair.archives, pair.decoded_files),
+            None => (
+                payload,
+                storage_files::split_input(&calls[1].manifest_json)
+                    .unwrap()
+                    .1,
+            ),
+        };
+        assert_eq!(inline_archives::decode(archives).unwrap().len(), 2);
+        assert_eq!(
+            storage_files::decode(second).unwrap()[0].mount_path,
+            "/home/user/ordered-0"
+        );
+        assert_eq!(
+            telemetry
+                .pending_ops_snapshot()
+                .iter()
+                .any(|(action, _, _)| action == "runner_storage_manifest_ordered_pair"),
+            ordered
+        );
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn guest_apply_telemetry_caps_large_batch_runs_and_retains_the_last_batch() {
     let fixture = DeliveryFixture::new(18, 18, 604).await;
     let sandbox = MockSandbox::new("storage-batch-attribution-cap");

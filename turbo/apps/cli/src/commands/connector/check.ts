@@ -2,7 +2,10 @@ import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/conne
 import { Command, Option } from "commander";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectorRuntimeTarget } from "@okouai/api-contracts/contracts/runners";
-import type { ConnectorCheckPolicy } from "@okouai/api-contracts/contracts/connector-check";
+import type {
+  ConnectorCheckDiagnosticResult,
+  ConnectorCheckPolicy,
+} from "@okouai/api-contracts/contracts/connector-check";
 
 import {
   addAwsDiagnosticOptions,
@@ -550,6 +553,34 @@ function printEnvironmentPermissionDiagnostic(
   console.log("");
 }
 
+async function printUnavailableCustomConnectorStatus(
+  diagnostic: ConnectorCheckDiagnosticResult,
+): Promise<void> {
+  if (
+    diagnostic.outcome !== "target-unavailable" ||
+    diagnostic.target.kind !== "custom" ||
+    (diagnostic.reason !== "connector-unavailable" &&
+      diagnostic.reason !== "not-admitted")
+  )
+    return;
+  const custom = await loadCustomConnectorCheckContext(
+    diagnostic.target.customConnectorId,
+  );
+  if (
+    diagnostic.reason === "not-admitted" &&
+    !(
+      custom.kind === "run" &&
+      custom.account.state === "not-admitted" &&
+      custom.account.chatReconnectAccount
+    )
+  )
+    return;
+  printCustomConnectorCheckStatus(
+    custom,
+    toPlatformUrl(await getApiUrl()).origin,
+  );
+}
+
 export const checkConnectorCommand = addAwsDiagnosticOptions(
   new Command()
     .name("check")
@@ -643,6 +674,9 @@ Permission recovery:
   review routing/permission definitions. There is no custom unknown-endpoint
   approval control.
   An allowed permission check does not verify credentials or upstream API success.
+  Changing a custom OAuth definition's scopes requires reconnecting the affected
+  account. Share the Run's exact reconnect link when available. If URL discovery
+  finds no route, retry with --connector to inspect the selected account.
   Use a callback for a single supported action in the current Web Chat. For
   multiple access actions, use ordinary links and wait for all confirmations.
   Return every action URL verbatim. Use Connectors settings for custom permissions.`,
@@ -688,6 +722,7 @@ Permission recovery:
         );
         return;
       }
+      await printUnavailableCustomConnectorStatus(diagnostic);
       const resolved = resolveConnectorCheckDiagnostic(request, diagnostic);
       const target = resolved.connector.target;
       const custom =

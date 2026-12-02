@@ -3,8 +3,6 @@ import { command } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { object as zObject, uuid as zUuid, string as zString } from "zod";
 import type { WorkflowAttachments } from "@okouai/api-contracts/contracts/workflow-attachments";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { claimedWorkflowAttachments } from "@okouai/db/schema/claimed-workflow-attachment";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
 import { env } from "../../lib/env";
@@ -19,6 +17,8 @@ import {
 
 const WORKFLOW_ATTACHMENT_CLEANUP_KIND = "workflow-attachment-cleanup";
 const MAX_CLEANUP_FAILURES = 5;
+// Far beyond any request lifetime: only an abandoned upload outlives it.
+const UPLOAD_CANDIDATE_GRACE_MS = 60 * 60_000;
 
 const cleanupInputSchema = zObject({
   workflowId: zUuid(),
@@ -41,6 +41,11 @@ export function assertWorkflowAttachmentOwner(
   }
 }
 
+/**
+ * An upload candidate is registered before its bytes are sent, and its save
+ * publishes or restores it at commit. It becomes claimable only after the
+ * grace period, so the worker cannot reap a save that is still in flight.
+ */
 export function workflowAttachmentCleanupValues(input: {
   readonly orgId: string;
   readonly userId: string;
@@ -60,6 +65,13 @@ export function workflowAttachmentCleanupValues(input: {
       objectKey: input.objectKey,
       ...(input.uploadId === undefined ? {} : { uploadId: input.uploadId }),
     },
+    ...(input.uploadId === undefined
+      ? {}
+      : {
+          availableAt: new Date(
+            nowDate().getTime() + UPLOAD_CANDIDATE_GRACE_MS,
+          ),
+        }),
   };
 }
 
@@ -113,14 +125,18 @@ export function restoreWorkflowAttachmentCandidateSql(
         FROM consumed_attachment_candidate WHERE NOT EXISTS (${published})`;
 }
 
+/**
+ * Runs execute immutable content bundles and never read attachment packages,
+ * and every Workflow owns its package, so only a Workflow in the same org that
+ * still references the key can retain it.
+ */
 const attachmentIsRetained$ = command(
   async (
     { set },
     args: { readonly orgId: string; readonly objectKey: string },
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
-    const [retained] = await db
+    const [retained] = await set(writeDb$)
       .select({ id: workflows.id })
       .from(workflows)
       .where(
@@ -131,46 +147,18 @@ const attachmentIsRetained$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (retained) {
-      return true;
-    }
-    const [pending] = await db
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
-      .where(
-        and(eq(agentRuns.orgId, args.orgId), eq(agentRuns.status, "pending")),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (pending) {
-      return true;
-    }
-    const [consumer] = await db
-      .select({ id: claimedWorkflowAttachments.runId })
-      .from(claimedWorkflowAttachments)
-      .where(
-        and(
-          eq(claimedWorkflowAttachments.orgId, args.orgId),
-          eq(claimedWorkflowAttachments.objectKey, args.objectKey),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return consumer !== undefined;
+    return retained !== undefined;
   },
 );
 
 /**
- * Retired keys are never reactivated. A claim started before retirement has an
- * already committed pending Run, retained conservatively until its atomic claim
- * publishes exact references. A later claim cannot select the retired
- * descriptor. References survive cancellation, timeout and active-slot release.
+ * Retired keys are never reactivated: once no Workflow references a key, no
+ * new reader can select it.
  */
 export const cleanupWorkflowAttachments$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    // An outgoing Stage 1 writer can still reuse a previously captured package.
-    // Queue targets now; delete only after verified writer drain and rollback exclusion.
+    // Emergency kill switch: set to "false" to pause deletion; jobs stay queued.
     if (env("WORKFLOW_ATTACHMENT_CLEANUP_ENABLED") !== "true") {
       return 0;
     }
@@ -210,7 +198,7 @@ export const cleanupWorkflowAttachments$ = command(
             );
           }
           // This irreversible deletion checkpoint also fences late publication
-          // after retries, lease expiry or a later retained-consumer deferral.
+          // after retries, lease expiry or a later retention deferral.
           if (
             job.checkpoint.deleting !== true &&
             !(await set(

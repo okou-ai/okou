@@ -113,7 +113,7 @@ internal abstract class ConversationHistoryTestFixture {
             return rowsRead(threadId, cursor)
         }
 
-        override suspend fun markRead(threadId: String): ReadState {
+        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
             markCount++
             marked.complete(Unit)
             return ReadState(CHAT_DATE)
@@ -772,6 +772,60 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     }
 
     @Test
+    fun heavyInactiveTimelinesAreEvictedAndReopenFromDisk() = runTest {
+        val lease = cache().open(identity) { true }
+        val service =
+            Service().apply {
+                rowsRead = { id, cursor ->
+                    if (cursor.seqId != 0L) HistoryPage(emptyList(), cursor, false)
+                    else {
+                        val size = if (id == "oversized") 12_000 else 3_000
+                        val row =
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    thread = id,
+                                    payload = """{"content":"${"x".repeat(size)}"}""",
+                                ),
+                            )
+                        HistoryPage(listOf(row), HistoryCursor(row.id, row.seqId), false)
+                    }
+                }
+            }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+                recentTimelineBudget = 24 * 1024L,
+            )
+        try {
+            for (id in listOf("first", "second", "oversized")) {
+                model.open(thread(id))
+                model.uiState.first { it.phase == HistoryPhase.Ready }
+            }
+            model.open(thread("second"))
+            assertNotNull(model.uiState.value.transcript)
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+
+            model.open(thread("first"))
+            assertNull(model.uiState.value.transcript)
+            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+
+            model.open(thread("oversized"))
+            assertNull(model.uiState.value.transcript)
+            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun failedDiskWriteKeepsConfirmedMessagesAndRetriesWithoutADataLossFallback() = runTest {
         val root = temporary.newFile()
         val lease = cache(root).open(identity) { true }
@@ -851,6 +905,24 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture() {
+    private open class Service : ConversationHistoryTestFixture.Service() {
+        init {
+            rowsRead = { id, cursor ->
+                if (cursor.seqId == 0L)
+                    HistoryPage(
+                        listOf(
+                            HistoryEvent.decode(
+                                historyEventWire(thread = id, type = "run.completed"),
+                            ),
+                        ),
+                        HistoryCursor(HISTORY_LAST_EVENT, 37),
+                        false,
+                    )
+                else HistoryPage(emptyList(), cursor, false)
+            }
+        }
+    }
+
     @Test
     fun delayedCacheAdoptionKeepsTheAgeAtTheStartOfTheHistoryRead() = runTest {
         val lease = cache().open(identity) { true }
@@ -1005,9 +1077,12 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 override suspend fun threadDetail(threadId: String) =
                     ThreadDetail(serverReadAt, false)
 
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     serverReadAt = CHAT_DATE
-                    return super.markRead(threadId)
+                    return super.markRead(threadId, throughEventId)
                 }
             }
         val lease = cache().open(identity) { true }
@@ -1063,7 +1138,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val firstConfirmed = CompletableDeferred<Unit>()
         val service =
             object : Service() {
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     markCount++
                     if (markCount == 1) {
                         firstRead.complete(Unit)
@@ -1093,7 +1171,15 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
             service.rowsRead = { id, _ ->
                 HistoryPage(
-                    listOf(row(nextId, 53, id, payload = """{"content":"New reply"}""")),
+                    listOf(
+                        row(
+                            nextId,
+                            53,
+                            id,
+                            type = "run.completed",
+                            payload = """{"content":"New reply"}""",
+                        ),
+                    ),
                     HistoryCursor(nextId, 53),
                     false,
                 )
@@ -1124,10 +1210,13 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val explicitWrite = CompletableDeferred<Unit>()
         val service =
             object : Service() {
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     started.complete(Unit)
                     release.await()
-                    return super.markRead(threadId)
+                    return super.markRead(threadId, throughEventId)
                 }
             }
         val lease = cache().open(identity) { true }
@@ -1188,7 +1277,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         var failRead = true
         val service =
             object : Service() {
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     markCount++
                     if (failRead) throw ApiFailure.Http(503, null, null, null)
                     marked.complete(Unit)
@@ -1217,7 +1309,15 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             service.rowsRead = { id, cursor ->
                 if (cursor.seqId < 53)
                     HistoryPage(
-                        listOf(row(nextId, 53, id, payload = """{"content":"New reply"}""")),
+                        listOf(
+                            row(
+                                nextId,
+                                53,
+                                id,
+                                type = "run.completed",
+                                payload = """{"content":"New reply"}""",
+                            ),
+                        ),
                         HistoryCursor(nextId, 53),
                         false,
                     )
@@ -1253,11 +1353,20 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     @Test
     fun automaticReadRetriesSafeConnectionFailuresButYieldsToANewerExplicitWrite() = runTest {
         val explicit = CompletableDeferred<Unit>()
-        val expected = HistoryConfirmation(1, 1, HistoryCursor(HISTORY_LAST_EVENT, 37))
+        val expected =
+            HistoryConfirmation(
+                1,
+                1,
+                HistoryCursor(HISTORY_LAST_EVENT, 37),
+                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
+            )
         var preceding: Job? = null
         val service =
             object : Service() {
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     markCount++
                     throw ApiFailure.Network(
                         ConnectException("Read acknowledgement did not connect"),
@@ -1274,8 +1383,8 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 {},
                 {},
                 { preceding },
-                markRead = { id, _ ->
-                    service.markRead(id)
+                markRead = { id, confirmation ->
+                    service.markRead(id, checkNotNull(confirmation.readBoundary).eventId)
                     true
                 },
             )
@@ -1304,7 +1413,13 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
 
     @Test
     fun automaticReadYieldsToAnExplicitWriteRegisteredBeforeItsFirstSubmission() = runTest {
-        val expected = HistoryConfirmation(1, 1, HistoryCursor(HISTORY_LAST_EVENT, 37))
+        val expected =
+            HistoryConfirmation(
+                1,
+                1,
+                HistoryCursor(HISTORY_LAST_EVENT, 37),
+                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
+            )
         val service = Service()
         val explicit = CompletableDeferred<Unit>()
         var preceding: Job? = null
@@ -1318,8 +1433,8 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 {},
                 {},
                 { preceding },
-                markRead = { id, _ ->
-                    service.markRead(id)
+                markRead = { id, confirmation ->
+                    service.markRead(id, checkNotNull(confirmation.readBoundary).eventId)
                     true
                 },
             )
@@ -1383,7 +1498,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         var publications = 0
         val service =
             object : Service() {
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     markCount++
                     if (markCount == 1) {
                         firstStarted.complete(Unit)
