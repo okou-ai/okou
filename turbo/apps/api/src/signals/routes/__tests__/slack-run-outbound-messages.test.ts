@@ -207,6 +207,38 @@ async function assertDenied(
 }
 
 test(
+  "integrations-slack-message-003 keeps an organization without Slack from borrowing another workspace installation",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const missing = await slackSender({ installation: "missing" });
+    const equipped = await slackSender();
+    if (!equipped.workspace) {
+      throw new Error("Expected the equipped Slack installation");
+    }
+    const { botToken } = equipped.workspace;
+
+    await assertDelivery(equipped.token, "First equipped update", botToken);
+    context.mocks.slack.chat.postMessage.mockClear();
+    context.mocks.slack.createClient.mockClear();
+    const refused = await send(
+      missing.token,
+      {
+        channel: "C_OTHER_CHANNEL",
+        text: "Borrowed update",
+        threadTs: threadTime,
+      },
+      404,
+    );
+    expect(refused.body).toMatchObject({ error: { code: "NOT_FOUND" } });
+    expect(context.mocks.slack.createClient).not.toHaveBeenCalled();
+    expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
+    await expect(
+      assertDelivery(equipped.token, "Second equipped update", botToken),
+    ).resolves.toMatchObject({ status: 200 });
+  },
+);
+
+test(
   "integrations-slack-message-001 uses one shared Slack installation for the administrator and a real member",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
