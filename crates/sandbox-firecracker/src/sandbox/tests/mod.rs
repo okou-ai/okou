@@ -1,11 +1,12 @@
 use super::*;
 use crate::api::test_support::{MockFirecrackerApi, MockRequest, MockResponse};
 use crate::config::{RateLimiterConfig, TokenBucketConfig};
+use crate::guest_control_test_support::{mock_vsock_handshake, read_vsock_message};
 use guest_control_client::ExecOwnedCapturedOutput;
 use guest_control_proto::{
-    Decoder, ExecControlStatus, HEADER_SIZE, MAX_MESSAGE_SIZE, MIN_BODY_SIZE, MSG_EXEC_CONTROL,
-    MSG_EXEC_CONTROL_RESULT, MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT, MSG_PING, MSG_PONG,
-    MSG_READY, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MemorySnapshot, RawMessage,
+    ExecControlStatus, HEADER_SIZE, MSG_EXEC_CONTROL, MSG_EXEC_CONTROL_RESULT, MSG_MEMORY_SNAPSHOT,
+    MSG_MEMORY_SNAPSHOT_RESULT, MSG_PONG, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MemorySnapshot,
+    RawMessage,
 };
 use sandbox::{ExecTermination, ProcessControlAck};
 use std::os::unix::fs::PermissionsExt;
@@ -235,39 +236,6 @@ async fn connect_mock_guest(vsock_path: &str) -> UnixStream {
     }
 }
 
-async fn read_vsock_message(stream: &mut UnixStream) -> RawMessage {
-    let mut header = [0u8; HEADER_SIZE];
-    stream.read_exact(&mut header).await.unwrap();
-
-    let body_len = u32::from_be_bytes(header) as usize;
-    assert!(
-        (MIN_BODY_SIZE..=MAX_MESSAGE_SIZE).contains(&body_len),
-        "invalid message body length: {body_len}",
-    );
-
-    let mut body = vec![0u8; body_len];
-    stream.read_exact(&mut body).await.unwrap();
-
-    RawMessage {
-        msg_type: body[0],
-        seq: u32::from_be_bytes(body[1..MIN_BODY_SIZE].try_into().unwrap()),
-        payload: body[MIN_BODY_SIZE..].to_vec(),
-    }
-}
-
-async fn mock_vsock_handshake(stream: &mut UnixStream, decoder: &mut Decoder) {
-    let ready = guest_control_proto::encode(MSG_READY, 0, &[]).unwrap();
-    stream.write_all(&ready).await.unwrap();
-
-    let mut buf = [0u8; 1024];
-    let n = stream.read(&mut buf).await.unwrap();
-    let msgs = decoder.decode(&buf[..n]).unwrap();
-    assert_eq!(msgs[0].msg_type, MSG_PING);
-
-    let pong = guest_control_proto::encode(MSG_PONG, msgs[0].seq, &[]).unwrap();
-    stream.write_all(&pong).await.unwrap();
-}
-
 async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream {
     let temp_dir = tempfile::tempdir().unwrap();
     let vsock_path = temp_dir
@@ -287,8 +255,7 @@ async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream 
         .unwrap()
     });
     let mut guest = connect_mock_guest(&vsock_path).await;
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut guest, &mut decoder).await;
+    mock_vsock_handshake(&mut guest, Default::default()).await;
     *sandbox.guest.lock().await = Some(Arc::new(host_task.await.unwrap()));
     guest
 }
@@ -310,8 +277,7 @@ async fn connected_mock_guest() -> (
             .unwrap()
     });
     let mut guest = connect_mock_guest(&vsock_path).await;
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut guest, &mut decoder).await;
+    mock_vsock_handshake(&mut guest, Default::default()).await;
     let host = Arc::new(host_task.await.unwrap());
 
     (Arc::new(tokio::sync::Mutex::new(Some(host))), guest)
@@ -367,8 +333,7 @@ async fn setup_exec_process_control_fixture() -> ExecProcessControlFixture {
             .unwrap()
     });
     let mut guest = connect_mock_guest(&vsock_path).await;
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut guest, &mut decoder).await;
+    mock_vsock_handshake(&mut guest, Default::default()).await;
     let host = Arc::new(host_task.await.unwrap());
 
     let start_host = Arc::clone(&host);
