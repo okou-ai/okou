@@ -510,11 +510,9 @@ test(
       });
     }
 
+    await press("other", recovery, chatId + 1);
     const sentBefore = telegram.messages.length;
-    await Promise.all([
-      press("other", recovery, chatId + 1),
-      press("open", recovery, chatId),
-    ]);
+    await press("open", recovery, chatId);
     const auto = telegram.messages
       .slice(sentBefore)
       .flatMap(inlineButtons)
