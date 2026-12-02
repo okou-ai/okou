@@ -57,6 +57,7 @@ jobs:
     outputs:
       changed: ${{ steps.version.outputs.changed }}
       version: ${{ steps.version.outputs.version }}
+      dmg_inputs_changed: ${{ steps.version.outputs.dmg_inputs_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,9 +83,17 @@ jobs:
           result="$(bash .github/scripts/release/resolve-desktop-version-change.sh \
             "$MERGE_GROUP_BASE_SHA" \
             "$GITHUB_SHA")"
+          dmg_inputs="$(git diff --name-only --no-renames "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA" -- \
+            desktop/ .github/workflows/desktop.yml .github/workflows/release-please.yml \
+            ':(glob).github/scripts/artifacts/*desktop*' .github/scripts/release/resolve-desktop-version-change.sh)"
+          dmg_inputs_changed=false
+          if [[ -n "$dmg_inputs" ]]; then
+            dmg_inputs_changed=true
+          fi
           {
             echo "changed=$(jq -r .changed <<<"$result")"
             echo "version=$(jq -r .version <<<"$result")"
+            echo "dmg_inputs_changed=$dmg_inputs_changed"
           } >> "$GITHUB_OUTPUT"
 
   test-native:
@@ -110,7 +119,15 @@ jobs:
         run: swift test --package-path desktop/ComputerUse -j 4 --disable-automatic-resolution
 
       - name: Test native debug symbol pipeline
-        run: python3 desktop/scripts/debug_symbols_test.py
+        env:
+          DMG_INPUTS_CHANGED: ${{ needs.detect-desktop-version.outputs.dmg_inputs_changed }}
+        run: |
+          set -euo pipefail
+          if [[ "$DMG_INPUTS_CHANGED" == false ]]; then
+            python3 desktop/scripts/debug_symbols_test.py DebugSymbolsTests
+          else
+            python3 desktop/scripts/debug_symbols_test.py
+          fi
 
   package-macos:
     name: package-macos-arm64
