@@ -25,8 +25,8 @@ sudo "$BIN_DIR/runner" exec --timeout 75 \
 echo "PASS: Codex compact-generation compatibility"
 
 # Exercise the installed agy against a loopback inference fixture.
-echo "--- Test: Antigravity model selection and headless protocol ---"
+echo "--- Test: Antigravity model selection and ACP ---"
 sudo "$BIN_DIR/runner" exec --timeout 75 \
   --sandbox "$SANDBOX_ID" -- python3 -c "$(<"$SCENARIO_DIR/antigravity-models.py")" \
-  || fail "Antigravity model selection and headless protocol"
-echo "PASS: Antigravity model selection and headless protocol"
+  || fail "Antigravity model selection and ACP"
+echo "PASS: Antigravity model selection and ACP"
