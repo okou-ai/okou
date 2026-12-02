@@ -103,6 +103,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             )
             copy.performClick()
             assertClipboard(original)
+            compose.onNodeWithText("Code copied").assertDoesNotExist()
 
             read.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             read.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
@@ -117,6 +118,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(pane, viewer.getUnclippedBoundsInRoot())
             compose.onNodeWithContentDescription("Copy code").performClick()
             assertClipboard(original)
+            compose.onNodeWithText("Code copied").assertDoesNotExist()
 
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             try {

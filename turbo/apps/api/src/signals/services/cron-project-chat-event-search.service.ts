@@ -222,6 +222,7 @@ function emptyThreadProjectionStats(): ThreadProjectionStats {
 
 function projectionThreadSelection() {
   return {
+    hidden: chatThreads.hidden,
     lastChatEventSeqId:
       sql`COALESCE(${chatEventSequences.lastSeqId}, 0)`.mapWith(
         chatEventSequences.lastSeqId,
@@ -335,6 +336,7 @@ const projectThreadWithState$ = command(
     { set },
     thread: CandidateThread,
     state: {
+      readonly hidden: boolean;
       readonly lastChatEventSeqId: number;
       readonly indexedSeqId: number;
     },
@@ -349,12 +351,17 @@ const projectThreadWithState$ = command(
       return emptyThreadProjectionStats();
     }
 
-    const rows = await db
-      .select(projectionRowSelection())
-      .from(chatEvents)
-      .where(projectionRowRangeCondition(chatThreadId, indexedSeqId))
-      .orderBy(asc(chatEvents.seqId))
-      .limit(THREAD_EVENT_LIMIT);
+    // Search reads only visible threads, and a hidden thread is never made
+    // visible again. Publish no documents for it, but still advance the
+    // watermark: chat_events retention waits for it.
+    const rows: readonly ProjectionRow[] = state.hidden
+      ? []
+      : await db
+          .select(projectionRowSelection())
+          .from(chatEvents)
+          .where(projectionRowRangeCondition(chatThreadId, indexedSeqId))
+          .orderBy(asc(chatEvents.seqId))
+          .limit(THREAD_EVENT_LIMIT);
     signal.throwIfAborted();
 
     const progress: ThreadProjectionProgress = { lagging, rows };
@@ -467,6 +474,7 @@ export const projectChatThreadSearch$ = command(
           orgId: thread.orgId,
         },
         {
+          hidden: thread.hidden,
           lastChatEventSeqId: thread.lastChatEventSeqId,
           indexedSeqId: thread.indexedSeqId,
         },

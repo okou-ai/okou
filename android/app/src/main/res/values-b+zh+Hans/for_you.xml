@@ -28,11 +28,7 @@
     <string name="for_you_chat_failed">暂时无法打开此聊天</string>
     <string name="for_you_action_failed">操作未完成</string>
     <string name="for_you_pending_action">请重试上一次操作以确认结果</string>
-    <string name="for_you_sent">消息已发送</string>
-    <string name="for_you_draft_ready">草稿已准备好</string>
-    <string name="for_you_feedback_saved">已记录反馈</string>
     <string name="for_you_automation_enabled">自动化已启用</string>
-    <string name="for_you_reminder_dismissed">已关闭提醒</string>
     <plurals name="for_you_unread"><item quantity="other">%s 条未读</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="other">连续失败 %d 次后暂停。</item></plurals>
     <string name="for_you_source_named">查看来源 · %1$s</string>

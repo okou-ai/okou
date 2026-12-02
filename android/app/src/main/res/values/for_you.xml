@@ -28,11 +28,7 @@
     <string name="for_you_chat_failed">Couldn’t open this chat</string>
     <string name="for_you_action_failed">Couldn’t complete this action</string>
     <string name="for_you_pending_action">Retry the previous action to confirm its result</string>
-    <string name="for_you_sent">Message sent</string>
-    <string name="for_you_draft_ready">Draft prepared</string>
-    <string name="for_you_feedback_saved">Feedback saved</string>
     <string name="for_you_automation_enabled">Automation enabled</string>
-    <string name="for_you_reminder_dismissed">Reminder dismissed</string>
     <plurals name="for_you_unread"><item quantity="one">%s unread card</item><item quantity="other">%s unread cards</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Paused after %d consecutive failure.</item><item quantity="other">Paused after %d consecutive failures.</item></plurals>
     <string name="for_you_source_named">View source · %1$s</string>

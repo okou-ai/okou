@@ -4,6 +4,9 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -179,7 +182,24 @@ internal fun ForYouScreen(
         if (resumed) sourceIds.forEach(model::checkSource)
     }
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
-    ForYouFeedbackMessage(model, snackbar, cardNotice)
+    val readError =
+        state.refreshFailure?.let { failure ->
+            val message = stringResource(failure.value)
+            PaneFeedbackError(failure.order) {
+                PaneFeedbackFailure(snackbar, failure, message) {
+                    model.dismissRefreshFailure(failure)
+                }
+            }
+        }
+    val actionError =
+        cardNotice
+            ?.takeIf { it.value.isFailure }
+            ?.let { notice ->
+                PaneFeedbackError(notice.order) { ForYouFeedbackMessage(model, snackbar, notice) }
+            }
+    PaneFeedback(errors = listOf(readError, actionError)) {
+        ForYouFeedbackMessage(model, snackbar, cardNotice)
+    }
     BoxWithConstraints(Modifier.fillMaxSize().guardAcknowledgementTap(state)) {
         val editorHeight =
             (maxHeight * .65f).coerceIn(minOf(ForYouDirectionMinHeight, maxHeight), maxHeight)

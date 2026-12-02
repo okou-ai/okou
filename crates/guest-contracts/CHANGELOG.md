@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.4...guest-contracts-v0.35.5) (2026-12-02)
+
+
+### Performance Improvements
+
+* **storage:** apply ready batches in one guest call ([#52861](https://github.com/okou-ai/okou/issues/52861)) ([dee7d29](https://github.com/okou-ai/okou/commit/dee7d2932971c355ad59354e21d83f15ff60a197))
+
 ## [0.35.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.3...guest-contracts-v0.35.4) (2026-12-02)
 
 

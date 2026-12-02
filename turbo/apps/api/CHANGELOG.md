@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.161.0](https://github.com/okou-ai/okou/compare/api-v2.160.0...api-v2.161.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+
+### Bug Fixes
+
+* **api:** enable workflow attachment cleanup without reaping in-flight saves ([#52870](https://github.com/okou-ai/okou/issues/52870)) ([9b2af2b](https://github.com/okou-ai/okou/commit/9b2af2b971f96e8a9ea2ac1232adf18a5f932eb7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.0
+    * @okouai/core bumped to 8.899.0
+    * @okouai/db bumped to 2.78.4
+    * @okouai/pi-agent-runtime bumped to 1.52.141
+
 ## [2.160.0](https://github.com/okou-ai/okou/compare/api-v2.159.2...api-v2.160.0) (2026-12-02)
 
 

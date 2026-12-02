@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.4...runner-executor-v0.28.5) (2026-12-02)
+
+
+### Performance Improvements
+
+* **storage:** apply ready batches in one guest call ([#52861](https://github.com/okou-ai/okou/issues/52861)) ([dee7d29](https://github.com/okou-ai/okou/commit/dee7d2932971c355ad59354e21d83f15ff60a197))
+
 ## [0.28.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.3...runner-executor-v0.28.4) (2026-12-02)
 
 ## [0.28.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.2...runner-executor-v0.28.3) (2026-12-02)

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.82.0](https://github.com/okou-ai/okou/compare/android-v0.81.3...android-v0.82.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+
+### Bug Fixes
+
+* **android:** bound automatic reads to displayed terminal events ([#52857](https://github.com/okou-ai/okou/issues/52857)) ([ca12c3e](https://github.com/okou-ai/okou/commit/ca12c3edcefc59a83e6446b229bbcb2643967032))
+* **android:** preserve unconfirmed project first sends ([#52869](https://github.com/okou-ai/okou/issues/52869)) ([55f6ff4](https://github.com/okou-ai/okou/commit/55f6ff4eb39e3bcbe62333f2bb66eaf7bfd5d71d))
+
 ## [0.81.3](https://github.com/okou-ai/okou/compare/android-v0.81.2...android-v0.81.3) (2026-12-02)
 
 

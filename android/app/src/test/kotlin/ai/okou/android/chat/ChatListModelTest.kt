@@ -3660,7 +3660,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
 
             val failed = model.uiState.value
-            val feedback = failed.projectDeleteFeedback.single()
+            val feedback = failed.projectList.deleteFeedback.single()
             assertEquals(ProjectDeleteStatus.Rejected, feedback.status)
             val eventId = source.deleteIds.single()
             assertEquals(7, UUID.fromString(eventId).version())
@@ -3679,7 +3679,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val confirmed = model.uiState.value
             assertTrue(confirmed.projects.isEmpty())
             assertEquals(listOf(eventId), source.deleteIds)
-            assertSame(feedback, confirmed.projectDeleteFeedback.single())
+            assertSame(feedback, confirmed.projectList.deleteFeedback.single())
             assertEquals(
                 listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
                 chatListGroups(confirmed).single().threads.map { it.id },
@@ -3720,7 +3720,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val state = model.uiState.value
             assertEquals(
                 ProjectDeleteStatus.Rejected,
-                state.projectDeleteFeedback.singleOrNull()?.status,
+                state.projectList.deleteFeedback.singleOrNull()?.status,
             )
             assertEquals(CHAT_PROJECT, state.projects.single().id)
             assertTrue(state.canDeleteProject)
@@ -3741,7 +3741,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             val waiting = model.uiState.value
             assertTrue(waiting.projectList.isDeleting(CHAT_PROJECT))
-            assertTrue(waiting.projectDeleteFeedback.isEmpty())
+            assertTrue(waiting.projectList.deleteFeedback.isEmpty())
             assertEquals(CHAT_PROJECT, waiting.projects.single().id)
             assertEquals(
                 CHAT_PROJECT,
@@ -3758,10 +3758,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val synced = model.uiState.value
             assertTrue(synced.projects.isEmpty())
             assertNull(synced.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
-            assertEquals(
-                ProjectDeleteStatus.Confirmed,
-                synced.projectDeleteFeedback.single().status,
-            )
+            assertFalse(synced.projectList.isDeleting(CHAT_PROJECT))
         }
     }
 
@@ -3783,16 +3780,16 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertNull(model.uiState.value.renamingProjectId)
             val rejection = ProjectRenameRejection(otherProject, rename.eventId)
             assertEquals(rejection, model.uiState.value.projectRenameRejection)
+            model.deleteProject(CHAT_PROJECT)
+            runCurrent()
+            assertEquals(1, source.deleteIds.size)
 
             source.projectReadUnavailable = false
             advanceTimeBy(3_000)
             runCurrent()
             val synced = model.uiState.value
             assertEquals(listOf(otherProject), synced.projects.map { it.id })
-            assertEquals(
-                ProjectDeleteStatus.Confirmed,
-                synced.projectDeleteFeedback.single().status,
-            )
+            assertFalse(synced.projectList.isDeleting(CHAT_PROJECT))
             assertEquals(1, source.deleteIds.size)
             assertEquals(rejection, synced.projectRenameRejection)
         }
@@ -3821,10 +3818,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
 
             val deleted = model.uiState.value
-            assertEquals(
-                ProjectDeleteStatus.Confirmed,
-                deleted.projectList.deleteFeedback.single().status,
-            )
+            assertTrue(deleted.projects.isEmpty())
             assertEquals(original, deleted.threads.single { it.id == CHAT_PERSONAL })
             assertEquals(
                 listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
@@ -3835,7 +3829,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun deletionWaitsForConfirmedRegroupingWhenAnEarlierMoveIsUnconfirmed() = runTest {
+    fun deletionRegroupsChatsAfterAnUnconfirmedMoveWhenTheChatFeedRecovers() = runTest {
         val destination = "bcf53013-dfc9-4136-9de3-d3d070d8c488"
         val source = ProjectOrganizationService(additionalProjectId = destination)
         source.moveResponse = { _, _, _ ->
@@ -3861,10 +3855,9 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val waiting = model.uiState.value
             assertEquals(listOf(destination), waiting.projects.map { it.id })
             assertEquals(
-                ProjectDeleteStatus.Confirmed,
-                waiting.projectList.deleteFeedback.single().status,
+                CHAT_PROJECT,
+                waiting.threads.single { it.id == CHAT_IN_PROJECT }.projectId,
             )
-            assertTrue(waiting.projectDeleteFeedback.isEmpty())
 
             source.chatReadUnavailable = false
             advanceTimeBy(3_000)
@@ -3873,10 +3866,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val outside = chatListGroups(regrouped).single { it.projectId == null }
             assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), outside.threads.map { it.id })
             assertEquals("a2", outside.threads.single { it.id == CHAT_IN_PROJECT }.pinOrder)
-            assertEquals(
-                ProjectDeleteStatus.Confirmed,
-                regrouped.projectDeleteFeedback.single().status,
-            )
+            assertNull(outside.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertSame(failure, regrouped.failedRowAction)
             model.dismissRowActionFailure(failure)
 
@@ -4065,7 +4055,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(1, source.deleteIds.size)
             assertEquals(
                 ProjectDeleteStatus.ConnectionFailed,
-                failed.projectDeleteFeedback.single().status,
+                failed.projectList.deleteFeedback.single().status,
             )
             assertEquals(CHAT_PROJECT, failed.projects.single().id)
             assertTrue(failed.canDeleteProject)
@@ -4076,10 +4066,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(2, source.deleteIds.size)
             assertEquals(2, source.deleteIds.distinct().size)
             assertTrue(model.uiState.value.projects.isEmpty())
-            assertEquals(
-                ProjectDeleteStatus.Confirmed,
-                model.uiState.value.projectDeleteFeedback.single().status,
-            )
+            assertTrue(model.uiState.value.projectList.deleteFeedback.isEmpty())
         }
     }
 }

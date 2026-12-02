@@ -6,6 +6,38 @@ use crate::types::{TokenDetails, TokenRequest};
 use tracing_subscriber::prelude::*;
 use tracing_test_support::{CapturedEvent, CapturedEvents};
 
+#[test]
+fn close_results_return_first_failure_and_report_only_secondary_failure() {
+    let failure = |message: &str| Error::Protocol {
+        code: error_code::FAILED,
+        message: message.to_owned(),
+    };
+
+    for (first, second, returned, warning) in [
+        (None, None, None, None),
+        (Some("first"), None, Some("first"), None),
+        (None, Some("second"), Some("second"), None),
+        (Some("first"), Some("second"), Some("first"), Some("second")),
+    ] {
+        let mut warnings = Vec::new();
+        let result = combine_close_results(
+            first.map_or(Ok(()), |message| Err(failure(message))),
+            second.map_or(Ok(()), |message| Err(failure(message))),
+            |error| warnings.push(error.to_string()),
+        );
+        assert_eq!(
+            result.err().map(|error| error.to_string()),
+            returned.map(|message| failure(message).to_string())
+        );
+        assert_eq!(
+            warnings.as_slice(),
+            warning
+                .map(|message| failure(message).to_string())
+                .as_slice()
+        );
+    }
+}
+
 #[tokio::test]
 async fn ready_close_takes_priority_over_ready_active_write() {
     let (close_tx, mut close_rx) = oneshot::channel();

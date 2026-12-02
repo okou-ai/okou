@@ -22,17 +22,13 @@
     <string name="for_you_chat_failed">Dieser Chat konnte nicht geöffnet werden</string>
     <string name="for_you_action_failed">Die Aktion konnte nicht abgeschlossen werden</string>
     <string name="for_you_pending_action">Wiederhole die letzte Aktion, um das Ergebnis zu bestätigen</string>
-    <string name="for_you_draft_ready">Entwurf vorbereitet</string>
-    <string name="for_you_feedback_saved">Feedback gespeichert</string>
     <string name="for_you_automation_enabled">Automatisierung aktiviert</string>
-    <string name="for_you_reminder_dismissed">Hinweis ausgeblendet</string>
     <string name="for_you_empty_detail">Neue Vorschläge und Hinweise zu Automatisierungen erscheinen hier.</string>
     <string name="for_you_source">Quelle ansehen</string>
     <string name="for_you_source_named">Quelle ansehen · %1$s</string>
     <string name="for_you_note">Was hast du im Sinn?</string>
     <string name="for_you_later">Später</string>
     <string name="for_you_feedback_less">Weniger davon</string>
-    <string name="for_you_sent">Nachricht gesendet</string>
     <string name="for_you_loading">Vorschläge werden geladen</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Entwurf im bestehenden Chat vorbereiten</string>

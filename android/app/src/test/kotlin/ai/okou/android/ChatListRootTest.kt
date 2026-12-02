@@ -97,7 +97,6 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -325,6 +324,37 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun renamingFromTheConversationShowsTheConfirmedTitleWithoutASnackbar() {
+        val app = compose.activity.application as ChatListApplication
+        val events = app.fixture.rowEventTail()
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL/rename") {
+                val body = request.jsonCommandBody()
+                val id = body.getValue("eventId").jsonPrimitive.content
+                val title = body.getValue("title").jsonPrimitive.content
+                events += 24L to chatEventWire(id, 24, CHAT_PERSONAL, "renamed", title = title)
+                MockResponse().setResponseCode(204)
+            } else null
+        }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Rename chat").performClick()
+        val editor = compose.onNodeWithContentDescription("New name")
+        editor.performTextReplacement("Renamed conversation")
+        compose.onNodeWithText("Save").performClick()
+
+        compose.waitUntilExactlyOneExists(
+            hasText("Renamed conversation") and !hasSetTextAction(),
+            10_000,
+        )
+        editor.assertDoesNotExist()
+        compose.onNodeWithText("Renamed conversation").assertIsDisplayed()
+        compose.onNodeWithText("Chat title saved").assertDoesNotExist()
+    }
+
+    @Test
     fun chatRenameClosesWhenItsEventArrivesWithALaterTitle() {
         val app = compose.activity.application as ChatListApplication
         val events = app.fixture.rowEventTail()
@@ -375,7 +405,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
 
             editor.assertDoesNotExist()
             row.assert(hasText("Newer title"))
-            compose.onNodeWithText("Chat title saved").assertIsDisplayed()
+            compose.onNodeWithText("Chat title saved").assertDoesNotExist()
             row.performTouchInput { longClick() }
             compose.onNodeWithText("Rename chat").performClick()
             editor.assertTextContains("Newer title")
@@ -482,9 +512,13 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText(failure).assertDoesNotExist()
         compose.onNodeWithText("Chat title saved").assertDoesNotExist()
         save.assertIsEnabled().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Chat title saved"), 10_000)
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("chat_$CHAT_PERSONAL") and hasText("New draft"),
+            10_000,
+        )
         editor.assertDoesNotExist()
         compose.onNodeWithText("New draft").assertIsDisplayed()
+        compose.onNodeWithText("Chat title saved").assertDoesNotExist()
         assertEquals(2, requests.get())
     }
 
@@ -4681,7 +4715,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
             editor.assertDoesNotExist()
             compose.onNodeWithText("Newer name").assertIsDisplayed()
-            compose.onNodeWithText("Project name saved").assertIsDisplayed()
+            compose.onNodeWithText("Project name saved").assertDoesNotExist()
             compose.waitUntil(10_000) { readbackStarted.count == 0L }
             compose.onNodeWithText("Newer name").performTouchInput { longClick() }
             compose.onNodeWithText("Rename").assertIsEnabled().performClick()
@@ -5175,7 +5209,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.waitUntil(10_000) {
                 val list = currentList()
                 list?.projectList?.deletingId == null &&
-                    list?.projectDeleteFeedback?.singleOrNull()?.status ==
+                    list?.projectList?.deleteFeedback?.singleOrNull()?.status ==
                         ProjectDeleteStatus.Rejected
             }
             compose.onNode(archiveError).assertIsDisplayed()
@@ -5196,7 +5230,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun projectDeletionReportsRegroupingAfterTheChatFeedRecovers() {
+    fun projectDeletionRegroupsChatsWithoutAdditionalSuccessFeedback() {
         val app = compose.activity.application as ChatListApplication
         val fixture = app.fixture
         val deletionId = AtomicReference<String>()
@@ -5251,18 +5285,19 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             CHAT_PROJECT,
             currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId,
         )
+        compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+        compose.onNodeWithText("Research").assertDoesNotExist()
         compose.onNodeWithText("Project chat").assertIsDisplayed()
         compose.onNodeWithText(deletionMessage).assertDoesNotExist()
 
         chatReadAvailable.set(true)
         refreshWorkspaceChats()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(deletionMessage).fetchSemanticsNodes().isNotEmpty()
+            val thread = currentList()?.threads?.singleOrNull { it.id == CHAT_IN_PROJECT }
+            thread != null && thread.projectId == null
         }
-        assertNull(
-            checkNotNull(currentList()).threads.single { it.id == CHAT_IN_PROJECT }.projectId,
-        )
-        compose.onNodeWithText(deletionMessage).assertIsDisplayed()
+        compose.onNodeWithText("Project chat").assertIsDisplayed()
+        compose.onNodeWithText(deletionMessage).assertDoesNotExist()
     }
 
     @Test

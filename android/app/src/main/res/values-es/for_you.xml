@@ -22,17 +22,13 @@
     <string name="for_you_chat_failed">No se pudo abrir este chat</string>
     <string name="for_you_action_failed">No se pudo completar la acción</string>
     <string name="for_you_pending_action">Vuelve a intentar la acción anterior para confirmar su resultado</string>
-    <string name="for_you_draft_ready">Borrador preparado</string>
-    <string name="for_you_feedback_saved">Comentarios guardados</string>
     <string name="for_you_automation_enabled">Automatización activada</string>
-    <string name="for_you_reminder_dismissed">Aviso descartado</string>
     <string name="for_you_empty_detail">Las nuevas sugerencias y noticias de automatización aparecerán aquí.</string>
     <string name="for_you_source">Ver origen</string>
     <string name="for_you_source_named">Ver origen · %1$s</string>
     <string name="for_you_note">¿Qué tienes en mente?</string>
     <string name="for_you_later">Más tarde</string>
     <string name="for_you_feedback_less">Menos como esta</string>
-    <string name="for_you_sent">Mensaje enviado</string>
     <string name="for_you_loading">Cargando sugerencias</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Preparar un borrador en el chat existente</string>

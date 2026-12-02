@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatChanges
 import android.content.ClipboardManager
+import android.os.Build
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -97,6 +98,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
     }
 
     @Test
+    @Config(sdk = [32, 35])
     fun copiesAuthorizedImagesAndTableCellsInReadingOrder() {
         val fixture = InlineImageFixture(app.fixture)
         val ready = "/artifacts/${fixture.readyReference}"
@@ -139,6 +141,11 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         )
         assertEquals(references, fixture.references.toList())
         assertTrue(fixture.originals.isEmpty())
+        if (Build.VERSION.SDK_INT == 32) {
+            compose.waitUntilExactlyOneExists(hasText("Reply copied"), 5_000)
+        } else {
+            compose.onNodeWithText("Reply copied").assertDoesNotExist()
+        }
     }
 
     @Test
