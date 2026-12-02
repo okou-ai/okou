@@ -29,6 +29,12 @@ interface PickerPreparation {
   readonly connector: PlatformConnectorCatalogStatusItem | null;
 }
 
+/** The route settles before the Picker SDK, so loading never gates a click. */
+interface PreparationTask {
+  readonly route: Promise<PickerPreparation>;
+  readonly sdk: Promise<void>;
+}
+
 interface PickerOptions {
   readonly threadId: string | undefined;
   readonly connector: ComposerConnectorSignals;
@@ -72,12 +78,16 @@ const load$ = command(
       session.kind === "ready" || session.kind === "account-required"
         ? null
         : await set(loadConnectorCatalogItem$, "google-drive", signal);
-    if (session.kind === "ready" || session.kind === "authorize") {
-      await loadGoogleDrivePicker(signal);
-    }
     return { config: config.body, session, connector };
   },
 );
+
+async function readyPreparation(
+  task: PreparationTask,
+): Promise<PickerPreparation> {
+  await task.sdk;
+  return await task.route;
+}
 
 const guide$ = command(
   async (
@@ -115,15 +125,19 @@ const select$ = command(
   async (
     { get, set },
     options: PickerOptions,
-    prepared: PickerPreparation,
+    known: PickerPreparation | null,
+    task: PreparationTask,
     signal: AbortSignal,
   ): Promise<readonly PickedGoogleDriveFile[] | null> => {
-    const { config, session, connector } = prepared;
+    const { config, session, connector } = known ?? (await task.route);
+    signal.throwIfAborted();
     if (session.kind === "authorize") {
       const method = connector?.authMethods.find((candidate) => {
         return candidate.id === session.authMethod;
       });
-      if (!connector || !method || method.grantKind !== "auth-code") {
+      // Only a route known at selection time still has the user activation
+      // its OAuth window needs; a later route uses the existing reconnect UI.
+      if (!known || !connector || !method || method.grantKind !== "auth-code") {
         await set(guide$, options, session, connector, signal);
         return null;
       }
@@ -154,6 +168,8 @@ const select$ = command(
           "Google Drive authorization is not ready for this account",
         );
       }
+      await task.sdk;
+      signal.throwIfAborted();
       return await pickGoogleDriveFiles(
         config,
         current.accessToken,
@@ -176,6 +192,8 @@ const select$ = command(
       await set(guide$, options, current, currentConnector, signal);
       return null;
     }
+    await task.sdk;
+    signal.throwIfAborted();
     return await pickGoogleDriveFiles(
       config,
       current.accessToken,
@@ -187,42 +205,65 @@ const select$ = command(
 
 export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const files$ = state<readonly PickedGoogleDriveFile[]>([]);
-  const prepared$ = state<Promise<PickerPreparation> | null>(null);
+  const task$ = state<PreparationTask | null>(null);
+  /** Read synchronously by a selection that may need to open OAuth. */
+  const route$ = state<PickerPreparation | null>(null);
   const selection$ = state<Promise<
     readonly PickedGoogleDriveFile[] | null
   > | null>(null);
   const resetPreparation$ = resetSignal();
   const resetPicker$ = resetSignal();
-  const ready$ = computed(async (get) => {
-    return await get(prepared$);
+  const ready$ = computed((get) => {
+    const task = get(task$);
+    return task ? readyPreparation(task) : null;
   });
   const result$ = computed(async (get) => {
     return await get(selection$);
   });
+  const publish$ = command(
+    async (
+      { set },
+      route: Promise<PickerPreparation>,
+      signal: AbortSignal,
+    ): Promise<void> => {
+      const prepared = await route;
+      signal.throwIfAborted();
+      set(route$, prepared);
+      const { kind } = prepared.session;
+      if (kind === "ready" || kind === "authorize") {
+        await loadGoogleDrivePicker(signal);
+      }
+    },
+  );
   const prepare$ = command(({ set }, parent: AbortSignal) => {
     const signal = set(resetPreparation$, parent);
-    const prepared = set(load$, options.threadId, signal);
-    set(prepared$, prepared);
-    return prepared;
+    set(route$, null);
+    const route = set(load$, options.threadId, signal);
+    const sdk = set(publish$, route, signal);
+    set(task$, { route, sdk });
+    return sdk;
   });
   const close$ = command(({ set }) => {
     set(resetPreparation$);
     set(resetPicker$);
-    set(prepared$, null);
+    set(task$, null);
+    set(route$, null);
     set(selection$, null);
   });
-  const choose$ = command(
-    async ({ set }, prepared: PickerPreparation, parent: AbortSignal) => {
-      const signal = set(resetPicker$, parent);
-      const selection = set(select$, options, prepared, signal);
-      set(selection$, selection);
-      const selected = await selection;
-      signal.throwIfAborted();
-      if (selected) {
-        set(files$, selected);
-      }
-    },
-  );
+  const choose$ = command(async ({ get, set }, parent: AbortSignal) => {
+    const signal = set(resetPicker$, parent);
+    const task = get(task$);
+    if (!task) {
+      throw new Error("Google Drive Picker preparation has not started");
+    }
+    const selection = set(select$, options, get(route$), task, signal);
+    set(selection$, selection);
+    const selected = await selection;
+    signal.throwIfAborted();
+    if (selected) {
+      set(files$, selected);
+    }
+  });
   return { files$, prepare$, close$, ready$, result$, choose$ };
 }
 
