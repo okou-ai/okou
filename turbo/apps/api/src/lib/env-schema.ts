@@ -92,6 +92,8 @@ function serviceEnvSchema() {
     LARK_OFFICIAL_APP_SECRET: string().min(1).optional(),
     LARK_OFFICIAL_VERIFICATION_TOKEN: string().min(1).optional(),
     LARK_OFFICIAL_ENCRYPT_KEY: string().min(1).optional(),
+    WORKFLOW_WEBHOOK_PUBLIC_ORIGIN: httpsOrigin.optional(),
+    PRODUCT_CHAT_LINKS_USE_APP_ORIGIN: zEnum(["true", "false"]).optional(),
     OKOU_WEB_URL: url(),
     APP_URL: url(),
     RESEND_API_KEY: string().min(1).optional(),

@@ -268,6 +268,13 @@ runs:
           add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
           add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
           add_env OKOU_WEB_URL "$web_url"
+          # Preview pilots and production rollbacks must be independent.
+          link_suffix=""
+          if [[ "$INPUT_ENVIRONMENT" != "production" ]]; then link_suffix="_DEV"; fi
+          for key in WORKFLOW_WEBHOOK_PUBLIC_ORIGIN PRODUCT_CHAT_LINKS_USE_APP_ORIGIN; do
+            value="$(repo_var "${key}${link_suffix}")"
+            if [[ -n "$value" ]]; then add_env "$key" "$value"; fi
+          done
           add_env ENV "$deploy_env"
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"

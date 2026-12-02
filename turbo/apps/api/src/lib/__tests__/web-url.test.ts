@@ -7,7 +7,7 @@ import {
   getOAuthCanonicalRedirectUrl,
   getOAuthWebOrigin,
 } from "../oauth-origin";
-import { webUrl } from "../web-url";
+import { webUrl, notificationChatUrl } from "../web-url";
 
 async function importEnvWithRawWebUrl(
   value: string | undefined,
@@ -38,6 +38,17 @@ describe("web URL", () => {
     await expect(
       importEnvWithRawWebUrl("https://configured.example.test/path"),
     ).resolves.toBeUndefined();
+  });
+
+  it("selects the App for notification links only in opted-in deployments", () => {
+    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
+    mockEnv("APP_URL", "https://app.okou.ai");
+    for (const mode of [undefined, "true", "false"] as const) {
+      mockEnv("PRODUCT_CHAT_LINKS_USE_APP_ORIGIN", mode);
+      expect(notificationChatUrl("example")).toBe(
+        `https://${mode === "true" ? "app" : "www"}.okou.ai/chats/example`,
+      );
+    }
   });
 
   it("preserves Web URL bytes and OAuth origins", () => {

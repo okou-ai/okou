@@ -19,7 +19,7 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
-import { webUrl } from "../../lib/web-url";
+import { notificationChatUrl } from "../../lib/web-url";
 import { logger } from "../../lib/log";
 import { settle } from "../utils";
 import {
@@ -182,7 +182,7 @@ const loadIntegrationModelRecovery$ = command(
       threadId: event.threadId,
       selectedModel: event.selectedModel,
       updatedAt: event.updatedAt,
-      url: `${webUrl()}/chats/${event.threadId}`,
+      url: notificationChatUrl(event.threadId),
     };
   },
 );

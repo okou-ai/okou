@@ -1361,7 +1361,8 @@ describe("okou workflow automations", () => {
   });
 
   it("uses configured webhook URLs for agent run tokens", async () => {
-    mockEnv("OKOU_WEB_URL", "https://api.okou.ai");
+    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
+    mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", "https://api.okou.ai");
     const owned = await publicChatActor(context, {
       tier: "team",
     });
@@ -1412,6 +1413,19 @@ describe("okou workflow automations", () => {
       expect(revealedUrl.hostname).toBe("api.okou.ai");
       expect(revealedUrl.pathname).toBe(createdUrl.pathname);
       expect(revealed.body.webhookSecret).toBe(created.body.webhookSecret);
+      mockEnv("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN", undefined);
+      const rolledBack = await accept(
+        automationsClient().revealWebhookSecret({
+          headers: { authorization: `Bearer ${token}` },
+          params: { id: created.body.id },
+          body: undefined,
+        }),
+        [200],
+      );
+      const legacy = new URL(rolledBack.body.webhookUrl);
+      expect(legacy.origin).toBe("https://www.okou.ai");
+      expect(legacy.pathname).toBe(createdUrl.pathname);
+      expect(rolledBack.body.webhookSecret).toBe(created.body.webhookSecret);
     });
   });
 

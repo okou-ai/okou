@@ -3,6 +3,7 @@ import { workflowWebhookAutomations } from "@okouai/db/schema/workflow";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
+import { env } from "../../lib/env";
 import { webUrl } from "../../lib/web-url";
 import { db$ } from "../external/db";
 import {
@@ -35,7 +36,7 @@ export function hashWorkflowWebhookToken(token: string): string {
 }
 
 function workflowWebhookUrlForToken(token: string): string {
-  const baseUrl = webUrl();
+  const baseUrl = env("WORKFLOW_WEBHOOK_PUBLIC_ORIGIN") ?? webUrl();
   return `${baseUrl}/api/webhooks/workflow-automations/${encodeURIComponent(
     token,
   )}`;
