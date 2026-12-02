@@ -2,7 +2,6 @@ import artifactInvitationTemplate from "../../lib/artifact-invitation-template.j
 import { renderEmailMarkdown } from "../../lib/email-markdown";
 import crypto from "node:crypto";
 import { escapeUTF8 as escapeHtml } from "entities";
-import { debugMorningBriefEmailTemplateSchema } from "../../lib/debug-morning-brief-email";
 
 import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import { emailUserLinks } from "@okouai/db/schema/email-integration";
@@ -147,7 +146,6 @@ export const emailTemplateSchema = discriminatedUnion("template", [
       attachments: array(emailAttachmentSchema).max(1).optional(),
     }).strict(),
   }).strict(),
-  debugMorningBriefEmailTemplateSchema,
   object({
     template: literal("agent-morning-brief"),
     props: object({
@@ -355,7 +353,6 @@ function renderTemplate(
         text: template.props.text,
       };
     }
-    case "debug-morning-brief":
     case "agent-morning-brief": {
       return renderAgentMorningBriefEmail(
         template.props,
@@ -398,7 +395,6 @@ function fromAddressForTemplate(template: EmailTemplate): string {
       return `${BRAND_PRESENTATION.assistantName} <okou@okou.io>`;
     }
     case "data-export-ready":
-    case "debug-morning-brief":
     case "agent-morning-brief":
     case "agent-notification": {
       return buildFromAddress();
@@ -594,8 +590,7 @@ function notificationIsUnsubscribed(
 ): boolean {
   if (
     template.template !== "agent-notification" &&
-    template.template !== "agent-morning-brief" &&
-    template.template !== "debug-morning-brief"
+    template.template !== "agent-morning-brief"
   ) {
     return false;
   }

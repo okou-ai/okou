@@ -813,11 +813,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "debug-morning-brief",
-    contracts: ["debugMorningBriefContract"],
-    bindings: [],
-  },
-  {
     module: "desktop-shell",
     contracts: ["desktopShellContract"],
     bindings: [

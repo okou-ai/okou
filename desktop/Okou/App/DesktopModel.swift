@@ -156,8 +156,8 @@ final class DesktopModel: ObservableObject {
           identity.organizationId.map { "shellAccess:\(identity.userId):\($0)" }
         }
         self.shellScope = scope
-        self.shellAvailable =
-          state.shellAvailable && state.developerToolsAvailable && state.canAuthenticateHost
+        // Okou Debug only reveals the Developer Tools entry; it does not gate Shell capability.
+        self.shellAvailable = state.shellAvailable && state.canAuthenticateHost
         self.shellEnabled = self.shellAvailable && scope.map(self.preferences.bool) == true
         self.shellPolicyRevision += 1
         let revision = self.shellPolicyRevision
