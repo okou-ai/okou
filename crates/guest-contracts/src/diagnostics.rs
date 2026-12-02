@@ -704,8 +704,6 @@ pub enum FailureClass {
     CliExecutionError,
     /// The CLI exited with a non-zero status.
     CliNonzero,
-    /// Claude Code produced zero turns and no usable session history.
-    ClaudeZeroTurnNoHistory,
     /// Publishing session history or artifacts during Run finalization failed.
     FinalizationFailed,
 }
@@ -718,7 +716,6 @@ impl FailureClass {
             Self::WorkingDirSetupFailed => "working_dir_setup_failed",
             Self::CliExecutionError => "cli_execution_error",
             Self::CliNonzero => "cli_nonzero",
-            Self::ClaudeZeroTurnNoHistory => "claude_zero_turn_no_history",
             Self::FinalizationFailed => "finalization_failed",
         }
     }
