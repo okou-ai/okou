@@ -242,7 +242,9 @@ export const setupArtifactContentEditor$ = command(
     const item = response.status === 200 ? response.body : null;
     const replacement = item ? createArtifactContentEditor(item, null) : null;
     const loading = set(loadEditor$, item, replacement, signal);
-    const editor$ = computed(() => loading);
+    const editor$ = computed(() => {
+      return loading;
+    });
     if (item) {
       if (clerk.user && clerk.organization) {
         await accept(

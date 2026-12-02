@@ -305,11 +305,12 @@ export const resolveArtifactShare$ = command(
     ) {
       return null;
     }
+    const key = artifact?.currentFileId ? file.key : policy.target.key;
     const preview = await set(
       resolveArtifactPreviewUrl$,
       {
         bucket: file.bucket,
-        key: file.key,
+        key,
         signingDate: nowDate(),
       },
       signal,
@@ -318,7 +319,7 @@ export const resolveArtifactShare$ = command(
       resolveArtifactDownloadUrl$,
       {
         bucket: file.bucket,
-        key: file.key,
+        key,
         filename: policy.target.filename,
       },
       signal,
@@ -421,7 +422,7 @@ const signLegacySharePolicyDownload$ = command(
         resolveArtifactDownloadUrl$,
         {
           bucket: file.bucket,
-          key: file.key,
+          key: artifact?.currentFileId ? file.key : policy.target.key,
           filename: policy.target.filename,
         },
         signal,

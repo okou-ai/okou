@@ -922,8 +922,7 @@ export const listArtifactShares$ = command(
 );
 
 function inviteCopy(role: ArtifactShareRole) {
-  return;
-  role === "editor"
+  return role === "editor"
     ? {
         site: "You’re invited to edit a website on Okou",
         file: "You’re invited to edit a file on Okou",

@@ -1331,7 +1331,9 @@ const bindHostedSiteDeployment$ = command(
       );
     }
     signal.throwIfAborted();
-    if (args.edit) return editedSitePromotion(published, args, site);
+    if (args.edit) {
+      return editedSitePromotion(published, args, site);
+    }
     const promotion = await set(
       commitHostedSiteDeployment$,
       args,
