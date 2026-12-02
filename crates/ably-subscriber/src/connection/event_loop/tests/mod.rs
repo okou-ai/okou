@@ -6,6 +6,40 @@ use crate::types::{TokenDetails, TokenRequest};
 use tracing_subscriber::prelude::*;
 use tracing_test_support::{CapturedEvent, CapturedEvents};
 
+#[tokio::test]
+async fn ready_close_takes_priority_over_ready_active_write() {
+    let (close_tx, mut close_rx) = oneshot::channel();
+    drop(close_tx);
+
+    assert!(matches!(
+        race_active_write(&mut close_rx, std::future::ready(())).await,
+        ActiveWrite::CloseRequested(_)
+    ));
+}
+
+#[tokio::test]
+async fn active_write_is_dropped_before_close_is_returned() {
+    let (close_tx, mut close_rx) = oneshot::channel();
+    let (drop_tx, mut drop_rx) = oneshot::channel::<()>();
+    let write = async move {
+        std::future::pending::<()>().await;
+        drop(drop_tx);
+    };
+    let mut race = std::pin::pin!(race_active_write(&mut close_rx, write));
+    assert!(futures_util::poll!(&mut race).is_pending());
+    assert!(matches!(
+        drop_rx.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+
+    drop(close_tx);
+    assert!(matches!(race.await, ActiveWrite::CloseRequested(_)));
+    assert!(matches!(
+        drop_rx.try_recv(),
+        Err(oneshot::error::TryRecvError::Closed)
+    ));
+}
+
 fn test_event_loop_state(event_tx: EventSender) -> EventLoopState {
     let timing = TimingConfig::default();
     EventLoopState {

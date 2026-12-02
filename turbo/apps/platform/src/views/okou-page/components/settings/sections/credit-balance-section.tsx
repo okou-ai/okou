@@ -1,3 +1,4 @@
+import { recordBillingEntry$ } from "../../../../../signals/billing-attribution.ts";
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -598,7 +599,10 @@ function UsagePackCreditCard({ isAdmin }: { isAdmin: boolean }) {
             <UsagePackCreditActions
               loading={configureLoadable.state === "loading"}
               onConfigure={() => {
-                detach(openConfiguration(pageSignal), Reason.DomCallback);
+                detach(
+                  openConfiguration("member_packages", pageSignal),
+                  Reason.DomCallback,
+                );
               }}
             />
           ) : null}
@@ -619,10 +623,12 @@ export function CreditBalanceSection() {
     isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
   const goToComparePlans = () => {
     setActiveSection("billing", signal);
-    setBillingSubPage(true);
+    setBillingSubPage(true, "credit_balance");
   };
 
+  const recordEntry = useSet(recordBillingEntry$);
   const goToBuyCredits = () => {
+    recordEntry("credit_balance");
     requestBuyCredits();
     setActiveSection("billing", signal);
   };

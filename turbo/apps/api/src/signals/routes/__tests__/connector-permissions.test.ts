@@ -1,3 +1,5 @@
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -273,9 +275,11 @@ describe("Member connector permissions", () => {
       grants: [{ permission: "chat:write", action: "deny" }],
     });
     await accept(
-      access().setThreadCurrent({
+      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+        chatThreadConnectorSelectionContract,
+      ).update({
         headers,
-        params: { threadId: thread.id },
+        params: { id: thread.id },
         body: { target, connectionId: second.connectionId },
       }),
       [200],

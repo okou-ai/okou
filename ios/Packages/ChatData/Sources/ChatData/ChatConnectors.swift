@@ -181,10 +181,7 @@ public struct ChatConnectorService: Sendable {
       } else {
         target = .builtin(slug)
       }
-    case .reconnect(let slug, let id):
-      target = .builtin(slug)
-      exactID = id
-    case .select(let selectedTarget, let id):
+    case .reconnect(let selectedTarget, let id), .select(let selectedTarget, let id):
       target = selectedTarget
       exactID = id
     case .configuration(let selectedTarget, let id):
@@ -200,14 +197,18 @@ public struct ChatConnectorService: Sendable {
       custom = try await client.request("/api/custom-connectors/\(id)")
       guard custom?.id.lowercased() == id.lowercased() else { throw APIClientError.invalidResponse }
     }
+    if case .reconnect = action.kind, custom?.managed == true { return nil }
     let account = try await statusAccount(
       for: action, target: target, exactID: exactID, custom: custom)
     if case .reconnect = action.kind {
-      guard let account,
-        builtin?.authMethods.contains(where: {
+      guard let account else { return nil }
+      if let builtin,
+        !builtin.authMethods.contains(where: {
           $0.id == account.authMethod && $0.grantKind != "managed"
-        }) == true
-      else { return nil }
+        })
+      {
+        return nil
+      }
     }
     if let builtin, account?.ready != true,
       !builtin.authMethods.contains(where: {

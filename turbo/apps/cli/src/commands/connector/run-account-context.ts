@@ -25,7 +25,14 @@ import {
   listCustomConnectors,
   type ConnectorCatalogItem,
 } from "../../lib/api/domains/connectors";
-import { getOkouConnectorAccountContextFile } from "../../lib/okou-env";
+import {
+  handleUnavailableRunChatAccess,
+  listRunConnectorAccounts,
+} from "../../lib/api/domains/run-connector-accounts";
+import {
+  getOkouChatThreadId,
+  getOkouConnectorAccountContextFile,
+} from "../../lib/okou-env";
 import { connectorAccountCliLabel } from "./account-label";
 import { connectorInspectionType } from "./inspection";
 
@@ -78,6 +85,7 @@ export type RunConnectorAccountState =
   | {
       readonly state: "not-admitted";
       readonly connectionId: null;
+      readonly chatReconnectAccount?: RunConnectorAccountMetadata;
     };
 
 export type RunConnectorAccountLookup =
@@ -337,6 +345,61 @@ export async function resolveRunConnectorAccountLookups(
   return targets.map((target) => {
     const projected = projectedByTarget.get(connectorAccountTargetKey(target));
     return accountState(projected, metadata);
+  });
+}
+
+/** A Chat selection can need reauthorization before it is ever admitted into a Run. */
+export async function resolveRunConnectorActionLookups(
+  targets: readonly ConnectorAccountTarget[],
+  inventory?: ReturnType<typeof listRunConnectorAccounts>,
+): Promise<readonly RunConnectorAccountLookup[]> {
+  const lookups = await resolveRunConnectorAccountLookups(targets);
+  const threadId = getOkouChatThreadId();
+  const missing = new Set(
+    targets.flatMap((target, index) => {
+      return target.kind === "custom" &&
+        lookups[index]?.state === "not-admitted"
+        ? [target.customConnectorId]
+        : [];
+    }),
+  );
+  if (!threadId || missing.size === 0) return lookups;
+
+  const chat = await (inventory ?? listRunConnectorAccounts()).catch(
+    handleUnavailableRunChatAccess,
+  );
+  if (chat?.chatThreadId.toLowerCase() !== threadId.toLowerCase())
+    return lookups;
+  const selections = chat.accounts.flatMap(
+    ({ target, connectionId, enabled, isCurrent }) => {
+      return target.kind === "custom" &&
+        missing.has(target.customConnectorId) &&
+        enabled &&
+        isCurrent
+        ? [{ ...target, connectionId }]
+        : [];
+    },
+  );
+  const inspected = await enrichTargets(selections);
+  const recoverable = new Map<string, RunConnectorAccountMetadata>();
+  for (const selected of selections) {
+    const metadata = inspected.get(
+      metadataKey(selected, selected.connectionId),
+    );
+    if (
+      metadata?.supportsReconnectCard &&
+      metadata.connectionStatus === "reconnect-required"
+    ) {
+      recoverable.set(connectorAccountTargetKey(selected), metadata);
+    }
+  }
+  return lookups.map((lookup, index) => {
+    const selected = recoverable.get(
+      connectorAccountTargetKey(targets[index]!),
+    );
+    return lookup.state === "not-admitted" && selected
+      ? { ...lookup, chatReconnectAccount: selected }
+      : lookup;
   });
 }
 

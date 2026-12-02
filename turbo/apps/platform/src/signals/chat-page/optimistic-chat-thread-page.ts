@@ -429,7 +429,7 @@ async function createChatThread(
   }
 }
 
-const startNewChatThreadCreate$ = command(
+export const startNewChatThreadCreate$ = command(
   async (
     { get, set },
     target: NewChatThreadTarget,

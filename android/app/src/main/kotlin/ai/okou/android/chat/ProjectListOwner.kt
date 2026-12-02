@@ -5,6 +5,8 @@ import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.nextPaneFeedbackOrder
 import java.util.UUID
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -86,6 +88,17 @@ internal fun newProjectOperationId(wallMillis: Long): String {
     val timestamp = wallMillis shl 16
     val versionAndRandom = 0x7000L or (random.mostSignificantBits and 0x0fffL)
     return UUID(timestamp or versionAndRandom, random.leastSignificantBits).toString()
+}
+
+internal fun isFreshProjectOperationId(id: String, wallMillis: Long): Boolean {
+    val uuid = UUID.fromString(id)
+    val issued = uuid.mostSignificantBits ushr 16
+    val skew = 5.minutes.inWholeMilliseconds
+    // Match the server's project-operation-id freshness check for receipt replay.
+    return uuid.version() == 7 &&
+        uuid.variant() == 2 &&
+        issued <= wallMillis + skew &&
+        issued > wallMillis - (7.days.inWholeMilliseconds - skew)
 }
 
 /** Project synchronization and writes share the authorized workspace lifetime. */

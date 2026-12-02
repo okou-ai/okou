@@ -15,6 +15,44 @@ private let githubAuthorizationCatalog = """
 
 @MainActor
 final class ConnectorExternalBrowserTests: XCTestCase {
+  func testCustomOAuthReconnectWaitsForItsOwnReceiptBeforeContinuing() async throws {
+    let accepted = Mutex(false)
+    let prompts = Mutex<[String]>([])
+    let fixture = ChatHTTPFixture { request in
+      let path = request.url!.path
+      if path == "/api/custom-connectors/\(FixtureData.customID)/oauth2/start" {
+        let id = accepted.withLock { $0 } ? FixtureData.accountID : FixtureData.siblingID
+        return ChatHTTPResponse(
+          body: """
+            {"result":"connected","connectionId":"\(id)"}
+            """)
+      }
+      if path == "/api/chat/events" {
+        struct Message: Decodable { let prompt: String }
+        let message = try JSONDecoder().decode(Message.self, from: chatRequestBody(request))
+        prompts.withLock { $0.append(message.prompt) }
+      }
+      XCTAssertNotEqual(path, "/api/connector-accounts/connections")
+      return try XCTUnwrap(
+        FixtureData.response(request, connected: accepted.withLock { $0 }, customMode: "oauth"))
+    }
+    let store = store(fixture)
+    defer { store.close() }
+    store.activate(try descriptor(fixture, reconnect: true, custom: true))
+    try await waitForBusinessResult(watching: store) {
+      store.active != nil || store.activationError != nil
+    }
+    let flow = try XCTUnwrap(store.active, store.activationError ?? "Custom reconnect did not open")
+    try await waitForBusinessResult { flow.error != nil && !flow.busy }
+    XCTAssertTrue(flow.presentsForm)
+    XCTAssertTrue(flow.canSubmit)
+    XCTAssertTrue(prompts.withLock { $0.isEmpty })
+    accepted.withLock { $0 = true }
+    store.submit()
+    try await waitForBusinessResult(watching: store) { store.active == nil }
+    XCTAssertEqual(prompts.withLock { $0 }, ["Continue"])
+  }
+
   func testExactHttpsReconnectStartsDirectlyAndRequiresItsBackendReceipt() async throws {
     let scheduled = (1...2).map { expectation(description: "Attempt \($0) is waiting") }
     let starts = Mutex(0)

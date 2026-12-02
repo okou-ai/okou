@@ -11,6 +11,56 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.160.0](https://github.com/okou-ai/okou/compare/api-v2.159.2...api-v2.160.0) (2026-12-02)
+
+
+### Features
+
+* **api:** force app.vm0.ai clients to upgrade to v0.1211.0 ([#52858](https://github.com/okou-ai/okou/issues/52858)) ([6c7f718](https://github.com/okou-ai/okou/commit/6c7f718817450f0dc6059ff6cab673f365cecdab))
+* authorize desktop shell through remote devices ([#52840](https://github.com/okou-ai/okou/issues/52840)) ([21263eb](https://github.com/okou-ai/okou/commit/21263eb4ddcf856b6b35cc06f4c58a61c35be922))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.155.0
+    * @okouai/core bumped to 8.898.0
+    * @okouai/db bumped to 2.78.3
+    * @okouai/pi-agent-runtime bumped to 1.52.140
+
+## [2.159.2](https://github.com/okou-ai/okou/compare/api-v2.159.1...api-v2.159.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **antigravity:** request the ai code scope and pin agy to cloud code ([#52827](https://github.com/okou-ai/okou/issues/52827)) ([cae1a7e](https://github.com/okou-ai/okou/commit/cae1a7eceb69a540100f5d961455d348815df2a6))
+* **api:** add bounded automatic chat read acknowledgments ([#52828](https://github.com/okou-ai/okou/issues/52828)) ([5598f8c](https://github.com/okou-ai/okou/commit/5598f8cfeca7056e4728f4588329a12350e78527))
+* close the dns provider tab after domain setup ([#52831](https://github.com/okou-ai/okou/issues/52831)) ([fb037db](https://github.com/okou-ai/okou/commit/fb037db2c2d85c8aaaba301b05b9ccaf00f976bc))
+* limit okou debug to entry points and default it off ([#52817](https://github.com/okou-ai/okou/issues/52817)) ([931eeb3](https://github.com/okou-ai/okou/commit/931eeb3061c871f5c308d0d44271c2365119c61d))
+* **pi:** classify detail-free provider stream failures ([#52816](https://github.com/okou-ai/okou/issues/52816)) ([ae8c380](https://github.com/okou-ai/okou/commit/ae8c380ec8f41ce9c3220fc04a6810426d24178a))
+
+
+### Refactoring
+
+* **api:** remove official workflow bundles from execution preparation ([#52832](https://github.com/okou-ai/okou/issues/52832)) ([3fe5a25](https://github.com/okou-ai/okou/commit/3fe5a25923f0f8fae9661fe513660a24f0dbada5))
+* retire unused connector access paths ([#52812](https://github.com/okou-ai/okou/issues/52812)) ([167f10c](https://github.com/okou-ai/okou/commit/167f10c886b47db8c71c79541cf659a8fb97a301))
+
+
+### Performance Improvements
+
+* **api:** serve proactive suggestions daily after a day without manual use ([#52813](https://github.com/okou-ai/okou/issues/52813)) ([05cdf74](https://github.com/okou-ai/okou/commit/05cdf74b85c090509979ba70dcd7f449d0f2ce0e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.2
+    * @okouai/core bumped to 8.897.2
+    * @okouai/db bumped to 2.78.2
+    * @okouai/pi-agent-runtime bumped to 1.52.139
+
 ## [2.159.1](https://github.com/okou-ai/okou/compare/api-v2.159.0...api-v2.159.1) (2026-12-02)
 
 

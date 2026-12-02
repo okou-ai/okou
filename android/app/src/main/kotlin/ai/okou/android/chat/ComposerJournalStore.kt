@@ -46,6 +46,7 @@ class ComposerJournalStore(
         object : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
             override fun read() = SystemClock.elapsedRealtimeNanos()
         },
+    internal val wallMillis: () -> Long = System::currentTimeMillis,
 ) {
     internal val contentResolver = context.applicationContext.contentResolver
     private val attachmentCache = context.cacheDir.resolve("chat-attachments")

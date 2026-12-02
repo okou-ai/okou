@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.2](https://github.com/okou-ai/okou/compare/desktop-v0.58.1...desktop-v0.58.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* limit okou debug to entry points and default it off ([#52817](https://github.com/okou-ai/okou/issues/52817)) ([931eeb3](https://github.com/okou-ai/okou/commit/931eeb3061c871f5c308d0d44271c2365119c61d))
+
 ## [0.58.1](https://github.com/okou-ai/okou/compare/desktop-v0.58.0...desktop-v0.58.1) (2026-11-30)
 
 

@@ -114,9 +114,9 @@ function serviceEnvSchema() {
     ATOM_WORKFLOW_EVENTS_SECRET: string().min(32).optional(),
     ATOM_WORKFLOW_EVENTS_ORIGIN: httpsOrigin.optional(),
     MARKETING_REWARDS_EVENTS_ORIGIN: httpsOrigin.optional(),
-    // Enable only after Stage 1 API writers have drained and cannot be rolled back.
+    // Emergency kill switch for retired Workflow attachment package deletion.
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
-      "false",
+      "true",
     ),
     R2_ACCESS_KEY_ID: string().min(1),
     R2_ACCOUNT_ID: string().min(1),

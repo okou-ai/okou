@@ -1,3 +1,4 @@
+import type { Computed } from "ccstate";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
@@ -7,6 +8,8 @@ import type {
   CatalogConnectorSignals,
   ConnectorSignals,
   CustomConnectorSignals,
+  CustomReconnectConnectorSignals,
+  ReconnectConnectorStatus,
   ExactReconnectConnectorSignals,
 } from "../../signals/chat-page/connector-action-block.ts";
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
@@ -565,12 +568,13 @@ function CatalogConnectorActionCard({
 function ExactReconnectConnectorActionCard({
   signals,
 }: {
-  signals: ExactReconnectConnectorSignals;
+  signals: ExactReconnectConnectorSignals | CustomReconnectConnectorSignals;
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const statusLoadable = useLoadable(signals.status$);
-  const status = useLastResolved(signals.status$);
+  const status$: Computed<Promise<ReconnectConnectorStatus>> = signals.status$;
+  const statusLoadable = useLoadable(status$);
+  const status = useLastResolved(status$);
   const [activateLoadable, activate] = useLoadableSet(signals.activate$);
   const accountLabelOf = useConnectorAccountLabel();
 
@@ -592,6 +596,9 @@ function ExactReconnectConnectorActionCard({
     return <UnavailableActionCard fillFrame />;
   }
 
+  const connector = status.connector;
+  const connectorLabel =
+    "displayName" in connector ? connector.displayName : connector.label;
   const accountLabel = accountLabelOf(status.account);
   const connectionState =
     status.account.connectionStatus === "connected"
@@ -607,13 +614,27 @@ function ExactReconnectConnectorActionCard({
       className={cn(
         "h-full justify-between rounded-[var(--okou-chat-card-radius)] border-border/70 px-4",
       )}
-      icon={<ConnectorIcon icon={status.catalogItem.icon} size={22} />}
-      label={
-        accountLabel === status.catalogItem.label
-          ? accountLabel
-          : `${status.catalogItem.label} · ${accountLabel}`
+      icon={
+        "displayName" in connector ? (
+          <CustomConnectorIcon
+            id={connector.id}
+            displayName={connector.displayName}
+            size={22}
+          />
+        ) : (
+          <ConnectorIcon icon={connector.icon} size={22} />
+        )
       }
-      description={`${connectionState} · ${status.catalogItem.description}`}
+      label={
+        accountLabel === connectorLabel
+          ? accountLabel
+          : `${connectorLabel} · ${accountLabel}`
+      }
+      description={
+        "description" in connector && connector.description
+          ? `${connectionState} · ${connector.description}`
+          : connectionState
+      }
       connected={status.account.connectionStatus === "connected"}
       complete={false}
       reconnectRequired
@@ -681,7 +702,8 @@ function ConnectorActionCard({ signals }: { signals: ConnectorSignals }) {
     >
       {signals.kind === "catalog" ? (
         <CatalogConnectorActionCard signals={signals} />
-      ) : signals.kind === "catalog-reconnect" ? (
+      ) : signals.kind === "catalog-reconnect" ||
+        signals.kind === "custom-reconnect" ? (
         <ExactReconnectConnectorActionCard signals={signals} />
       ) : (
         <CustomConnectorActionCard signals={signals} />
@@ -697,7 +719,7 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const billing = useLastLoadable(billingStatusAsync$);
 
   const handleClick = () => {
-    detach(open(pageSignal), Reason.DomCallback);
+    detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);
   };
 
   const pending = billing.state === "loading";

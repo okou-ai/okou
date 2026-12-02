@@ -18,7 +18,6 @@ import { chatThreads } from "../schema/chat-thread";
 import { workflowAutomations } from "../schema/workflow";
 import type {
   AgentRunLaunchSnapshot,
-  AgentRunOfficialWorkflowProvenance,
   AgentRunResult,
   AgentRunStorageMounts,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
@@ -45,11 +44,6 @@ export function agentRunColumns() {
     // Canonical resolved mounts used by new run writers.
     storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
     launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),
-    // Exact accepted Definition inputs mounted for this Run. Null preserves
-    // historical and non-Official producers during the additive rollout.
-    officialWorkflowProvenance: jsonb(
-      "official_workflow_provenance",
-    ).$type<AgentRunOfficialWorkflowProvenance>(),
     sandboxId: varchar("sandbox_id", { length: 255 }),
     // One of: "reused" | "featureDisabled" | "noSessionId" | "noReuseKey" |
     // "poolMiss" | "profileMismatch" | "deviceLimitMismatch" | "unparkFailed".

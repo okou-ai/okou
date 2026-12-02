@@ -1,4 +1,5 @@
 import type { FormEvent } from "react";
+import type { ActiveCustomReconnectAction } from "../../../../signals/chat-page/connector-action-block.ts";
 
 import {
   isIntegrationManagedCustomConnector,
@@ -217,6 +218,27 @@ function ConnectDialogFooter({
         {submitLabel}
       </Button>
     </DialogFooter>
+  );
+}
+
+export function CustomReconnectDialog({
+  action,
+}: {
+  readonly action: ActiveCustomReconnectAction;
+}) {
+  return (
+    <CustomConnectorConnectDialog
+      connector={action.connector}
+      accountMode={{
+        kind: "reconnect",
+        connectionId: action.account.id,
+        account: action.account,
+      }}
+      accountOptions={{
+        account: { intent: "reconnect", connectionId: action.account.id },
+      }}
+      origin={{ kind: "chat-action" }}
+    />
   );
 }
 

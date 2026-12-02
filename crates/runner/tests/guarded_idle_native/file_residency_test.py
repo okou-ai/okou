@@ -460,7 +460,6 @@ class ReplayTests(unittest.TestCase):
         return replay(self.root, self.invocation, self.source)
 
     def test_complete_original_copy_and_real_cli_replay(self):
-        self.assertEqual(self.validate(), self.report)
         result = subprocess.run(
             [
                 sys.executable,

@@ -1382,7 +1382,7 @@ test.each(["cloudflare", "vercel"] as const)(
     );
     expect(url.searchParams.get("target")).toBe("connect");
     expect(url.searchParams.get("redirect_uri")).toBe(
-      "https://app.okou.ai/artifacts",
+      "https://app.okou.ai/artifacts?domain-connect-return=1",
     );
     expect([...url.searchParams.keys()].at(-1)).toBe("sig");
     const signature = url.searchParams.get("sig")!;

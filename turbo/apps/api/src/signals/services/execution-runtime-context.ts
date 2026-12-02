@@ -221,7 +221,6 @@ export const prepareExecutionRuntimeContext$ = command(
             seedSkillBundles: packages.seedSkillBundles.map(({ mount }) => {
               return mount;
             }),
-            officialWorkflowBundles: [],
             templateGuidanceBundles: packages.templateGuidanceBundles,
           };
           return {

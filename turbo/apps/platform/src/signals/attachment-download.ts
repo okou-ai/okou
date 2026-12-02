@@ -226,7 +226,7 @@ export const downloadAttachment$ = command(
     attachment: AttachmentDownload,
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!(await set(passArtifactPaywall$, signal))) {
+    if (!(await set(passArtifactPaywall$, "artifact_download", signal))) {
       return;
     }
     const source = await set(
@@ -236,7 +236,7 @@ export const downloadAttachment$ = command(
       signal,
     );
     if (source.kind === "paywalled") {
-      await set(openSettingsBillingPlansDialog$, signal);
+      await set(openSettingsBillingPlansDialog$, "artifact_download", signal);
       return;
     }
     const { resourceUrl, hosted } = source;

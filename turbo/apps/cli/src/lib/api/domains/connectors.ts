@@ -147,6 +147,7 @@ export async function inspectConnectorAccounts(
   });
   const result = await client.inspect({
     headers: {},
+    query: { includeReconnectAction: "true" },
     body: { selections: [...selections] },
   });
   if (result.status === 200) {

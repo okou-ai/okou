@@ -31,6 +31,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -229,6 +232,104 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { chats.invalidateProjectMetadata() }
         compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
         compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
+    }
+
+    @Test
+    fun anExpiredReplayLeavesTheEditorUsableUntilTheOriginalHistoryConfirms() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        val fixture = app.fixture
+        val releaseList = CountDownLatch(1)
+        val sends = AtomicInteger()
+        val checks = CopyOnWriteArrayList<String>()
+        val commandResponse = fixture.chats.commandResponse
+        fixture.beforeListReturn = { if (it) releaseList.await() }
+        fixture.chats.commandResponse = { request ->
+            val path = checkNotNull(request.requestUrl).encodedPath
+            when {
+                request.method == "POST" && path == "/api/chat/events" ->
+                    if (sends.incrementAndGet() == 1)
+                        checkNotNull(commandResponse(request))
+                            .setResponseCode(503)
+                            .setHeader("Retry-After", "0")
+                    else
+                        jsonResponse(
+                                """{"error":{"code":"CONFLICT","message":"First input identity is invalid or expired"}}""",
+                            )
+                            .setResponseCode(409)
+                path.endsWith("/status") && "/inputs/" in path -> {
+                    checks += path
+                    jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Chat not found"}}""")
+                        .setResponseCode(404)
+                }
+                else -> commandResponse(request)
+            }
+        }
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+        try {
+            compose.onNodeWithText("New chat").performClick()
+            captureOwners()
+            awaitConversation { editor?.uiState?.value?.journal != null }
+            hint.performTouchInput { click() }
+            compose.onNodeWithText("New project", ignoreCase = true).performClick()
+            compose
+                .onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")))
+                .performTextInput("Interviews")
+            compose.onNodeWithText("Use this name").performClick()
+            input.performTextInput("Original first message")
+            val send = compose.onNodeWithContentDescription("Send")
+            send.assertIsEnabled().performClick()
+
+            val unconfirmed = hasText(app.getString(R.string.composer_unconfirmed))
+            compose.waitUntilExactlyOneExists(unconfirmed, 10_000)
+            val created = fixture.created.single()
+            val threadId = created.getValue("clientThreadId").jsonPrimitive.content
+            val projectId = created.getValue("projectId").jsonPrimitive.content
+            val eventId = created.getValue("clientEventId").jsonPrimitive.content
+            assertEquals(2, sends.get())
+            assertDestination("Interviews")
+            hint.assertIsNotEnabled()
+            send.assertIsNotEnabled()
+            input.assertIsEnabled().performTextReplacement("Newer draft")
+            compose.onNodeWithText(app.getString(R.string.composer_retry)).assertDoesNotExist()
+            compose
+                .onNodeWithText(app.getString(R.string.composer_check))
+                .assertIsDisplayed()
+                .performTouchInput { click() }
+            awaitConversation { checks.size == 2 }
+            compose.waitUntilExactlyOneExists(unconfirmed, 10_000)
+            assertEquals(List(2) { "/api/chat-threads/$threadId/inputs/$eventId/status" }, checks)
+            compose.onNodeWithTag("chat_$threadId").assertDoesNotExist()
+
+            fixture.chats.projectEvents = { request ->
+                val event =
+                    if (request.requestUrl?.queryParameter("sinceSeqId") == "0")
+                        """{"id":"$projectId","seqId":1,"projectId":"$projectId","kind":"created","name":"Interviews","createdAt":"$CHAT_DATE"}"""
+                    else ""
+                jsonResponse("""{"events":[$event],"hasMore":false}""")
+            }
+            releaseList.countDown()
+            compose.runOnIdle {
+                val state =
+                    ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
+                checkNotNull(
+                        state.ready?.chats
+                            ?: (state.opening as? OpeningWorkspace.Authorized)?.chats,
+                    )
+                    .refreshList()
+            }
+            compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
+            input.assertTextContains("Newer draft")
+            send.assertIsEnabled()
+            compose.onNode(unconfirmed).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
+            compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
+            assertEquals(setOf(eventId), fixture.inputs.keys)
+            assertEquals(2, sends.get())
+        } finally {
+            releaseList.countDown()
+        }
     }
 
     @Test

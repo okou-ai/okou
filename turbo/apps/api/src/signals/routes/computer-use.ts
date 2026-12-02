@@ -278,7 +278,7 @@ const shellAuthorizationRequired = Object.freeze({
     error: Object.freeze({
       code: "SHELL_AUTHORIZATION_REQUIRED",
       message:
-        "Shell access requires one-hour approval in this chat. Run okou computer-use shell request-access --reason '<purpose>', passing the same Desktop connection ID using the option shown by request-access --help for a Remote Device. Share the authorization link and end this Run.",
+        "Shell access requires one-hour approval in this chat. Run okou computer-use shell request-access --reason '<purpose>'. Share the authorization link and end this Run.",
     }),
   }),
 });
@@ -311,8 +311,7 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       body: {
         error: {
           code: "SHELL_CONTEXT_UNSUPPORTED",
-          message:
-            "Shell dispatch requires an authorized chat Run; direct session and personal tokens cannot bypass chat consent.",
+          message: "Shell dispatch requires an authorized chat Run.",
         },
       },
     };
@@ -338,7 +337,11 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (result.status === "no_host") {
-    return notFound("No linked computer-use host found");
+    return notFound(
+      target.deviceMode
+        ? "No accessible Desktop connection found. Check okou remote list --json and request device access if needed with okou remote request-access <device-id> --reason <purpose>."
+        : "No linked computer-use host found",
+    );
   }
   if (result.status === "host_ambiguous") {
     return conflict(

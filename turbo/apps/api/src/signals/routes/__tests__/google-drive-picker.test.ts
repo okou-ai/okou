@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -12,6 +13,7 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { googleDrivePickerRoutes } from "../google-drive-picker";
 import { createDeferredPromise } from "../../utils";
@@ -65,6 +67,12 @@ function accounts() {
 function chatAccess() {
   return setupApp({ context, routes: chatConnectorAccessRoutes })(
     chatConnectorAccessContract,
+  );
+}
+
+function chatSelections() {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
   );
 }
 
@@ -329,9 +337,9 @@ test("uses the exact member default and the owned Chat's different current accou
   const current = await connectDrive(actor, "current");
   const thread = await chat.createThread(actor, { model: null });
   await accept(
-    chatAccess().setThreadCurrent({
+    chatSelections().update({
       headers,
-      params: { threadId: thread.id },
+      params: { id: thread.id },
       body: { target, connectionId: current.id },
     }),
     [200],
@@ -699,9 +707,9 @@ test.each(["switch-current", "delete", "disable"] as const)(
     const selected = await connectDrive(actor, "selected");
     const thread = await chat.createThread(actor, { model: null });
     await accept(
-      chatAccess().setThreadCurrent({
+      chatSelections().update({
         headers,
-        params: { threadId: thread.id },
+        params: { id: thread.id },
         body: { target, connectionId: selected.id },
       }),
       [200],
@@ -726,9 +734,9 @@ test.each(["switch-current", "delete", "disable"] as const)(
     await entered.promise;
     if (change === "switch-current") {
       await accept(
-        chatAccess().setThreadCurrent({
+        chatSelections().update({
           headers,
-          params: { threadId: thread.id },
+          params: { id: thread.id },
           body: { target, connectionId: fallback.id },
         }),
         [200],

@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +71,7 @@ internal data class ComposerDestination(
     val onSelect: (() -> Unit)? = null,
     val selectionEnabled: Boolean = true,
     val notice: String? = null,
+    val onCheckDelivery: (() -> Unit)? = null,
 )
 
 @Composable
@@ -115,18 +118,31 @@ internal fun ComposerDestinationOverlay(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     label.notice?.let {
-                        Text(
-                            it,
+                        val colors = MaterialTheme.colorScheme
+                        Column(
                             Modifier.fillMaxWidth()
-                                .background(
-                                    MaterialTheme.colorScheme.inverseSurface,
-                                    RoundedCornerShape(8.dp),
-                                )
+                                .background(colors.inverseSurface, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .semantics { liveRegion = LiveRegionMode.Polite },
-                            color = MaterialTheme.colorScheme.inverseOnSurface,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        ) {
+                            Text(
+                                it,
+                                color = colors.inverseOnSurface,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            label.onCheckDelivery?.let { check ->
+                                TextButton(
+                                    onClick = check,
+                                    enabled = destination != null,
+                                    colors =
+                                        ButtonDefaults.textButtonColors(
+                                            contentColor = colors.inverseOnSurface,
+                                        ),
+                                ) {
+                                    Text(stringResource(R.string.composer_check))
+                                }
+                            }
+                        }
                     }
                     DestinationLabel(label, destination != null)
                 }

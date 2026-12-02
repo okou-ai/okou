@@ -364,10 +364,6 @@ class OriginalReplayTests(unittest.TestCase):
         return hashlib.sha256(raw).hexdigest()
 
     def test_real_cli_complete_original_replays_with_explicit_temporal_scope(self):
-        result = self.check()
-        self.assertEqual((result["covered_bytes"], result["extent_count"]), (SIZE, 2))
-        self.assertIn("no simultaneous total or interval bound", result["scope"])
-        self.assertTrue(all(value is False for value in result["claims"].values()))
         command = [
             sys.executable,
             "-B",
@@ -390,6 +386,10 @@ class OriginalReplayTests(unittest.TestCase):
         ]
         ok = subprocess.run(command, capture_output=True, text=True, timeout=30)
         self.assertEqual((ok.returncode, ok.stderr), (0, ""))
+        report = json.loads(ok.stdout)
+        self.assertEqual((report["covered_bytes"], report["extent_count"]), (SIZE, 2))
+        self.assertIn("no simultaneous total or interval bound", report["scope"])
+        self.assertTrue(all(value is False for value in report["claims"].values()))
         with (self.root / "events.jsonl").open("ab") as stream:
             stream.write(b"incomplete original\n")
         failed = subprocess.run(command, capture_output=True, text=True, timeout=30)

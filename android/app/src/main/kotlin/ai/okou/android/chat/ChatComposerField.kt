@@ -183,6 +183,14 @@ internal fun ChatComposerField(
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
+    val confirmationOnly = entry.pending?.firstInput?.confirmationOnly == true
+    val checkingFirstInput = confirmationOnly && target.key in state.busy
+    val checkFirstInput =
+        if (confirmationOnly && !checkingFirstInput)
+            remember(model, target) {
+                { model.observe(target) }
+            }
+        else null
     var choosingDestination by remember(target.key) { mutableStateOf(false) }
     var namingDestination by remember(target.key) { mutableStateOf(false) }
     var destinationReturn by
@@ -225,12 +233,16 @@ internal fun ChatComposerField(
                         selectionEnabled = !workspaceSendPending && state.journal != null,
                         notice =
                             when {
+                                checkingFirstInput ->
+                                    stringResource(R.string.composer_checking_delivery)
+                                confirmationOnly -> stringResource(R.string.composer_unconfirmed)
                                 entry.destinationUnavailable ->
                                     stringResource(R.string.composer_project_target_unavailable)
                                 entry.pending == null && target.key in state.failed ->
                                     stringResource(R.string.composer_first_send_rejected)
                                 else -> null
                             },
+                        onCheckDelivery = checkFirstInput,
                     )
                 }
     if (sendProjects != null && choosingDestination && !workspaceSendPending) {
@@ -495,7 +507,7 @@ internal fun ChatComposerField(
                 target,
                 state,
                 entry,
-                showDeliveryFeedback = submitInPlace == null,
+                showDeliveryFeedback = submitInPlace == null && !confirmationOnly,
             )
             Column(
                 Modifier.fillMaxWidth()

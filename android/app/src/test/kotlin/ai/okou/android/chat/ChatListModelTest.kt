@@ -1235,7 +1235,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         var readWrites = 0
         val service =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         assertEquals(CHAT_PERSONAL, threadId)
                         readWrites++
                         return ReadState(CHAT_DATE)
@@ -1402,7 +1405,8 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             val readback = CompletableDeferred<Indicators>()
             val source =
                 object : Service() {
-                        override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                        override suspend fun markRead(threadId: String, throughEventId: String?) =
+                            ReadState(CHAT_DATE)
 
                         override suspend fun markUnread(threadId: String) = receipt.await()
                     }
@@ -1450,7 +1454,8 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             )
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        ReadState(CHAT_DATE)
 
                     override suspend fun markUnread(threadId: String): ReadState {
                         statusRead = { unread }
@@ -1489,7 +1494,8 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         var inverseWrites = 0
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        ReadState(CHAT_DATE)
 
                     override suspend fun markUnread(threadId: String): ReadState {
                         inverseWrites++
@@ -1529,7 +1535,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
     fun reopeningAChatSettlesAnEarlierUnconfirmedUnreadUndo() = runTest {
         var lastReadAt: String? = null
         val latestReply = HistoryCursor(HISTORY_LAST_EVENT, 37)
-        val reply = HistoryEvent.decode(historyEventWire(HISTORY_LAST_EVENT, latestReply.seqId))
+        val reply =
+            HistoryEvent.decode(
+                historyEventWire(HISTORY_LAST_EVENT, latestReply.seqId, type = "run.completed"),
+            )
         val source =
             object : Service() {
                 override suspend fun indicators() =
@@ -1551,7 +1560,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                         HistoryPage(listOf(reply), latestReply, false)
                     else HistoryPage(emptyList(), cursor, false)
 
-                override suspend fun markRead(threadId: String): ReadState {
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
                     lastReadAt = CHAT_DATE
                     return ReadState(lastReadAt)
                 }
@@ -1611,6 +1623,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                                     historyEventWire(
                                         checkNotNull(latestReply.eventId),
                                         latestReply.seqId,
+                                        type = "run.completed",
                                     ),
                                 )
                             HistoryPage(listOf(event), latestReply, false)
@@ -1618,7 +1631,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
 
                     override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
 
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         if (++reads == 2) displayedRead.await()
                         return ReadState(CHAT_DATE)
                     }
@@ -1671,7 +1687,13 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         val newer = unread("2026-11-13T00:01:00.000Z")
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String) = write.await()
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
+                        assertNull(throughEventId)
+                        return write.await()
+                    }
                 }
                 .apply { statusRead = { unread(CHAT_DATE) } }
         withCatchUpModel(source) { model ->
@@ -1728,7 +1750,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             )
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String) =
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
                         if (threadId == CHAT_PERSONAL) personal.await() else other.await()
                 }
                 .apply {
@@ -1775,7 +1797,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         val lookedUp = mutableListOf<String>()
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         if (threadId == CHAT_PERSONAL)
                             throw ApiFailure.Network(IOException("response lost"))
                         return otherWrite.await()
@@ -1836,7 +1861,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         for (connectionFailed in listOf(false, true)) {
             val source =
                 object : Service() {
-                        override suspend fun markRead(threadId: String): ReadState {
+                        override suspend fun markRead(
+                            threadId: String,
+                            throughEventId: String?,
+                        ): ReadState {
                             if (connectionFailed) throw ApiFailure.Network(ConnectException())
                             statusRead = { Indicators(emptyMap(), emptyMap()) }
                             throw IOException("response lost")
@@ -1870,7 +1898,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         val lookedUp = mutableListOf<String>()
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         throw ApiFailure.Network(IOException("response lost"))
                     }
 
@@ -1903,7 +1934,10 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
         var attempts = 0
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         if (++attempts == 1) throw ApiFailure.Network(IOException("Response lost"))
                         throw ApiFailure.Network(ConnectException("Unreachable"))
                     }
@@ -2752,7 +2786,8 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         val read = Indicators(emptyMap(), emptyMap())
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String) = commitRead.await()
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        commitRead.await()
 
                     override suspend fun markUnread(threadId: String) = commitUnread.await()
                 }
@@ -4610,7 +4645,8 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             object : Service() {
                     override suspend fun markUnread(threadId: String) = ReadState(null)
 
-                    override suspend fun markRead(threadId: String) = readWrite.await()
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        readWrite.await()
                 }
                 .apply { statusRead = { read } }
         withCatchUpModel(source) { model ->
@@ -4640,7 +4676,8 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         val readback = CompletableDeferred<Indicators>()
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        ReadState(CHAT_DATE)
 
                     override suspend fun markUnread(threadId: String): ReadState =
                         throw ApiFailure.Http(404, null, null, null)
@@ -4688,7 +4725,10 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         var writes = 0
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         writes++
                         throw ApiFailure.Network(IOException("Response lost"))
                     }
@@ -4772,8 +4812,10 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         val firstReadback = CompletableDeferred<Indicators>()
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState =
-                        throw ApiFailure.Network(IOException("Read response lost"))
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState = throw ApiFailure.Network(IOException("Read response lost"))
 
                     override suspend fun markUnread(threadId: String): ReadState =
                         throw ApiFailure.Network(IOException("Unread response lost"))
@@ -4831,8 +4873,10 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         val firstReadback = CompletableDeferred<Indicators>()
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState =
-                        throw ApiFailure.Network(IOException("Response lost"))
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState = throw ApiFailure.Network(IOException("Response lost"))
 
                     override suspend fun markUnread(threadId: String) = ReadState(null)
 
@@ -4872,8 +4916,10 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         val firstReadback = CompletableDeferred<Indicators>()
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState =
-                        throw ApiFailure.Network(IOException("Response lost"))
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState = throw ApiFailure.Network(IOException("Response lost"))
 
                     override suspend fun markUnread(threadId: String): ReadState {
                         if (++unreadWrites == 1)
@@ -4920,7 +4966,10 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         var writes = 0
         val source =
             object : Service() {
-                    override suspend fun markRead(threadId: String): ReadState {
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ): ReadState {
                         writes++
                         throw ApiFailure.Network(ConnectException("Request not delivered"))
                     }
@@ -5082,7 +5131,8 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                         ),
                     )
 
-                override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
 
                 override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) {
                     throw ApiFailure.Http(400, null, null, null)
@@ -5137,7 +5187,8 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             }
         val service =
             object : ChatListService by source {
-                override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
 
                 override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) {
                     tail.add(
@@ -5214,7 +5265,8 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         val attempts = mutableListOf<Long>()
         val service =
             object : Service() {
-                    override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        ReadState(CHAT_DATE)
                 }
                 .apply { statusRead = { unread } }
         withCatchUpModel(service, wallMillis = { 1_000L }) { model ->
@@ -5815,7 +5867,8 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                         else -> verification.await()
                     }
 
-                override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
             }
         withCatchUpModel(service, wallMillis = { now }) { model ->
             model.refresh()

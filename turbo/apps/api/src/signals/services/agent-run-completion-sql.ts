@@ -48,7 +48,6 @@ const completionRunColumns = Object.freeze({
   cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
   triggerSource: agentRuns.triggerSource,
   launchSnapshot: agentRuns.launchSnapshot,
-  officialWorkflowProvenance: agentRuns.officialWorkflowProvenance,
   storageMounts: agentRuns.storageMounts,
   framework: agentRuns.framework,
   frameworkSessionId: agentRuns.frameworkSessionId,
@@ -137,7 +136,7 @@ function outputIdentity(input: CompletionPublicationInput) {
 function outputDecision(input: CompletionPublicationInput) {
   const identity = outputIdentity(input);
   const matchesPiSession = sql`(${identity.sessionId}::text = COALESCE(r.framework_session_id,
-    CASE WHEN r.trigger_source = 'proactive' OR r.official_workflow_provenance IS NOT NULL
+    CASE WHEN r.trigger_source = 'proactive'
       THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END))`;
   const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
     AND r.existing_valid AND r.result ? 'storageOutputs'

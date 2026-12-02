@@ -10,6 +10,8 @@ import {
   type ConnectorDiscoveryDefinition,
   type ConnectorDiscoveryItem,
 } from "./discovery";
+import type { ConnectorAccountInspectionResult } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorAccountCliLabel } from "./account-label";
 import type { RunConnectorAccountLookup } from "./run-account-context";
 
 export interface ConnectorSearchAction {
@@ -40,6 +42,21 @@ function connectAction(
       };
 }
 
+function reconnectAction(
+  label: string,
+  account: Extract<ConnectorAccountInspectionResult, { kind: "available" }>,
+): ConnectorSearchAction {
+  const selector =
+    account.target.kind === "builtin"
+      ? account.target.connectorSlug
+      : `custom:${account.target.customConnectorId}`;
+  return {
+    label: `Reconnect ${label} (${connectorAccountCliLabel(account)})`,
+    path: `/connectors/${selector}/reconnect/${account.connectionId}`,
+    supportsCallback: true,
+  };
+}
+
 export function runConnectorSearchAction(
   connector: Pick<ConnectorDiscoveryDefinition, "kind" | "slug" | "label">,
   lookup: RunConnectorAccountLookup,
@@ -49,15 +66,17 @@ export function runConnectorSearchAction(
       if (lookup.metadata.connectionStatus !== "reconnect-required") {
         return null;
       }
-      return connector.kind === "custom"
-        ? accountSettingsAction(connector)
-        : {
-            label: `Reconnect ${connector.label} (${lookup.label})`,
-            path: `/connectors/${connector.slug}/reconnect/${lookup.connectionId}`,
-            supportsCallback: true,
-          };
+      if (
+        lookup.metadata.target.kind === "custom" &&
+        !lookup.metadata.supportsReconnectCard
+      ) {
+        return accountSettingsAction(connector);
+      }
+      return reconnectAction(connector.label, lookup.metadata);
     case "not-admitted":
-      return connectAction(connector);
+      return lookup.chatReconnectAccount
+        ? reconnectAction(connector.label, lookup.chatReconnectAccount)
+        : connectAction(connector);
     case "metadata-unavailable":
     case "context-unavailable":
       return accountSettingsAction(connector);

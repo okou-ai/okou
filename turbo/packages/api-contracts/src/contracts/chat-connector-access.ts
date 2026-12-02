@@ -197,7 +197,7 @@ export const chatConnectorAccessContract = c.router({
     pathParams: threadParams,
     body: targetBody.extend({ connectionId: uuid() }).strict(),
     responses: { 200: chatConnectorAccessSchema, ...errors },
-    summary: "Save an allowed current account for a Chat",
+    summary: "Return an empty response for the retired Chat account write",
   },
 });
 

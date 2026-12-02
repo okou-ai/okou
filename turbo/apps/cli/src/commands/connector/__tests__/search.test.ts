@@ -31,6 +31,7 @@ import {
 } from "../../__tests__/helpers/custom-connectors";
 import {
   stubRunConnectorAccountInspection,
+  stubRunConnectorAccountInventory,
   writeRunConnectorAccountContext,
 } from "../../__tests__/helpers/run-connector-accounts";
 
@@ -594,6 +595,13 @@ describe("okou connector search command", () => {
               ? ({ kind, connectorSlug: "openai" } as const)
               : ({ kind, customConnectorId: custom.id } as const);
           const slug = kind === "builtin" ? "openai" : custom.slug;
+          const customCard =
+            kind === "custom" && reconnectReason === "configuration_invalid";
+          const supportsCallback = kind === "builtin" || customCard;
+          const actionPath = supportsCallback
+            ? `/connectors/${kind === "builtin" ? "openai" : `custom:${custom.id}`}/reconnect/${RUN_CONNECTION_ID}`
+            : "/connectors";
+          vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
           vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
           vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
           writeRunConnectorAccountContext(contextPath, [
@@ -621,13 +629,23 @@ describe("okou connector search command", () => {
                 externalEmail: null,
                 connectionStatus: "reconnect-required",
                 reconnectReason,
+                ...(customCard ? { supportsReconnectCard: true as const } : {}),
                 missingRequiredFields: ["apiKey"],
                 configuredFieldKeys: [],
               },
             ]),
           );
 
-          await searchCommand.parseAsync(["node", "cli", slug, "--json"]);
+          const callback = customCard
+            ? ["--limit", "1", "--callback-prompt", "Resume the task"]
+            : [];
+          await searchCommand.parseAsync([
+            "node",
+            "cli",
+            customCard ? `custom:${custom.id}` : slug,
+            "--json",
+            ...callback,
+          ]);
           const json: unknown = JSON.parse(
             mockConsoleLog.mock.calls.flat().join("\n"),
           );
@@ -648,12 +666,8 @@ describe("okou connector search command", () => {
             ],
             actions: [
               {
-                url: expect.stringContaining(
-                  kind === "builtin"
-                    ? `/connectors/openai/reconnect/${RUN_CONNECTION_ID}`
-                    : "http://localhost:3000/connectors",
-                ),
-                supportsCallback: kind === "builtin",
+                url: `http://localhost:3000${actionPath}${customCard ? `?callbackPrompt=Resume+the+task&threadId=${THREAD_UUID}` : supportsCallback ? `?threadId=${THREAD_UUID}` : ""}`,
+                supportsCallback,
               },
             ],
           });
@@ -664,11 +678,7 @@ describe("okou connector search command", () => {
           const text = mockConsoleLog.mock.calls.flat().join("\n");
           expect(text).toContain("no (reconnect needed)");
           expect(text).toContain("Run-selected account");
-          expect(text).toContain(
-            kind === "builtin"
-              ? `/connectors/openai/reconnect/${RUN_CONNECTION_ID}`
-              : "http://localhost:3000/connectors",
-          );
+          expect(text).toContain(`http://localhost:3000${actionPath}`);
         },
       );
     },
@@ -931,7 +941,74 @@ describe("okou connector search command", () => {
       );
     });
 
+    it("offers the selected Chat account's callback when a scope update kept it out of the Run", async () => {
+      const connector = customConnector();
+      const target = {
+        kind: "custom",
+        customConnectorId: connector.id,
+      } as const;
+      server.use(
+        stubCustomConnectors([connector]),
+        stubRunConnectorAccountInventory({
+          accounts: [
+            {
+              target,
+              connectionId: RUN_CONNECTION_ID,
+              displayName: "Work",
+              enabled: true,
+              isCurrent: true,
+              isDefault: false,
+            },
+          ],
+        }),
+        stubRunConnectorAccountInspection([
+          {
+            kind: "available",
+            target,
+            connectionId: RUN_CONNECTION_ID,
+            authMethod: "oauth",
+            connectionStatus: "reconnect-required",
+            reconnectReason: null,
+            supportsReconnectCard: true,
+            displayName: "Work",
+            externalId: null,
+            externalUsername: null,
+            externalEmail: null,
+            configuredFieldKeys: [],
+            missingRequiredFields: [],
+          },
+        ]),
+      );
+      await searchCommand.parseAsync([
+        "node",
+        "cli",
+        `custom:${connector.id}`,
+        "--limit",
+        "1",
+        "--callback-prompt",
+        "Resume export",
+        "--json",
+      ]);
+      expect(
+        JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+      ).toMatchObject({
+        connectors: [
+          {
+            availableForRun: false,
+            account: { state: "not-admitted", connectionId: null },
+          },
+        ],
+        actions: [
+          {
+            url: `http://localhost:3000/connectors/custom:${connector.id}/reconnect/${RUN_CONNECTION_ID}?callbackPrompt=Resume+export&threadId=${THREAD_UUID}`,
+            supportsCallback: true,
+          },
+        ],
+      });
+    });
+
     it("uses connector settings for custom connector setup", async () => {
+      server.use(stubRunConnectorAccountInventory({ accounts: [] }));
       const connector = customConnector();
       server.use(stubConnectorCatalog([]), stubCustomConnectors([connector]));
 

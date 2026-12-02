@@ -80,13 +80,4 @@ extension ChatComposerAccess {
     return ChatConnectorAccess(
       target: target, accounts: [], currentConnectionId: nil, available: false)
   }
-
-  public func setCurrentAccount(
-    target: ChatConnectorTarget, connectionID: String, threadID: String
-  ) async throws {
-    try await client.data(
-      "/api/chat-threads/\(threadID)/connector-current", method: "PUT",
-      body: JSONEncoder().encode(ChatConnectorSelection(target: target, connectionId: connectionID))
-    )
-  }
 }
