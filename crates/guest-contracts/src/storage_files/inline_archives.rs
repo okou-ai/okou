@@ -1,8 +1,8 @@
 //! Compressed archive sources carried inside the existing Storage file frame.
 
 use super::{
-    INPUT_MAGIC, MAX_MANIFEST_BYTES, MAX_PATH_BYTES, MAX_PAYLOAD_BYTES, MAX_STAGED_ARCHIVES,
-    STAGED_ARCHIVE_DIR, bytes, number, put_bytes,
+    MAX_MANIFEST_BYTES, MAX_PATH_BYTES, MAX_PAYLOAD_BYTES, MAX_STAGED_ARCHIVES, PreparedInput,
+    STAGED_ARCHIVE_DIR, bytes, encode_groups_into, encode_header, number, put_bytes,
 };
 use std::collections::HashMap;
 use std::io;
@@ -10,6 +10,8 @@ use std::path::Path;
 
 // The decoded-file payload requires a nonzero mount count.
 const ARCHIVE_TAG: [u8; 4] = [0; 4];
+// A decoded-file mount count cannot reach this tag.
+const ORDERED_TAG: [u8; 4] = u32::MAX.to_be_bytes();
 
 /// Determine whether a binary Storage payload carries compressed archives.
 pub fn is_archive_payload(payload: &[u8]) -> bool {
@@ -24,16 +26,80 @@ pub fn encode_input(manifest: &[u8], sources: &[(&str, &[u8])]) -> Option<Vec<u8
     }
     let size = encoded_payload_len(sources.iter().copied())?;
     let mut output = Vec::with_capacity(16 + manifest.len() + size);
-    output.extend_from_slice(INPUT_MAGIC);
-    put_bytes(&mut output, manifest);
-    output.extend_from_slice(&(size as u32).to_be_bytes());
+    encode_header(&mut output, manifest, size);
+    encode_archives(&mut output, sources);
+    Some(output)
+}
+
+/// Carry two ready batches within the existing single-request byte budget.
+/// The outer manifest owns the first, inline archive batch. The second
+/// manifest and decoded files retain their individual codec limits.
+pub fn encode_ordered_input(
+    manifest: &[u8],
+    sources: &[(&str, &[u8])],
+    decoded: &PreparedInput<'_>,
+) -> Option<Vec<u8>> {
+    if manifest.len() > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    let archives_len = encoded_payload_len(sources.iter().copied())?;
+    let payload_len = ORDERED_TAG.len()
+        + 2 * size_of::<u32>()
+        + archives_len
+        + decoded.manifest_len()
+        + decoded.payload_len();
+    if payload_len > MAX_PAYLOAD_BYTES {
+        return None;
+    }
+    let mut output = Vec::with_capacity(16 + manifest.len() + payload_len);
+    encode_header(&mut output, manifest, payload_len);
+    output.extend_from_slice(&ORDERED_TAG);
+    output.extend_from_slice(&(archives_len as u32).to_be_bytes());
+    encode_archives(&mut output, sources);
+    put_bytes(&mut output, &decoded.manifest);
+    encode_groups_into(&mut output, &decoded.groups);
+    Some(output)
+}
+
+/// The ordered payload's existing archive and decoded inputs after framing.
+pub struct OrderedBatches<'a> {
+    /// Inline archive table for the manifest in the outer input.
+    pub archives: &'a [u8],
+    /// The second batch's manifest.
+    pub decoded_manifest: &'a [u8],
+    /// The second batch's decoded-file payload.
+    pub decoded_files: &'a [u8],
+}
+
+/// Split an already bounded payload without copying or applying either batch.
+/// The caller still validates each batch with its original codec.
+pub fn split_ordered_payload(payload: &[u8]) -> io::Result<Option<OrderedBatches<'_>>> {
+    let Some(mut rest) = payload.strip_prefix(&ORDERED_TAG) else {
+        return Ok(None);
+    };
+    let archives = bytes(&mut rest, MAX_PAYLOAD_BYTES)?;
+    let decoded_manifest = bytes(&mut rest, MAX_MANIFEST_BYTES)?;
+    if !is_archive_payload(archives)
+        || rest.len() < size_of::<u32>()
+        || is_archive_payload(rest)
+        || rest.starts_with(&ORDERED_TAG)
+    {
+        return Err(io::Error::other("invalid ordered Storage batches"));
+    }
+    Ok(Some(OrderedBatches {
+        archives,
+        decoded_manifest,
+        decoded_files: rest,
+    }))
+}
+
+fn encode_archives(output: &mut Vec<u8>, sources: &[(&str, &[u8])]) {
     output.extend_from_slice(&ARCHIVE_TAG);
     output.extend_from_slice(&(sources.len() as u32).to_be_bytes());
     for (path, content) in sources {
-        put_bytes(&mut output, path.as_bytes());
-        put_bytes(&mut output, content);
+        put_bytes(output, path.as_bytes());
+        put_bytes(output, content);
     }
-    Some(output)
 }
 
 /// Check the inline archive frame bounds without copying any archive bytes.

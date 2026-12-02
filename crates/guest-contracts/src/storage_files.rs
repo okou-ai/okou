@@ -104,11 +104,15 @@ fn encode_validated_input(
     payload_len: usize,
 ) -> Vec<u8> {
     let mut out = Vec::with_capacity(16 + manifest.len() + payload_len);
-    out.extend_from_slice(INPUT_MAGIC);
-    put_bytes(&mut out, manifest);
-    out.extend_from_slice(&(payload_len as u32).to_be_bytes());
+    encode_header(&mut out, manifest, payload_len);
     encode_groups_into(&mut out, groups);
     out
+}
+
+fn encode_header(out: &mut Vec<u8>, manifest: &[u8], payload_len: usize) {
+    out.extend_from_slice(INPUT_MAGIC);
+    put_bytes(out, manifest);
+    out.extend_from_slice(&(payload_len as u32).to_be_bytes());
 }
 
 /// Split bounded binary input without copying its content.

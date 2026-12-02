@@ -242,10 +242,28 @@ async fn download_storages_with_files_inner(
             pending_archives.finish_without_staging(telemetry);
             return Err(RunnerError::Cancelled);
         }
-        if allow_inline
-            && let Some(first) = inputs.first_mut()
-            && first.attach_archives(&pending_archives)
-        {
+        let ordered = if allow_inline && cancel.is_none() && !pending_archives.is_fresh() {
+            ordered_storage_input(&inputs, &pending_archives)
+        } else {
+            None
+        };
+        let inlined = if let Some(input) = ordered {
+            inputs.clear();
+            inputs.push(input);
+            telemetry.record(
+                "runner_storage_manifest_ordered_pair",
+                Duration::ZERO,
+                true,
+                None,
+            );
+            true
+        } else {
+            allow_inline
+                && inputs
+                    .first_mut()
+                    .is_some_and(|first| first.attach_archives(&pending_archives))
+        };
+        if inlined {
             let action = if pending_archives.is_fresh() {
                 "storage_cache_fresh_delivery_inlined"
             } else {
@@ -301,8 +319,31 @@ async fn download_storages_with_files_inner(
     Ok(())
 }
 
+fn ordered_storage_input<'a>(
+    inputs: &[PreparedStorageInput<'a>],
+    archives: &PendingGuestArchives,
+) -> Option<PreparedStorageInput<'a>> {
+    let [
+        PreparedStorageInput::Json {
+            bytes: manifest,
+            sources_ready: true,
+        },
+        PreparedStorageInput::Files(files),
+    ] = inputs
+    else {
+        return None;
+    };
+    Some(PreparedStorageInput::Archives {
+        bytes: archives.inline_ordered_input(manifest, files)?,
+        manifest_bytes: manifest.len(),
+    })
+}
+
 enum PreparedStorageInput<'a> {
-    Json(Vec<u8>),
+    Json {
+        bytes: Vec<u8>,
+        sources_ready: bool,
+    },
     Files(storage_files::PreparedInput<'a>),
     Archives {
         bytes: Vec<u8>,
@@ -312,7 +353,7 @@ enum PreparedStorageInput<'a> {
 
 impl PreparedStorageInput<'_> {
     fn attach_archives(&mut self, archives: &PendingGuestArchives) -> bool {
-        let Self::Json(json) = self else {
+        let Self::Json { bytes: json, .. } = self else {
             return false;
         };
         let Some(bytes) = archives.inline_input(json) else {
@@ -327,7 +368,7 @@ impl PreparedStorageInput<'_> {
 
     fn into_input(self) -> StorageInput {
         match self {
-            Self::Json(bytes) => StorageInput::Json(bytes),
+            Self::Json { bytes, .. } => StorageInput::Json(bytes),
             Self::Files(input) => {
                 let manifest_bytes = input.manifest_len();
                 let payload_size_bucket = binary_payload_size_bucket(input.payload_len());
@@ -505,7 +546,10 @@ fn storage_inputs(
     files: &[(String, Arc<CachedFiles>)],
 ) -> RunnerResult<Vec<PreparedStorageInput<'_>>> {
     if files.is_empty() {
-        return Ok(vec![PreparedStorageInput::Json(manifest_json(&manifest)?)]);
+        return Ok(vec![PreparedStorageInput::Json {
+            bytes: manifest_json(&manifest)?,
+            sources_ready: false,
+        }]);
     }
     let groups = files
         .iter()
@@ -538,7 +582,19 @@ fn storage_inputs(
         || !manifest.artifacts.is_empty()
         || !manifest.cleanup_paths.is_empty()
     {
-        inputs.push(PreparedStorageInput::Json(manifest_json(&manifest)?));
+        // Check only the ordinary batch. Decoded mounts can still carry
+        // their original URLs even though the file payload owns their data.
+        let sources_ready = manifest.archive_readiness.is_none()
+            && manifest
+                .storages
+                .iter()
+                .map(|entry| &entry.archive_url)
+                .chain(manifest.artifacts.iter().map(|entry| &entry.archive_url))
+                .all(|url| url.as_deref().is_none_or(|url| url.starts_with("file://")));
+        inputs.push(PreparedStorageInput::Json {
+            bytes: manifest_json(&manifest)?,
+            sources_ready,
+        });
     }
     let mut batch = empty_storage_manifest();
     let mut decoded_batches = Vec::new();
