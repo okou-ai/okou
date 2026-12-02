@@ -33,7 +33,10 @@ import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { platformScheduleOwnerIsActive$ } from "./platform-schedule-activity.service";
+import {
+  platformScheduleOwnerActiveSince$,
+  platformScheduleOwnerIsActive$,
+} from "./platform-schedule-activity.service";
 import {
   nextProactiveSlot,
   scheduleOwner,
@@ -70,6 +73,39 @@ function observedSlot(row: Schedule, anchor: Date) {
     noOutstanding,
   );
 }
+
+const DAY_MS = 24 * 60 * 60_000;
+// Cron lag can delay a dispatch by minutes. Without this margin, the daily
+// occurrence could slip to the following hourly slot.
+const DAILY_SLOT_MARGIN_MS = 30 * 60_000;
+
+/**
+ * Suggestions are hourly while the owner has used Okou in the past day. A
+ * quieter owner, still inside the platform activity window, receives at most
+ * one Suggestions occurrence a day; the next manual Run restores the hourly cadence.
+ */
+const proactiveOwnerServed$ = command(
+  async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
+    if (row.task === "suggestions") {
+      const recent = await set(
+        platformScheduleOwnerActiveSince$,
+        row,
+        new Date(at.getTime() - DAY_MS),
+        signal,
+      );
+      if (recent) {
+        return true;
+      }
+      if (
+        row.lastRunAt &&
+        at.getTime() - row.lastRunAt.getTime() < DAY_MS - DAILY_SLOT_MARGIN_MS
+      ) {
+        return false;
+      }
+    }
+    return set(platformScheduleOwnerIsActive$, row, at, signal);
+  },
+);
 
 const proactiveThread$ = command(
   async (
@@ -165,7 +201,7 @@ const dispatchSlot$ = command(
     const next = nextProactiveSlot(row, row.task, row.timezone, at);
     const expired = row.task === "morning-brief" && scheduleExpired(anchor, at);
     const active =
-      !expired && (await set(platformScheduleOwnerIsActive$, row, at, signal));
+      !expired && (await set(proactiveOwnerServed$, row, at, signal));
     const cursor = {
       nextRunAt: next,
       deferredAnchorAt: null,

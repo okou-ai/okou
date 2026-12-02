@@ -834,3 +834,115 @@ test.each([
     ).resolves.toBe(id);
   },
 );
+
+test("serves Proactive Suggestions hourly within a day of manual activity and daily after that", async () => {
+  const app = await setupApp({
+    context,
+    isolatePg: true,
+    routes: [...cronProactiveRoutes, ...proactiveSuggestionsRoutes],
+  });
+  const hour = 60 * 60_000;
+  // This member's Suggestions slot is :42 past every UTC hour.
+  const firstSlot = Date.UTC(2030, 0, 2, 12, 42);
+  mockNow(firstSlot - 2 * 60_000);
+  const cron = createProactiveCronApi(context);
+  const fixture = createChatEventsFixture(context);
+  const actor = fixture.bdd.user({
+    orgId: "org_proactive_content",
+    userId: "user_proactive_content3",
+  });
+  const owned = await publicChatActor(context, { actor });
+  // Without a timezone, nightly Learning stays unscheduled and every
+  // dispatch below observes the Suggestions slot alone.
+  await owned.run(() => {
+    return fixture.bdd.completeOnboarding(actor);
+  });
+  await owned.run(async () => {
+    const request = app(proactiveSuggestionsContract).update({
+      headers: { authorization: "Bearer clerk-session" },
+      body: { enabled: true },
+    });
+    await accept<Awaited<typeof request>, 200>(request, [200]);
+  });
+  const served: string[] = [];
+  async function dispatchAt(at: number) {
+    mockNow(at);
+    await owned.run(() => {
+      return createRunsApi(context).registerDirectRunner(owned.runnerGroup);
+    });
+    const result = await owned.run(cron.dispatch);
+    if (result.enqueued === 0) {
+      return result;
+    }
+    const id = await owned.run(() => {
+      return cron.latestRun(actor, "Proactive Suggestions");
+    });
+    expect(served).not.toContain(id);
+    served.push(id);
+    const { execution, sandboxHeaders } = await owned.runExecution(id);
+    const sessionId = execution.piSessionId;
+    if (!sessionId) {
+      throw new Error("Expected a Pi session for the Suggestions Run");
+    }
+    await owned.run(async () => {
+      await fixture.webhooks.requestAgentEvents(
+        {
+          runId: id,
+          events: [
+            {
+              type: "system",
+              subtype: "init",
+              session_id: sessionId,
+              sequenceNumber: 0,
+            },
+          ],
+        },
+        sandboxHeaders,
+        [200],
+      );
+      await flushWaitUntilForTest();
+      await fixture.webhooks.requestAgentRunOutputs(
+        {
+          runId: id,
+          cliAgentType: "pi",
+          cliAgentSessionId: sessionId,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+        sandboxHeaders,
+        [200],
+      );
+      await flushWaitUntilForTest();
+    });
+    return result;
+  }
+
+  mockNow(firstSlot - 60_000);
+  await startOwnerChat(owned);
+  await expect(dispatchAt(firstSlot)).resolves.toMatchObject({ enqueued: 1 });
+  await expect(dispatchAt(firstSlot + hour)).resolves.toMatchObject({
+    enqueued: 1,
+  });
+  // A day after the last manual Run, one occurrence a day remains. This one
+  // is dispatched late, yet the next day's on-time slot is still served.
+  await expect(
+    dispatchAt(firstSlot + 25 * hour + 10 * 60_000),
+  ).resolves.toMatchObject({ enqueued: 1 });
+  await expect(dispatchAt(firstSlot + 26 * hour)).resolves.toMatchObject({
+    enqueued: 0,
+    inactive: 1,
+  });
+  await expect(dispatchAt(firstSlot + 48 * hour)).resolves.toMatchObject({
+    enqueued: 0,
+    inactive: 1,
+  });
+  await expect(dispatchAt(firstSlot + 49 * hour)).resolves.toMatchObject({
+    enqueued: 1,
+  });
+  // The next manual Run restores the hourly cadence.
+  mockNow(firstSlot + 49 * hour + 30 * 60_000);
+  await startOwnerChat(owned);
+  await expect(dispatchAt(firstSlot + 50 * hour)).resolves.toMatchObject({
+    enqueued: 1,
+  });
+  expect(served).toHaveLength(5);
+});
