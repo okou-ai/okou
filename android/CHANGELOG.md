@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.81.1](https://github.com/okou-ai/okou/compare/android-v0.81.0...android-v0.81.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** align cold-start settings read failures ([#52730](https://github.com/okou-ai/okou/issues/52730)) ([e9767d9](https://github.com/okou-ai/okou/commit/e9767d9b89cb8a1b077d02220d07858323432fd9))
+* **android:** align for you first-read retry ([#52723](https://github.com/okou-ai/okou/issues/52723)) ([4f57a89](https://github.com/okou-ai/okou/commit/4f57a899fadb36daf0522701f5a6538f90cc69ce))
+* **android:** align the for you inbox row and unread badge ([#52724](https://github.com/okou-ai/okou/issues/52724)) ([3bf8a19](https://github.com/okou-ai/okou/commit/3bf8a1935e7d3fff9344217f74291afe7c622ea0))
+* **android:** keep connector disconnect feedback in its confirmation ([#52726](https://github.com/okou-ai/okou/issues/52726)) ([7e29ac1](https://github.com/okou-ai/okou/commit/7e29ac12646423c350029c3c6d8b83e4d6031ffc))
+* **android:** preserve image loading layout across artifact startup ([#52727](https://github.com/okou-ai/okou/issues/52727)) ([596c05e](https://github.com/okou-ai/okou/commit/596c05e897179a9a096b5a9b52b36002108ecdc0))
+* **android:** show saved github workflow conditions ([#52729](https://github.com/okou-ai/okou/issues/52729)) ([1075582](https://github.com/okou-ai/okou/commit/10755829063d7e9f7b160f2a2cf50eed49ac04a2))
+
+
+### Refactoring
+
+* **android:** align conversation resource rows with material 3 ([#52728](https://github.com/okou-ai/okou/issues/52728)) ([9407af0](https://github.com/okou-ai/okou/commit/9407af0d9fd6e294ac60f7748a3737dfe1055b4f))
+
 ## [0.81.0](https://github.com/okou-ai/okou/compare/android-v0.80.0...android-v0.81.0) (2026-12-02)
 
 
