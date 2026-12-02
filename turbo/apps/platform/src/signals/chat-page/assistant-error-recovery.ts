@@ -279,6 +279,7 @@ const STRUCTURED_RECOVERY_KIND = Object.freeze({
   output_token_limit: "output-token-limit",
   provider_rate_limited: "provider-retryable",
   provider_overloaded: "model-capacity",
+  provider_stream_error: null,
   provider_stream_timeout: "provider-retryable",
   provider_request_timeout: "provider-retryable",
   provider_queue_timeout: "provider-retryable",

@@ -1,5 +1,6 @@
 import { createClerkClient } from "@clerk/backend";
 import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
+import { isDomainConnectReturn } from "@okouai/core/integration-routes";
 import { artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
@@ -796,6 +797,7 @@ function withAppHeaders(response, requestUrl) {
   }
   if (
     requestUrl.pathname === COPPER_CALLBACK_PATH ||
+    isDomainConnectReturn(requestUrl) ||
     requestUrl.pathname === "/native/connector-authorization"
   ) {
     headers.set("Cache-Control", "no-store");
@@ -990,6 +992,29 @@ async function copperPostCallbackResponse(request, requestUrl) {
   });
 }
 
+function domainConnectReturnResponse(method) {
+  if (method !== "GET" && method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Return to domain setup</title>
+  <script>window.close();</script>
+</head>
+<body><main><p>Close this tab to continue in the Custom domain panel in Okou.</p></main></body>
+</html>`;
+  return new Response(method === "HEAD" ? null : html, {
+    headers: {
+      "Content-Type": "text/html; charset=UTF-8",
+      "Content-Security-Policy":
+        "default-src 'none'; script-src 'sha256-Wn5wULmWNAS84lRO4JMQ9jE/kYWz1ADWjWy4z2jjosA='; base-uri 'none'; frame-ancestors 'none'",
+    },
+  });
+}
+
 async function handleRequest(
   request,
   env,
@@ -1129,6 +1154,12 @@ export function createWorker(
   return {
     async fetch(request, env) {
       const requestUrl = new URL(request.url);
+      if (isDomainConnectReturn(requestUrl)) {
+        return withAppHeaders(
+          domainConnectReturnResponse(request.method),
+          requestUrl,
+        );
+      }
       const response =
         request.method === "POST" &&
         requestUrl.pathname === COPPER_CALLBACK_PATH

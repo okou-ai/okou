@@ -1,5 +1,6 @@
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { parse } from "tldts";
+import { DOMAIN_CONNECT_RETURN_PATH } from "@okouai/core/integration-routes";
 import { object, string, ZodError, type infer as zInfer } from "zod";
 import type { hostedDomainSetupSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
 import { HostedDomainDependencyError } from "./hosted-domain-request";
@@ -382,7 +383,10 @@ export async function discoverHostedDomainSetup(
     // returns it: neither callback is authority to verify or select a domain.
     const app = new URL(env("APP_URL"));
     if (app.origin === "https://app.okou.ai") {
-      query.set("redirect_uri", new URL("/artifacts", app).toString());
+      query.set(
+        "redirect_uri",
+        new URL(DOMAIN_CONNECT_RETURN_PATH, app).toString(),
+      );
     }
     query.sort();
     const signature = sign(

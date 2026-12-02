@@ -720,7 +720,10 @@ function ConcurrencyPurchaseCardMount({
           );
           return;
         }
-        detach(checkout(quantity, newTab, pageSignal), Reason.DomCallback);
+        detach(
+          checkout(quantity, newTab, "queue", pageSignal),
+          Reason.DomCallback,
+        );
       }}
       onQuantityChange={setQuantity}
       quantity={quantity}

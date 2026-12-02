@@ -61,6 +61,10 @@ import {
 
 const context = testContext();
 
+vi.hoisted(() => {
+  window.location.href = "https://app.okou.ai/";
+});
+
 test("chat-capability-voice-draft-loading-001 the first real PCM buffer enables Stop and neither buffer is lost", async () => {
   const connected = context.mocks.deferred<(data: Float32Array) => void>();
   const uploaded = context.mocks.deferred<ArrayBuffer>();
@@ -989,6 +993,7 @@ async function startMeteredVoiceInput(
 }
 
 test("chat-capability-voice-quota-001 offers Pro and Team to the free workspace admin at the voice limit", async () => {
+  const telemetry = context.mocks.posthog();
   await startMeteredVoiceInput("limited-free-1", "admin", { count: 10 });
   await screen.findByText(
     "Voice input limit reached. Upgrade to Pro or Team for higher limits.",
@@ -1000,6 +1005,11 @@ test("chat-capability-voice-quota-001 offers Pro and Team to the free workspace 
   await expect(
     within(chooser).findByRole("article", { name: "Team plan" }),
   ).resolves.toBeVisible();
+  expect(
+    telemetry.events.find((event) => {
+      return event.name === "billing_upgrade_dialog_opened";
+    })?.properties,
+  ).toMatchObject({ entry_point: "voice_quota" });
 });
 
 test("chat-capability-voice-quota-002 offers Team after the Pro admin's transcription reaches the limit", async () => {

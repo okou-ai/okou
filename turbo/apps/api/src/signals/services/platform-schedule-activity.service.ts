@@ -29,17 +29,18 @@ const MANUAL_RUN_TRIGGER_SOURCES = [
 
 function platformOwnerActivityCondition(
   owner: { readonly orgId: string; readonly userId: string },
-  at: Date,
+  since: Date,
 ) {
   return and(
     eq(agentRuns.userId, owner.userId),
     eq(agentRuns.orgId, owner.orgId),
     inArray(agentRuns.triggerSource, [...MANUAL_RUN_TRIGGER_SOURCES]),
-    gte(
-      agentRuns.createdAt,
-      new Date(at.getTime() - PLATFORM_SCHEDULE_ACTIVITY_WINDOW_MS),
-    ),
+    gte(agentRuns.createdAt, since),
   );
+}
+
+function activityWindowStart(at: Date) {
+  return new Date(at.getTime() - PLATFORM_SCHEDULE_ACTIVITY_WINDOW_MS);
 }
 
 export function activePlatformScheduleOwnerQuery(
@@ -49,23 +50,40 @@ export function activePlatformScheduleOwnerQuery(
   return new QueryBuilder()
     .select({ id: agentRuns.id })
     .from(agentRuns)
-    .where(platformOwnerActivityCondition(owner, at))
+    .where(platformOwnerActivityCondition(owner, activityWindowStart(at)))
     .limit(1);
 }
 
-export const platformScheduleOwnerIsActive$ = command(
+/** Whether the owner started a manual Run in the same workspace since `since`. */
+export const platformScheduleOwnerActiveSince$ = command(
   async (
     { get },
     owner: { readonly orgId: string; readonly userId: string },
-    at: Date,
+    since: Date,
     signal: AbortSignal,
   ): Promise<boolean> => {
     const [manualRun] = await get(db$)
       .select({ id: agentRuns.id })
       .from(agentRuns)
-      .where(platformOwnerActivityCondition(owner, at))
+      .where(platformOwnerActivityCondition(owner, since))
       .limit(1);
     signal.throwIfAborted();
     return manualRun !== undefined;
+  },
+);
+
+export const platformScheduleOwnerIsActive$ = command(
+  (
+    { set },
+    owner: { readonly orgId: string; readonly userId: string },
+    at: Date,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    return set(
+      platformScheduleOwnerActiveSince$,
+      owner,
+      activityWindowStart(at),
+      signal,
+    );
   },
 );

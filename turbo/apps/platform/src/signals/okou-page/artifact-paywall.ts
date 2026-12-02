@@ -21,13 +21,21 @@ export const artifactPaywallLocked$ = computed(async (get) => {
  * when it may not.
  */
 export const passArtifactPaywall$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+  async (
+    { get, set },
+    entryPoint:
+      | "artifact_download"
+      | "artifact_export"
+      | "hosted_site_url"
+      | "hosted_site_banner",
+    signal: AbortSignal,
+  ): Promise<boolean> => {
     const locked = await get(artifactPaywallLocked$);
     signal.throwIfAborted();
     if (!locked) {
       return true;
     }
-    await set(openSettingsBillingPlansDialog$, signal);
+    await set(openSettingsBillingPlansDialog$, entryPoint, signal);
     return false;
   },
 );

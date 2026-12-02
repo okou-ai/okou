@@ -52,7 +52,7 @@ export default defineConfig({
     css: {
       include: [
         /src\/views\/css\/index\.css\?inline$/u,
-        /(?:browser-session-card|chat-relation-title)-fixture\.css(?:\?.*)?$/u,
+        /(?:browser-session-card|chat-relation-title|remote-access-guide)-fixture\.css(?:\?.*)?$/u,
       ],
     },
     coverage: {

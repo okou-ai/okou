@@ -526,6 +526,7 @@ fn is_info_level_job_failure(diagnostic: &FailureDiagnostic, error: &str) -> boo
                         | FailureReason::OutputTokenLimit
                         | FailureReason::ProviderRateLimited
                         | FailureReason::ProviderOverloaded
+                        | FailureReason::ProviderStreamError
                         | FailureReason::ProviderStreamTimeout
                         | FailureReason::ProviderRequestTimeout
                         | FailureReason::ProviderQueueTimeout

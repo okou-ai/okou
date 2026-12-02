@@ -684,6 +684,10 @@ export function captureSuggestionCard(
 
 export function captureBillingFunnelEvent(
   event:
+    | "billing_entry_clicked"
+    | "billing_checkout_created"
+    | "billing_checkout_returned"
+    | "billing_change_confirmed"
     | "billing_upgrade_dialog_opened"
     | "billing_upgrade_dialog_closed"
     | "billing_checkout_started"

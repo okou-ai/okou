@@ -1,6 +1,7 @@
 import { command, computed, state } from "ccstate";
 
 import { currentUserInfo$ } from "../auth.ts";
+import { recordBillingEntry$ } from "../billing-attribution.ts";
 import {
   orgMembers$,
   orgPendingInvitations$,
@@ -65,6 +66,7 @@ export const startQueuePlanUpgrade$ = command(
           "Organization members changed; refresh billing and try again",
         );
       }
+      set(recordBillingEntry$, "queue_upgrade");
       await set(
         startUsagePackCheckout$,
         {
@@ -104,7 +106,7 @@ export const startQueuePlanUpgrade$ = command(
     if (!management) {
       // Legacy subscriptions require an explicit conversion, never a default package.
       set(setQueueDrawerOpen$, false);
-      await set(openSettingsBillingPlansDialog$, signal);
+      await set(openSettingsBillingPlansDialog$, "queue_upgrade", signal);
       return;
     }
     if (management.tier !== "pro") {
@@ -112,6 +114,7 @@ export const startQueuePlanUpgrade$ = command(
         "Workspace billing changed; refresh billing and try again",
       );
     }
+    set(recordBillingEntry$, "queue_upgrade");
     const preview = await set(
       previewUsagePackSubscriptionChange$,
       {

@@ -332,7 +332,7 @@ describe("getAllFeatureStates", () => {
     });
     expect(staffOrgStates[FeatureSwitchKey.FeishuIntegration]).toBe(false);
     expect(staffOrgStates[FeatureSwitchKey.Lab]).toBe(true);
-    expect(staffOrgStates[FeatureSwitchKey.OkouDebug]).toBe(true);
+    expect(staffOrgStates[FeatureSwitchKey.OkouDebug]).toBe(false);
     expect(staffOrgStates[FeatureSwitchKey.Banking]).toBe(false);
     expect(staffOrgStates[FeatureSwitchKey.PresentationConvert]).toBe(true);
 

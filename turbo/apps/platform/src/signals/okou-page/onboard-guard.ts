@@ -46,9 +46,6 @@ const ONBOARDING_GUARDED_PATHS = [
   ROUTES.workflows,
   ROUTES.works,
   "/firewall-allow/:id",
-  "/activity/:id",
-  "/activity/:id/context",
-  "/activity/:id/network",
   "/chat/:id",
   "/preferences",
 ] as const;

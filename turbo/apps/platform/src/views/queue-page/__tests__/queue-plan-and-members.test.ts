@@ -61,6 +61,7 @@ test("A free queue upgrade purchases new Pro with one $20 member package", async
   expect(purchase).toMatchObject({
     tier: "pro",
     memberUsagePacks: [{ memberId: "test-user-123", usagePackUsd: 20 }],
+    successUrl: expect.stringContaining("billing_entry_point=queue_upgrade"),
   });
 });
 
@@ -116,7 +117,12 @@ test.each([50, 100, 200] as const)(
     context.mocks.api(
       billingUsagePackManagementContract.previewSubscriptionChange,
       ({ body, respond }) => {
-        expect(body.targetTier).toBe("team");
+        expect(body).toMatchObject({
+          targetTier: "team",
+          returnUrl: expect.stringContaining(
+            "billing_entry_point=queue_upgrade",
+          ),
+        });
         selections = body.memberUsagePacks;
         return respond(200, {
           changeId: context.resourceId,

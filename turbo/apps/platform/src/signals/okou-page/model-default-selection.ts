@@ -163,7 +163,7 @@ export const selectExplicitModel$ = command(
   ) => {
     const result = await set(resolveExplicitModelSelection$, params, signal);
     if (result.kind === "compare-plans") {
-      await set(openSettingsBillingPlansDialog$, signal);
+      await set(openSettingsBillingPlansDialog$, "model_selection", signal);
     }
     return result;
   },
