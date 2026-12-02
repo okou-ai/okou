@@ -1,12 +1,20 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { i18n } from "../../i18n/index.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+
+/** Number formatters for {@link formatSubscriptionCredits}. */
+interface SubscriptionCreditsFormats {
+  readonly number: Intl.NumberFormat;
+  readonly twoDecimalMax: Intl.NumberFormat;
+}
 
 /** Missing snapshots are unsupported/disabled; null snapshots are unavailable. */
-export function formatSubscriptionCredits({
-  type,
-  subscriptionCredits: credits,
-}: Pick<ModelProviderResponse, "type" | "subscriptionCredits">): {
+export function formatSubscriptionCredits(
+  {
+    type,
+    subscriptionCredits: credits,
+  }: Pick<ModelProviderResponse, "type" | "subscriptionCredits">,
+  formats: SubscriptionCreditsFormats,
+): {
   label: string;
   value: string;
   text: string;
@@ -31,8 +39,8 @@ export function formatSubscriptionCredits({
     : credits === null || credits.balance === null
       ? "—"
       : credits.balance > 0 && credits.balance < 0.01
-        ? `< ${formatLocalizedNumber(0.01)}`
-        : formatLocalizedNumber(credits.balance, { maximumFractionDigits: 2 });
+        ? `< ${formats.number.format(0.01)}`
+        : formats.twoDecimalMax.format(credits.balance);
   const text = i18n.t(
     ($) => {
       return $.settings.models.personal.creditsBalance;

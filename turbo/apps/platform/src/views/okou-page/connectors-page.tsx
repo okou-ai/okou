@@ -45,7 +45,7 @@ import {
   type DirectoryCardSignals,
   type DirectoryCatalogItem,
 } from "../../signals/okou-page/settings/connector-directory-page.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   CustomConnectorDirectoryDialogs,
@@ -164,6 +164,7 @@ function CustomScopeCount() {
  * shows nothing rather than a zero it would have to take back.
  */
 function ConnectorsScopeCount({ value }: { readonly value: number }) {
+  const numberFormat = useGet(numberFormat$);
   if (value <= 0) {
     return null;
   }
@@ -171,7 +172,7 @@ function ConnectorsScopeCount({ value }: { readonly value: number }) {
   // and the segment must not take its box from an ancestor.
   return (
     <span className="text-[11px]/4 tabular-nums text-muted-foreground/70">
-      {formatLocalizedNumber(value)}
+      {numberFormat.format(value)}
     </span>
   );
 }
@@ -917,6 +918,7 @@ interface SettingsConnectorCardProps {
 
 function ConnectorCatalogHeader() {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
 
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
@@ -927,7 +929,7 @@ function ConnectorCatalogHeader() {
           ($) => {
             return $.connectors.catalog.myOkouDescriptionWithCount;
           },
-          { value: formatLocalizedNumber(connectorCatalogCount) },
+          { value: numberFormat.format(connectorCatalogCount) },
         )
       : t(($) => {
           return $.connectors.catalog.myOkouDescription;

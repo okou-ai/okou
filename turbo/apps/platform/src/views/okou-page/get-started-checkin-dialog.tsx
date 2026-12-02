@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   checkinConfirmation$,
   checkinConfirmationFinalFocus$,
@@ -26,6 +26,7 @@ export function GetStartedCheckinDialog() {
   const close = useSet(closeCheckinConfirmation$);
   const finalFocus = useSet(checkinConfirmationFinalFocus$);
   const summary = useLoadable(getStartedSummary$);
+  const numberFormat = useGet(numberFormat$);
   if (!confirmation) {
     return null;
   }
@@ -59,7 +60,7 @@ export function GetStartedCheckinDialog() {
                       return $.chat.homePage.getStarted.streak;
                     },
                     {
-                      amount: formatLocalizedNumber(summary.data.checkinStreak),
+                      amount: numberFormat.format(summary.data.checkinStreak),
                     },
                   )}
               </div>
@@ -70,9 +71,7 @@ export function GetStartedCheckinDialog() {
                   return $.chat.homePage.getStarted.intro.checkin.amount;
                 },
                 {
-                  amount: formatLocalizedNumber(
-                    confirmation.claim.rewardAmount,
-                  ),
+                  amount: numberFormat.format(confirmation.claim.rewardAmount),
                 },
               )}
             </p>

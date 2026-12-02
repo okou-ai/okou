@@ -19,7 +19,12 @@ import {
   type AccountMenuSubscriptionUsageWindow,
   type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
-import { zonedDateTimeFormat$ } from "../../signals/locale-formatters.ts";
+import {
+  numberFormat$,
+  percentFormat$,
+  twoDecimalMaxFormat$,
+  zonedDateTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import {
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
@@ -27,7 +32,6 @@ import {
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { formatSubscriptionCredits } from "./subscription-credits-format.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
 
 type SubscriptionUsageWindow = AccountMenuSubscriptionUsageWindow;
 
@@ -142,6 +146,8 @@ function AccountMenuSubscriptionProviderSection({
   readonly onOpenUsage?: () => void;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
   const isCodex = row.type === "codex-oauth-token";
   const { label } = row;
   const windows = subscriptionUsageWindows(row.usage).filter(({ kind }) => {
@@ -162,10 +168,13 @@ function AccountMenuSubscriptionProviderSection({
     resetCredits > 0 &&
     onResetCodexUsage !== undefined;
   const creditBalance = exhausted
-    ? formatSubscriptionCredits({
-        type: row.type,
-        subscriptionCredits: row.credits,
-      })
+    ? formatSubscriptionCredits(
+        {
+          type: row.type,
+          subscriptionCredits: row.credits,
+        },
+        { number: numberFormat, twoDecimalMax: twoDecimalMaxFormat },
+      )
     : null;
   const windowLabel = (kind: "fiveHour" | "week") => {
     return kind === "fiveHour"
@@ -333,6 +342,7 @@ function SubscriptionResetTimesContent({
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
   return (
     <div className="space-y-2">
       {windows.length === 0
@@ -343,6 +353,7 @@ function SubscriptionResetTimesContent({
             const reset = formatSubscriptionUsageReset(
               window.resetAt,
               dateFormat,
+              numberFormat,
             );
             return (
               <div key={kind} className="space-y-0.5">
@@ -430,12 +441,14 @@ function AccountMenuSubscriptionUsageBar({
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const percentFormat = useGet(percentFormat$);
   const remainingPercent = subscriptionUsageWindowRemainingPercent(window);
-  const displayPercent = formatUsagePercent(remainingPercent);
+  const displayPercent = formatUsagePercent(remainingPercent, percentFormat);
   const tone = usageTone(remainingPercent);
   const reset =
     remainingPercent === 0
-      ? formatSubscriptionUsageReset(window.resetAt, dateFormat)
+      ? formatSubscriptionUsageReset(window.resetAt, dateFormat, numberFormat)
       : null;
   return (
     <div className="flex flex-col gap-1">
@@ -516,15 +529,15 @@ function UsageMeterFill({
   );
 }
 
-function formatUsagePercent(value: number | null): string | null {
+function formatUsagePercent(
+  value: number | null,
+  percentFormat: Intl.NumberFormat,
+): string | null {
   if (value === null || !Number.isFinite(value)) {
     return null;
   }
   const rounded = Math.round(value * 10) / 10;
-  return formatLocalizedNumber(rounded / 100, {
-    style: "percent",
-    maximumFractionDigits: 1,
-  });
+  return percentFormat.format(rounded / 100);
 }
 
 /** Status uses restrained color with no persistent animation. */

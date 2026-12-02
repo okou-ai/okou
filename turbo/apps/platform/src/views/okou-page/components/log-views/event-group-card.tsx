@@ -15,9 +15,12 @@ import {
 import { StatusDot } from "./status-dot.tsx";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../../i18n/index.ts";
-import { formatAppNumber } from "../../../../i18n/format.ts";
 import { useGet } from "ccstate-react";
-import { clockTimeMsFormat$ } from "../../../../signals/locale-formatters.ts";
+import {
+  clockSecondsFormat$,
+  clockTimeMsFormat$,
+  numberFormat$,
+} from "../../../../signals/locale-formatters.ts";
 
 interface EventGroupCardProps {
   group: EventGroup;
@@ -60,6 +63,16 @@ function isFailedTaskStatus(status: string | undefined): boolean {
       return false;
     }
   }
+}
+
+/** The event's clock time and its offset from run start. */
+function useEventTimestamp(
+  createdAt: string,
+  startedAt: string | null | undefined,
+): string {
+  const clockFormat = useGet(clockTimeMsFormat$);
+  const clockSecondsFormat = useGet(clockSecondsFormat$);
+  return formatEventTime(createdAt, clockFormat, clockSecondsFormat, startedAt);
 }
 
 function nextOccurrenceKey(counts: Map<string, number>, base: string): string {
@@ -248,8 +261,8 @@ function TaskEventGroupCard({
   const taskStatus = stringValue(taskData?.task_status);
   const isFailed = isFailedTaskStatus(taskStatus);
   const isRunning = !taskStatus;
-  const clockFormat = useGet(clockTimeMsFormat$);
-  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
+  const numberFormat = useGet(numberFormat$);
+  const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const children = group.childGroups ?? [];
   const hasChildren = children.length > 0;
 
@@ -329,7 +342,7 @@ function TaskEventGroupCard({
                   },
                   {
                     count: toolCount,
-                    formattedCount: formatAppNumber(toolCount),
+                    formattedCount: numberFormat.format(toolCount),
                   },
                 )}
               </span>
@@ -473,7 +486,7 @@ function SystemEventGroupCard({
   startedAt?: string | null;
 }) {
   const { t } = useTranslation();
-  const clockFormat = useGet(clockTimeMsFormat$);
+  const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const eventData = isRecord(group.eventData) ? group.eventData : {};
   const subtype =
     typeof eventData.subtype === "string" ? eventData.subtype : undefined;
@@ -490,7 +503,6 @@ function SystemEventGroupCard({
     );
   }
 
-  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
   const subAgentKind = stringValue(eventData.activity_kind);
   if (subtype === "codex_context_compaction") {
     return (
@@ -559,8 +571,7 @@ function ResultEventGroupCard({
 }) {
   const { t } = useTranslation();
   const eventData = isRecord(group.eventData) ? group.eventData : {};
-  const clockFormat = useGet(clockTimeMsFormat$);
-  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
+  const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const isError = eventData.is_error === true || eventData.success === false;
   return (
     <div className="relative">
@@ -664,6 +675,7 @@ function TodoCard({
   startedAt?: string | null;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const todoItems = group.todoState ?? [];
   const operationErrors = getTodoOperationErrors(group);
   // Filter out subtasks for count - only count top-level tasks
@@ -690,8 +702,7 @@ function TodoCard({
       })),
   );
 
-  const clockFormat = useGet(clockTimeMsFormat$);
-  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
+  const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const todoKeyCounts = new Map<string, number>();
   return (
     <div className={`${GROUP_SPACING} relative`}>
@@ -722,7 +733,8 @@ function TodoCard({
               </span>
             )}
             <span className="text-sm text-muted-foreground shrink-0">
-              [{formatAppNumber(completedCount)}/{formatAppNumber(totalCount)}]
+              [{numberFormat.format(completedCount)}/
+              {numberFormat.format(totalCount)}]
             </span>
             <span className="flex-1" />
             <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
@@ -870,6 +882,7 @@ function CollapsedToolGroup({
   isDashed: boolean;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const count = group.operations.length;
   const label =
     group.toolName === "Read"
@@ -879,7 +892,7 @@ function CollapsedToolGroup({
           },
           {
             count,
-            formattedCount: formatAppNumber(count),
+            formattedCount: numberFormat.format(count),
           },
         )
       : group.toolName === "Grep"
@@ -889,7 +902,7 @@ function CollapsedToolGroup({
             },
             {
               count,
-              formattedCount: formatAppNumber(count),
+              formattedCount: numberFormat.format(count),
             },
           )
         : t(
@@ -898,7 +911,7 @@ function CollapsedToolGroup({
             },
             {
               count,
-              formattedCount: formatAppNumber(count),
+              formattedCount: numberFormat.format(count),
             },
           );
   const operationKeyCounts = new Map<string, number>();
@@ -1042,8 +1055,7 @@ function AssistantEventGroupCard({
   const textBeforeMatches = countMatches(textBefore, searchTerm);
   const thinkingMatches = countMatches(thinkingText, searchTerm);
   const elements: React.ReactNode[] = [];
-  const clockFormat = useGet(clockTimeMsFormat$);
-  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
+  const timestamp = useEventTimestamp(group.createdAt, startedAt);
 
   if (thinkingText) {
     const isLastElement = !textBefore && !hasTools && !textAfter;

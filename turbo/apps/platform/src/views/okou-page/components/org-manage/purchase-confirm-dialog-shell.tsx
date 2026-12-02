@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 
-import { formatLocalizedNumber } from "../../../../i18n/format.ts";
+import { currentLocale } from "../../../../i18n/index.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 
@@ -21,12 +21,13 @@ export function formatPurchaseAmount(
   amountCents: number,
   currency: string,
 ): string {
-  return formatLocalizedNumber(amountCents / 100, {
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: the currency comes from each purchase.
+  return new Intl.NumberFormat(currentLocale(), {
     style: "currency",
     currency: currency.toUpperCase(),
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  });
+  }).format(amountCents / 100);
 }
 
 export function PurchaseConfirmDialogShell({

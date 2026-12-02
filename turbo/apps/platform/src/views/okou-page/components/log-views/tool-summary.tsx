@@ -7,7 +7,13 @@ import {
 import { formatDuration } from "./event-card.tsx";
 import { StatusDot } from "./status-dot.tsx";
 import { useTranslation } from "react-i18next";
-import { formatAppNumber } from "../../../../i18n/format.ts";
+import { useGet } from "ccstate-react";
+import {
+  integerFormat$,
+  numberFormat$,
+  oneDecimalFormat$,
+  ungroupedNumberFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { formatSize } from "../network-badge.tsx";
 
 interface ToolSummaryProps {
@@ -105,6 +111,8 @@ export function ToolSummary({
   timestamp,
 }: ToolSummaryProps) {
   const { t } = useTranslation();
+  const integerFormat = useGet(integerFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
   const { toolName, keyParam, result, input } = operation;
   const isError = result?.isError ?? false;
   const durationMs = result?.durationMs;
@@ -117,7 +125,12 @@ export function ToolSummary({
   );
 
   const durationText =
-    durationMs !== undefined ? formatDuration(durationMs) : null;
+    durationMs !== undefined
+      ? formatDuration(durationMs, {
+          integer: integerFormat,
+          oneDecimal: oneDecimalFormat,
+        })
+      : null;
 
   const keyParamElement =
     searchTerm && keyParam
@@ -357,9 +370,15 @@ function ToolResultDetails({
   matchStartIndex?: number;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const ungroupedNumberFormat = useGet(ungroupedNumberFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
   const { content, isError, bytes } = result;
   const formattedBytes = bytes
-    ? formatSize(bytes).replace(/(KB|MB|B)$/u, " $1")
+    ? formatSize(bytes, {
+        ungrouped: ungroupedNumberFormat,
+        oneDecimal: oneDecimalFormat,
+      }).replace(/(KB|MB|B)$/u, " $1")
     : null;
 
   if (!content || content.trim() === "") {
@@ -418,7 +437,7 @@ function ToolResultDetails({
               },
               {
                 count: remainingLines,
-                formattedCount: formatAppNumber(remainingLines),
+                formattedCount: numberFormat.format(remainingLines),
               },
             )}
             {formattedBytes ? ` (${formattedBytes})` : ""}

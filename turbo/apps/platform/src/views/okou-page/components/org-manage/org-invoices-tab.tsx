@@ -14,14 +14,10 @@ import { invoicesAsync$ } from "../../../../signals/okou-page/billing.ts";
 import {
   monthYearFormat$,
   numericDateFormat$,
+  usdFormat$,
 } from "../../../../signals/locale-formatters.ts";
-import { formatUsd } from "../../../../i18n/format.ts";
 
 const ROW_GRID = "grid grid-cols-[1fr_8rem_6rem_3rem] gap-x-6 items-center";
-
-function formatAmount(cents: number): string {
-  return formatUsd(cents / 100);
-}
 
 function InvoiceRowsSkeleton() {
   const { t } = useTranslation();
@@ -92,6 +88,7 @@ export function OrgInvoicesTab() {
   const invoicesLoadable = useLastLoadable(invoicesAsync$);
   const dateFormat = useGet(numericDateFormat$);
   const monthFormat = useGet(monthYearFormat$);
+  const usdFormat = useGet(usdFormat$);
   const loading = invoicesLoadable.state === "loading";
 
   const invoices =
@@ -143,7 +140,7 @@ export function OrgInvoicesTab() {
                     {dateFormat.format(invoiceDate)}
                   </div>
                   <div className="text-left text-sm text-foreground tabular-nums">
-                    {formatAmount(inv.amount)}
+                    {usdFormat.format(inv.amount / 100)}
                   </div>
                   <div className="flex justify-end">
                     {inv.hostedInvoiceUrl ? (

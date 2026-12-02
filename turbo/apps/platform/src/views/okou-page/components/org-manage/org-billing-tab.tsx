@@ -10,7 +10,12 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, ChevronRight, Coins, Minus, Plus } from "lucide-react";
-import { monthDayYearFormat$ } from "../../../../signals/locale-formatters.ts";
+import {
+  monthDayYearFormat$,
+  numberFormat$,
+  usdFormat$,
+  usdWholeFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import {
   CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX,
@@ -79,7 +84,6 @@ import {
   setSelectedTarget$,
 } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { i18n } from "../../../../i18n/index.ts";
-import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
 import {
   dismissBillingPlans$,
   openSettingsUsagePackUpgrade$,
@@ -114,12 +118,15 @@ function planName(tier: BillingTier): string {
   });
 }
 
-function getPlanPrice(tier: "limited-free-1" | "pro"): string {
+function getPlanPrice(
+  tier: "limited-free-1" | "pro",
+  usdWholeFormat: Intl.NumberFormat,
+): string {
   return i18n.t(
     ($) => {
       return $.billing.plans.pricePerMonth;
     },
-    { price: formatUsd(tier === "pro" ? 20 : 0, 0) },
+    { price: usdWholeFormat.format(tier === "pro" ? 20 : 0) },
   );
 }
 
@@ -217,13 +224,15 @@ function DowngradeConfirmDialogContent({
   const lockedTarget = useGet(lockedTarget$);
   const setSelectedTarget = useSet(setSelectedTarget$);
   const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
 
   const isTeam = currentTier === "team";
   const isLockedTarget = lockedTarget !== null;
   const downgradeTarget = isTeam ? selectedTarget : "limited-free-1";
   const targetLabel = planName(downgradeTarget);
-  const proPlanPrice = getPlanPrice("pro");
-  const freePlanPrice = getPlanPrice("limited-free-1");
+  const proPlanPrice = getPlanPrice("pro", usdWholeFormat);
+  const freePlanPrice = getPlanPrice("limited-free-1", usdWholeFormat);
 
   const handleConfirm = () => {
     detach(confirm(downgradeTarget, pageSignal), Reason.DomCallback);
@@ -293,7 +302,7 @@ function DowngradeConfirmDialogContent({
                     return $.billing.downgrade.concurrencyEndsDate;
                   },
                   {
-                    quantity: slotCountLabel(paidConcurrency),
+                    quantity: slotCountLabel(paidConcurrency, numberFormat),
                     date: dateFormat.format(new Date(periodEnd)),
                   },
                 )
@@ -301,7 +310,7 @@ function DowngradeConfirmDialogContent({
                   ($) => {
                     return $.billing.downgrade.concurrencyEndsPeriod;
                   },
-                  { quantity: slotCountLabel(paidConcurrency) },
+                  { quantity: slotCountLabel(paidConcurrency, numberFormat) },
                 )}
           </p>
         )}
@@ -427,6 +436,7 @@ function RestorePlanConfirmDialogContent({
   const error =
     restoreLoadable.state === "hasError" ? String(restoreLoadable.error) : null;
   const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
   const planLabel = planName(currentTier);
   const changeDate = scheduledEffectiveDate(scheduledChange, periodEnd);
   const description =
@@ -484,7 +494,7 @@ function RestorePlanConfirmDialogContent({
               ($) => {
                 return $.billing.restore.concurrencyContinues;
               },
-              { quantity: slotCountLabel(paidConcurrency) },
+              { quantity: slotCountLabel(paidConcurrency, numberFormat) },
             )}
           </p>
         )}
@@ -747,18 +757,28 @@ function cancellationNoticeText(
   );
 }
 
-function slotCountLabel(count: number): string {
+function slotCountLabel(
+  count: number,
+  numberFormat: Intl.NumberFormat,
+): string {
   return i18n.t(
     ($) => {
       return $.billing.concurrency.slot;
     },
-    { count, value: formatLocalizedNumber(count) },
+    { count, value: numberFormat.format(count) },
   );
+}
+
+/** Formatters for {@link concurrencyMonthlyPrice}. */
+interface ConcurrencyPriceFormats {
+  readonly usd: Intl.NumberFormat;
+  readonly usdWhole: Intl.NumberFormat;
 }
 
 function concurrencyMonthlyPrice(
   quantity: number,
   unitAmountCents: number | undefined,
+  formats: ConcurrencyPriceFormats,
 ): string | null {
   if (unitAmountCents === undefined) {
     return null;
@@ -769,7 +789,9 @@ function concurrencyMonthlyPrice(
       return $.billing.plans.pricePerMonth;
     },
     {
-      price: formatUsd(amountCents / 100, amountCents % 100 === 0 ? 0 : 2),
+      price: (amountCents % 100 === 0 ? formats.usdWhole : formats.usd).format(
+        amountCents / 100,
+      ),
     },
   );
 }
@@ -919,6 +941,7 @@ function ConcurrencySubscriptionRow({
   subscription: ConcurrencySubscription;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
   const restoreAvailable =
     canceled ||
     (subscription.scheduledQuantity !== null &&
@@ -944,7 +967,7 @@ function ConcurrencySubscriptionRow({
           })}
         </p>
         <p className="text-sm font-medium text-foreground">
-          {slotCountLabel(subscription.quantity)}
+          {slotCountLabel(subscription.quantity, numberFormat)}
         </p>
         <p
           className={`text-[13px] mt-0.5 ${
@@ -969,7 +992,10 @@ function ConcurrencySubscriptionRow({
                 return $.billing.concurrency.scheduledChange;
               },
               {
-                quantity: slotCountLabel(subscription.scheduledQuantity),
+                quantity: slotCountLabel(
+                  subscription.scheduledQuantity,
+                  numberFormat,
+                ),
                 date: dateFormat.format(
                   new Date(subscription.scheduledChangeAt),
                 ),
@@ -1017,7 +1043,7 @@ function concurrencyConfirmCopy(
   changeMode: ConcurrencyChangeMode,
   reviewing: boolean,
   scheduled: boolean,
-  currentQuantity: number,
+  currentQuantityLabel: string,
 ): ConcurrencyConfirmCopy {
   if (reviewing) {
     return {
@@ -1042,7 +1068,7 @@ function concurrencyConfirmCopy(
         ($) => {
           return $.billing.concurrency.restoreQuantityDescription;
         },
-        { quantity: slotCountLabel(currentQuantity) },
+        { quantity: currentQuantityLabel },
       ),
     };
   }
@@ -1167,6 +1193,8 @@ function ConcurrencyQuantityEditor({
   readonly onQuantityChange: (quantity: number | null) => void;
   readonly unitAmountCents: number | undefined;
 }) {
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const minimumChangeQuantity = concurrencyMinimumChangeQuantity(
     currentQuantity,
     canReduce,
@@ -1197,7 +1225,10 @@ function ConcurrencyQuantityEditor({
         </span>
         <span className="font-medium tabular-nums text-foreground">
           {quantityAllowed && targetQuantity !== null
-            ? (concurrencyMonthlyPrice(targetQuantity, unitAmountCents) ?? "—")
+            ? (concurrencyMonthlyPrice(targetQuantity, unitAmountCents, {
+                usd: usdFormat,
+                usdWhole: usdWholeFormat,
+              }) ?? "—")
             : "—"}
         </span>
       </div>
@@ -1211,6 +1242,8 @@ function ConcurrencyChangeReview({
   readonly preview: ConcurrencySubscriptionChangePreviewResponse;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const usdFormat = useGet(usdFormat$);
   return (
     <div className="divide-y divide-border/70 border-y border-border/70 text-sm">
       <div className="flex items-center justify-between gap-4 py-3">
@@ -1220,7 +1253,7 @@ function ConcurrencyChangeReview({
           })}
         </span>
         <span className="font-medium tabular-nums text-foreground">
-          {formatLocalizedNumber(preview.targetQuantity)}
+          {numberFormat.format(preview.targetQuantity)}
         </span>
       </div>
       {preview.effectiveAt ? (
@@ -1245,7 +1278,7 @@ function ConcurrencyChangeReview({
               return $.billing.plans.pricePerMonth;
             },
             {
-              price: formatUsd(preview.nextRecurringAmountCents / 100),
+              price: usdFormat.format(preview.nextRecurringAmountCents / 100),
             },
           )}
         </span>
@@ -1258,7 +1291,7 @@ function ConcurrencyChangeReview({
             })}
           </span>
           <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatUsd(preview.immediateAmountCents / 100)}
+            {usdFormat.format(preview.immediateAmountCents / 100)}
           </span>
         </div>
       )}
@@ -1292,6 +1325,7 @@ function ConcurrencyConfirmDialogContent({
   const [restoreLoadable, restoreSubscription] = useLoadableSet(
     restoreConcurrencySubscription$,
   );
+  const numberFormat = useGet(numberFormat$);
   const loading = [
     cancelLoadable.state,
     previewLoadable.state,
@@ -1313,7 +1347,7 @@ function ConcurrencyConfirmDialogContent({
     changeMode,
     reviewing,
     preview?.effectiveAt !== undefined,
-    dialog.currentQuantity,
+    slotCountLabel(dialog.currentQuantity, numberFormat),
   );
 
   const handleConfirm = () => {
@@ -1542,6 +1576,8 @@ function ConcurrencyPurchaseDialog({
     openConcurrencyPurchaseReview$,
   );
   const confirmDialog = useGet(concurrencyConfirmDialog$);
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const checkoutLoading =
     checkoutLoadable.state === "loading" ||
     reviewLoadable.state === "loading" ||
@@ -1552,6 +1588,7 @@ function ConcurrencyPurchaseDialog({
   const monthlyPrice = concurrencyMonthlyPrice(
     effectiveQuantity,
     status?.concurrencyUnitAmountCents,
+    { usd: usdFormat, usdWhole: usdWholeFormat },
   );
   const actionLabel = checkoutLoading
     ? i18n.t(($) => {
@@ -1663,6 +1700,7 @@ function ConcurrencyBillingSection({
   const openPurchaseDialog = useSet(openConcurrencyPurchaseDialog$);
   const openConfirmDialog = useSet(openConcurrencyConfirmDialog$);
   const openRestorePlan = useSet(openRestoreDialog$);
+  const numberFormat = useGet(numberFormat$);
   const subscriptions = status?.concurrencySubscriptions ?? [];
   const concurrencyLimit = status?.concurrencyLimit ?? 0;
   const paidConcurrency = subscriptions.reduce((total, subscription) => {
@@ -1693,13 +1731,13 @@ function ConcurrencyBillingSection({
               },
               {
                 count: concurrencyLimit,
-                value: formatLocalizedNumber(concurrencyLimit),
+                value: numberFormat.format(concurrencyLimit),
               },
             )}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[13px] text-muted-foreground">
             <span className="tabular-nums">
-              {formatLocalizedNumber(includedConcurrency)}{" "}
+              {numberFormat.format(includedConcurrency)}{" "}
               {i18n.t(($) => {
                 return $.billing.concurrency.includedWithPlan;
               })}
@@ -1708,7 +1746,7 @@ function ConcurrencyBillingSection({
               <>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
-                  {formatLocalizedNumber(paidConcurrency)}{" "}
+                  {numberFormat.format(paidConcurrency)}{" "}
                   {i18n.t(($) => {
                     return $.billing.concurrency.paidAddOn;
                   })}

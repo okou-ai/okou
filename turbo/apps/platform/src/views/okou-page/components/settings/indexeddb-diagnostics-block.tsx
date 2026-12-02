@@ -6,12 +6,17 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronDown, ChevronUp, Database } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { formatLocalizedNumber } from "../../../../i18n/format.ts";
 import {
   indexedDbDiagnostics$,
   measureIndexedDbSnapshot$,
 } from "../../../../signals/chat-database/signals.ts";
 import type { IndexedDbDiagnostics } from "../../../../signals/external/idb-diagnostics-store.ts";
+import {
+  millisecondFormat$,
+  numberFormat$,
+  oneDecimalFormat$,
+  ungroupedNumberFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { formatSize } from "../network-badge.tsx";
@@ -28,6 +33,7 @@ function IndexedDbDiagnosticsSummary({
   readonly diagnostics: IndexedDbDiagnostics;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
 
   return (
     <summary className="flex w-full cursor-default list-none items-start gap-4 p-4 text-left transition-colors hover:bg-state-hover [&::-webkit-details-marker]:hidden">
@@ -59,13 +65,13 @@ function IndexedDbDiagnosticsSummary({
             {t(($) => {
               return $.settings.preferences.debug.indexedDb.stores;
             })}
-            : {formatLocalizedNumber(diagnostics.stores.length)}
+            : {numberFormat.format(diagnostics.stores.length)}
           </Badge>
           <Badge>
             {t(($) => {
               return $.settings.preferences.debug.indexedDb.records;
             })}
-            : {formatLocalizedNumber(totalRecords(diagnostics))}
+            : {numberFormat.format(totalRecords(diagnostics))}
           </Badge>
         </span>
       </span>
@@ -78,6 +84,10 @@ function IndexedDbDiagnosticsSummary({
 function SnapshotMeasurement() {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
+  const ungroupedNumberFormat = useGet(ungroupedNumberFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
+  const millisecondFormat = useGet(millisecondFormat$);
   const [measurement, measure] = useLoadableSet(measureIndexedDbSnapshot$);
   const loading = measurement.state === "loading";
   const result = measurement.state === "hasData" ? measurement.data : undefined;
@@ -146,7 +156,7 @@ function SnapshotMeasurement() {
               })}
             </dt>
             <dd className="mt-1 font-mono text-sm text-foreground">
-              {formatLocalizedNumber(result.threadCount)}
+              {numberFormat.format(result.threadCount)}
             </dd>
           </div>
           <div>
@@ -156,7 +166,10 @@ function SnapshotMeasurement() {
               })}
             </dt>
             <dd className="mt-1 font-mono text-sm text-foreground">
-              {formatSize(result.payloadBytes)}
+              {formatSize(result.payloadBytes, {
+                ungrouped: ungroupedNumberFormat,
+                oneDecimal: oneDecimalFormat,
+              })}
             </dd>
           </div>
           <div>
@@ -167,11 +180,7 @@ function SnapshotMeasurement() {
               })}
             </dt>
             <dd className="mt-1 font-mono text-sm text-foreground">
-              {formatLocalizedNumber(result.readDurationMs, {
-                style: "unit",
-                unit: "millisecond",
-                maximumFractionDigits: 1,
-              })}
+              {millisecondFormat.format(result.readDurationMs)}
             </dd>
           </div>
         </dl>
@@ -188,6 +197,7 @@ function IndexedDbDiagnosticsContent({
   readonly failed: boolean;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
 
   return (
     <div className="flex flex-col gap-4">
@@ -216,7 +226,7 @@ function IndexedDbDiagnosticsContent({
                 {store.name}
               </dt>
               <dd className="shrink-0 text-muted-foreground">
-                {formatLocalizedNumber(store.recordCount)}
+                {numberFormat.format(store.recordCount)}
               </dd>
             </div>
           );

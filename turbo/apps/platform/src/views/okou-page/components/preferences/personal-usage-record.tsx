@@ -24,8 +24,10 @@ import {
   teamMemberUsageAsync$,
 } from "../../../../signals/okou-page/settings/personal-usage-record.ts";
 import {
+  compactNumberFormat$,
   monthDayFormat$,
   monthDayYearFormat$,
+  numberFormat$,
 } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
@@ -38,10 +40,6 @@ import { MemberUsageTable } from "../org-manage/org-usage-tab.tsx";
 import { emptyUsageImg } from "../../platform-assets.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../../i18n/index.ts";
-import {
-  formatCompactNumber,
-  formatLocalizedNumber,
-} from "../../../../i18n/format.ts";
 import {
   UsageBreakdownBar,
   USAGE_KIND_META,
@@ -81,10 +79,6 @@ type UsageMembersLoadable =
   | { readonly state: "loading" }
   | { readonly state: "hasError" }
   | { readonly state: "hasData"; readonly data: UsageMembersResponse };
-
-function formatCredits(n: number): string {
-  return formatCompactNumber(n);
-}
 
 function formatDate(
   iso: string,
@@ -175,6 +169,7 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
   const closeSettings = useSet(closeSettingsModal$);
   const monthDayFormat = useGet(monthDayFormat$);
   const monthDayYearFormat = useGet(monthDayYearFormat$);
+  const compactNumberFormat = useGet(compactNumberFormat$);
   const label = row.threadId
     ? t(($) => {
         return $.usage.records.thread;
@@ -198,7 +193,7 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
     }
     closeSettings();
   };
-  const credits = formatCredits(row.credits);
+  const credits = compactNumberFormat.format(row.credits);
 
   // Only a recoverable thread title is a navigation target. Historical usage
   // without a thread stays visible but cannot fabricate a destination.
@@ -342,6 +337,8 @@ function UsageRecordSummary({
   totalCredits: number;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const compactNumberFormat = useGet(compactNumberFormat$);
   const kinds = Object.keys(USAGE_KIND_META) as UsageRecordKind[];
   const threads = t(
     ($) => {
@@ -349,7 +346,7 @@ function UsageRecordSummary({
     },
     {
       count,
-      value: formatLocalizedNumber(count),
+      value: numberFormat.format(count),
     },
   );
   const credits = t(
@@ -358,7 +355,7 @@ function UsageRecordSummary({
     },
     {
       count: totalCredits,
-      value: formatCredits(totalCredits),
+      value: compactNumberFormat.format(totalCredits),
     },
   );
   return (

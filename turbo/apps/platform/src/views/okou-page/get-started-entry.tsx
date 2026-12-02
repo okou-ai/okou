@@ -44,7 +44,7 @@ import {
   type GetStartedSummary,
 } from "../../signals/okou-page/get-started.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   agentPhoneLinkStatus$,
   createAgentPhoneLinkCode$,
@@ -222,13 +222,14 @@ function QuestReward({
   /** A banked reward is history, so it drops out of the brand foreground. */
   earned: boolean;
 }) {
+  const numberFormat = useGet(numberFormat$);
   return (
     <span
       className={`flex items-center gap-1 text-xs font-semibold tabular-nums ${
         earned ? "text-muted-foreground" : "text-brand-text"
       }`}
     >
-      <Coins className="size-3 shrink-0" />+{formatLocalizedNumber(amount)}
+      <Coins className="size-3 shrink-0" />+{numberFormat.format(amount)}
     </span>
   );
 }
@@ -288,6 +289,7 @@ function useQuestState(
   checkinStreak: number,
 ): string | null {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   if (quest.status === "inReview") {
     return null;
   }
@@ -299,7 +301,7 @@ function useQuestState(
           ($) => {
             return $.chat.homePage.getStarted.streak;
           },
-          { amount: formatLocalizedNumber(checkinStreak) },
+          { amount: numberFormat.format(checkinStreak) },
         )
       : null;
   }
@@ -307,13 +309,13 @@ function useQuestState(
     (quest.key === "connector" || quest.key === "invite") &&
     quest.limit !== null
   ) {
-    const counts = `${formatLocalizedNumber(quest.claimedCount)}/${formatLocalizedNumber(quest.limit)}`;
+    const counts = `${numberFormat.format(quest.claimedCount)}/${numberFormat.format(quest.limit)}`;
     return quest.pendingCount > 0
       ? `${counts} · ${t(
           ($) => {
             return $.chat.homePage.getStarted.pendingState;
           },
-          { amount: formatLocalizedNumber(quest.pendingCount) },
+          { amount: numberFormat.format(quest.pendingCount) },
         )}`
       : counts;
   }
@@ -542,6 +544,7 @@ function GetStartedPanel({
   handoffs: ReturnType<typeof useQuestHandoffs>;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const copy = useQuestCopy();
   const pageSignal = useGet(pageSignal$);
   const checkinLoadable = useLoadable(checkinRequest$);
@@ -585,7 +588,7 @@ function GetStartedPanel({
           ($) => {
             return $.chat.homePage.getStarted.toGo;
           },
-          { amount: formatLocalizedNumber(summary.remainingCredits) },
+          { amount: numberFormat.format(summary.remainingCredits) },
         )}
       </p>
       <div>

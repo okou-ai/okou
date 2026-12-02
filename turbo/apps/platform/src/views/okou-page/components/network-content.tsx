@@ -23,7 +23,12 @@ import {
 } from "@okouai/ui";
 import type { NetworkLogEntry } from "@okouai/api-contracts/contracts/runs";
 import { useTranslation } from "react-i18next";
-import { type BadgeColor, formatSize, InlineBadge } from "./network-badge.tsx";
+import {
+  type BadgeColor,
+  formatSize,
+  InlineBadge,
+  type SizeFormats,
+} from "./network-badge.tsx";
 import { CapturedBodySections } from "./captured-body-sections.tsx";
 import {
   defaultNetworkLogTypes,
@@ -35,29 +40,41 @@ import {
 } from "../../../signals/okou-page/network-log-ui.ts";
 import { i18n } from "../../../i18n/index.ts";
 import type enUSCommon from "../../../i18n/locales/en-US/common.json";
-import { formatAppNumber } from "../../../i18n/format.ts";
 import { formatActivityClockTime } from "../../../signals/activity-page/activity-time.ts";
-import { clockTimeMsFormat$ } from "../../../signals/locale-formatters.ts";
+import {
+  clockTimeMsFormat$,
+  integerFormat$,
+  numberFormat$,
+  oneDecimalFormat$,
+  ungroupedNumberFormat$,
+} from "../../../signals/locale-formatters.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function formatLatency(ms: number | undefined | null): string {
+/** Number formatters for {@link formatLatency}. */
+interface LatencyFormats {
+  /** `integerFormat$`. */
+  readonly integer: Intl.NumberFormat;
+  /** `oneDecimalFormat$`. */
+  readonly oneDecimal: Intl.NumberFormat;
+}
+
+/** Number formatters for the network log detail fields. */
+type NetworkDetailFormats = LatencyFormats & SizeFormats;
+
+function formatLatency(
+  ms: number | undefined | null,
+  formats: LatencyFormats,
+): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
     return "—";
   }
   if (ms < 1000) {
-    return `${formatAppNumber(ms, {
-      maximumFractionDigits: 0,
-      useGrouping: false,
-    })}ms`;
+    return `${formats.integer.format(ms)}ms`;
   }
-  return `${formatAppNumber(ms / 1000, {
-    maximumFractionDigits: 1,
-    minimumFractionDigits: 1,
-    useGrouping: false,
-  })}s`;
+  return `${formats.oneDecimal.format(ms / 1000)}s`;
 }
 
 function entryType(entry: NetworkLogEntry): string {
@@ -233,7 +250,10 @@ function setSelectedType(
   return { mode: "selected", types: nextTypes };
 }
 
-function typeFilterLabel(typeFilter: NetworkLogTypeFilter): string {
+function typeFilterLabel(
+  typeFilter: NetworkLogTypeFilter,
+  numberFormat: Intl.NumberFormat,
+): string {
   if (typeFilter.mode === "all") {
     return i18n.t(($) => {
       return $.activity.network.filter.allTypes;
@@ -259,7 +279,7 @@ function typeFilterLabel(typeFilter: NetworkLogTypeFilter): string {
     },
     {
       count: selectedTypes.length,
-      formattedCount: formatAppNumber(selectedTypes.length),
+      formattedCount: numberFormat.format(selectedTypes.length),
     },
   );
 }
@@ -274,6 +294,7 @@ function TypeFilter({
   onChange: (filter: NetworkLogTypeFilter) => void;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const selectedTypes = selectedTypeValues(typeFilter, typeOptions);
   const selectedSet = new Set(selectedTypes);
 
@@ -292,7 +313,7 @@ function TypeFilter({
       >
         <span className="flex items-center gap-1.5">
           <Filter size={14} className="shrink-0" />
-          {typeFilterLabel(typeFilter)}
+          {typeFilterLabel(typeFilter, numberFormat)}
         </span>
         <ChevronDown size={14} className="shrink-0" />
       </DropdownMenuTrigger>
@@ -336,7 +357,7 @@ function TypeFilter({
   );
 }
 
-function formatValue(value: unknown): string {
+function formatValue(value: unknown, formats: NetworkDetailFormats): string {
   if (value === null || value === undefined) {
     return "—";
   }
@@ -350,7 +371,7 @@ function formatValue(value: unknown): string {
         });
   }
   if (typeof value === "number") {
-    return formatAppNumber(value, { useGrouping: false });
+    return formats.ungrouped.format(value);
   }
   if (Array.isArray(value)) {
     return value.length > 0 ? value.join(", ") : "—";
@@ -414,21 +435,27 @@ function addField(
 interface NetworkLogDetailDescriptor {
   readonly labelKey: NetworkDetailLabelKey;
   readonly value: (entry: NetworkLogEntry) => unknown;
-  readonly format: (entry: NetworkLogEntry) => string;
+  readonly format: (
+    entry: NetworkLogEntry,
+    formats: NetworkDetailFormats,
+  ) => string;
 }
 
 function detailField<K extends keyof NetworkLogEntry>(
   labelKey: NetworkDetailLabelKey,
   key: K,
-  formatter: (value: NetworkLogEntry[K]) => string = formatValue,
+  formatter: (
+    value: NetworkLogEntry[K],
+    formats: NetworkDetailFormats,
+  ) => string = formatValue,
 ): NetworkLogDetailDescriptor {
   return {
     labelKey,
     value: (entry) => {
       return entry[key];
     },
-    format: (entry) => {
-      return formatter(entry[key]);
+    format: (entry, formats) => {
+      return formatter(entry[key], formats);
     },
   };
 }
@@ -620,7 +647,10 @@ const networkLogDetailFields = {
   response_body_truncated: null,
 } satisfies Record<keyof NetworkLogEntry, NetworkLogDetailDescriptor | null>;
 
-function collectDetails(entry: NetworkLogEntry): [string, string][] {
+function collectDetails(
+  entry: NetworkLogEntry,
+  formats: NetworkDetailFormats,
+): [string, string][] {
   const out: [string, string][] = [];
   for (const descriptor of Object.values(networkLogDetailFields)) {
     if (descriptor) {
@@ -628,7 +658,7 @@ function collectDetails(entry: NetworkLogEntry): [string, string][] {
         out,
         localizeNetworkDetailLabel(descriptor.labelKey),
         descriptor.value(entry),
-        descriptor.format(entry),
+        descriptor.format(entry, formats),
       );
     }
   }
@@ -641,13 +671,18 @@ function collectDetails(entry: NetworkLogEntry): [string, string][] {
       [
         "openrouterAttempts",
         routing.attempts?.map(({ provider, model, status }) => {
-          return `${provider} (${model}, ${formatValue(status)})`;
+          return `${provider} (${model}, ${formatValue(status, formats)})`;
         }),
       ],
       ["openrouterAttemptsIncomplete", routing.attempts_incomplete],
     ];
     for (const [key, value] of fields) {
-      addField(out, localizeNetworkDetailLabel(key), value, formatValue(value));
+      addField(
+        out,
+        localizeNetworkDetailLabel(key),
+        value,
+        formatValue(value, formats),
+      );
     }
   }
   return out;
@@ -658,7 +693,14 @@ function collectDetails(entry: NetworkLogEntry): [string, string][] {
 // ---------------------------------------------------------------------------
 
 function NetworkLogRowDetail({ entry }: { entry: NetworkLogEntry }) {
-  const details = collectDetails(entry);
+  const integerFormat = useGet(integerFormat$);
+  const ungroupedNumberFormat = useGet(ungroupedNumberFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
+  const details = collectDetails(entry, {
+    integer: integerFormat,
+    ungrouped: ungroupedNumberFormat,
+    oneDecimal: oneDecimalFormat,
+  });
 
   if (details.length === 0) {
     return null;
@@ -692,6 +734,8 @@ function NetworkLogRow({
 }) {
   const { t } = useTranslation();
   const clockTimeFormat = useGet(clockTimeMsFormat$);
+  const integerFormat = useGet(integerFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
   const expandedRows = useGet(networkLogExpandedRows$);
   const toggleExpanded = useSet(toggleNetworkLogRowExpanded$);
   const expanded = expandedRows.has(rowKey);
@@ -766,7 +810,10 @@ function NetworkLogRow({
         <TableCell
           className={`font-mono text-xs whitespace-nowrap ${latencyColor(entry.latency_ms)}`}
         >
-          {formatLatency(entry.latency_ms)}
+          {formatLatency(entry.latency_ms, {
+            integer: integerFormat,
+            oneDecimal: oneDecimalFormat,
+          })}
         </TableCell>
         <TableCell className="w-[160px] max-w-[160px]">
           <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs">

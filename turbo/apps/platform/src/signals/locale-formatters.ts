@@ -185,6 +185,54 @@ export const displayCalendarDayFormat$ = displayDateTimeFormat(
 
 export const numberFormat$ = appNumberFormat({});
 
+/** "1234": whole numbers without grouping. */
+export const integerFormat$ = appNumberFormat({
+  maximumFractionDigits: 0,
+  useGrouping: false,
+});
+
+/** "1234.5": no grouping, default precision. */
+export const ungroupedNumberFormat$ = appNumberFormat({ useGrouping: false });
+
+/** "12.5": exactly one decimal, no grouping. */
+export const oneDecimalFormat$ = appNumberFormat({
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  useGrouping: false,
+});
+
+/** "1,234.56": at most two decimals. */
+export const twoDecimalMaxFormat$ = appNumberFormat({
+  maximumFractionDigits: 2,
+});
+
+/** "12.3%". */
+export const percentFormat$ = appNumberFormat({
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+
+/** "1.2K". */
+export const compactNumberFormat$ = appNumberFormat({
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** "12.3 ms". */
+export const millisecondFormat$ = appNumberFormat({
+  style: "unit",
+  unit: "millisecond",
+  maximumFractionDigits: 1,
+});
+
+/** "05.123": the seconds field of the activity clock. */
+export const clockSecondsFormat$ = appNumberFormat({
+  minimumIntegerDigits: 2,
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+  useGrouping: false,
+});
+
 export const usdFormat$ = appNumberFormat({
   style: "currency",
   currency: "USD",

@@ -42,7 +42,6 @@ import {
 import type { TFunction } from "i18next";
 import type { ChatDateDivider } from "../../lib/chat-thread-date-dividers.ts";
 import { useTranslation } from "react-i18next";
-import { formatAppNumber, formatLocalizedNumber } from "../../i18n/format.ts";
 import {
   fullDateFormat$,
   mediumDateTimeFormat$,
@@ -3307,6 +3306,7 @@ function RunWorkSectionRow({
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const content = (
     <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
@@ -3348,7 +3348,7 @@ function RunWorkSectionRow({
                 },
                 {
                   count: stepCount,
-                  formattedCount: formatAppNumber(stepCount),
+                  formattedCount: numberFormat.format(stepCount),
                 },
               )}
             </span>
@@ -4895,9 +4895,15 @@ function isBillingRecoveryError(error: string): boolean {
   return normalized === "insufficient_credits" || normalized === "pro_required";
 }
 
+/** Formatters for the reset times in an assistant recovery description. */
+interface AssistantRecoveryResetFormats {
+  readonly date: Intl.DateTimeFormat;
+  readonly number: Intl.NumberFormat;
+}
+
 function assistantRecoveryResetTexts(
   recovery: AssistantErrorRecovery,
-  resetDateFormat: Intl.DateTimeFormat,
+  resetFormats: AssistantRecoveryResetFormats,
 ): readonly string[] {
   const resetTexts = recovery.resetWindows.flatMap((window) => {
     if (!window.resetAt) {
@@ -4905,7 +4911,8 @@ function assistantRecoveryResetTexts(
     }
     const formatted = formatSubscriptionUsageReset(
       window.resetAt,
-      resetDateFormat,
+      resetFormats.date,
+      resetFormats.number,
     );
     if (!formatted) {
       return [];
@@ -5076,6 +5083,7 @@ function AssistantRecoveryActions({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
     thread.resetCodexSubscriptionAndRetry$,
@@ -5140,7 +5148,7 @@ function AssistantRecoveryActions({
             ($) => {
               return $.chat.errors.recovery.resetUsageRemaining;
             },
-            { value: formatLocalizedNumber(resetAction.resetsRemaining) },
+            { value: numberFormat.format(resetAction.resetsRemaining) },
           )}
         </Button>
       )}
@@ -5690,11 +5698,11 @@ function textAssistantRecoveryDescription(
 function assistantRecoveryDescription(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
-  resetDateFormat: Intl.DateTimeFormat,
+  resetFormats: AssistantRecoveryResetFormats,
 ): AssistantRecoveryDescription {
   if (recovery.kind === "usage-limit") {
     const sourceDescription = assistantRecoverySourceDescription(recovery, t);
-    const resetTexts = assistantRecoveryResetTexts(recovery, resetDateFormat);
+    const resetTexts = assistantRecoveryResetTexts(recovery, resetFormats);
     const details = [sourceDescription, ...resetTexts].filter(
       (part): part is string => {
         return Boolean(part);
@@ -5781,17 +5789,13 @@ function assistantErrorRecoveryContent(
   recovery: AssistantErrorRecovery,
   thread: ChatPanelSignals,
   t: TFunction<"common">,
-  resetDateFormat: Intl.DateTimeFormat,
+  resetFormats: AssistantRecoveryResetFormats,
 ): AssistantErrorCardContent {
   const hasActions =
     recovery.kind !== "input-too-large" &&
     (recovery.failureReason === null ||
       structuredFailureHasActions(recovery.failureReason));
-  const description = assistantRecoveryDescription(
-    recovery,
-    t,
-    resetDateFormat,
-  );
+  const description = assistantRecoveryDescription(recovery, t, resetFormats);
   return {
     icon: assistantRecoveryIcon(recovery),
     title: assistantRecoveryTitle(recovery, t),
@@ -6016,6 +6020,7 @@ function AssistantErrorState({
   const loadable = useLastLoadable(thread.assistantErrorRecovery$);
   const pendingEventId = useLastResolved(thread.assistantErrorRecoveryEventId$);
   const resetDateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
   const fallback = assistantErrorFallbackContent(error, failureReason, t);
   if (fallback === null) {
     return <InsufficientCreditsCard error={error} />;
@@ -6026,7 +6031,10 @@ function AssistantErrorState({
   // not a component: choosing between two card components here would remove
   // the mounted card and move the transcript by its height.
   const content = recovery
-    ? assistantErrorRecoveryContent(recovery, thread, t, resetDateFormat)
+    ? assistantErrorRecoveryContent(recovery, thread, t, {
+        date: resetDateFormat,
+        number: numberFormat,
+      })
     : fallback;
   return (
     <AssistantErrorCard
@@ -8374,13 +8382,14 @@ function RelatedArtifactsDialog({
   readonly cards: RunWorkSectionControl["remainingArtifactCards"];
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   if (cards.length === 0) {
     return null;
   }
   const title = t(($) => {
     return $.chat.run.relatedArtifacts;
   });
-  const formattedCount = formatAppNumber(cards.length);
+  const formattedCount = numberFormat.format(cards.length);
   const triggerLabel = t(
     ($) => {
       return $.chat.run.relatedArtifactCount;

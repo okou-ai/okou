@@ -7,8 +7,10 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
-import { formatAppNumber } from "../../i18n/format.ts";
-import { displayZonedDateTimeFormat$ } from "../../signals/locale-formatters.ts";
+import {
+  displayZonedDateTimeFormat$,
+  numberFormat$,
+} from "../../signals/locale-formatters.ts";
 import type { createPlatformEventEntry } from "../../signals/okou-page/platform-feed-events.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -122,6 +124,7 @@ function CreditExpiryDetails({
   readonly content: PurchasedCreditExpiryEvent["content"];
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const dateTimeFormat = useLastResolved(displayZonedDateTimeFormat$);
   return (
     <div className="flex min-h-full flex-col gap-4">
@@ -154,7 +157,7 @@ function CreditExpiryDetails({
           </dt>
           <dd className="min-w-0 text-3xl font-medium tracking-tight wrap-break-word tabular-nums @min-[24rem]/suggestion:text-end">
             <span className="relative isolate before:pointer-events-none before:absolute before:-right-1 before:bottom-[0.02em] before:-left-1.25 before:-z-1 before:h-[0.38em] before:-rotate-2 before:rounded-[28%_9%_17%_8%/23%_35%_18%_26%] before:bg-primary/50 dark:before:bg-primary/32">
-              {formatAppNumber(content.remainingCredits)}
+              {numberFormat.format(content.remainingCredits)}
             </span>
           </dd>
         </div>

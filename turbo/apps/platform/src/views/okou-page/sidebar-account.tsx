@@ -62,8 +62,8 @@ import {
   useSubscriptionUsageRows,
 } from "./sidebar-subscriptions.tsx";
 import { ThumbnailPlaceholder, UserAvatar } from "../components/avatar.tsx";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
 import { i18n } from "../../i18n/index.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { SidebarSubscriptionUsage } from "./sidebar-subscription-entry.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
@@ -79,14 +79,17 @@ interface SessionAccount {
   isActive: boolean;
 }
 
-function formatCreditBalance(credits: number): string {
+function formatCreditBalance(
+  credits: number,
+  numberFormat: Intl.NumberFormat,
+): string {
   return i18n.t(
     ($) => {
       return $.settings.accountMenu.creditBalance;
     },
     {
       count: credits,
-      value: formatLocalizedNumber(credits),
+      value: numberFormat.format(credits),
     },
   );
 }
@@ -276,6 +279,7 @@ export function useCreditBalance(combined: boolean): {
   readonly creditLabel: string | null;
   readonly loading: boolean;
 } {
+  const numberFormat = useGet(numberFormat$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
   const usagePackLoadable = useLastLoadable(usagePackCreditsAsync$);
   const organizationCredits =
@@ -298,7 +302,8 @@ export function useCreditBalance(combined: boolean): {
       ? Math.max(organizationCredits, 0) + (usagePackCredits ?? 0)
       : null;
   return {
-    creditLabel: credits !== null ? formatCreditBalance(credits) : null,
+    creditLabel:
+      credits !== null ? formatCreditBalance(credits, numberFormat) : null,
     loading: waitingForOrganization || waitingForUsagePack,
   };
 }

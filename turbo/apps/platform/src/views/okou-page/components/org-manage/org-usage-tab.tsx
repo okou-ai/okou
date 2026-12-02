@@ -12,9 +12,11 @@ import {
 } from "@okouai/ui/components/ui/tooltip";
 import { billingStatusAsync$ } from "../../../../signals/okou-page/billing.ts";
 import { orgPlanCapabilitiesFromBilling } from "../../../../signals/okou-page/org-plan-capabilities.ts";
-import { monthDayYearFormat$ } from "../../../../signals/locale-formatters.ts";
+import {
+  monthDayYearFormat$,
+  numberFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { currentLocale, i18n } from "../../../../i18n/index.ts";
-import { formatLocalizedNumber } from "../../../../i18n/format.ts";
 import { now } from "../../../../lib/time.ts";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import { UsageBreakdownBar } from "../usage-breakdown-bar.tsx";
@@ -159,6 +161,7 @@ export function CreditAdditionTable({
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
   if (grants.length === 0) {
     return null;
   }
@@ -231,10 +234,10 @@ export function CreditAdditionTable({
                             {expiryText}
                           </td>
                           <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
-                            {`+${formatLocalizedNumber(grant.amount)}`}
+                            {`+${numberFormat.format(grant.amount)}`}
                           </td>
                           <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
-                            {formatLocalizedNumber(grant.remaining)}
+                            {numberFormat.format(grant.remaining)}
                           </td>
                         </tr>
                       }
@@ -271,6 +274,7 @@ export function CreditAdditionTable({
 
 function OrgCreditHeader({ total }: { total: number }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   return (
     <div className="flex justify-between gap-3 items-baseline">
       <p className="text-sm font-semibold text-foreground">
@@ -279,7 +283,7 @@ function OrgCreditHeader({ total }: { total: number }) {
         })}
       </p>
       <p className="text-xl font-medium tabular-nums text-foreground">
-        {formatLocalizedNumber(total)}
+        {numberFormat.format(total)}
       </p>
     </div>
   );
@@ -295,6 +299,7 @@ function CreditBreakdownBar({
   tier: string;
   total: number;
 }) {
+  const numberFormat = useGet(numberFormat$);
   if (total <= 0 || segments.length === 0) {
     return null;
   }
@@ -323,7 +328,7 @@ function CreditBreakdownBar({
                 className="border shadow-md bg-popover! text-popover-foreground!"
               >
                 <div className="font-medium text-foreground">
-                  {labelForSegment(s)} — {formatLocalizedNumber(s.credits)}
+                  {labelForSegment(s)} — {numberFormat.format(s.credits)}
                 </div>
                 <div className="text-muted-foreground mt-0.5">{desc}</div>
               </TooltipContent>
@@ -500,6 +505,7 @@ export function MemberUsageTable({
   memberMap: Map<string, OrgMember>;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const maxCredits = Math.max(
     1,
     ...members.map((member) => {
@@ -560,7 +566,7 @@ export function MemberUsageTable({
                       )}
                     </div>
                     <span className="whitespace-nowrap text-right text-[13px] tabular-nums text-foreground">
-                      {formatLocalizedNumber(member.creditsCharged)}
+                      {numberFormat.format(member.creditsCharged)}
                     </span>
                   </div>
                   <UsageBreakdownBar

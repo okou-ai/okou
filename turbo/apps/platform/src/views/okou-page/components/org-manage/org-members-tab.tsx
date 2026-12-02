@@ -61,7 +61,10 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import {
   monthDayYearFormat$,
+  numberFormat$,
   numericDateFormat$,
+  usdFormat$,
+  usdWholeFormat$,
 } from "../../../../signals/locale-formatters.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
 import {
@@ -101,7 +104,6 @@ import {
   openSettingsBillingPlans$,
   openSettingsUsagePackConfiguration$,
 } from "../../../../signals/okou-page/settings/settings-dialog.ts";
-import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import {
   parseUsagePackOption,
@@ -414,6 +416,8 @@ function InviteDialogFields({
   readonly usagePackUsd: MemberUsageSelection;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const roleItems = [
     {
       value: "member",
@@ -431,7 +435,10 @@ function InviteDialogFields({
   const usagePackItems = usagePacks?.map((pack) => {
     return {
       value: String(pack.usagePackUsd),
-      label: usagePackOptionLabel(pack),
+      label: usagePackOptionLabel(pack, {
+        number: numberFormat,
+        usdWhole: usdWholeFormat,
+      }),
     };
   });
   return (
@@ -824,6 +831,8 @@ function InvitePurchaseConfirmationDialogContent() {
     confirmInvitePurchase$,
   );
   const pageSignal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
+  const usdFormat = useGet(usdFormat$);
   const confirming = confirmationLoadable.state === "loading";
   const error = confirmationLoadable.state === "hasError";
   const inviteAsSummary = preview
@@ -845,7 +854,7 @@ function InvitePurchaseConfirmationDialogContent() {
               return $.billing.plans.usagePacks.packCredits;
             },
             {
-              credits: formatLocalizedNumber(preview.payment.totalCredits),
+              credits: numberFormat.format(preview.payment.totalCredits),
             },
           ),
         },
@@ -904,7 +913,7 @@ function InvitePurchaseConfirmationDialogContent() {
                 })}
               </span>
               <span className="text-right text-xl font-semibold tabular-nums tracking-tight text-foreground">
-                {formatUsd(preview.payment.immediateAmountCents / 100)}
+                {usdFormat.format(preview.payment.immediateAmountCents / 100)}
               </span>
             </div>
           </div>
@@ -973,6 +982,7 @@ function UsagePackCell({
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(monthDayYearFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   if (!allocation) {
     return (
       <div className="text-[13px] text-muted-foreground">
@@ -1008,7 +1018,7 @@ function UsagePackCell({
                   ? t(($) => {
                       return $.billing.plans.usagePacks.noPackage;
                     })
-                  : formatUsd(downgradeTarget, 0),
+                  : usdWholeFormat.format(downgradeTarget),
               date: dateFormat.format(new Date(effectiveAt)),
             },
           )
@@ -1022,7 +1032,7 @@ function UsagePackCell({
                   ? t(($) => {
                       return $.billing.plans.usagePacks.noPackage;
                     })
-                  : formatUsd(downgradeTarget, 0),
+                  : usdWholeFormat.format(downgradeTarget),
             },
           );
 
@@ -1033,7 +1043,7 @@ function UsagePackCell({
           ($) => {
             return $.billing.plans.pricePerMonth;
           },
-          { price: formatUsd(allocation.usagePackUsd, 0) },
+          { price: usdWholeFormat.format(allocation.usagePackUsd) },
         )}
       </div>
       {downgradeSummary && (
@@ -1479,6 +1489,7 @@ function PendingInvitationRow({
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(numericDateFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const initial = invitation.email.charAt(0).toUpperCase();
   const revokeTarget = useGet(revokeInvitationDialogTarget$);
   const setRevokeTarget = useSet(setRevokeInvitationDialogTarget$);
@@ -1512,7 +1523,7 @@ function PendingInvitationRow({
                 ($) => {
                   return $.billing.plans.pricePerMonth;
                 },
-                { price: formatUsd(invitation.usagePackUsd, 0) },
+                { price: usdWholeFormat.format(invitation.usagePackUsd) },
               )}
         </div>
       )}
