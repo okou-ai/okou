@@ -510,6 +510,13 @@ internal interface CanonicalApi {
         @Body body: RunActivityRequest,
     ): Response<RunActivitySummary>
 
+    @POST("/api/chat-threads/{id}/followup")
+    suspend fun `suggestFollowup`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: FollowupSuggestionRequest,
+    ): Response<FollowupSuggestion>
+
     @GET("/api/chat-threads/{threadId}/inputs/{eventId}/status")
     suspend fun `inputStatus`(
         @Header("Authorization") token: String,

@@ -84,6 +84,7 @@ final class ConversationStore {
     set {
       projection.confirmHistory(newValue)
       reconcileActivitySummary()
+      reconcileRecommendedFollowup()
     }
   }
 
@@ -95,6 +96,7 @@ final class ConversationStore {
     set {
       projection.replacePending(newValue)
       persistPending()
+      reconcileRecommendedFollowup()
     }
   }
   var messages: [ChatMessage] { projection.messages }
@@ -127,6 +129,8 @@ final class ConversationStore {
   let messageMarkdown: MessageMarkdownCache
   let measurements: ConversationMeasurementCache
   let activitySummary: ConversationActivitySummary
+  /// The follow-up for the latest completed user input. ChatDetailView resolves its `value`.
+  let recommendedFollowup: ConversationRecommendedFollowup
   let runUsage: ConversationRunUsageStore
   private var detailOwner: UUID? { reading.detailOwner }
 
@@ -230,6 +234,9 @@ final class ConversationStore {
     self.activitySummary = ConversationActivitySummary(
       sync: sync, threadID: thread.id, graph: graph, didRequireUpgrade: didFail,
       sleep: activitySleep, lifecycleTasks: lifecycleTasks)
+    recommendedFollowup = ConversationRecommendedFollowup(
+      sync: sync, threadID: thread.id, graph: graph, didRequireUpgrade: didFail,
+      lifecycleTasks: lifecycleTasks)
     threadState = CCState.State(thread)
     measurements = ConversationMeasurementCache(
       namespace: measurementScope.map {
@@ -477,6 +484,11 @@ final class ConversationStore {
     reading.reconcileActivitySummary()
   }
 
+  /// Confirmed history and pending input select the follow-up key; the read itself stays lazy.
+  private func reconcileRecommendedFollowup() {
+    recommendedFollowup.demand(projection.currentValue.followupKey)
+  }
+
   private func isPersisted(_ eventID: String) -> Bool {
     history?.persistedEventIDs.contains(eventID) == true
       || history?.messages.contains(where: { $0.id.lowercased() == eventID }) == true
@@ -488,6 +500,7 @@ final class ConversationStore {
     closed = true
     liveOutput.close()
     activitySummary.close()
+    recommendedFollowup.close()
     runUsage.close()
     modelSelection?.close()
     cancelRefresh()

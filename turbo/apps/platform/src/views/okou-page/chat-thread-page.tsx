@@ -309,10 +309,9 @@ import {
   STRUCTURED_INLINE_REFERENCE_CLASS,
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
-import type {
-  PresentationDeliverySource,
-  RecommendedFollowupSource,
-} from "../../signals/chat-page/chat-event-projection-signals.ts";
+import type { PresentationDeliverySource } from "../../signals/chat-page/chat-event-projection-signals.ts";
+import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
+import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
 import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
@@ -4330,9 +4329,9 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
 
 function FinishedStatusRow({ thread }: { thread: ChatPanelSignals }) {
   const switches = useLastResolved(featureSwitches$);
-  const source = useGet(thread.composer.recommendedFollowupSource$);
+  const source = useRecommendedFollowupSource(thread.composer.followup);
   const showPresentationActions =
-    source?.hasPresentationActions &&
+    useGet(thread.composer.followup.presentationActionsPending$) &&
     switches?.[FeatureSwitchKey.PresentationDeliveryActions];
   return (
     // Completed content also mounts when reopening a historical thread. Keep it

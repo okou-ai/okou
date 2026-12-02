@@ -1,4 +1,6 @@
 import CCStateSwiftUI
+import ChatDataTestSupport
+import ChatDomain
 import SwiftUI
 import XCTest
 
@@ -101,6 +103,87 @@ final class RecommendedFollowupTests: XCTestCase {
     input.insertText(" ")
     XCTAssertFalse(conversation.draft.contains(prompt))
     XCTAssertTrue(conversation.pending.isEmpty)
+  }
+
+  func testCompletedTurnRequestsItsKeyOnceAndHidesTheFollowupAfterANewMessage() async throws {
+    let run = "60000000-0000-4000-8000-0000000000a1"
+    let input = ConversationHistoryFixture.id(1)
+    let path = "/api/chat-threads/\(ConversationHistoryFixture.threadID)/followup"
+    let fixture = ConversationHistoryFixture(
+      rows: [
+        try followupRow(1, type: "input.prompt", run: run),
+        try followupRow(2, type: "output.message", run: run, content: "Here is the summary.")
+      ],
+      followup: { request in
+        let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+        XCTAssertEqual(body, ["userEventId": input])
+        return ChatHTTPResponse(
+          body: """
+            {"userEventId":"\(input)","followup":{"prompt":"Turn this into slides","kind":"generate","generationType":"presentation"},"status":"available"}
+            """)
+      })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    let followup = conversation.recommendedFollowup
+    func followupRequests() -> Int {
+      fixture.requests.values.withLock { $0.filter { $0 == "POST " + path }.count }
+    }
+
+    await conversation.refresh()
+    // The latest run is still running, so resolving the follow-up has nothing to request.
+    XCTAssertNil(conversation.currentTranscript.followupKey)
+    let running = try await conversation.graph.get(followup.value).value
+    XCTAssertNil(running)
+    XCTAssertEqual(followupRequests(), 0)
+
+    fixture.append(try followupRow(3, type: "run.completed", run: run))
+    await conversation.refresh()
+    XCTAssertEqual(conversation.currentTranscript.followupKey, input)
+    let source = try await conversation.graph.get(followup.value).value
+    let shown = ConversationRecommendedFollowup.source(
+      source, for: conversation.currentTranscript.followupKey)
+    XCTAssertEqual(
+      shown?.followups,
+      [.init(prompt: "Turn this into slides", kind: .generate, generationType: .presentation)])
+    let rows = ConversationRowProjection(
+      conversation: conversation, transcript: conversation.currentTranscript,
+      window: conversation.currentWindow, isSending: false, models: nil, followup: shown
+    ).rows
+    XCTAssertTrue(
+      rows.contains {
+        if case .finished(_, let followups, _) = $0.content { return followups == shown }
+        return false
+      })
+    // An old recommendation row still arrives in history; the same key keeps its original read.
+    fixture.append(
+      try followupRow(
+        4, type: "output.followups", run: run,
+        content: #"{"version":1,"followups":[{"prompt":"Older","kind":"talk"}]}"#))
+    await conversation.refresh()
+    XCTAssertEqual(conversation.history?.persistedEventIDs.count, 4)
+    let refreshed = try await conversation.graph.get(followup.value).value
+    XCTAssertEqual(refreshed, source)
+    XCTAssertEqual(followupRequests(), 1)
+
+    conversation.draft = "Make it shorter"
+    await conversation.send()
+    XCTAssertNil(
+      ConversationRecommendedFollowup.source(
+        source, for: conversation.currentTranscript.followupKey))
+  }
+
+  private func followupRow(_ index: Int, type: String, run: String, content: String = "") throws
+    -> String
+  {
+    let payload: [String: Any] =
+      type == "input.prompt"
+      ? ["userMessage": ["version": 1, "parts": [["type": "text", "text": "Summarize the plan"]]]]
+      : ["content": content]
+    return try JSONSerialization.string(withJSONObject: [
+      "id": ConversationHistoryFixture.id(index),
+      "chatThreadId": ConversationHistoryFixture.threadID, "runId": run, "seqId": index,
+      "eventType": type, "createdAt": "2026-10-20T00:00:00Z", "payload": payload
+    ])
   }
 
   private func replaceInput(_ text: String, in input: ComposerTextView) {

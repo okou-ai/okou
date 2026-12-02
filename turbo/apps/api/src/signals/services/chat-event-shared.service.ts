@@ -5,8 +5,6 @@ import {
   presentationDeliveryContentSchema,
   type PresentationDelivery,
 } from "@okouai/api-contracts/contracts/presentation-delivery";
-import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
-import { serializeChatFollowupsContent } from "@okouai/api-contracts/validators/chat-threads";
 import {
   chatEventAppendResultSchema,
   chatEventCommandResultSchema,
@@ -129,7 +127,12 @@ interface ChatThreadTouchOptions {
   };
 }
 
-export const insertRecommendedFollowupsEvent$ = command(
+/**
+ * Presentation delivery is carried by an `output.followups` event with no
+ * recommended follow-ups. Recommended follow-ups themselves are no longer
+ * written as events; they are suggested on demand per completed user input.
+ */
+export const insertPresentationDeliveryEvent$ = command(
   async (
     { set },
     args: {
@@ -138,36 +141,23 @@ export const insertRecommendedFollowupsEvent$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly markRead: boolean;
-    } & (
-      | {
-          readonly followups: readonly ChatRecommendedFollowup[];
-          readonly presentation?: never;
-        }
-      | {
-          readonly presentation: PresentationDelivery;
-          readonly outputFileId: string;
-          readonly followups?: never;
-        }
-    ),
+      readonly presentation: PresentationDelivery;
+      readonly outputFileId: string;
+    },
     signal: AbortSignal,
   ): Promise<boolean> => {
     signal.throwIfAborted();
     const database = set(writeDb$);
-    const content = args.presentation
-      ? JSON.stringify(
-          presentationDeliveryContentSchema.parse({
-            version: 1,
-            followups: [],
-            presentation: args.presentation,
-          }),
-        )
-      : serializeChatFollowupsContent(args.followups);
+    const content = JSON.stringify(
+      presentationDeliveryContentSchema.parse({
+        version: 1,
+        followups: [],
+        presentation: args.presentation,
+      }),
+    );
     const query = chatEventInsertSql(
       {
-        id: followupsEventIdForRun(
-          args.runId,
-          args.presentation ? args.outputFileId : undefined,
-        ),
+        id: followupsEventIdForRun(args.runId, args.outputFileId),
         chatThreadId: args.threadId,
         eventType: "output.followups",
         content,
@@ -198,7 +188,7 @@ export const insertRecommendedFollowupsEvent$ = command(
         throw result.error;
       }
       // Generation can outlive thread deletion. Let the FK arbitrate the race,
-      // then omit only follow-ups whose captured thread is actually gone.
+      // then omit only deliveries whose captured thread is actually gone.
       const [thread] = await database
         .select({ id: chatThreads.id })
         .from(chatThreads)

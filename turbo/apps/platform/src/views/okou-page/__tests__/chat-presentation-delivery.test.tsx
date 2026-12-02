@@ -21,6 +21,7 @@ import {
   promptEvent,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
+import { mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
 const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
@@ -31,6 +32,7 @@ const firstFileId = "0ef7db48-b268-47df-90d3-d7366978fe40";
 const secondFileId = "071596b6-cddf-473f-9964-d623a1cae33c";
 const firstDeliveryId = "7dc1e2df-edc6-453b-9eaa-f8b61a1e6885";
 const secondDeliveryId = "aa33267f-a1cc-4d10-803e-8bf704e113cd";
+const askEventId = "5c7d2e10-3b4f-4a8e-9d61-2f0e8c4b7a93";
 const answer = "Your editable PowerPoint is ready.";
 const editedAnswer = "The speaker notes are ready.";
 const labels = [
@@ -49,16 +51,10 @@ function staffAuth() {
   };
 }
 
-function generalFollowup() {
-  return {
-    id: "general-followups",
-    runId: firstRunId,
-    seqId: 5,
-    createdAt: "2026-12-01T10:00:05Z",
-    eventType: "output.followups" as const,
-    content: null,
-    followups: [{ kind: "talk" as const, prompt: "Create a handout" }],
-  };
+function mockGeneralFollowup() {
+  mockThreadFollowups(context, {
+    [askEventId]: { kind: "talk", prompt: "Create a handout" },
+  });
 }
 
 function delivery(
@@ -95,7 +91,7 @@ function delivery(
 function firstTurn(receiptSequence: number) {
   return [
     promptEvent({
-      id: "ask",
+      id: askEventId,
       seqId: 1,
       runId: firstRunId,
       text: "Make a presentation.",
@@ -120,9 +116,9 @@ test.each([3, 4])(
           seqId: receiptSequence === 3 ? 4 : 3,
           runId: firstRunId,
         }),
-        generalFollowup(),
       ],
     });
+    mockGeneralFollowup();
     await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
     const body = await screen.findByText(answer);
     const turn = body.closest<HTMLElement>('[data-role="assistant"]')!;
@@ -164,13 +160,11 @@ test.each([
       chatEvents: [
         ...firstTurn(3),
         ...(completed
-          ? [
-              completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
-              generalFollowup(),
-            ]
+          ? [completedEvent({ id: "done", seqId: 4, runId: firstRunId })]
           : []),
       ],
     });
+    mockGeneralFollowup();
     await setupPage({
       context,
       path: RUN_PATH,

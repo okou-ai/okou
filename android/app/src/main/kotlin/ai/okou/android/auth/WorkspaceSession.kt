@@ -13,6 +13,8 @@ import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionUpdate
 import ai.okou.android.api.generated.FeatureSwitches
+import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
+import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
 import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.InputStatusVariant1
@@ -46,6 +48,8 @@ import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChatSnapshotUnavailable
 import ai.okou.android.chat.ComposerWorkflowService
+import ai.okou.android.chat.ConversationFollowup
+import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryBatch
 import ai.okou.android.chat.HistoryCursor
@@ -456,6 +460,36 @@ class CanonicalWorkspaceSession(
             .firstOrNull { it.text.isNotBlank() }
             ?.text
             .takeIf { summary.status == RunActivitySummaryStatus.AVAILABLE }
+    }
+
+    override suspend fun suggestFollowup(
+        threadId: String,
+        userEventId: String,
+    ): ConversationFollowup? {
+        val suggestion =
+            try {
+                api.suggestFollowup(threadId, userEventId)
+            } catch (refused: ApiFailure.Http) {
+                // An inaccessible thread or key has no follow-up. Authentication still fails.
+                if (refused.status == 403 || refused.status == 404) return null
+                throw refused
+            }
+        val followup = suggestion.followup
+        if (
+            suggestion.userEventId != userEventId ||
+                suggestion.status != FollowupSuggestionStatus.AVAILABLE ||
+                followup == null
+        )
+            return null
+        return ConversationFollowup(
+            followup.prompt,
+            when (followup.kind) {
+                FollowupSuggestionFollowupKind.TALK -> ConversationFollowupKind.Talk
+                FollowupSuggestionFollowupKind.GENERATE -> ConversationFollowupKind.Generate
+                FollowupSuggestionFollowupKind.WORKFLOW -> ConversationFollowupKind.Workflow
+                FollowupSuggestionFollowupKind.EMAIL -> ConversationFollowupKind.Email
+            },
+        )
     }
 
     override suspend fun markRead(threadId: String, throughEventId: String?) =

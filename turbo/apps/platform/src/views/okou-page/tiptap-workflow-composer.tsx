@@ -27,6 +27,7 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerMentionSuggestionMenu } from "./chat-thread-suggestion.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
+import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
 import {
   buildComposerSlashWorkflows,
   findWorkflowQueryMatches,
@@ -977,9 +978,9 @@ function useFollowupPlaceholder(
   sessionActive: boolean,
 ) {
   const switches = useLastResolved(featureSwitches$);
-  const source = useGet(composer.recommendedFollowupSource$);
+  const source = useRecommendedFollowupSource(composer.followup);
   const showPresentationActions =
-    source?.hasPresentationActions &&
+    useGet(composer.followup.presentationActionsPending$) &&
     switches?.[FeatureSwitchKey.PresentationDeliveryActions];
   const followup = switches
     ? switches[FeatureSwitchKey.FollowupPlaceholder] && !showPresentationActions

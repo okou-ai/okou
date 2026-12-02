@@ -44,6 +44,10 @@ import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
+  noThreadFollowup,
+  type ThreadFollowupSignals,
+} from "../chat-page/thread-followup.ts";
+import {
   createEditorDocumentSnapshot,
   messageDocumentToDisplayText,
 } from "./user-message-document-codec.ts";
@@ -273,7 +277,7 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
-  readonly recommendedFollowupSource$: ChatEventProjectionSignals["recommendedFollowupSource$"];
+  readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
   readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
   readonly create: ComposerCreateSignals;
@@ -327,12 +331,13 @@ interface CreateComposerSignalsOptions {
   };
   readonly eventSignals: Pick<
     ChatEventProjectionSignals,
-    | "recommendedFollowupSource$"
     | "sending$"
     | "hasEvents$"
     | "queuedEvents$"
     | "runningModelSelection$"
   >;
+  /** A thread composer's recommended follow-up; absent outside a thread. */
+  readonly followup?: ThreadFollowupSignals;
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
   readonly pendingRemoteAccess?: ReturnType<
@@ -635,7 +640,7 @@ export function createComposerSignals(
   const googleDrivePicker = createGoogleDrivePickerSignals();
   return {
     threadId: options.threadId,
-    recommendedFollowupSource$: options.eventSignals.recommendedFollowupSource$,
+    followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
       set(voice.setup$, signal);

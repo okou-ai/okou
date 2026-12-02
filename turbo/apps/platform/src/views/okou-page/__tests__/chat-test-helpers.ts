@@ -31,6 +31,10 @@ import {
   runsByIdContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import {
+  chatThreadFollowupContract,
+  type ChatThreadFollowup,
+} from "@okouai/api-contracts/contracts/chat-thread-followup";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import type { RunStatus } from "@okouai/api-contracts/contracts/runs";
 import {
@@ -302,6 +306,38 @@ function initialMockThreadModelSelection(
     codexServiceTier: options?.codexServiceTier ?? null,
     modelSettings,
   };
+}
+
+/**
+ * Answers follow-up requests by their completed user event id. Register it
+ * after the chat lifecycle mocks so it takes precedence over their default.
+ */
+export function mockThreadFollowups(
+  context: TestContext,
+  followups: Readonly<Record<string, ChatThreadFollowup>>,
+  options: {
+    /** Holds the answer for a user event id until the promise settles. */
+    readonly gates?: Readonly<Record<string, Promise<void>>>;
+  } = {},
+) {
+  const requests: { threadId: string; userEventId: string }[] = [];
+  context.mocks.api(
+    chatThreadFollowupContract.suggest,
+    async ({ params, body, respond, withSignal }) => {
+      requests.push({ threadId: params.id, userEventId: body.userEventId });
+      const gate = options.gates?.[body.userEventId];
+      if (gate) {
+        await withSignal(gate);
+      }
+      const followup = followups[body.userEventId] ?? null;
+      return respond(200, {
+        userEventId: body.userEventId,
+        followup,
+        status: followup ? "available" : "ineligible",
+      });
+    },
+  );
+  return requests;
 }
 
 export function mockChatLifecycle(

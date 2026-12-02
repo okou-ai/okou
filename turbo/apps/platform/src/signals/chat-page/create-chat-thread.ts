@@ -241,6 +241,10 @@ import {
   createThreadActivitySummarySignals,
   type ThinkingSummaries,
 } from "./thread-activity-summary.ts";
+import {
+  createThreadFollowupSignals,
+  type ThreadFollowupSignals,
+} from "./thread-followup.ts";
 import { unreadThroughAt } from "./unread-through-at.ts";
 import {
   canonicalUserMessageFileUrl,
@@ -3637,6 +3641,7 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly inPlace: boolean;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
   readonly connector: ComposerSignals["connector"];
+  readonly followup: ThreadFollowupSignals;
 }
 
 interface ChatThreadComposerContext {
@@ -3752,6 +3757,7 @@ function createChatThreadComposerSignals(
         : options.queueDraftSync$,
     },
     eventSignals: options.chatEvents,
+    followup: options.followup,
     threadId: options.chatEvents.threadId,
     voiceDraftTarget: `thread:${options.chatEvents.threadId}`,
     singleLineOnMobile: true,
@@ -3834,6 +3840,11 @@ function createThreadComposerSignalsWithContext(
     messageActions,
     cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
+    followup: createThreadFollowupSignals(
+      threadId,
+      chatEvents,
+      context.threadMeta$,
+    ),
     forward: context.forward,
     inPlace: context.inPlace === true,
     onOptimisticSend: context.onOptimisticSend,

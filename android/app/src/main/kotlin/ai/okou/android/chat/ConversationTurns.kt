@@ -1,51 +1,14 @@
 package ai.okou.android.chat
 
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-
-@Serializable
 enum class ConversationFollowupKind {
-    @SerialName("talk") Talk,
-    @SerialName("generate") Generate,
-    @SerialName("workflow") Workflow,
-    @SerialName("email") Email,
+    Talk,
+    Generate,
+    Workflow,
+    Email,
 }
 
-@Serializable
-enum class FollowupGenerationType {
-    @SerialName("image") Image,
-    @SerialName("presentation") Presentation,
-    @SerialName("website") Website,
-    @SerialName("video") Video,
-}
-
-@Serializable
-data class ConversationFollowup(
-    val prompt: String,
-    val kind: ConversationFollowupKind,
-    val generationType: FollowupGenerationType? = null,
-)
-
-@Serializable
-private data class FollowupDocument(val version: Int, val followups: List<ConversationFollowup>)
-
-internal fun conversationFollowups(content: String?): List<ConversationFollowup> {
-    if (content == null) return emptyList()
-    val document =
-        try {
-            Json.decodeFromString<FollowupDocument>(content)
-        } catch (_: SerializationException) {
-            return emptyList()
-        }
-    if (document.version != 1) return emptyList()
-    return document.followups
-        .asSequence()
-        .filter { it.prompt.isNotBlank() && it.generationType != FollowupGenerationType.Video }
-        .take(3)
-        .toList()
-}
+/** The one follow-up suggested for a thread's latest completed user input. */
+data class ConversationFollowup(val prompt: String, val kind: ConversationFollowupKind)
 
 internal enum class ReplyPhase {
     Unknown,
@@ -72,7 +35,8 @@ internal data class ConversationCompletion(
     val eventId: String,
     val anchorKey: String?,
     val finishedAtMillis: Long?,
-    val followups: List<ConversationFollowup>,
+    /** The completed user input a follow-up for this row is requested with, when one exists. */
+    val followupKey: String? = null,
 ) : ConversationTimelineRow {
     override val key = ConversationCompletionKey
 }
@@ -185,12 +149,7 @@ internal fun conversationTurns(
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {
                     completion =
-                        ConversationCompletion(
-                            terminal.id,
-                            getOrNull(firstRowOfTurn)?.key,
-                            end,
-                            turn.lastOrNull { it.followups != null }?.followups.orEmpty(),
-                        )
+                        ConversationCompletion(terminal.id, getOrNull(firstRowOfTurn)?.key, end)
                 }
                 latestTurn = false
             }

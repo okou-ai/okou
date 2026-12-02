@@ -5,11 +5,10 @@ import {
   registerIosPush,
 } from "./helpers/ios-push";
 import { HttpResponse } from "msw";
-import {
-  resolveChatEventRecommendedFollowups,
-  type ChatEvent,
-  type GenerationTemplateRequest,
-  type UserMessageInputDocument,
+import type {
+  ChatEvent,
+  GenerationTemplateRequest,
+  UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   CHAT_RUN_CODEX_ACCESS_PROGRAM_UNAVAILABLE_MESSAGE,
@@ -24,9 +23,11 @@ import {
   PRESENTATION_TEMPLATE_PICKER_ITEMS,
 } from "@okouai/core";
 import { randomUUID } from "node:crypto";
+import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { WebPushError } from "web-push";
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 
@@ -45,6 +46,8 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { chatEventDisplayText } from "./helpers/chat-event";
+import { createRouteMocks } from "./helpers/route-test";
+import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 const context = testContext();
 const bdd = createBddApi(context);
 const api = createRunsApi(context);
@@ -73,7 +76,6 @@ type LifecycleChatEvent<Event extends LifecycleEvent> = Extract<
   ChatEvent,
   { eventType: `run.${Event}` }
 >;
-type FollowupsEvent = Extract<ChatEvent, { eventType: "output.followups" }>;
 
 interface EntitledChatActor {
   readonly actor: ApiTestUser;
@@ -453,17 +455,48 @@ function lifecycleMarkers<Event extends LifecycleEvent>(
   });
 }
 
-function recommendedFollowupEvents(
-  messages: readonly ChatEvent[],
+/** The run's user input, which keys the follow-up once that run completes. */
+async function runInputEventId(
+  actor: ApiTestUser,
+  threadId: string,
   runId: string,
-): FollowupsEvent[] {
-  return messages.filter((message): message is FollowupsEvent => {
-    return (
-      message.eventType === "output.followups" &&
-      message.runId === runId &&
-      resolveChatEventRecommendedFollowups(message).length > 0
-    );
+): Promise<string> {
+  const events = await chat.listThreadEvents(actor, threadId);
+  const input = userMessages(events.events).find((message) => {
+    return message.eventType === "input.prompt" && message.runId === runId;
   });
+  if (!input) {
+    throw new Error("Expected the run's user input");
+  }
+  return input.id;
+}
+
+function requestFollowup(
+  actor: ApiTestUser,
+  threadId: string,
+  userEventId: string,
+) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return setupApp({ context, routes: chatThreadFollowupRoutes })(
+    chatThreadFollowupContract,
+  ).suggest({
+    headers: { authorization: "Bearer clerk-session" },
+    params: { id: threadId },
+    body: { userEventId },
+  });
+}
+
+async function suggestFollowup(
+  actor: ApiTestUser,
+  threadId: string,
+  userEventId: string,
+) {
+  return (await accept(requestFollowup(actor, threadId, userEventId), [200]))
+    .body;
 }
 
 function assistantEvent(
@@ -494,37 +527,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 describe("CHAT-02: completed chat callback", () => {
-  it("persists assistant output, reorders threads, titles the thread, recommends follow-ups, notifies, and auto-sends the queued template message", async () => {
+  it("persists assistant output, reorders threads, titles the thread, notifies, and auto-sends the queued template message", async () => {
     const { actor, runnerGroup } = await entitledChatActor();
 
     const titlePrompts: string[] = [];
     const sentinelPrompt = "unrelated sentinel run";
-    const followupSystemPrompts: string[] = [];
-    const followupPrompts: string[] = [];
-    const longFollowupPrompt =
-      "Can you draft a new 90-minute workshop outline that focuses on the event-driven workflow of an AI Lead Operations Team and includes hands-on exercises?";
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-openrouter-key");
     chatCallbacks.mockVertexCompletions((body) => {
       const systemContent = body.messages[0]?.content ?? "";
       if (systemContent.includes("Generate a short, descriptive title")) {
         titlePrompts.push(body.messages[1]?.content ?? "");
         return "Debugging Node Apps";
-      }
-      if (
-        systemContent.includes(
-          "You generate recommended follow-up messages for a chat.",
-        )
-      ) {
-        followupSystemPrompts.push(systemContent);
-        followupPrompts.push(body.messages[1]?.content ?? "");
-        return JSON.stringify([
-          { prompt: longFollowupPrompt, kind: "talk" },
-          {
-            prompt: "Generate a landing page for this plan",
-            kind: "generate",
-            generationType: "website",
-          },
-        ]);
       }
       return "Generated summary";
     });
@@ -603,12 +616,7 @@ describe("CHAT-02: completed chat callback", () => {
       actor,
       first.threadId,
       (messages) => {
-        return (
-          eventBackedContents(messages, first.runId).length === 1 &&
-          recommendedFollowupEvents(messages, first.runId).some((message) => {
-            return resolveChatEventRecommendedFollowups(message).length === 2;
-          })
-        );
+        return eventBackedContents(messages, first.runId).length === 1;
       },
     );
     expect(
@@ -626,29 +634,6 @@ describe("CHAT-02: completed chat callback", () => {
       throw new Error("Expected a completed lifecycle marker");
     }
     expect(marker.content).toBeNull();
-    const recommender = recommendedFollowupEvents(after.events, first.runId)[0];
-    if (!recommender) {
-      throw new Error("Expected a recommended follow-up message");
-    }
-    expect(resolveChatEventRecommendedFollowups(recommender)).toStrictEqual([
-      { prompt: longFollowupPrompt, kind: "talk" },
-      {
-        prompt: "Generate a landing page for this plan",
-        kind: "generate",
-        generationType: "website",
-      },
-    ]);
-    expect(followupPrompts).toHaveLength(1);
-    expect(followupPrompts[0]).toContain("final answer");
-    expect(followupPrompts[0]).not.toContain("queued next turn");
-    expect(followupSystemPrompts).toStrictEqual([
-      expect.stringContaining(
-        "The prompt values are displayed as plain text, not rendered as Markdown",
-      ),
-    ]);
-    expect(followupSystemPrompts[0]).toContain(
-      "Supported generation types are:",
-    );
 
     await flushWaitUntilForTest();
     await waitForThreadTitle(actor, first.threadId, "Debugging Node Apps");
@@ -841,7 +826,7 @@ describe("CHAT-02: completed chat callback", () => {
     await waitForRunStatus(actor, claimed.runId, "cancelled");
   }, 90_000);
 
-  it("uses the optimized prompt and userMessage semantics for recommended follow-ups", async () => {
+  it("suggests one stored follow-up for the latest completed input from the optimized prompt and userMessage semantics", async () => {
     const { actor, runnerGroup } = await entitledChatActor();
 
     const style = ILLUSTRATION_TEMPLATE_ITEMS[0];
@@ -890,14 +875,15 @@ describe("CHAT-02: completed chat callback", () => {
       }
       if (
         systemContent.includes(
-          "You generate recommended follow-up messages for a chat.",
+          "You generate the recommended follow-up message for a chat.",
         )
       ) {
         followupSystemPrompts.push(systemContent);
         followupPrompts.push(body.messages[1]?.content ?? "");
-        return JSON.stringify([
-          { prompt: "Continue the structured work", kind: "talk" },
-        ]);
+        return JSON.stringify({
+          prompt: "Continue the structured work",
+          kind: "talk",
+        });
       }
       return "Generated summary";
     });
@@ -932,6 +918,20 @@ describe("CHAT-02: completed chat callback", () => {
       expect(titlePrompts[0]).not.toContain(value);
     }
 
+    const secondInputId = await runInputEventId(
+      actor,
+      first.threadId,
+      second.runId,
+    );
+    // The latest input's run is still running, so it has no follow-up yet.
+    await expect(
+      suggestFollowup(actor, first.threadId, secondInputId),
+    ).resolves.toStrictEqual({
+      userEventId: secondInputId,
+      followup: null,
+      status: "ineligible",
+    });
+
     const secondHeaders = await runExecution(runnerGroup, second.runId);
     chatCallbacks.mockChatOutputEvents([
       assistantEvent(0, "second structured answer"),
@@ -941,9 +941,40 @@ describe("CHAT-02: completed chat callback", () => {
     });
     await flushWaitUntilForTest();
 
+    const suggested = await suggestFollowup(
+      actor,
+      first.threadId,
+      secondInputId,
+    );
+    expect(suggested).toStrictEqual({
+      userEventId: secondInputId,
+      followup: { prompt: "Continue the structured work", kind: "talk" },
+      status: "available",
+    });
+    // Later views of the same turn get the stored suggestion.
+    await expect(
+      suggestFollowup(actor, first.threadId, secondInputId),
+    ).resolves.toStrictEqual(suggested);
+    // An earlier turn is no longer the thread's latest completed input.
+    const firstInputId = await runInputEventId(
+      actor,
+      first.threadId,
+      first.runId,
+    );
+    await expect(
+      suggestFollowup(actor, first.threadId, firstInputId),
+    ).resolves.toStrictEqual({
+      userEventId: firstInputId,
+      followup: null,
+      status: "ineligible",
+    });
+
     expect(followupSystemPrompts).toHaveLength(1);
     expect(followupSystemPrompts[0]).toContain(
-      "These are quick replies, not task briefs.",
+      "Generate exactly one follow-up message",
+    );
+    expect(followupSystemPrompts[0]).toContain(
+      "It is a quick reply, not a task brief.",
     );
     expect(followupSystemPrompts[0]).toContain(
       "Usefulness is a hard requirement and takes priority",
@@ -962,9 +993,8 @@ describe("CHAT-02: completed chat callback", () => {
     );
     expect(followupSystemPrompts[0]).toContain('"知道了"');
     expect(followupSystemPrompts[0]).toContain(
-      "silently validate every suggestion",
+      "silently validate the suggestion",
     );
-    expect(followupSystemPrompts[0]).toContain("Never pad with social filler.");
     expect(followupSystemPrompts[0]).toContain(
       "Match the user's language and conversational tone.",
     );
@@ -972,17 +1002,15 @@ describe("CHAT-02: completed chat callback", () => {
       "Express exactly one intent in one simple clause or question.",
     );
     expect(followupSystemPrompts[0]).toContain(
-      "responding to it takes priority over all other follow-up ideas.",
+      "the suggestion must directly answer or respond to it.",
     );
     expect(followupSystemPrompts[0]).toContain(
-      "accept or proceed; decline, stop, or defer; adjust the proposal",
+      "accept or proceed unless the conversation clearly shows the user wants to decline or adjust it.",
     );
     expect(followupSystemPrompts[0]).toContain(
-      "Do not revive an older topic merely for variety.",
+      "Do not revive an older topic when the latest reply asks a question or offers an action.",
     );
-    expect(followupSystemPrompts[0]).toContain(
-      "Always return exactly 3 suggestions.",
-    );
+    expect(followupSystemPrompts[0]).toContain("Return only one JSON object");
     expect(followupPrompts).toHaveLength(1);
     for (const value of expectedContext) {
       expect(followupPrompts[0]).toContain(value);
@@ -993,29 +1021,25 @@ describe("CHAT-02: completed chat callback", () => {
     }
   }, 90_000);
 
-  it("recommends workflow and email follow-ups for ordinary members", async () => {
+  it("recommends a workflow follow-up for ordinary members", async () => {
     const { actor, runnerGroup } = await entitledChatActor();
     const followupSystemPrompts: string[] = [];
     const workflow = {
       prompt: "Save this reconciliation as a workflow",
       kind: "workflow",
     };
-    const email = {
-      prompt: "After I send it, notify me when they reply",
-      kind: "email",
-    };
-    const talk = { prompt: "Check the reconciliation totals", kind: "talk" };
     chatCallbacks.mockVertexCompletions((body) => {
       if (
-        body.messages[0]?.content.includes("recommended follow-up messages")
+        body.messages[0]?.content.includes(
+          "recommended follow-up message for a chat",
+        )
       ) {
         followupSystemPrompts.push(body.messages[0].content);
+        // An array still contributes its first usable item.
         return JSON.stringify([
+          { prompt: "Track the reply", kind: "chat" },
           { ...workflow, generationType: "website" },
-          { prompt: "Save another workflow", kind: "workflow" },
-          { ...email, generationType: "image" },
-          { prompt: "Track another reply", kind: "email" },
-          talk,
+          { prompt: "Check the reconciliation totals", kind: "talk" },
         ]);
       }
       return "Reconciliation summary";
@@ -1033,130 +1057,20 @@ describe("CHAT-02: completed chat callback", () => {
     ]);
     await completeChatRunOk(run.runId, headers, { lastEventSequence: 0 });
     await flushWaitUntilForTest();
+    const inputId = await runInputEventId(actor, run.threadId, run.runId);
+    await expect(
+      suggestFollowup(actor, run.threadId, inputId),
+    ).resolves.toStrictEqual({
+      userEventId: inputId,
+      followup: workflow,
+      status: "available",
+    });
     expect(followupSystemPrompts).toHaveLength(1);
     expect(followupSystemPrompts[0]).toContain('"kind":"workflow"');
     expect(followupSystemPrompts[0]).toContain('"kind":"email"');
-    const events = await chat.listThreadEvents(actor, run.threadId);
-    const [recommendation] = recommendedFollowupEvents(
-      events.events,
-      run.runId,
-    );
-    expect(recommendation).toBeDefined();
-    expect(
-      resolveChatEventRecommendedFollowups({
-        content: recommendation?.content ?? null,
-      }),
-    ).toStrictEqual([workflow, email, talk]);
   });
 
-  it("accepts a retried recommended follow-up send as a duplicate", async () => {
-    const { actor, runnerGroup } = await entitledChatActor();
-
-    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-openrouter-key");
-    chatCallbacks.mockVertexCompletions((body) => {
-      const systemContent = body.messages[0]?.content ?? "";
-      if (systemContent.includes("recommended follow-up messages")) {
-        return JSON.stringify([
-          { prompt: "Retry the recommended follow-up", kind: "talk" },
-        ]);
-      }
-      if (systemContent.includes("Generate a short, descriptive title")) {
-        return "Follow-up Retry";
-      }
-      return "Generated summary";
-    });
-
-    const run = await startChatRun(actor, {
-      prompt: "Recommend a follow-up to retry",
-    });
-    const sandboxHeaders = await runExecution(runnerGroup, run.runId);
-    chatCallbacks.mockChatOutputEvents([
-      assistantEvent(0, "Answer with a follow-up"),
-    ]);
-    await completeChatRunOk(run.runId, sandboxHeaders, {
-      lastEventSequence: 0,
-    });
-    const withFollowup = await waitForThreadMessages(
-      actor,
-      run.threadId,
-      (messages) => {
-        return recommendedFollowupEvents(messages, run.runId).length > 0;
-      },
-    );
-    const followup = recommendedFollowupEvents(
-      withFollowup.events,
-      run.runId,
-    )[0];
-    if (!followup) {
-      throw new Error("Expected a recommended follow-up event");
-    }
-    await flushWaitUntilForTest();
-
-    const clientEventId = randomUUID();
-    const followupBody = {
-      threadId: run.threadId,
-      prompt: "Retry the recommended follow-up",
-      clientEventId,
-      revokesEventId: followup.id,
-    };
-    const sent = await chat.requestSendEvent(actor, followupBody, [201]);
-    if (sent.status !== 201) {
-      throw new Error("Expected the follow-up send to be accepted");
-    }
-    await flushWaitUntilForTest();
-    const afterSend = await chat.listThreadEvents(actor, run.threadId);
-
-    // The retry finds its own input holding the follow-up edge and is
-    // accepted again with the stored input's time, storing nothing new.
-    const retry = await chat.requestSendEvent(actor, followupBody, [201]);
-    expect(retry.body).toStrictEqual(sent.body);
-    await flushWaitUntilForTest();
-    const afterRetry = await chat.listThreadEvents(actor, run.threadId);
-    expect(afterRetry.events).toHaveLength(afterSend.events.length);
-    expect(
-      afterRetry.events.filter((event) => {
-        return event.revokesEventId === followup.id;
-      }),
-    ).toStrictEqual([
-      expect.objectContaining({ id: clientEventId, eventType: "input.prompt" }),
-    ]);
-
-    // A different input for the same follow-up is still rejected.
-    const other = await chat.requestSendEvent(
-      actor,
-      {
-        ...followupBody,
-        prompt: "Another take on the follow-up",
-        clientEventId: randomUUID(),
-      },
-      [409],
-    );
-    expect(other.body).toStrictEqual({
-      error: expect.objectContaining({
-        code: "CONFLICT",
-        message: "Recommended follow-up has already been used",
-      }),
-    });
-    await flushWaitUntilForTest();
-    const afterOther = await chat.listThreadEvents(actor, run.threadId);
-    expect(afterOther.events).toHaveLength(afterSend.events.length);
-    expect(
-      afterOther.events.filter((event) => {
-        return event.revokesEventId === followup.id;
-      }),
-    ).toStrictEqual([expect.objectContaining({ id: clientEventId })]);
-
-    const runId = userMessages(afterRetry.events).find((message) => {
-      return message.revokesEventId === clientEventId;
-    })?.runId;
-    if (runId === undefined) {
-      throw new Error("Expected the follow-up input to launch one run");
-    }
-    await api.requestCancelRun(actor, runId, [200]);
-    await waitForRunStatus(actor, runId, "cancelled");
-  }, 60_000);
-
-  it("silently degrades all four callback features while delivering the generic notification", async () => {
+  it("silently degrades all three callback features while delivering the generic notification", async () => {
     const { actor, runnerGroup } = await entitledChatActor();
     if (!actor.orgId) {
       throw new Error("Expected an organization");
@@ -1167,7 +1081,6 @@ describe("CHAT-02: completed chat callback", () => {
       if (
         ![
           "Generate a short, descriptive title",
-          "recommended follow-up messages",
           "one short notification sentence",
           "agent run in at most 50 words",
         ].some((text) => {
@@ -1203,11 +1116,6 @@ describe("CHAT-02: completed chat callback", () => {
     expect(events.events).toContainEqual(
       expect.objectContaining({ content: "The main answer survives" }),
     );
-    expect(
-      events.events.some((event) => {
-        return event.eventType === "output.followups";
-      }),
-    ).toBeFalsy();
     await expect(
       readThreadTitleFromEvents(actor, run.threadId),
     ).resolves.toBeNull();
@@ -1232,7 +1140,7 @@ describe("CHAT-02: completed chat callback", () => {
       },
     },
     {
-      name: "generated JSON that is not an array",
+      name: "generated JSON that is not a follow-up",
       response: () => {
         return JSON.stringify({
           followups: [{ prompt: "Run the failing case again", kind: "talk" }],
@@ -1248,14 +1156,14 @@ describe("CHAT-02: completed chat callback", () => {
         ]);
       },
     },
-  ])("omits recommended follow-ups for $name", async ({ response }) => {
+  ])("has no recommended follow-up for $name", async ({ response }) => {
     const { actor, runnerGroup } = await entitledChatActor();
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-openrouter-key");
     chatCallbacks.mockVertexCompletions((body) => {
       const system = body.messages[0]?.content ?? "";
       if (
         system.includes(
-          "You generate recommended follow-up messages for a chat.",
+          "You generate the recommended follow-up message for a chat.",
         )
       ) {
         return response();
@@ -1287,11 +1195,14 @@ describe("CHAT-02: completed chat callback", () => {
     expect(events.events).toContainEqual(
       expect.objectContaining({ content: "The main answer survives" }),
     );
-    expect(
-      events.events.some((event) => {
-        return event.eventType === "output.followups";
-      }),
-    ).toBeFalsy();
+    const inputId = await runInputEventId(actor, run.threadId, run.runId);
+    await expect(
+      suggestFollowup(actor, run.threadId, inputId),
+    ).resolves.toStrictEqual({
+      userEventId: inputId,
+      followup: null,
+      status: "unavailable",
+    });
     // The sibling whose interpreted output is empty in the same run falls
     // back to the fixed copy, so the omission is scoped to this caller.
     expect(
@@ -1336,14 +1247,14 @@ describe("CHAT-02: completed chat callback", () => {
         );
       },
     },
-  ])("omits recommended follow-ups after $name", async ({ response }) => {
+  ])("has no recommended follow-up after $name", async ({ response }) => {
     const { actor, runnerGroup } = await entitledChatActor();
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-openrouter-key");
     chatCallbacks.mockVertexCompletions((body) => {
       const system = body.messages[0]?.content ?? "";
       if (
         system.includes(
-          "You generate recommended follow-up messages for a chat.",
+          "You generate the recommended follow-up message for a chat.",
         )
       ) {
         return response();
@@ -1370,14 +1281,17 @@ describe("CHAT-02: completed chat callback", () => {
     expect(events.events).toContainEqual(
       expect.objectContaining({ content: "The main answer survives" }),
     );
-    expect(
-      events.events.some((event) => {
-        return event.eventType === "output.followups";
-      }),
-    ).toBeFalsy();
+    const inputId = await runInputEventId(actor, run.threadId, run.runId);
+    const suggested = await suggestFollowup(actor, run.threadId, inputId);
+    expect(suggested).toStrictEqual({
+      userEventId: inputId,
+      followup: null,
+      status: "unavailable",
+    });
     // The run keeps its own result, and nothing the provider sent reaches
-    // the thread.
+    // the thread or the caller.
     expect(JSON.stringify(events.events)).not.toContain(privateProviderDetail);
+    expect(JSON.stringify(suggested)).not.toContain(privateProviderDetail);
   });
 
   it("absorbs title and summary storage failures without losing the round", async () => {
@@ -1393,11 +1307,6 @@ describe("CHAT-02: completed chat callback", () => {
       ) {
         return "Unstorable\u0000text";
       }
-      if (system.includes("recommended follow-up messages")) {
-        return JSON.stringify([
-          { prompt: "Continue the analysis", kind: "talk" },
-        ]);
-      }
       return "Task finished";
     });
     const run = await startChatRun(actor, {
@@ -1411,7 +1320,7 @@ describe("CHAT-02: completed chat callback", () => {
       lastEventSequence: 0,
     });
     await flushWaitUntilForTest();
-    // Generation succeeded for every feature; only the two unstorable writes
+    // Generation succeeded for both features; only their unstorable writes
     // failed, and each failure is confined to its own effect.
     await expect(
       readThreadTitleFromEvents(actor, run.threadId),
@@ -1420,11 +1329,6 @@ describe("CHAT-02: completed chat callback", () => {
     expect(events.events).toContainEqual(
       expect.objectContaining({ content: "The main answer survives" }),
     );
-    expect(
-      events.events.some((event) => {
-        return event.eventType === "output.followups";
-      }),
-    ).toBeTruthy();
   });
 
   it.each([
@@ -1695,14 +1599,7 @@ describe("CHAT-02: completed chat callback", () => {
         authorization: `Bearer ${externalExecution.sandboxToken}`,
       };
       mockOptionalEnv("OPENROUTER_API_KEY", "bdd-openrouter-key");
-      chatCallbacks.mockVertexCompletions((body) => {
-        if (
-          body.messages[0]?.content.includes("recommended follow-up messages")
-        ) {
-          return JSON.stringify([
-            { prompt: "Continue the task", kind: "talk" },
-          ]);
-        }
+      chatCallbacks.mockVertexCompletions(() => {
         return "External task complete";
       });
       if (status === "completed") {
@@ -1745,21 +1642,6 @@ describe("CHAT-02: completed chat callback", () => {
       expect(new Date(detail.lastReadAt).getTime()).toBeGreaterThanOrEqual(
         new Date(terminal.createdAt).getTime(),
       );
-      if (status === "completed") {
-        const followups = events.events.find((event) => {
-          return (
-            event.runId === externalRunId &&
-            event.eventType === "output.followups"
-          );
-        });
-        expect(followups).toBeDefined();
-        if (!followups) {
-          throw new Error("Expected recommended follow-ups");
-        }
-        expect(new Date(detail.lastReadAt).getTime()).toBeGreaterThanOrEqual(
-          new Date(followups.createdAt).getTime(),
-        );
-      }
       const threadEvents = await chat.requestThreadEvents(actor, {}, [200]);
       if (threadEvents.status !== 200) {
         throw new Error("Expected thread events");
@@ -1935,9 +1817,9 @@ describe("CHAT-02: completed chat callback", () => {
         requestsBySite.set("title", record);
         return "Budget Pinning";
       }
-      if (systemContent.includes("recommended follow-up messages")) {
+      if (systemContent.includes("recommended follow-up message for a chat")) {
         requestsBySite.set("followups", record);
-        return JSON.stringify([{ prompt: "Keep going", kind: "talk" }]);
+        return JSON.stringify({ prompt: "Keep going", kind: "talk" });
       }
       if (systemContent.includes("one short notification sentence")) {
         requestsBySite.set("notification", record);
@@ -1967,12 +1849,10 @@ describe("CHAT-02: completed chat callback", () => {
     await expect(readThreadTitleFromEvents(actor, run.threadId)).resolves.toBe(
       "Budget Pinning",
     );
-    const events = await chat.listThreadEvents(actor, run.threadId);
-    expect(
-      events.events.some((event) => {
-        return event.eventType === "output.followups";
-      }),
-    ).toBeTruthy();
+    const inputId = await runInputEventId(actor, run.threadId, run.runId);
+    await expect(
+      suggestFollowup(actor, run.threadId, inputId),
+    ).resolves.toMatchObject({ status: "available" });
 
     for (const site of ["title", "notification", "runSummary"]) {
       expect(requestsBySite.get(site)).toStrictEqual({
@@ -2007,9 +1887,6 @@ describe("CHAT-02: completed chat callback", () => {
       }
       if (systemContent.includes("Generate a short, descriptive title")) {
         return "Truncated Notification";
-      }
-      if (systemContent.includes("recommended follow-up messages")) {
-        return JSON.stringify([{ prompt: "Keep going", kind: "talk" }]);
       }
       return "Generated summary";
     });
@@ -2056,9 +1933,6 @@ describe("CHAT-02: completed chat callback", () => {
       }
       if (systemContent.includes("Generate a short, descriptive title")) {
         return "Emptied Notification";
-      }
-      if (systemContent.includes("recommended follow-up messages")) {
-        return JSON.stringify([{ prompt: "Keep going", kind: "talk" }]);
       }
       return "Generated summary";
     });
@@ -4343,107 +4217,6 @@ describe("CHAT-02: auto-send after failures", () => {
     },
     90_000,
   );
-
-  it("preserves the successful round boundary when a published follow-up is revoked", async () => {
-    const { actor, runnerGroup } = await entitledChatActor();
-
-    let followupRequests = 0;
-
-    const anchor = await startChatRun(actor, {
-      prompt: "successful boundary anchor",
-    });
-    const anchorHeaders = await runExecution(runnerGroup, anchor.runId);
-    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-openrouter-key");
-    chatCallbacks.mockVertexCompletions((body) => {
-      const systemContent = body.messages[0]?.content ?? "";
-      if (systemContent.includes("recommended follow-up messages")) {
-        followupRequests += 1;
-        return JSON.stringify([
-          { prompt: "Inspect the failed round", kind: "talk" },
-        ]);
-      }
-      if (systemContent.includes("Generate a short, descriptive title")) {
-        return "Revoked Boundary";
-      }
-      return "Boundary summary";
-    });
-    chatCallbacks.mockChatOutputEvents([
-      assistantEvent(0, "successful boundary answer"),
-    ]);
-    await completeChatRunOk(anchor.runId, anchorHeaders, {
-      lastEventSequence: 0,
-    });
-    await waitForThreadMessages(actor, anchor.threadId, (messages) => {
-      return lifecycleMarkers(messages, anchor.runId, "completed").length > 0;
-    });
-    await flushWaitUntilForTest();
-    expect(followupRequests).toBe(1);
-
-    const firstFailedPrompt = "failed before the late successful follow-up";
-    const firstFailed = await startChatRun(actor, {
-      threadId: anchor.threadId,
-      prompt: firstFailedPrompt,
-    });
-    const firstFailedHeaders = await runExecution(
-      runnerGroup,
-      firstFailed.runId,
-    );
-    await failChatRun(
-      firstFailed.runId,
-      firstFailedHeaders,
-      "first boundary failure",
-    );
-    await waitForThreadMessages(actor, anchor.threadId, (messages) => {
-      return lifecycleMarkers(messages, firstFailed.runId, "failed").length > 0;
-    });
-
-    const afterFollowup = await waitForThreadMessages(
-      actor,
-      anchor.threadId,
-      (messages) => {
-        return recommendedFollowupEvents(messages, anchor.runId).length > 0;
-      },
-    );
-    const lateFollowup = recommendedFollowupEvents(
-      afterFollowup.events,
-      anchor.runId,
-    )[0];
-    if (!lateFollowup) {
-      throw new Error("Expected the delayed recommended follow-up event");
-    }
-    await flushWaitUntilForTest();
-
-    const revokingFailure = await startChatRun(actor, {
-      threadId: anchor.threadId,
-      prompt: "revoke the late successful follow-up",
-      revokesEventId: lateFollowup.id,
-    });
-    const revokingFailureHeaders = await runExecution(
-      runnerGroup,
-      revokingFailure.runId,
-    );
-    await failChatRun(
-      revokingFailure.runId,
-      revokingFailureHeaders,
-      "revoking boundary failure",
-    );
-    await waitForThreadMessages(actor, anchor.threadId, (messages) => {
-      return (
-        lifecycleMarkers(messages, revokingFailure.runId, "failed").length > 0
-      );
-    });
-
-    const probe = await startChatRun(actor, {
-      threadId: anchor.threadId,
-      prompt: "probe the revoked boundary",
-    });
-    await readChatRunExecution(runnerGroup, probe.runId);
-    const probeContext = await waitForRunContext(actor, probe.runId);
-    expect(probeContext.body.appendSystemPrompt).toContain(firstFailedPrompt);
-
-    await api.requestCancelRun(actor, probe.runId, [200]);
-    await waitForRunStatus(actor, probe.runId, "cancelled");
-  }, 90_000);
 
   it("auto-sends the queued message after a failure with attachments, incomplete-round context, and fresh native intent", async () => {
     const { actor, runnerGroup, storage } = await entitledChatActor();

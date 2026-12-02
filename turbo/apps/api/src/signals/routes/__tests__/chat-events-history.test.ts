@@ -5,10 +5,6 @@ import {
 } from "./helpers/google-text";
 import { randomUUID } from "node:crypto";
 import { cronCleanupSandboxesContract } from "@okouai/api-contracts/contracts/cron";
-import {
-  resolveChatEventRecommendedFollowups,
-  type ChatEvent,
-} from "@okouai/api-contracts/contracts/chat-threads";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -25,7 +21,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import {
   createChatEventsFixture,
-  userMessages,
   assistantEvent,
 } from "./helpers/chat-events-fixture";
 
@@ -43,8 +38,6 @@ const {
   failChatRun,
   cancelChatRun,
 } = createChatEventsFixture(context);
-
-type FollowupsEvent = Extract<ChatEvent, { eventType: "output.followups" }>;
 
 async function waitForThreadTitle(
   actor: ApiTestUser,
@@ -86,19 +79,6 @@ async function readThreadTitleFromEvents(
   }
 
   return latestTitleEvent?.title ?? null;
-}
-
-function recommendedFollowupEvents(
-  messages: readonly ChatEvent[],
-  runId: string,
-): FollowupsEvent[] {
-  return messages.filter((message): message is FollowupsEvent => {
-    return (
-      message.eventType === "output.followups" &&
-      message.runId === runId &&
-      resolveChatEventRecommendedFollowups(message).length > 0
-    );
-  });
 }
 
 describe("CHAT-02: incomplete-round context", () => {
@@ -332,40 +312,17 @@ describe("CHAT-02: incomplete-round context", () => {
 });
 
 describe("CHAT-02: prior rounds and thread titles", () => {
-  it("leaves prior completed rounds to the session, generates the thread title, and accepts immutable follow-up revokes", async () => {
+  it("leaves prior completed rounds to the session and generates the thread title", async () => {
     const { actor } = await entitledNativeChatActor();
     mockGoogleText();
     let upstreamAuthorization: string | null = null;
     let titleRequests = 0;
     let titleRequestBody: ReturnType<typeof vertexTextRequest> | undefined;
-    let followupRequestBody: ReturnType<typeof vertexTextRequest> | undefined;
     server.use(
       http.post(VERTEX_TEXT_URL, async ({ request }) => {
         upstreamAuthorization = request.headers.get("authorization");
         const payload = vertexTextRequest(await request.json(), request.url);
         const systemContent = payload.messages[0]?.content ?? "";
-        if (systemContent.includes("recommended follow-up messages")) {
-          followupRequestBody = payload;
-          return HttpResponse.json({
-            candidates: [
-              {
-                finishReason: "STOP",
-                content: {
-                  parts: [
-                    {
-                      text: JSON.stringify([
-                        {
-                          prompt: "Summarize the migration steps",
-                          kind: "talk",
-                        },
-                      ]),
-                    },
-                  ],
-                },
-              },
-            ],
-          });
-        }
         if (systemContent.includes("Generate a short, descriptive title")) {
           titleRequests += 1;
           titleRequestBody = payload;
@@ -422,42 +379,13 @@ describe("CHAT-02: prior rounds and thread titles", () => {
       lastEventSequence: 0,
     });
 
-    const afterFirst = await waitForThreadMessages(
-      actor,
-      first.threadId,
-      (items) => {
-        return recommendedFollowupEvents(items, first.runId).some((message) => {
-          return resolveChatEventRecommendedFollowups(message).length > 0;
-        });
-      },
-    );
-    const recommender = recommendedFollowupEvents(
-      afterFirst.events,
-      first.runId,
-    ).find((message) => {
-      return resolveChatEventRecommendedFollowups(message).length > 0;
+    await waitForThreadMessages(actor, first.threadId, (items) => {
+      return items.some((message) => {
+        return (
+          message.runId === first.runId && message.eventType === "run.completed"
+        );
+      });
     });
-    if (!recommender) {
-      throw new Error("Expected a recommended follow-ups message");
-    }
-    expect(followupRequestBody).toMatchObject({
-      model: "gemini-3.8-flash",
-      generationConfig: {
-        maxOutputTokens: 2048,
-        thinkingConfig: { thinkingLevel: "LOW" },
-      },
-    });
-    const futureFollowupContent = recommender.content;
-    expect(futureFollowupContent).not.toBeNull();
-
-    const futureEvents = await chat.listThreadEvents(actor, first.threadId);
-    expect(futureEvents.events).toContainEqual(
-      expect.objectContaining({
-        id: recommender.id,
-        eventType: "output.followups",
-        content: futureFollowupContent,
-      }),
-    );
 
     const second = await sendChatRun(actor, {
       threadId: first.threadId,
@@ -477,11 +405,9 @@ describe("CHAT-02: prior rounds and thread titles", () => {
     });
 
     await chat.renameThread(actor, first.threadId, "Manual Migration Title");
-    const ordinaryInputId = randomUUID();
     const third = await sendChatRun(actor, {
       threadId: first.threadId,
       prompt: "manual title should stay",
-      clientEventId: ordinaryInputId,
     });
     await expect(
       readThreadTitleFromEvents(actor, first.threadId),
@@ -490,251 +416,5 @@ describe("CHAT-02: prior rounds and thread titles", () => {
     await cancelChatRun(actor, third.runId, {
       authorization: `Bearer ${(await api.executionInput(third.runId)).sandboxToken}`,
     });
-
-    const recommendedFollowupRequest = {
-      threadId: first.threadId,
-      prompt: "use the recommended follow-up",
-      revokesEventId: recommender.id,
-      clientEventId: randomUUID(),
-    };
-    const unrelatedId = await chat.requestSendEvent(
-      actor,
-      { ...recommendedFollowupRequest, clientEventId: ordinaryInputId },
-      [409],
-    );
-    expect(unrelatedId.body).toMatchObject({
-      error: { message: "clientEventId is already in use" },
-    });
-    const competingFollowupRequest = {
-      ...recommendedFollowupRequest,
-      clientEventId: randomUUID(),
-    };
-    const attempts = await Promise.all(
-      [
-        recommendedFollowupRequest,
-        competingFollowupRequest,
-        recommendedFollowupRequest,
-        competingFollowupRequest,
-      ].map(async (request) => {
-        return {
-          request,
-          response: await chat.requestSendEvent(actor, request, [201, 409]),
-        };
-      }),
-    );
-    expect(
-      attempts
-        .map(({ response }) => {
-          return response.status;
-        })
-        .sort(),
-    ).toStrictEqual([201, 201, 409, 409]);
-    const acceptedAttempt = attempts.find(({ response }) => {
-      return response.status === 201;
-    });
-    if (!acceptedAttempt) {
-      throw new Error("Expected a recommended follow-up send to succeed");
-    }
-    const { response: normalFollowup, request: acceptedRequest } =
-      acceptedAttempt;
-    for (const { request, response } of attempts) {
-      if (request.clientEventId === acceptedRequest.clientEventId) {
-        expect(response.status).toBe(201);
-        expect(response.body).toStrictEqual(normalFollowup.body);
-      } else {
-        expect(response.status).toBe(409);
-      }
-    }
-    const recommendedFollowupQueueEventId = acceptedRequest.clientEventId;
-    if (normalFollowup.status !== 201) {
-      throw new Error("Expected recommended follow-up send to succeed");
-    }
-    const retriedFollowup = await chat.requestSendEvent(
-      actor,
-      acceptedRequest,
-      [201],
-    );
-    expect(retriedFollowup.body).toStrictEqual(normalFollowup.body);
-    const rejectedAttempt = attempts.find(({ response }) => {
-      return response.status === 409;
-    });
-    if (!rejectedAttempt) {
-      throw new Error(
-        "Expected a competing recommended follow-up to be rejected",
-      );
-    }
-    await chat.requestSendEvent(actor, rejectedAttempt.request, [409]);
-    await flushWaitUntilForTest();
-    const afterFollowup = await waitForThreadMessages(
-      actor,
-      first.threadId,
-      (messages) => {
-        return userMessages(messages).some((message) => {
-          return (
-            message.revokesEventId === recommendedFollowupQueueEventId &&
-            message.runId !== undefined
-          );
-        });
-      },
-    );
-    const normalFollowupRunId = userMessages(afterFollowup.events).find(
-      (message) => {
-        return message.revokesEventId === recommendedFollowupQueueEventId;
-      },
-    )?.runId;
-    if (normalFollowupRunId === undefined) {
-      throw new Error("Expected the recommended follow-up to launch a run");
-    }
-    expect(
-      afterFollowup.events.filter((event) => {
-        return event.revokesEventId === recommender.id;
-      }),
-    ).toHaveLength(1);
-    expect(afterFollowup.events).toContainEqual(
-      expect.objectContaining({
-        id: recommendedFollowupQueueEventId,
-        eventType: "input.prompt",
-        revokesEventId: recommender.id,
-      }),
-    );
-    expect(afterFollowup.events).toContainEqual(
-      expect.objectContaining({
-        eventType: "input.prompt",
-        revokesEventId: recommendedFollowupQueueEventId,
-        runId: normalFollowupRunId,
-      }),
-    );
-    await cancelChatRun(actor, normalFollowupRunId);
-  }, 90_000);
-
-  it("steers an active-run recommended follow-up", async () => {
-    const { actor } = await entitledNativeChatActor();
-    mockGoogleText();
-    server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const payload = vertexTextRequest(await request.json(), request.url);
-        const systemContent = payload.messages[0]?.content ?? "";
-        return HttpResponse.json({
-          candidates: [
-            {
-              finishReason: "STOP",
-              content: {
-                parts: [
-                  {
-                    text: systemContent.includes(
-                      "recommended follow-up messages",
-                    )
-                      ? JSON.stringify([
-                          {
-                            prompt: "Use the recommended follow-up",
-                            kind: "talk",
-                          },
-                        ])
-                      : "Follow-up steer",
-                  },
-                ],
-              },
-            },
-          ],
-        });
-      }),
-    );
-
-    const completed = await sendChatRun(actor, {
-      prompt: "prepare a recommended follow-up",
-    });
-    const completedExecution = await runExecution(completed.runId);
-    chatCallbacks.mockChatOutputEvents([
-      assistantEvent(0, "A completed answer with follow-ups"),
-    ]);
-    await completeChatRunOk(
-      completed.runId,
-      completedExecution.sandboxHeaders,
-      {
-        lastEventSequence: 0,
-      },
-    );
-    const completedEvents = await waitForThreadMessages(
-      actor,
-      completed.threadId,
-      (events) => {
-        return recommendedFollowupEvents(events, completed.runId).some(
-          (event) => {
-            return resolveChatEventRecommendedFollowups(event).length > 0;
-          },
-        );
-      },
-    );
-    const recommender = recommendedFollowupEvents(
-      completedEvents.events,
-      completed.runId,
-    ).find((event) => {
-      return resolveChatEventRecommendedFollowups(event).length > 0;
-    });
-    if (!recommender) {
-      throw new Error("Expected a recommended follow-ups event");
-    }
-
-    const active = await sendChatRun(actor, {
-      threadId: completed.threadId,
-      prompt: "keep working while the follow-up is steered",
-    });
-    const activeExecution = await runExecution(active.runId);
-    const eventId = randomUUID();
-    const followup = await chat.requestSendEvent(
-      actor,
-      {
-        threadId: completed.threadId,
-        prompt: "steer the recommended follow-up",
-        revokesEventId: recommender.id,
-        clientEventId: eventId,
-      },
-      [201],
-    );
-    if (followup.status !== 201) {
-      throw new Error("Expected the recommended follow-up to succeed");
-    }
-    await expect(
-      api.nextSteerableInput(
-        activeExecution.execution.sandboxToken,
-        active.runId,
-      ),
-    ).resolves.toStrictEqual({
-      input: { eventId, prompt: "steer the recommended follow-up" },
-    });
-    await expect(
-      api.declareSteeredInput(
-        activeExecution.execution.sandboxToken,
-        active.runId,
-        eventId,
-      ),
-    ).resolves.toStrictEqual({ outcome: "steered" });
-
-    const afterFollowup = await waitForThreadMessages(
-      actor,
-      completed.threadId,
-      (events) => {
-        return userMessages(events).some((event) => {
-          return (
-            event.revokesEventId === eventId && event.runId === active.runId
-          );
-        });
-      },
-    );
-    expect(afterFollowup.events).toContainEqual(
-      expect.objectContaining({
-        id: eventId,
-        eventType: "input.prompt",
-        revokesEventId: recommender.id,
-      }),
-    );
-    expect(afterFollowup.events).toContainEqual(
-      expect.objectContaining({
-        eventType: "input.prompt",
-        revokesEventId: eventId,
-        runId: active.runId,
-      }),
-    );
-    await cancelChatRun(actor, active.runId);
   }, 90_000);
 });
