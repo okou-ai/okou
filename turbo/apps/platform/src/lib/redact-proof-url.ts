@@ -54,7 +54,9 @@ function redactAuthorizationUrl(value: string): string {
         : pathname === INTEGRATION_SETTINGS_PATHS.telegram ||
             pathname === "/telegram/connect"
           ? ["sig", "ts", "tgUser", "tgUserName", "tgDisplayName"]
-          : [];
+          : pathname === "/gift"
+            ? ["redeemCode"]
+            : [];
   let changed = false;
   for (const key of keys) {
     if (url.searchParams.has(key)) {

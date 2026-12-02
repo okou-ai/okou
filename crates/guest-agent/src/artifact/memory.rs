@@ -3,8 +3,8 @@
 use super::api::{PrepareSnapshotRequest, prepare_snapshot};
 use super::archive::{ARTIFACT_TRAVERSAL_MAX_DEPTH, ARTIFACT_TRAVERSAL_MAX_PATH_BYTES};
 use super::{
-    CreateSnapshotRequest, FileEntry, SnapshotPublication, SnapshotResult, create_archive_bundle,
-    create_snapshot,
+    CreateSnapshotRequest, FileEntry, SnapshotPublication, SnapshotRequest, SnapshotResult,
+    create_archive_bundle, create_snapshot, publish_snapshot,
 };
 use crate::content_hash::compute_content_hash;
 use crate::error::AgentError;
@@ -46,14 +46,8 @@ pub(crate) async fn create_memory_snapshot(
     http: &HttpClient,
     request: CreateSnapshotRequest<'_>,
 ) -> Result<SnapshotResult, AgentError> {
-    let original = create_snapshot(
-        http,
-        CreateSnapshotRequest {
-            files: request.files.clone(),
-            ..request
-        },
-    )
-    .await?;
+    let request = SnapshotRequest::from(request);
+    let original = publish_snapshot(http, &request).await?;
     if matches!(original.publication, SnapshotPublication::Published) {
         return Ok(original);
     }
@@ -72,14 +66,14 @@ pub(crate) async fn create_memory_snapshot(
 
 async fn merge_context(
     http: &HttpClient,
-    request: &CreateSnapshotRequest<'_>,
+    request: &SnapshotRequest<'_>,
 ) -> Result<ResponseMemoryMerge, AgentError> {
     let prepared = prepare_snapshot(
         http,
         PrepareSnapshotRequest {
             run_id: request.run_id,
             storage_id: request.storage_id,
-            files: &request.files,
+            files: request.files.as_ref(),
             include_memory_merge: true,
         },
     )
@@ -92,7 +86,7 @@ async fn merge_context(
 
 async fn recover_memory(
     http: &HttpClient,
-    request: &CreateSnapshotRequest<'_>,
+    request: &SnapshotRequest<'_>,
     mut original: SnapshotResult,
 ) -> Result<SnapshotResult, AgentError> {
     let mut context = merge_context(http, request).await?;
@@ -104,7 +98,7 @@ async fn recover_memory(
     let ours = validate_files(
         request.storage_id,
         &original.version_id,
-        request.files.clone(),
+        request.files.to_vec(),
     )?;
     let base = download_manifest(
         http,
@@ -148,14 +142,10 @@ async fn recover_memory(
         )
         .await?;
         let merged = apply_delta(head, &delta);
+        // The merged paths are already indexed. Prepare supplies their publication version.
+        validate_file_entries(merged.values())?;
+        validate_file_tree(&merged)?;
         let merged_files = merged.values().cloned().collect::<Vec<_>>();
-        let version = compute_content_hash(
-            request.storage_id,
-            merged_files
-                .iter()
-                .map(|file| (file.path.as_str(), file.hash.as_str())),
-        );
-        validate_files(request.storage_id, &version, merged_files.clone())?;
         let head_files: Files = merged
             .iter()
             .filter(|(path, _)| !delta.writes.contains_key(*path))
@@ -251,10 +241,32 @@ fn validate_files(
     version: &str,
     files: Vec<FileEntry>,
 ) -> Result<Files, AgentError> {
+    validate_file_entries(files.iter())?;
+    let mut result = Files::new();
+    for file in files {
+        if result.insert(file.path.clone(), file).is_some() {
+            return Err(invalid("manifest contains duplicate paths"));
+        }
+    }
+    validate_file_tree(&result)?;
+    if compute_content_hash(
+        storage_id,
+        result
+            .values()
+            .map(|file| (file.path.as_str(), file.hash.as_str())),
+    ) != version
+    {
+        return Err(invalid("manifest does not match its version"));
+    }
+    Ok(result)
+}
+
+fn validate_file_entries<'a>(
+    files: impl ExactSizeIterator<Item = &'a FileEntry>,
+) -> Result<(), AgentError> {
     if files.len() as u64 > STORAGE_MANIFEST_MAX_FILES {
         return Err(invalid("manifest exceeds the file limit"));
     }
-    let mut result = Files::new();
     let mut bytes = 0_u64;
     let mut path_bytes = 0_u64;
     for file in files {
@@ -276,29 +288,21 @@ fn validate_files(
         if bytes > MAX_CONTENT_BYTES || path_bytes > STORAGE_MANIFEST_MAX_PATH_BYTES {
             return Err(invalid("manifest exceeds the size limit"));
         }
-        if result.insert(file.path.clone(), file).is_some() {
-            return Err(invalid("manifest contains duplicate paths"));
-        }
     }
-    for path in result.keys() {
+    Ok(())
+}
+
+fn validate_file_tree(files: &Files) -> Result<(), AgentError> {
+    for path in files.keys() {
         let mut parent = path.as_str();
         while let Some((prefix, _)) = parent.rsplit_once('/') {
-            if result.contains_key(prefix) {
+            if files.contains_key(prefix) {
                 return Err(invalid("manifest contains incompatible file paths"));
             }
             parent = prefix;
         }
     }
-    if compute_content_hash(
-        storage_id,
-        result
-            .values()
-            .map(|file| (file.path.as_str(), file.hash.as_str())),
-    ) != version
-    {
-        return Err(invalid("manifest does not match its version"));
-    }
-    Ok(result)
+    Ok(())
 }
 
 fn apply_delta(mut head: Files, delta: &Delta) -> Files {
