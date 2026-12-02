@@ -1014,6 +1014,7 @@ async fn gc_workspace_orphans_skips_symlink_workspaces_dir() {
 
     assert_eq!(summary.workspaces_cleaned, 0);
     assert_eq!(summary.bytes_freed, 0);
+    assert_eq!(summary.base_dir_locks_removed, 0);
     assert_is_symlink(
         &base_dir.join("workspaces"),
         "symlinked workspaces dir must remain",
@@ -1021,6 +1022,13 @@ async fn gc_workspace_orphans_skips_symlink_workspaces_dir() {
     assert!(
         outside_workspace.exists(),
         "GC must not enumerate and delete through a symlinked workspaces dir"
+    );
+
+    let leases = discover_dead_runner_base_dirs(&locks_dir);
+    assert_eq!(
+        discovered_base_dirs(&leases),
+        [base_dir],
+        "the retry lock must remain discoverable"
     );
 }
 
@@ -1055,10 +1063,18 @@ async fn gc_workspace_orphans_skips_symlink_base_dir() {
 
     assert_eq!(summary.workspaces_cleaned, 0);
     assert_eq!(summary.bytes_freed, 0);
+    assert_eq!(summary.base_dir_locks_removed, 0);
     assert_is_symlink(&base_dir, "symlinked base dir must remain");
     assert!(
         outside_workspace.exists(),
         "GC must not enumerate workspaces through a symlinked base dir"
+    );
+
+    let leases = discover_dead_runner_base_dirs(&locks_dir);
+    assert_eq!(
+        discovered_base_dirs(&leases),
+        [base_dir],
+        "the retry lock must remain discoverable"
     );
 }
 
