@@ -579,6 +579,7 @@ describe("agent completion failure reasons", () => {
       "output_token_limit",
       "provider_rate_limited",
       "provider_overloaded",
+      "provider_stream_error",
       "provider_stream_timeout",
       "provider_request_timeout",
       "provider_queue_timeout",

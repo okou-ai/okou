@@ -47,6 +47,48 @@ fn model_failure_reason_requires_valid_runtime_evidence() {
 }
 
 #[test]
+fn generic_provider_stream_error_requires_failed_chat_completions_evidence() {
+    let message = json!({
+        "role": "assistant", "api": "openai-completions", "stopReason": "error",
+        "errorMessage": "Provider finish_reason: error",
+        "diagnostics": [{"type": "okou_model_request", "details": {
+            "httpStatus": 200, "transportAttempts": 1, "transportFailure": null
+        }}]
+    });
+    assert_eq!(
+        PiAssistantTerminal::from_message(&message).failure_reason,
+        Some(FailureReason::ProviderStreamError)
+    );
+
+    for (path, value) in [
+        ("/api", json!("openai-responses")),
+        ("/stopReason", json!("aborted")),
+        ("/errorMessage", json!("local processing error")),
+        ("/diagnostics", Value::Null),
+        ("/diagnostics/0/details/httpStatus", Value::Null),
+        (
+            "/diagnostics/0/details/transportFailure",
+            json!({"phase": "response_body", "signalAborted": false}),
+        ),
+    ] {
+        let mut unrelated = message.clone();
+        *unrelated.pointer_mut(path).unwrap() = value;
+        assert_eq!(
+            PiAssistantTerminal::from_message(&unrelated).failure_reason,
+            None,
+            "{path}"
+        );
+    }
+
+    let mut specific = message;
+    specific["diagnostics"][0]["details"]["failureReason"] = json!("provider_rate_limited");
+    assert_eq!(
+        PiAssistantTerminal::from_message(&specific).failure_reason,
+        Some(FailureReason::ProviderRateLimited)
+    );
+}
+
+#[test]
 fn model_request_diagnostic_projects_chat_completions_messages() {
     for (status, attempts, reason) in [
         (

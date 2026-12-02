@@ -209,7 +209,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use guest_contracts::diagnostics::ModelRequestDiagnostic;
+use guest_contracts::diagnostics::{FailureReason, ModelRequestDiagnostic};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -333,7 +333,7 @@ struct PiAssistantTerminal {
     failed: bool,
     result: String,
     model_request: Option<ModelRequestDiagnostic>,
-    failure_reason: Option<guest_contracts::diagnostics::FailureReason>,
+    failure_reason: Option<FailureReason>,
 }
 
 impl PiAssistantTerminal {
@@ -360,12 +360,21 @@ impl PiAssistantTerminal {
         let model_request = (stop_reason == Some("error"))
             .then(|| model_request_diagnostic(message))
             .flatten();
-        let failure_reason = match stop_reason {
-            Some("error") if model_request.is_some() => model_request_details(message)
+        let failure_reason = model_request.and_then(|request| {
+            model_request_details(message)
                 .and_then(|details| details.get("failureReason"))
-                .and_then(|reason| serde_json::from_value(reason.clone()).ok()),
-            _ => None,
-        };
+                .and_then(|reason| serde_json::from_value(reason.clone()).ok())
+                .or_else(|| {
+                    // The Chat Completions adapter emits this exact fallback for an
+                    // upstream stream error with no specific error detail.
+                    (message.get("api").and_then(Value::as_str) == Some("openai-completions")
+                        && message.get("errorMessage").and_then(Value::as_str)
+                            == Some("Provider finish_reason: error")
+                        && request.http_status == Some(200)
+                        && request.transport_failure.is_none())
+                    .then_some(FailureReason::ProviderStreamError)
+                })
+        });
         Self {
             failed,
             result,

@@ -22,6 +22,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
   case outputTokenLimit = "output_token_limit"
   case providerRateLimited = "provider_rate_limited"
   case providerOverloaded = "provider_overloaded"
+  case providerStreamError = "provider_stream_error"
   case providerStreamTimeout = "provider_stream_timeout"
   case providerRequestTimeout = "provider_request_timeout"
   case providerQueueTimeout = "provider_queue_timeout"
@@ -57,6 +58,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
     private let outputTokenLimit: Value
     private let providerRateLimited: Value
     private let providerOverloaded: Value
+    private let providerStreamError: Value
     private let providerStreamTimeout: Value
     private let providerRequestTimeout: Value
     private let providerQueueTimeout: Value
@@ -91,6 +93,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       outputTokenLimit: Value,
       providerRateLimited: Value,
       providerOverloaded: Value,
+      providerStreamError: Value,
       providerStreamTimeout: Value,
       providerRequestTimeout: Value,
       providerQueueTimeout: Value,
@@ -124,6 +127,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       self.outputTokenLimit = outputTokenLimit
       self.providerRateLimited = providerRateLimited
       self.providerOverloaded = providerOverloaded
+      self.providerStreamError = providerStreamError
       self.providerStreamTimeout = providerStreamTimeout
       self.providerRequestTimeout = providerRequestTimeout
       self.providerQueueTimeout = providerQueueTimeout
@@ -160,6 +164,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       case .outputTokenLimit: outputTokenLimit
       case .providerRateLimited: providerRateLimited
       case .providerOverloaded: providerOverloaded
+      case .providerStreamError: providerStreamError
       case .providerStreamTimeout: providerStreamTimeout
       case .providerRequestTimeout: providerRequestTimeout
       case .providerQueueTimeout: providerQueueTimeout

@@ -5228,6 +5228,7 @@ function genericFailureTitle(): string {
 const STRUCTURED_FAILURE_TITLES = Object.freeze({
   unknown: genericFailureTitle,
   finalization_failed: genericFailureTitle,
+  provider_stream_error: genericFailureTitle,
   session_history_limit: () => {
     return i18n.t(($) => {
       return $.chat.errors.recovery.sessionHistoryTitle;
@@ -5446,6 +5447,7 @@ const FAILURE_DESCRIPTIONS = Object.freeze({
 const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
   unknown: FAILURE_DESCRIPTIONS.transient,
   finalization_failed: FAILURE_DESCRIPTIONS.transient,
+  provider_stream_error: FAILURE_DESCRIPTIONS.transient,
   session_history_limit: FAILURE_DESCRIPTIONS.newChat,
   guest_root_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
   guest_home_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
@@ -5510,6 +5512,7 @@ function structuredFailureDescription(
 const GENERIC_FAILURE_REASONS: ReadonlySet<KnownRunFailureReason> = new Set([
   "unknown",
   "finalization_failed",
+  "provider_stream_error",
   "firewall_auth_failed",
 ]);
 
