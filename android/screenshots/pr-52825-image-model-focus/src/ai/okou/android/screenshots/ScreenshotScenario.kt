@@ -23,11 +23,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,10 +68,10 @@ class ScreenshotScenario {
                     val title = app.getString(R.string.settings_tool_image_model)
                     val generation = app.getString(R.string.settings_tool_image_generation)
                     val picker = label(title)
-                    val generationSwitch = label(generation).checkable(true)
+                    val generationSwitch = label(generation)
                     val saved = label("GPT Image 2.5 Flare")
                     instrumentation.setInTouchMode(false)
-                    val bounds = awaitBounds(By.copy(picker).enabled(true))
+                    val bounds = awaitRowBounds(picker, enabled = true)
                     focus(title)
                     check(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
                     device.awaitKeyboardFocus(saved)
@@ -78,16 +80,16 @@ class ScreenshotScenario {
                     scenario.moveToState(Lifecycle.State.STARTED)
                     tools.imageEnabled = false
                     scenario.moveToState(Lifecycle.State.RESUMED)
-                    device.awaitKeyboardFocus(label(generation))
-                    check(awaitBounds(By.copy(picker).enabled(false)) == bounds)
-                    await(By.copy(generationSwitch).checked(false))
+                    device.awaitKeyboardFocus(generationSwitch)
+                    check(awaitRowBounds(picker, enabled = false) == bounds)
+                    awaitSwitch(generationSwitch, checked = false)
                     await(saved)
                     check(tools.writes.get() == 0)
                     ScreenshotCapture.capture("image-generation-disabled.png")
 
                     check(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
-                    await(By.copy(generationSwitch).checked(true))
-                    check(awaitBounds(By.copy(picker).enabled(true)) == bounds)
+                    awaitSwitch(generationSwitch, checked = true)
+                    check(awaitRowBounds(picker, enabled = true) == bounds)
                     check(tools.writes.get() == 1)
                     ScreenshotCapture.capture("image-generation-reenabled.png")
                     focus(title)
@@ -111,16 +113,44 @@ class ScreenshotScenario {
     private fun await(selector: BySelector) =
         checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing $selector" }
 
-    private fun awaitBounds(selector: BySelector): Rect {
-        val bounds = object : Condition<UiDevice, Rect?> {
-            override fun apply(device: UiDevice): Rect? =
-                try {
-                    device.findObject(By.copy(selector))?.visibleBounds?.takeUnless { it.isEmpty }
-                } catch (_: StaleObjectException) {
-                    null
-                }
+    private fun awaitRowBounds(label: BySelector, enabled: Boolean): Rect =
+        awaitControl(label, "setting row enabled=$enabled") { node ->
+            val isButton = node.isClickable || node.className == "android.widget.Button"
+            if (isButton && node.isEnabled == enabled) node.visibleBounds.takeUnless { it.isEmpty }
+            else null
         }
-        return checkNotNull(device.wait(bounds, 10_000)) { "Missing visible bounds for $selector" }
+
+    private fun awaitSwitch(label: BySelector, checked: Boolean) {
+        awaitControl(label, "switch checked=$checked") { node ->
+            true.takeIf { node.isCheckable && node.isChecked == checked }
+        }
+    }
+
+    private fun <T : Any> awaitControl(
+        label: BySelector,
+        description: String,
+        read: (UiObject2) -> T?,
+    ): T {
+        val condition =
+            object : Condition<UiDevice, T?> {
+                override fun apply(device: UiDevice): T? =
+                    try {
+                        // Compose puts the label on a child of the actual Android control.
+                        device.findObjects(By.copy(label)).asSequence()
+                            .flatMap { labelNode -> generateSequence(labelNode) { it.parent } }
+                            .firstNotNullOfOrNull(read)
+                    } catch (_: StaleObjectException) {
+                        null
+                    }
+            }
+        return device.wait(condition, 10_000) ?: run {
+            runCatching {
+                TestStorage().openOutputFile("failure-hierarchy.xml").use {
+                    device.dumpWindowHierarchy(it)
+                }
+            }
+            error("Missing $description for $label")
+        }
     }
 
     private fun focus(text: String) {
