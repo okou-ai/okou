@@ -54,7 +54,7 @@ export async function atomGiftResponse(
   try {
     const asset = await fetchAsset(target, {
       method: shell ? "GET" : method,
-      redirect: "error",
+      redirect: "manual",
     });
     if (!asset.ok)
       return new globalThis.Response(null, {

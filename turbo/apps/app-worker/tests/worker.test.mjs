@@ -1005,7 +1005,7 @@ assert.equal(gift.headers.get("Set-Cookie"), null);
 assert.deepEqual(giftFetches, [
   {
     url: "https://atom.vm6.ai/gift/index.html",
-    init: { method: "GET", redirect: "error" },
+    init: { method: "GET", redirect: "manual" },
   },
 ]);
 const giftAsset = await giftWorker.fetch(
@@ -1046,6 +1046,19 @@ assert.equal(
   503,
 );
 assert.equal(giftFetches.length, 3);
+const redirectingGiftWorker = workerModule.createWorker(
+  embeddedShell,
+  undefined,
+  () => {
+    return Response.redirect("https://example.com/relocated", 302);
+  },
+);
+const giftRedirect = await redirectingGiftWorker.fetch(
+  new Request("https://app.okou.ai/gift"),
+  giftEnv,
+);
+assert.equal(giftRedirect.status, 502);
+assert.equal(giftRedirect.headers.get("Location"), null);
 assert.equal(
   (
     await giftWorker.fetch(
