@@ -25,6 +25,8 @@ import {
 import {
   resetSignal,
   createDeferredPromise,
+  detach,
+  Reason,
   settle,
   withCleanup,
 } from "../utils.ts";
@@ -77,6 +79,11 @@ interface RetainedHiddenThread {
   readonly thread: ChatThreadSnapshotProjection;
   /** Null when no stream position is known, so every retained event applies. */
   readonly throughSeqId: number | null;
+  /**
+   * A snapshot replacement folded events this base never received. Later
+   * events still apply until its metadata is read again.
+   */
+  readonly stale: boolean;
 }
 
 type CacheMissThreadMetaResolution =
@@ -127,9 +134,9 @@ const bootstrapThreadMetaState$ = state<
 >(new Map());
 /**
  * Sidebar snapshots omit hidden threads, but a page can still open one by ID.
- * Every hidden thread this page has replayed or read from metadata stays its
- * own replay base, so a snapshot replacement neither drops it nor rolls back
- * the persisted edits already applied to it.
+ * Each hidden thread this page has read from metadata, or watched become
+ * hidden, stays its own replay base, so a snapshot replacement does not drop
+ * it.
  */
 const retainedHiddenThreadsState$ = state<
   ReadonlyMap<string, RetainedHiddenThread>
@@ -270,37 +277,25 @@ function threadFieldKind(event: OptimisticChatThreadEvent): string | null {
   }
 }
 
-function replayWithRetainedHiddenThreads(
+function replayRetainedBases(
   snapshot: readonly ChatThreadSnapshotProjection[],
   events: readonly ChatThreadEventView[],
   retained: ReadonlyMap<string, RetainedHiddenThread>,
 ): EventDrivenChatThread[] {
-  const snapshotIds = new Set(
-    snapshot.map((thread) => {
-      return thread.id;
-    }),
-  );
-  // An older snapshot can still contain a hidden thread; it remains the base.
-  const bases = [...retained.values()].filter(({ thread }) => {
-    return !snapshotIds.has(thread.id);
-  });
-  if (bases.length === 0) {
+  if (retained.size === 0) {
     return replayChatThreadEvents(snapshot, events);
   }
-  const appliedThrough = new Map(
-    bases.map(({ thread, throughSeqId }) => {
-      return [thread.id, throughSeqId] as const;
-    }),
-  );
   return replayChatThreadEvents(
+    // A retained base replaces any snapshot row for the same thread.
     [
       ...snapshot,
-      ...bases.map(({ thread }) => {
+      ...[...retained.values()].map(({ thread }) => {
         return thread;
       }),
     ],
     events.filter((event) => {
-      const throughSeqId = appliedThrough.get(event.chatThreadId) ?? null;
+      const throughSeqId =
+        retained.get(event.chatThreadId)?.throughSeqId ?? null;
       // Optimistic events have no position and always apply.
       return (
         throughSeqId === null ||
@@ -311,20 +306,53 @@ function replayWithRetainedHiddenThreads(
   );
 }
 
-/** Folds the persisted state into every hidden thread it still contains. */
+/**
+ * The page knows a hidden thread only once it is retained. Hidden rows of a
+ * snapshot, which an older API still publishes, and hidden threads the stream
+ * merely mentions are left out, so opening one always reads its metadata.
+ */
+function replayWithRetainedHiddenThreads(
+  snapshot: readonly ChatThreadSnapshotProjection[],
+  events: readonly ChatThreadEventView[],
+  retained: ReadonlyMap<string, RetainedHiddenThread>,
+): EventDrivenChatThread[] {
+  return replayRetainedBases(snapshot, events, retained).filter((thread) => {
+    return !thread.hidden || retained.has(thread.id);
+  });
+}
+
+/**
+ * Folds the persisted state into each retained thread, and retains a thread
+ * the page already knew when this state hides it. A replacement snapshot past
+ * a base's position folded events that base never received, so it turns stale
+ * until its metadata is read again.
+ */
 function retainHiddenThreads(
   state: ChatThreadEventState,
   retained: ReadonlyMap<string, RetainedHiddenThread>,
+  known: ReadonlyMap<string, unknown>,
 ): ReadonlyMap<string, RetainedHiddenThread> {
+  const snapshotSeqId = state.snapshot?.latestSeqId ?? null;
   const next = new Map<string, RetainedHiddenThread>();
-  for (const thread of replayWithRetainedHiddenThreads(
+  for (const thread of replayRetainedBases(
     state.snapshot?.chatThreads ?? [],
     state.events,
     retained,
   )) {
-    if (thread.hidden) {
-      next.set(thread.id, { thread, throughSeqId: state.latestSeqId });
+    const previous = retained.get(thread.id);
+    if (!thread.hidden || (previous === undefined && !known.has(thread.id))) {
+      continue;
     }
+    const bridged =
+      previous === undefined ||
+      snapshotSeqId === null ||
+      (previous.throughSeqId !== null &&
+        snapshotSeqId <= previous.throughSeqId);
+    next.set(thread.id, {
+      thread,
+      throughSeqId: state.latestSeqId,
+      stale: previous?.stale === true || !bridged,
+    });
   }
   return next;
 }
@@ -351,7 +379,11 @@ const applyPersistedChatThreadEventResult$ = command(
     };
     set(
       retainedHiddenThreadsState$,
-      retainHiddenThreads(state, get(retainedHiddenThreadsState$)),
+      retainHiddenThreads(
+        state,
+        get(retainedHiddenThreadsState$),
+        get(canonicalThreadMetaMap$),
+      ),
     );
     set(chatThreadEventState$, state);
     set(reconcileOptimisticChatThreadEvents$, {
@@ -402,6 +434,7 @@ export const catchUpChatThreadEventSource$ = command(
     signal.throwIfAborted();
     set(applyPersistedChatThreadEventResult$, result, signal);
     set(clearBootstrapThreadMeta$);
+    set(refreshStaleHiddenThreads$, signal);
     const canonicalReady = get(initialChatThreadEventCanonicalReadyDeferred$);
     if (!canonicalReady.settled()) {
       canonicalReady.resolve();
@@ -528,13 +561,12 @@ export function threadComputerAccessVersion(threadId: string) {
 /** Metadata has no list order, and no list shows a hidden thread. */
 const UNORDERED_HIDDEN_THREAD_TIME = new Date(0).toISOString();
 
-const retainHiddenThreadMetadata$ = command(
-  ({ get, set }, meta: ThreadMeta): void => {
-    const retained = get(retainedHiddenThreadsState$);
-    if (retained.has(meta.id)) {
-      return;
-    }
-    const thread: ChatThreadSnapshotProjection = {
+function retainedHiddenThread(
+  meta: ThreadMeta,
+  state: ChatThreadEventState,
+): RetainedHiddenThread {
+  return {
+    thread: {
       ...meta,
       projectId: null,
       sortAt: UNORDERED_HIDDEN_THREAD_TIME,
@@ -543,11 +575,76 @@ const retainHiddenThreadMetadata$ = command(
       pinOrder: null,
       hidden: true,
       renamedAt: null,
-    };
+    },
+    // The metadata is at least as new as this snapshot, so every event after
+    // the snapshot still applies to it.
+    throughSeqId: state.snapshot?.latestSeqId ?? null,
+    stale: false,
+  };
+}
+
+const retainHiddenThreadMetadata$ = command(
+  ({ get, set }, meta: ThreadMeta): void => {
+    const retained = get(retainedHiddenThreadsState$);
+    if (retained.has(meta.id)) {
+      return;
+    }
     set(
       retainedHiddenThreadsState$,
-      new Map(retained).set(meta.id, { thread, throughSeqId: null }),
+      new Map(retained).set(
+        meta.id,
+        retainedHiddenThread(meta, get(chatThreadEventState$)),
+      ),
     );
+  },
+);
+
+const refreshStaleHiddenThread$ = command(
+  async (
+    { get, set },
+    threadId: string,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const { metadata } = await set(
+      fetchThreadMetadataShortcut$,
+      threadId,
+      signal,
+    );
+    signal.throwIfAborted();
+    const retained = get(retainedHiddenThreadsState$);
+    if (retained.get(threadId)?.stale !== true) {
+      return;
+    }
+    const next = new Map(retained);
+    if (metadata === null) {
+      // The thread is gone, so the page stops addressing it.
+      next.delete(threadId);
+    } else {
+      next.set(
+        threadId,
+        retainedHiddenThread(
+          threadMetaFromMetadata(metadata),
+          get(chatThreadEventState$),
+        ),
+      );
+    }
+    set(retainedHiddenThreadsState$, next);
+    set(syncCurrentChatThreadDocumentTitle$, signal);
+  },
+);
+
+/** A failed read leaves its thread stale, so the next catch-up retries it. */
+const refreshStaleHiddenThreads$ = command(
+  ({ get, set }, signal: AbortSignal): void => {
+    for (const { thread, stale } of get(retainedHiddenThreadsState$).values()) {
+      if (stale) {
+        detach(
+          set(refreshStaleHiddenThread$, thread.id, signal),
+          Reason.Deferred,
+          "refresh stale hidden thread metadata",
+        );
+      }
+    }
   },
 );
 

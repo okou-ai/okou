@@ -8,7 +8,10 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { holdResponseField } from "./browser-response-fixture.ts";
 import { click, startPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  mockChatThreadSnapshotResponse,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityThread,
   installContinuityWorkspace,
@@ -473,4 +476,118 @@ test("A hidden conversation opened by its link stays open and current after the 
   expect(screen.queryByText("Chat thread not found")).toBeNull();
   expect(queryFastControl("link", renamed)).toBeNull();
   await expect(findComposerEditor()).resolves.toBeVisible();
+});
+
+/** Opens a hidden conversation, then lets a newer snapshot fold its change away. */
+async function replaceSnapshotUnderHiddenConversation(
+  change: "renamed" | "deleted",
+) {
+  const visible = chatListThread(23, "Visible planning notes");
+  // Snapshots from an older API still carry hidden rows; the page ignores them.
+  const hidden = chatListThread(24, "Morning Brief", { hidden: true });
+  const renamed = "Morning Brief for Wednesday";
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 598,
+    threads: [visible, hidden],
+  });
+  let replaced = false;
+  context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
+    return respond(
+      200,
+      mockChatThreadSnapshotResponse(
+        context,
+        replaced
+          ? {
+              chatThreads: [visible],
+              latestEventId: "d7000000-0000-4000-a000-000000598300",
+              latestSeqId: 300,
+            }
+          : {
+              chatThreads: [visible, hidden],
+              latestEventId: "d7000000-0000-4000-a000-000000598001",
+              latestSeqId: 1,
+            },
+      ),
+    );
+  });
+  // More events than the page keeps make it adopt the newer snapshot, which
+  // folded the hidden conversation's change away.
+  const activity = Array.from({ length: 120 }, (_, index) => {
+    return chatListEvent(598, index + 2, "sort_touched", visible.id, {
+      createdAt: new Date(Date.UTC(2026, 7, 1, 2, 0, index)).toISOString(),
+    });
+  });
+  context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
+    const sinceSeqId = query.sinceSeqId ?? 0;
+    return respond(200, {
+      events: replaced
+        ? activity.filter(({ seqId }) => {
+            return seqId > sinceSeqId;
+          })
+        : [],
+      hasMore: false,
+    });
+  });
+  context.mocks.api(chatThreadMetadataContract.get, ({ params, respond }) => {
+    if (params.id !== hidden.id || (replaced && change === "deleted")) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
+    }
+    return respond(200, {
+      id: hidden.id,
+      title: replaced ? renamed : hidden.title,
+      selectedModel: "claude-sonnet-5",
+      serviceTier: null,
+      modelSettings: {},
+      pinnedAt: null,
+      archived: false,
+      hidden: true,
+      muted: false,
+      computerUseHostId: null,
+      cloudBrowserEnabled: false,
+    });
+  });
+  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
+    return respond(200, {
+      lastReadAt: null,
+      cancellationRecoveryPending: false,
+    });
+  });
+  const app = await startPage({
+    context,
+    ...pageOptions,
+    path: "/chats/" + hidden.id,
+  });
+  await app.ready;
+  await findFastControl("link", visible.title!);
+  await waitFor(() => {
+    expect(document.title).toContain(hidden.title);
+  });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+
+  replaced = true;
+  const identity = pageOptions.auth!;
+  context.mocks.ably.triggerOnChannel(
+    "user-org:" + identity.user.id + ":" + identity.organization!.activeOrg!.id,
+    "threadListChanged",
+  );
+  return { renamed };
+}
+
+test("An open hidden conversation shows its new title when a newer sidebar snapshot folded the rename away", async () => {
+  const { renamed } = await replaceSnapshotUnderHiddenConversation("renamed");
+  await waitFor(() => {
+    expect(document.title).toContain(renamed);
+  });
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+});
+
+test("An open hidden conversation is not found once a newer sidebar snapshot folded its deletion away", async () => {
+  await replaceSnapshotUnderHiddenConversation("deleted");
+  await expect(
+    screen.findByText(
+      /thread not found|chat not found|conversation not found/i,
+    ),
+  ).resolves.toBeInTheDocument();
 });
