@@ -32,6 +32,9 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     public var enabled = [FixtureData.accountID: true, FixtureData.siblingID: false]
     public var defaultID: String? = FixtureData.accountID
     public var threads: [String: ThreadSettings] = [:]
+    public mutating func seedCurrentAccount(_ accountID: String, threadID: String) {
+      threads[threadID, default: ThreadSettings()].currentID = accountID
+    }
     public var grants: [Grant] = []
     public var rejectPolicyOnce = false
     var policies: [String: Policy] = [:]
@@ -201,28 +204,19 @@ public final class ConnectorAccessHTTPFixture: Sendable {
   }
 
   private static func currentAccountResponse(
-    _ request: URLRequest, parts: [String], id: String, state: inout State
+    _ request: URLRequest, id: String, state: inout State
   ) throws -> ChatHTTPResponse {
     let body = try JSONDecoder().decode(Choice.self, from: chatRequestBody(request))
     guard body.target == target(state), let account = body.connectionId,
       state.accountIDs.contains(account)
     else { return error(403, "Wrong account") }
-    var settings = state.threads[id] ?? ThreadSettings()
-    let approving = parts[3] == "member-connector-account-approval"
-    if approving, !policy(account, state: state).enabled {
+    if !policy(account, state: state).enabled {
       state.policies[account] = Policy(
         connectionId: account, allowed: true, enabled: true, expiresAt: "2099-01-01T00:00:00.000Z")
     }
-    guard policy(account, state: state).enabled else {
-      return error(403, "Account is disabled")
-    }
-    settings.currentID = account
-    state.threads[id] = settings
-    if approving {
-      return ChatHTTPResponse(
-        body: "{\"target\":\(try json(body.target)),\"connectionId\":\"\(account)\"}")
-    }
-    return ChatHTTPResponse(body: try access(id, state: state))
+    state.seedCurrentAccount(account, threadID: id)
+    return ChatHTTPResponse(
+      body: "{\"target\":\(try json(body.target)),\"connectionId\":\"\(account)\"}")
   }
 
   private static func createThreadResponse(_ request: URLRequest, state: inout State) throws
@@ -252,9 +246,8 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       return ChatHTTPResponse(body: try access(id, state: state))
     }
     switch (method, request.url?.path) {
-    case ("PUT", "/api/chat-threads/\(id)/connector-current"),
-      ("POST", "/api/chat-threads/\(id)/member-connector-account-approval"):
-      return try currentAccountResponse(request, parts: parts, id: id, state: &state)
+    case ("POST", "/api/chat-threads/\(id)/member-connector-account-approval"):
+      return try currentAccountResponse(request, id: id, state: &state)
     default:
       return nil
     }

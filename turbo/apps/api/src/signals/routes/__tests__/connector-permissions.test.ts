@@ -1,3 +1,4 @@
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -13,6 +14,7 @@ import { mockNow } from "../../../lib/time";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -24,6 +26,12 @@ import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+function connectorSelections() {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
+  );
+}
 const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const chats = createChatFilesBddApi(context);
@@ -199,17 +207,16 @@ describe("member connector permissions", () => {
     expect(saved.grants).toStrictEqual(deny);
 
     const second = { connectionId: secondAccount.connectionId, target };
-    const selected = await accept(
-      setupApp({ context, routes: chatConnectorAccessRoutes })(
-        chatConnectorAccessContract,
-      ).setThreadCurrent({
+    await accept(
+      connectorSelections().update({
         headers: sessionHeaders(member),
-        params: { threadId: thread.id },
+        params: { id: thread.id },
         body: second,
       }),
       [200],
     );
-    expect(selected.body.currentConnectionId).toBe(second.connectionId);
+    const selected = await readThreadAccess(member, thread.id, target);
+    expect(selected.currentConnectionId).toBe(second.connectionId);
     await expect(readGrants(member, target)).resolves.toStrictEqual(deny);
 
     await access.setPolicy(member, second, false);

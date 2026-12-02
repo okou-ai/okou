@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
@@ -19,7 +18,6 @@ import {
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -43,6 +41,12 @@ import { createRouteMocks } from "./helpers/route-test";
 import type { ApiTestUser } from "./helpers/api-bdd";
 
 const context = testContext();
+
+function connectorSelections() {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
+  );
+}
 const reads = createWorkflowsBddApi(context);
 const runners = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
@@ -527,13 +531,10 @@ test(
     if (!selected) {
       throw new Error("Expected a distinct Calendar account");
     }
-    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
-      chatConnectorAccessContract,
-    );
     await accept(
-      access.setThreadCurrent({
+      connectorSelections().update({
         headers,
-        params: { threadId: thread.body.chatThreadId },
+        params: { id: thread.body.chatThreadId },
         body: {
           target: { kind: "builtin", connectorSlug: "google-calendar" },
           connectionId: selected.id,

@@ -35,6 +35,12 @@ import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connector
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+function connectorSelections() {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
+  );
+}
 const bdd = createBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const OPENAI_TARGET = Object.freeze({
@@ -404,9 +410,9 @@ describe("Chat connector execution", () => {
           });
         },
         (id: string) => {
-          return accessApi.setThreadCurrent({
+          return connectorSelections().update({
             headers,
-            params: { threadId: id },
+            params: { id: id },
             body: ownAccount,
           });
         },
@@ -596,9 +602,9 @@ async function setOwnedCurrent(
 ) {
   signInUser(actor);
   return await accept(
-    accessApi.setThreadCurrent({
+    connectorSelections().update({
       headers,
-      params: { threadId },
+      params: { id: threadId },
       body: { target: selection.target, connectionId: selection.connectionId },
     }),
     [status],

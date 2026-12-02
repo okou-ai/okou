@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadConnectorSelectionContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -21,9 +24,16 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+function connectorSelections() {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
+  );
+}
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const NOTION_TARGET = Object.freeze({
   kind: "builtin" as const,
@@ -461,9 +471,9 @@ describe("POST /api/webhooks/notion", () => {
     pageTokenRules[secondParentPageId] = [secondToken];
 
     await accept(
-      chatConnectorAccess.setThreadCurrent({
+      connectorSelections().update({
         headers,
-        params: { threadId },
+        params: { id: threadId },
         body: { target: NOTION_TARGET, connectionId: secondAccount },
       }),
       [200],
@@ -516,9 +526,9 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
     await accept(
-      chatConnectorAccess.setThreadCurrent({
+      connectorSelections().update({
         headers,
-        params: { threadId },
+        params: { id: threadId },
         body: { target: NOTION_TARGET, connectionId: thirdAccount },
       }),
       [200],
@@ -545,9 +555,9 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
     await accept(
-      chatConnectorAccess.setThreadCurrent({
+      connectorSelections().update({
         headers,
-        params: { threadId },
+        params: { id: threadId },
         body: { target: NOTION_TARGET, connectionId: thirdAccount },
       }),
       [200],

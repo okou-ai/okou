@@ -63,6 +63,12 @@ import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+function connectorSelections() {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
+  );
+}
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
@@ -314,9 +320,9 @@ describe("Chat connector execution runs", () => {
       );
 
       await accept(
-        accessApi.setThreadCurrent({
+        connectorSelections().update({
           headers: ownerHeaders,
-          params: { threadId },
+          params: { id: threadId },
           body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
         }),
         [200],
@@ -400,9 +406,9 @@ describe("Chat connector execution runs", () => {
       );
 
       await accept(
-        accessApi.setThreadCurrent({
+        connectorSelections().update({
           headers: ownerHeaders,
-          params: { threadId },
+          params: { id: threadId },
           body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
         }),
         [200],
@@ -592,9 +598,9 @@ describe("Chat connector execution runs", () => {
           "selected-native-key",
         ),
         accept(
-          accessApi.setThreadCurrent({
+          connectorSelections().update({
             headers: ownerHeaders,
-            params: { threadId },
+            params: { id: threadId },
             body: { target: MANUAL_MCP_TARGET, connectionId: mcpAccount },
           }),
           [200],
@@ -602,9 +608,9 @@ describe("Chat connector execution runs", () => {
       ]);
 
       await accept(
-        accessApi.setThreadCurrent({
+        connectorSelections().update({
           headers: ownerHeaders,
-          params: { threadId },
+          params: { id: threadId },
           body: { target: RUNTIME_TARGET, connectionId: selectedNative },
         }),
         [200],
