@@ -38,5 +38,6 @@
     <string name="for_you_credit_expiry_week">Purchased credits expire within 7 days</string>
     <string name="for_you_credit_expiry_last_day">Purchased credits expire within 24 hours</string>
     <string name="for_you_credit_expiry_acknowledge">Got it</string>
+    <string name="for_you_credit_expiry_acknowledge_failed">Couldn’t acknowledge the credit expiry reminder</string>
     <string name="for_you_credit_expiry_balance">Your expiring balance is %1$s. Use it by %2$s.</string>
 </resources>

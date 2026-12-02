@@ -38,5 +38,6 @@
     <string name="for_you_credit_expiry_week">Gekaufte Credits verfallen innerhalb von 7 Tagen</string>
     <string name="for_you_credit_expiry_last_day">Gekaufte Credits verfallen innerhalb von 24 Stunden</string>
     <string name="for_you_credit_expiry_acknowledge">Verstanden</string>
+    <string name="for_you_credit_expiry_acknowledge_failed">Die Erinnerung an den Ablauf der Credits konnte nicht bestätigt werden</string>
     <string name="for_you_credit_expiry_balance">Dein verfallendes Guthaben beträgt %1$s Credits. Nutze es bis %2$s.</string>
 </resources>
