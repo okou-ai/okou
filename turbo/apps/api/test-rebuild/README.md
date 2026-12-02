@@ -1039,3 +1039,36 @@ Public workflow candidates left for the next continuation.
 - `discord-ingress-055` can deliver one guild capacity notice at admission and start the waiting prompt when capacity returns.
 
 The continuation has zero dependency-manifest, lockfile or audit-workflow diff from `6f21306b`. Against main, the inherited manifest and lock differences concern the API dev dependency `htmlparser2` and a test type-check script. The previous checkpoint reproduced the same production advisory report on main and the PR with pnpm 10.33.4. The reported advisories included `GHSA-25mm-r35j-6hgm` for tar. File size and Knip remain recorded for the final cleanup. [Dependency scan](https://github.com/okou-ai/okou/actions/runs/46756027312/job/143031956090) · [File size](https://github.com/okou-ai/okou/actions/runs/46756027228/job/143036669472) · [Knip](https://github.com/okou-ai/okou/actions/runs/46756027228/job/143036861250)
+
+#### Round 81 continuation from 754265e3
+
+This continuation accepted and pushed 5 distinct IDs. Round 81 has 48 of 50, with 2 to go. The frozen inventory gained 4 rewrites and records 3,221. The broader first sweep remains open. [Round 81 evidence](round-81-evidence.tsv)
+
+Main is synchronized at `e5c5f6cd`. The API production source diff is empty. All 43 previously accepted evidence rows match the handoff.
+
+The handoff SHA passed eight API shards, ESLint, types and formatting. The previous checkpoint records the inherited shared-artifact timeout and the successful same-SHA retry. The Lark delivery checkpoint also passed all eight API shards and API lint, types and format. [Handoff CI](https://github.com/okou-ai/okou/actions/runs/46767829711) · [Lark checkpoint](https://github.com/okou-ai/okou/actions/runs/46772723860)
+
+All tests used shared PostgreSQL. After the initial candidates, the local test database was rebuilt with the same migrations as CI to ground later measurements in a fresh shared schema. Every isolated Run sample used a fresh Vitest process without CI mode.
+
+| Newly accepted ID                 | Local tier | Verification               |
+| --------------------------------- | ---------: | -------------------------- |
+| `integrations-feishu-message-003` |    1000 ms | 895.1 ms passing cold peak |
+| `mcp-server-reads-014`            |    1000 ms | 912.1 ms passing cold peak |
+| `internal-callbacks-teams-016`    |    1000 ms | 913.5 ms passing cold peak |
+| `test-teams-state-001`            |    1000 ms | 898.5 ms passing cold peak |
+| `pf-250`                          |     200 ms | 178.8 ms non-first median  |
+
+The linked evidence ledger records each local timing hold and contract blocker. The next public candidates include the following.
+
+- `webhooks-google-forms-005` can resume delivery at the returning member's new interval.
+- `org-member-cleanup-automations.bdd-002` can keep an eligible second workspace receiving deliveries after first-workspace cleanup.
+- `integration-model-recovery-slack-012` can verify per-Chat model recovery while retaining the member default.
+- `discord-ingress-049` can apply the explicit model to a waiting Discord Chat input.
+- `webhooks-google-calendar-006` can acknowledge notifications while consent needs renewal and remove the automation after reconnect.
+- `internal-callbacks-teams-012` can send a reply and a fresh summary for the next Teams participant.
+- `browser-lifecycle-006` can retain the Slack window after failure while sharing the user's Browser instance.
+- `webhooks-gmail-007` can keep the other workspace's Gmail subscription active through disable and re-enable.
+- `discord-ingress-007` can check the guild follow-up and workspace default through the same signed ingress.
+- `webhooks-google-workspace-events-003` can verify that a provider failure leaves the Meet automation disabled.
+
+This continuation changed no dependency manifests, lockfiles or audit workflows. The documented production dependency findings apply to the shared dependencies on main. File size and Knip remain recorded for final cleanup. [Dependency scan](https://github.com/okou-ai/okou/actions/runs/46767829687/job/143073389440) · [File size](https://github.com/okou-ai/okou/actions/runs/46767829711/job/143074061693) · [Knip](https://github.com/okou-ai/okou/actions/runs/46767829711/job/143074231653)
