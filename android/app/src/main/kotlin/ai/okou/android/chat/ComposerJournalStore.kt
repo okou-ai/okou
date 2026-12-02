@@ -128,6 +128,13 @@ class ComposerJournalStore(
             ?.entries
             .orEmpty()
 
+    internal fun discardFirstInputs(identity: WorkspaceIdentity) {
+        val key = identity.workspaceStorageKey()
+        if (detachedFirstInputs[key]?.sessionId == identity.sessionId)
+            detachedFirstInputs.remove(key)
+        editors[key]?.discardFirstInput(identity.sessionId)
+    }
+
     internal fun persist(
         identity: WorkspaceIdentity,
         journal: ComposerJournal,

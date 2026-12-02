@@ -10,6 +10,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.api.generated.UserPreferencesLocale
@@ -18,8 +19,11 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
+import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
@@ -64,14 +68,18 @@ import org.robolectric.annotation.Config
 abstract class SessionModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
 
-    protected class Resource(val identity: WorkspaceIdentity, val tokens: WorkspaceTokenProvider) :
+    protected class Resource(
+        val identity: WorkspaceIdentity,
+        val tokens: WorkspaceTokenProvider,
+        composerService: ChatComposerService,
+    ) :
         WorkspaceSession,
         ai.okou.android.chat.AssistantRecoveryService by ai.okou.android
             .TestAssistantRecoveryService(),
         ai.okou.android.chat.RealtimeService by ai.okou.android.TestRealtimeService(),
         ChatListService by TestChatService(),
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
-        ChatComposerService by TestChatComposerService() {
+        ChatComposerService by composerService {
         var closed = false
         private val canonical = CanonicalWorkspaceSession(identity, tokens)
         override val artifacts = canonical.artifacts
@@ -127,6 +135,7 @@ abstract class SessionModelTestFixture {
         configure: (Resource) -> Unit = {},
         preparePreferences: suspend MemberPreferencesCache.() -> Unit = {},
         prepareCache: (File) -> Unit = {},
+        composerService: ChatComposerService = TestChatComposerService(),
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -177,7 +186,7 @@ abstract class SessionModelTestFixture {
                             SessionModel(
                                 auth,
                                 WorkspaceSessionFactory { identity, tokens ->
-                                    Resource(identity, tokens).also {
+                                    Resource(identity, tokens, composerService).also {
                                         configure(it)
                                         resources += it
                                     }
@@ -203,6 +212,99 @@ abstract class SessionModelTestFixture {
             journal.close()
             runCurrent()
             Dispatchers.resetMain()
+        }
+    }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class SessionComposerLifecycleTest : SessionModelTestFixture() {
+    @Test
+    fun workspaceDenialEndsPendingFirstSendEvenWhenTheSameSessionRecovers() =
+        verifyFirstSendEndsOnAccessLoss(SessionStage.AccessRemoved) { model, _ ->
+            requireNotNull(model.uiState.value.ready)
+                .preferences
+                .selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+        }
+
+    @Test
+    fun missingMembershipEndsPendingFirstSendEvenWhenTheSameSessionRecovers() =
+        verifyFirstSendEndsOnAccessLoss(SessionStage.ChooseWorkspace) { _, auth ->
+            auth.available = emptyList()
+            auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
+        }
+
+    private fun verifyFirstSendEndsOnAccessLoss(
+        expectedStage: SessionStage,
+        loseAccess: (SessionModel, TestAuthentication) -> Unit,
+    ) {
+        val auth = TestAuthentication()
+        val memberships = auth.available
+        val submissions = mutableListOf<SendRequestVariant4>()
+        val observations = mutableListOf<Pair<String, String>>()
+        val service =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun newChatReady() = true
+
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
+                    Unit
+
+                override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput {
+                    submissions += request
+                    throw ApiFailure.Http(503, null, null, null)
+                }
+
+                override suspend fun observeInput(
+                    threadId: String,
+                    eventId: String,
+                ): InputObservation {
+                    observations += threadId to eventId
+                    return InputObservation(threadId, eventId, null)
+                }
+            }
+        check(
+            auth,
+            configure = { resource ->
+                resource.update = { throw ApiFailure.Http(403, null, null, null) }
+            },
+            composerService = service,
+        ) { model, _ ->
+            runCurrent()
+            val original = requireNotNull(model.uiState.value.ready)
+            val target = ComposerTarget()
+            val composer = original.composer
+            composer.open(target)
+            runCurrent()
+            composer.edit(target, "Original message")
+            composer.send(target)
+            runCurrent()
+            val first = submissions.single()
+            assertEquals(first.clientEventId, composer.uiState.value.entry(target).pending?.eventId)
+            composer.edit(target, "Newer draft")
+            runCurrent()
+
+            loseAccess(model, auth)
+            runCurrent()
+            val denied = model.uiState.value
+            assertEquals(expectedStage, denied.stage)
+            assertNull(denied.ready)
+
+            auth.available = memberships
+            model.retry(denied.generation)
+            runCurrent()
+            val recovered = requireNotNull(model.uiState.value.ready)
+            assertEquals(original.identity.sessionId, recovered.identity.sessionId)
+            recovered.composer.open(target)
+            runCurrent()
+            advanceTimeBy(6_000)
+            runCurrent()
+
+            val entry = recovered.composer.uiState.value.entry(target)
+            assertEquals("Newer draft", entry.text)
+            assertNull(entry.pending)
+            assertEquals(listOf(first), submissions)
+            assertTrue(observations.isEmpty())
         }
     }
 }
