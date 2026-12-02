@@ -266,8 +266,7 @@ function expectConnectorErrorRedirect(
   args: { readonly connectorSlug: string; readonly message: string },
 ): void {
   const url = redirectLocation(response);
-  expect(url.pathname).toBe("/connector/error");
-  expect(url.searchParams.get("connectorSlug")).toBe(args.connectorSlug);
+  expect(url.pathname).toBe(`/connectors/${args.connectorSlug}/callback/error`);
   expect(url.searchParams.get("message")).toBe(args.message);
 }
 
@@ -659,7 +658,9 @@ describe("CONN-02: OAuth start and callback", () => {
       state,
       domain: "us3.datadoghq.com",
     });
-    expect(redirectLocation(callback).pathname).toBe("/connector/success");
+    expect(redirectLocation(callback).pathname).toBe(
+      "/connectors/datadog/callback/success",
+    );
 
     expect(provider.tokenBodies).toHaveLength(1);
     expect(provider.tokenBodies[0]?.get("code")).toBe("datadog-success-code");
@@ -3208,7 +3209,7 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
       });
     });
     expect(redirectLocation(builtinSuccess).pathname).toBe(
-      "/connector/success",
+      "/connectors/github/callback/success",
     );
     await expect(
       own(() => {
@@ -3373,7 +3374,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("connects an Automatic MCP OAuth account through Okou CIMD", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -3459,7 +3459,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("keeps an Automatic MCP OAuth account unnamed for an invalid ID token", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -3507,7 +3506,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("resolves Automatic MCP auth and reconnects the exact account across none and OAuth", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -3655,7 +3653,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("rejects Automatic OAuth callback authority drift before token exchange", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -3727,7 +3724,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("reuses one DCR client across Automatic MCP OAuth accounts", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "dcr",
@@ -3800,7 +3796,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
     "accepts Automatic DCR $issuedUnit issuance and $expiresUnit expiry",
     async ({ issuedUnit, expiresUnit }) => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       const issuedAt = now() - 1000;
       const expiresAt = now() + 60 * 60 * 1000;
@@ -3859,7 +3854,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("accepts absent issuance and zero non-expiring DCR secret", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "dcr",
@@ -3910,7 +3904,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
     "rejects $reason in Automatic DCR milliseconds before persistence",
     async ({ field, millisecondsOffset }) => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       const provider = mockAutomaticMcpOAuthProvider(context, {
         registration: "dcr",
@@ -3962,7 +3955,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
       expectedClientSecret,
     }) => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       const provider = mockAutomaticMcpOAuthProvider(context, {
         registration: "dcr",
@@ -4007,7 +3999,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("discovers Automatic OAuth through RFC 9728 and OIDC fallbacks", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -4045,7 +4036,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("maps temporary Automatic OAuth discovery and DCR failures to 502", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const connectorBody = {
@@ -4185,7 +4175,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
     "rejects Automatic OAuth with $boundary",
     async ({ expectedCode, providerOptions }) => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       const provider = mockAutomaticMcpOAuthProvider(context, providerOptions);
       const admin = createBddApi(context).user({ orgRole: "org:admin" });
@@ -4218,7 +4207,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
 
   it("returns a distinct code when connected accounts hold an incompatible DCR client", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "dcr",
@@ -4265,7 +4253,6 @@ describe("CONN-03: custom connectors and connector-owned secrets", () => {
   it("authorizes Automatic OAuth through DCR and CIMD and requires reauthorization after definition changes", async () => {
     mockEnv("APP_URL", "https://app.okou.test");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "dcr",
       authorizationCodeErrors: [null, "invalid_grant"],
@@ -7280,8 +7267,7 @@ describe("CONN-02: OAuth callback validation and state claiming", () => {
       state,
     });
     const successUrl = redirectLocation(success);
-    expect(successUrl.pathname).toBe("/connector/success");
-    expect(successUrl.searchParams.get("connectorSlug")).toBe("github");
+    expect(successUrl.pathname).toBe("/connectors/github/callback/success");
     expect(successUrl.searchParams.get("username")).toBe("bdd-github-user");
 
     const connected = await connectorsApi.readDefaultBuiltinAccount(
@@ -7327,7 +7313,7 @@ describe("CONN-02: OAuth callback validation and state claiming", () => {
       state,
     });
     const successUrl = redirectLocation(success);
-    expect(successUrl.pathname).toBe("/connector/success");
+    expect(successUrl.pathname).toBe("/connectors/github/callback/success");
     expect(successUrl.searchParams.get("username")).toBe("bdd-github-user");
 
     const connected = await connectorsApi.readDefaultBuiltinAccount(
@@ -7425,42 +7411,29 @@ describe("CONN-02: OAuth callback validation and state claiming", () => {
     ).resolves.toStrictEqual(connected);
   });
 
-  it("routes callbacks through canonical and trusted web origins", async () => {
-    mockEnv("OKOU_WEB_URL", "https://app.okou.test");
+  it("answers callbacks on the API without bouncing them to another origin", async () => {
+    mockEnv("APP_URL", "https://app.okou.test");
 
-    const canonical = await requestOauthCallbackRaw(context, {
+    const unknownState = await requestOauthCallbackRaw(context, {
       origin: "https://api.okou.ai",
       connectorSlug: "github",
       query: { code: "code-123", state: "state-123" },
     });
-    expect(canonical.status).toBe(307);
-    expect(canonical.headers.get("location")).toBe(
-      "https://www.okou.ai/api/connectors/github/callback?code=code-123&state=state-123",
-    );
+    expect(unknownState.status).toBe(307);
+    expect(redirectLocation(unknownState).origin).toBe("https://app.okou.test");
+    expectConnectorErrorRedirect(unknownState, {
+      connectorSlug: "github",
+      message: "Invalid state - please try again",
+    });
 
-    const trustedHeader = await requestOauthCallbackRaw(context, {
+    const missingState = await requestOauthCallbackRaw(context, {
       origin: "https://api.okou.ai",
       connectorSlug: "github",
       query: { code: "code-123" },
-      headers: { "x-okou-web-origin": "https://www.okou.ai" },
     });
-    expect(trustedHeader.status).toBe(307);
-    const trustedUrl = redirectLocation(trustedHeader);
-    expect(trustedUrl.origin).toBe("https://app.okou.test");
-    expectConnectorErrorRedirect(trustedHeader, {
-      connectorSlug: "github",
-      message: "Missing state parameter",
-    });
-
-    const nonApiHost = await requestOauthCallbackRaw(context, {
-      origin: "https://app.okou.test",
-      connectorSlug: "github",
-      query: { code: "code-123" },
-    });
-    expect(nonApiHost.status).toBe(307);
-    const nonApiUrl = redirectLocation(nonApiHost);
-    expect(nonApiUrl.origin).toBe("https://app.okou.test");
-    expectConnectorErrorRedirect(nonApiHost, {
+    expect(missingState.status).toBe(307);
+    expect(redirectLocation(missingState).origin).toBe("https://app.okou.test");
+    expectConnectorErrorRedirect(missingState, {
       connectorSlug: "github",
       message: "Missing state parameter",
     });
@@ -7469,7 +7442,6 @@ describe("CONN-02: OAuth callback validation and state claiming", () => {
 
 describe("CONN-02: test-oauth auth-code journey", () => {
   it("persists reported and normalized effective scopes through auth-code callbacks", async () => {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const owner = createPublicConnectorActor(context);
     const actor = owner.actor;
     const own = owner.run;
@@ -7495,7 +7467,7 @@ describe("CONN-02: test-oauth auth-code journey", () => {
         });
       });
       expect(redirectLocation(supplementalCallback).pathname).toBe(
-        "/connector/success",
+        "/connectors/test-oauth/callback/success",
       );
       expect(supplementalProvider.tokenBodies).toHaveLength(1);
 
@@ -7538,7 +7510,7 @@ describe("CONN-02: test-oauth auth-code journey", () => {
         });
       });
       expect(redirectLocation(omittedCallback).pathname).toBe(
-        "/connector/success",
+        "/connectors/test-oauth/callback/success",
       );
       expect(omittedProvider.tokenBodies).toHaveLength(1);
 
@@ -7561,7 +7533,6 @@ describe("CONN-02: test-oauth auth-code journey", () => {
   });
 
   it("replaces a manual-grant connection through the auth-code callback with method-scoped state cleanup", async () => {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const provider = mockTestOAuthAuthCodeProvider({
       refreshToken: "bdd-test-oauth-refresh",
     });
@@ -7606,8 +7577,7 @@ describe("CONN-02: test-oauth auth-code journey", () => {
       state,
     });
     const successUrl = redirectLocation(success);
-    expect(successUrl.pathname).toBe("/connector/success");
-    expect(successUrl.searchParams.get("connectorSlug")).toBe("test-oauth");
+    expect(successUrl.pathname).toBe("/connectors/test-oauth/callback/success");
     expect(successUrl.searchParams.get("username")).toBe("bdd-test-oauth");
 
     expect(provider.tokenBodies).toHaveLength(1);
@@ -8152,7 +8122,9 @@ describe("CONN-02: GitHub installation link after connector OAuth", () => {
           state,
         });
       });
-      expect(redirectLocation(success).pathname).toBe("/connector/success");
+      expect(redirectLocation(success).pathname).toBe(
+        "/connectors/github/callback/success",
+      );
 
       const afterLink = await own(() => {
         return connectorsApi.readGithubIntegration(admin);

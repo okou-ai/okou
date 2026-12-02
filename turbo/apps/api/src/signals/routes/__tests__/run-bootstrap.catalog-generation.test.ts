@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
-import { mockEnv } from "../../../lib/env";
 
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
@@ -69,8 +68,6 @@ async function connectorActor() {
       model: "claude-fable-5-1",
     });
     providerIds.push(provider.providerId);
-
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     await connectX(connectors, actor);
     return {
       actor,

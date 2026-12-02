@@ -569,7 +569,6 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
       runs.acceptTelemetryIngest();
       const runnerGroup = await runs.configureRunnerGroup();
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       const resource = "https://automatic-mcp.example.test";
       const initialDcrClientId = `automatic-dcr-client-${"x".repeat(1024)}`;
@@ -861,7 +860,6 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
     runs.acceptTelemetryIngest();
     const runnerGroup = await runs.configureRunnerGroup();
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",

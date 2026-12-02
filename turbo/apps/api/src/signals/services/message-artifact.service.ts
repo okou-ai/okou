@@ -95,8 +95,7 @@ export function messageArtifactAddress(value: string) {
   }
   url.hash = "";
   const app = new URL(env("APP_URL")).origin;
-  const backend = env("OKOU_API_BACKEND_URL");
-  const api = backend ? new URL(backend).origin : undefined;
+  const api = new URL(env("OKOU_API_BACKEND_URL")).origin;
   const local =
     url.origin === app ||
     url.origin === api ||

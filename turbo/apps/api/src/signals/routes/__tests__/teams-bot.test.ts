@@ -1360,7 +1360,6 @@ describe("POST /api/webhooks/teams/bot", () => {
     setupTeamsConnectTestEnv(APP_ORIGIN);
     mockEnv("MICROSOFT_TEAMS_BOT_APP_PASSWORD", BOT_APP_PASSWORD);
     mockEnv("SECRETS_ENCRYPTION_KEY", "a".repeat(64));
-    mockEnv("OKOU_WEB_URL", "https://www.okou.test");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", "vm0/test");
     context.mocks.axiom.query.mockResolvedValue([]);

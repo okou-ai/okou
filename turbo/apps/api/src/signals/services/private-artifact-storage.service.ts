@@ -99,7 +99,6 @@ export function artifactFileReference(
   const origin = apiBackendUrl();
   const url = safeUrlParse(value);
   if (
-    !origin ||
     !url ||
     url.origin !== new URL(origin).origin ||
     url.pathname !== "/api/web/file-url" ||

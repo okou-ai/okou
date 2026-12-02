@@ -81,16 +81,14 @@ function coreEnvSchema() {
 
 function serviceEnvSchema() {
   return {
-    // Direct origin of the API backend for self-dispatched internal callbacks
-    // (`/api/internal/**`). Optional; when unset, production defaults to the API
-    // backend origin and other environments fall back to the configured web URL.
-    OKOU_API_BACKEND_URL: url().optional(),
+    // Public origin of this API deployment. Every URL the API hands to users,
+    // providers or its own internal callbacks is built from it.
+    OKOU_API_BACKEND_URL: url(),
     FEISHU_CALLBACK_BASE_URL: url(),
     LARK_OFFICIAL_APP_ID: string().min(1).optional(),
     LARK_OFFICIAL_APP_SECRET: string().min(1).optional(),
     LARK_OFFICIAL_VERIFICATION_TOKEN: string().min(1).optional(),
     LARK_OFFICIAL_ENCRYPT_KEY: string().min(1).optional(),
-    OKOU_WEB_URL: url(),
     APP_URL: url(),
     RESEND_API_KEY: string().min(1).optional(),
     RESEND_WEBHOOK_SECRET: string().min(1).optional(),

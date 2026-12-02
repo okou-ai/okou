@@ -178,7 +178,6 @@ describe("GET /api/integrations/telegram", () => {
   });
 
   it("returns the configured official bot for the active organization", async () => {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     const orgId = `org_${randomUUID()}`;
     const userId = `user_${randomUUID()}`;

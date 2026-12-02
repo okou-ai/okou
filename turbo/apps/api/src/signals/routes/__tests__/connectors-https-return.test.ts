@@ -44,7 +44,6 @@ const slugs = Object.freeze([
 beforeEach(() => {
   mocks.clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-test-client");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-test-secret");
@@ -229,9 +228,7 @@ test.each([false, true])(
       denied ? "error" : "code",
       denied ? "access_denied" : "provider-code",
     );
-    const result = await app.request(callback.toString(), {
-      headers: { "x-okou-web-origin": "https://okou.ai" },
-    });
+    const result = await app.request(callback.toString());
     expect(result.status).toBe(307);
     const destination = new URL(result.headers.get("location") ?? "");
     expect(destination.origin).toBe("https://app.okou.ai");
@@ -249,11 +246,9 @@ test.each([false, true])(
     );
     expect(result.headers.get("Cache-Control")).toBe("no-store");
     callback.searchParams.set("state", `ios-https-v1:${randomUUID()}`);
-    const invalid = await app.request(callback.toString(), {
-      headers: { "x-okou-web-origin": "https://okou.ai" },
-    });
+    const invalid = await app.request(callback.toString());
     expect(new URL(invalid.headers.get("location") ?? "").pathname).toBe(
-      "/connector/error",
+      "/connectors/github/callback/error",
     );
   },
 );

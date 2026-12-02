@@ -25,7 +25,6 @@ import { and, asc, count, eq, isNull } from "drizzle-orm";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { badRequestMessage } from "../../lib/error";
-import { webUrl } from "../../lib/web-url";
 import type { SkillImportAuth } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -88,7 +87,7 @@ function sessionLimitReached(message: string) {
 function uploadUrl(): string {
   return new URL(
     skillImportSkillsContract.upload.path,
-    apiBackendUrl() ?? webUrl(),
+    apiBackendUrl(),
   ).toString();
 }
 
