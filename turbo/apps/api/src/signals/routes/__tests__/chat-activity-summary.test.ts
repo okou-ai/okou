@@ -991,6 +991,151 @@ describe("thread activity summary", () => {
     },
   );
 
+  it(
+    "chat-activity-summary-007 (1/2) passes a bounded 16-entry Runner snapshot ending at the latest sequence and trims task excerpts to 700 characters",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const longPrompt = "P".repeat(800);
+      const run = await startTrackedRun(longPrompt);
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Reviewing recent tool output");
+      });
+
+      const entries = Array.from({ length: 16 }, (_, offset) => {
+        const sequence = 44 + offset;
+        return {
+          sequence,
+          index: 0,
+          kind: "tool" as const,
+          name: "search",
+          callId: `call-${sequence}`,
+          excerpt: `bounded-${offset}`,
+        };
+      });
+      server.use(
+        http.get(
+          `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+          () => {
+            return HttpResponse.json({ revision: "rev-valid-16", entries });
+          },
+        ),
+      );
+
+      const valid = await requestSummary(run.actor, run.threadId, run.runId);
+      expect(valid.body).toMatchObject({
+        runId: run.runId,
+        status: "available",
+        messages: [{ text: "Reviewing recent tool output" }],
+      });
+      expect(requests).toHaveLength(1);
+      const rawUserContent =
+        requests[0]?.messages.find(({ role }) => {
+          return role === "user";
+        })?.content ?? "";
+      const payload = JSON.parse(rawUserContent) as {
+        messages: { role: string; content: string }[];
+        activity: { sequence: number; excerpt: string }[];
+      };
+      expect(payload.messages).toStrictEqual([
+        { role: "user", content: "P".repeat(700) },
+      ]);
+      expect(payload.activity).toHaveLength(16);
+      expect(payload.activity[0]?.sequence).toBe(44);
+      expect(payload.activity.at(-1)?.sequence).toBe(59);
+      expect(
+        Buffer.byteLength(JSON.stringify(payload.activity), "utf8"),
+      ).toBeLessThanOrEqual(16 * 1024);
+    },
+  );
+
+  it(
+    "chat-activity-summary-007 (2/2) rejects Runner snapshots exceeding 16 entries or 16 KiB before calling the summary model",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const requests = mockSummaryModel(() => {
+        return vertexTextResponse("Should not be called");
+      });
+
+      const makeEntry = (sequence: number, excerpt: string) => {
+        return {
+          sequence,
+          index: 0,
+          kind: "tool" as const,
+          name: "search",
+          callId: `call-${sequence}`,
+          excerpt,
+        };
+      };
+
+      const firstLaunch = await fixture.sendChatRun(actor, {
+        prompt: "Check 17-entry snapshot rejection",
+      });
+      const firstExec = await fixture.runExecution(firstLaunch.runId);
+      server.use(
+        http.get(
+          `https://:runnerHost/runners/:runnerId/control/runs/${firstLaunch.runId}/activity`,
+          () => {
+            return HttpResponse.json({
+              revision: "rev-too-many",
+              entries: Array.from({ length: 17 }, (_, offset) => {
+                return makeEntry(43 + offset, `step-${offset}`);
+              }),
+            });
+          },
+        ),
+      );
+      const tooMany = await requestSummary(
+        actor,
+        firstLaunch.threadId,
+        firstLaunch.runId,
+      );
+      expect(tooMany.body).toMatchObject({
+        runId: firstLaunch.runId,
+        status: "unavailable",
+      });
+      await fixture.completeChatRunOk(
+        firstLaunch.runId,
+        firstExec.sandboxHeaders,
+      );
+      await flushWaitUntilForTest();
+
+      const secondLaunch = await fixture.sendChatRun(actor, {
+        prompt: "Check 16 KiB snapshot rejection",
+      });
+      const secondExec = await fixture.runExecution(secondLaunch.runId);
+      server.use(
+        http.get(
+          `https://:runnerHost/runners/:runnerId/control/runs/${secondLaunch.runId}/activity`,
+          () => {
+            return HttpResponse.json({
+              revision: "rev-too-large",
+              entries: Array.from({ length: 16 }, (_, offset) => {
+                return makeEntry(44 + offset, "x".repeat(1100));
+              }),
+            });
+          },
+        ),
+      );
+      const tooLarge = await requestSummary(
+        actor,
+        secondLaunch.threadId,
+        secondLaunch.runId,
+      );
+      expect(tooLarge.body).toMatchObject({
+        runId: secondLaunch.runId,
+        status: "unavailable",
+      });
+      await fixture.completeChatRunOk(
+        secondLaunch.runId,
+        secondExec.sandboxHeaders,
+      );
+      await flushWaitUntilForTest();
+
+      expect(requests).toHaveLength(0);
+    },
+  );
+
   it("pf-350 hides another member's, another workspace's, or a missing thread's follow-up before asking the model", async () => {
     const modelCalls: string[] = [];
     mockGoogleText();
