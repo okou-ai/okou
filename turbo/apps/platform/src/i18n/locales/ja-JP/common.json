@@ -5368,12 +5368,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} クレジット / 月",
         "emailSupport": "メールサポート",
-        "payAsYouGo": "その後は従量料金を支払う",
+        "keepUsagePacks": "現在のメンバー使用量パックを維持",
         "prioritySupport": "優先サポート"
       },
-      "proDescription": "複数のタスクを並行して実行し、キューをスキップします。",
+      "proDescription": "{{price}} のメンバー使用量パック付き Pro プラン。",
       "recommended": "おすすめ",
-      "teamDescription": "10 回の並列実行とより多くのクレジットでチームを拡張します。"
+      "teamDescription": "Team でより多くのタスクを並行実行。"
     }
   },
   "remoteAccessDirectory": {

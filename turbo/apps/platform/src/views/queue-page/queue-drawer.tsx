@@ -34,9 +34,11 @@ import {
   type ConcurrencyConfirmDialogState,
   openConcurrencyChangeReview$,
   openConcurrencyPurchaseReview$,
-  startCheckout$,
+  memberUsagePackOptionsAsync$,
   startConcurrencyCheckout$,
 } from "../../signals/okou-page/billing.ts";
+import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
+import { QueuePlanUpgradeDialog } from "./queue-plan-upgrade-dialog.tsx";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan-capabilities.ts";
@@ -49,7 +51,8 @@ interface UpgradePath {
   targetTier: "pro" | "team";
   targetLabel: string;
   concurrentRuns: number;
-  monthlyPriceUsd: number;
+  monthlyPriceUsd: number | null;
+  available: boolean;
   description: string;
   features: readonly string[];
 }
@@ -59,13 +62,11 @@ const UPGRADE_PATHS = {
     targetTier: "pro",
     targetLabel: "Pro",
     concurrentRuns: 3,
-    monthlyPriceUsd: 20,
   },
   pro: {
     targetTier: "team",
     targetLabel: "Team",
     concurrentRuns: 10,
-    monthlyPriceUsd: 200,
   },
 } as const;
 
@@ -99,6 +100,13 @@ function formatConcurrencyMonthlyTotal(
 
 function useUpgradePath(tier: string): UpgradePath | undefined {
   const { i18n, t } = useTranslation();
+  const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
+  const starterPack =
+    catalog.state === "hasData"
+      ? catalog.data.find((item) => {
+          return item.usagePackUsd === 20;
+        })
+      : undefined;
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
   const base =
     tier in UPGRADE_PATHS
@@ -107,7 +115,14 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
   if (!base) {
     return undefined;
   }
-  const credits = base.targetTier === "pro" ? 20_000 : 120_000;
+  const startsPro = base.targetTier === "pro";
+  const price = starterPack
+    ? new Intl.NumberFormat(i18n.resolvedLanguage, {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 0,
+      }).format(starterPack.priceUsd)
+    : "";
   const support =
     base.targetTier === "pro"
       ? t(($) => {
@@ -118,24 +133,40 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
         });
   return {
     ...base,
+    monthlyPriceUsd: startsPro ? (starterPack?.priceUsd ?? null) : null,
+    available: !startsPro || starterPack !== undefined,
     description:
-      base.targetTier === "pro"
-        ? t(($) => {
-            return $.queue.upgrade.proDescription;
-          })
-        : t(($) => {
-            return $.queue.upgrade.teamDescription;
-          }),
+      base.targetTier === "pro" && starterPack
+        ? t(
+            ($) => {
+              return $.queue.upgrade.proDescription;
+            },
+            { price },
+          )
+        : startsPro
+          ? ""
+          : t(($) => {
+              return $.queue.upgrade.teamDescription;
+            }),
     features: [
-      t(
-        ($) => {
-          return $.queue.upgrade.features.creditsPerMonth;
-        },
-        { credits: numberFormat.format(credits) },
-      ),
-      t(($) => {
-        return $.queue.upgrade.features.payAsYouGo;
-      }),
+      ...(startsPro
+        ? starterPack
+          ? [
+              t(
+                ($) => {
+                  return $.queue.upgrade.features.creditsPerMonth;
+                },
+                {
+                  credits: numberFormat.format(starterPack.totalCredits),
+                },
+              ),
+            ]
+          : []
+        : [
+            t(($) => {
+              return $.queue.upgrade.features.keepUsagePacks;
+            }),
+          ]),
       t(
         ($) => {
           return $.queue.concurrentRuns;
@@ -308,20 +339,26 @@ function UpgradeCard({
           { count: upgrade.concurrentRuns },
         )}
       </p>
-      <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
-        {upgrade.description}
-      </p>
+      {upgrade.available ? (
+        <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
+          {upgrade.description}
+        </p>
+      ) : (
+        <div className="mb-4 h-10 animate-pulse rounded bg-muted/20" />
+      )}
 
-      <div className="flex items-baseline gap-1.5 mb-4">
-        <span className="text-2xl font-light tracking-tight text-foreground">
-          {currencyFormat.format(upgrade.monthlyPriceUsd)}
-        </span>
-        <span className="text-sm font-light text-muted-foreground">
-          {t(($) => {
-            return $.queue.perMonth;
-          })}
-        </span>
-      </div>
+      {upgrade.monthlyPriceUsd !== null && (
+        <div className="flex items-baseline gap-1.5 mb-4">
+          <span className="text-2xl font-light tracking-tight text-foreground">
+            {currencyFormat.format(upgrade.monthlyPriceUsd)}
+          </span>
+          <span className="text-sm font-light text-muted-foreground">
+            {t(($) => {
+              return $.queue.perMonth;
+            })}
+          </span>
+        </div>
+      )}
 
       <ul className="flex flex-col gap-2">
         {upgrade.features.map((feature: string) => {
@@ -339,7 +376,7 @@ function UpgradeCard({
       <div className="mt-auto pt-5">
         <Button
           className="w-full h-11 text-sm font-medium"
-          disabled={loading}
+          disabled={loading || !upgrade.available}
           onClick={(e) => {
             onCheckout(e.metaKey || e.ctrlKey);
           }}
@@ -703,7 +740,9 @@ function QueueDrawerContent() {
   const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
   const pageSignal = useGet(pageSignal$);
   const isAdminLoadable = useLastLoadable(isOrgAdmin$);
-  const [planCheckoutLoadable, checkout] = useLoadableSet(startCheckout$);
+  const [planCheckoutLoadable, checkout] = useLoadableSet(
+    startQueuePlanUpgrade$,
+  );
   const planCheckoutLoading = planCheckoutLoadable.state === "loading";
   const upgrade = useUpgradePath(data?.concurrency.tier ?? "");
 
@@ -747,21 +786,20 @@ function QueueDrawerContent() {
         <UpgradeCard
           loading={planCheckoutLoading}
           onCheckout={(newTab) => {
-            detach(
-              checkout(
-                visibleUpgrade.targetTier,
-                newTab,
-                { entryPoint: "queue_upgrade" },
-                pageSignal,
-              ),
-              Reason.DomCallback,
-            );
+            detach(checkout(newTab, pageSignal), Reason.DomCallback);
           }}
           tierColor={tierColor}
           upgrade={visibleUpgrade}
         />
       )}
 
+      {planCheckoutLoadable.state === "hasError" && (
+        <p className="text-sm text-destructive">
+          {t(($) => {
+            return $.billing.plans.usagePacks.planChangeError;
+          })}
+        </p>
+      )}
       <ConcurrencyPurchaseCardMount
         canManageBilling={canManageBilling}
         tierColor={tierColor}
@@ -776,40 +814,43 @@ export function QueueDrawer() {
   const setOpen = useSet(setQueueDrawerOpen$);
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) {
-          setOpen(false);
-        }
-      }}
-    >
-      <SheetContent
-        side="right"
-        className="w-[400px] max-w-full sm:max-w-[400px] flex flex-col"
-        initialFocus={false}
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={(v) => {
+          if (!v) {
+            setOpen(false);
+          }
+        }}
       >
-        <SheetHeader className="shrink-0">
-          <SheetTitle>
-            {t(($) => {
-              return $.queue.title;
-            })}
-          </SheetTitle>
-          <SheetDescription>
-            {t(($) => {
-              return $.queue.description;
-            })}
-          </SheetDescription>
-        </SheetHeader>
+        <SheetContent
+          side="right"
+          className="w-[400px] max-w-full sm:max-w-[400px] flex flex-col"
+          initialFocus={false}
+        >
+          <SheetHeader className="shrink-0">
+            <SheetTitle>
+              {t(($) => {
+                return $.queue.title;
+              })}
+            </SheetTitle>
+            <SheetDescription>
+              {t(($) => {
+                return $.queue.description;
+              })}
+            </SheetDescription>
+          </SheetHeader>
 
-        {/* The list scrolls to the sheet's own padding edges so its scrollbar
+          {/* The list scrolls to the sheet's own padding edges so its scrollbar
             sits at the edge, then re-applies that padding inside itself. The
             bottom pair carries the sheet's safe-area inset for the same
             reason the sheet does. */}
-        <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6 -mb-safe-offset-6 pb-safe-offset-6">
-          <QueueDrawerContent />
-        </div>
-      </SheetContent>
-    </Sheet>
+          <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6 -mb-safe-offset-6 pb-safe-offset-6">
+            <QueueDrawerContent />
+          </div>
+        </SheetContent>
+      </Sheet>
+      <QueuePlanUpgradeDialog />
+    </>
   );
 }

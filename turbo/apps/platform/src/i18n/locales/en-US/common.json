@@ -5388,12 +5388,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} credits / month",
         "emailSupport": "Email support",
-        "payAsYouGo": "Pay as you go after that",
+        "keepUsagePacks": "Keep your current member usage packs",
         "prioritySupport": "Priority support"
       },
-      "proDescription": "Run multiple tasks in parallel and skip the queue.",
+      "proDescription": "Pro plan with a {{price}} member usage pack.",
       "recommended": "Recommended",
-      "teamDescription": "Scale your team with 10 parallel runs and more credits."
+      "teamDescription": "Run more tasks in parallel with Team."
     }
   },
   "remoteAccessDirectory": {

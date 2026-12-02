@@ -5390,12 +5390,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} Credits / Monat",
         "emailSupport": "E-Mail-Support",
-        "payAsYouGo": "Danach zahlen Sie nach Bedarf",
+        "keepUsagePacks": "Aktuelle Mitglieds-Nutzungspakete beibehalten",
         "prioritySupport": "Vorrangiger Support"
       },
-      "proDescription": "Führen Sie mehrere Aufgaben parallel aus und überspringen Sie die Warteschlange.",
+      "proDescription": "Pro-Tarif mit einem Mitglieds-Nutzungspaket für {{price}}.",
       "recommended": "Empfohlen",
-      "teamDescription": "Skalieren Sie Ihr Team mit 10 parallelen Ausführungen und mehr Credits."
+      "teamDescription": "Mit Team mehr Aufgaben parallel ausführen."
     }
   },
   "remoteAccessDirectory": {

@@ -5368,12 +5368,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} kredit / bulan",
         "emailSupport": "Dukungan email",
-        "payAsYouGo": "Bayar sesuai pemakaian setelah itu",
+        "keepUsagePacks": "Pertahankan paket penggunaan anggota saat ini",
         "prioritySupport": "Dukungan prioritas"
       },
-      "proDescription": "Jalankan beberapa tugas secara paralel dan lewati antrean.",
+      "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
-      "teamDescription": "Kembangkan tim Anda dengan 10 eksekusi paralel dan lebih banyak kredit."
+      "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
     }
   },
   "remoteAccessDirectory": {
