@@ -25,6 +25,10 @@ import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi } from "./helpers/api-bdd";
+import {
+  createAuthDeviceApiActions,
+  mockCodexDeviceAuthProvider,
+} from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -1003,5 +1007,115 @@ test(
     expect(
       `${second.prompt}\n${second.appendSystemPrompt ?? ""}`,
     ).not.toContain(privateReply);
+  },
+);
+
+test(
+  "discord-ingress-049 waits a Web GPT Astra Fast send behind the busy DM and starts it on that model",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await modelDefaultInbox();
+    const actor = inbox.linked.actor;
+    const direct = inbox.message({
+      channelId: inbox.provider.dmChannelId,
+      guild: false,
+      content: "Draft the release checklist",
+    });
+    async function authorizeCodex() {
+      mockCodexDeviceAuthProvider();
+      const auth = createAuthDeviceApiActions(context);
+      const started = await auth.requestCodexStart(actor, "personal", [200], {
+        mode: "add",
+      });
+      if (started.status !== 200) {
+        throw new Error("Expected a public Codex device authorization");
+      }
+      await auth.requestCodexComplete(actor, started.body.sessionToken, [200]);
+    }
+    await authorizeCodex();
+    expect((await inbox.receive(direct)).body.outcome).toBe("accepted");
+    const busy = await inbox.nextExecution();
+    const threadId = threadIdOf(busy);
+
+    const chat = createChatFilesBddApi(context);
+    const sent = await chat.requestSendEvent(
+      actor,
+      {
+        threadId,
+        prompt: "Check the rollback steps too",
+        model: "gpt-6-astra",
+        runOptions: { codexServiceTier: "fast" },
+      },
+      [201],
+    );
+    if (sent.status !== 201) {
+      throw new Error("Expected the Web send to be accepted");
+    }
+    const preference = setupApp({ context, routes: userModelPreferenceRoutes })(
+      userModelPreferenceContract,
+    );
+    const [waiting, metadata, global] = await Promise.all([
+      chat.listThreadEvents(actor, threadId),
+      chat.readThreadMetadata(actor, threadId),
+      (() => {
+        createRouteMocks(context).clerk.session(
+          inbox.linked.userId,
+          inbox.linked.orgId,
+          "org:admin",
+        );
+        return accept(
+          preference.get({
+            headers: { authorization: "Bearer clerk-session" },
+          }),
+          [200],
+        );
+      })(),
+    ]);
+    await completeDiscordRun(busy);
+    const next = await inbox.nextExecution();
+    const launched = await runs.readRun(actor, next.runId);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      {
+        runId: next.runId,
+        exitCode: 0,
+        completion: {
+          cliAgentType: "codex",
+          cliAgentSessionId: `discord-codex-${next.runId}`,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      { authorization: `Bearer ${next.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    expect(sent.body.threadId).toBe(threadId);
+    expect(
+      waiting.events
+        .filter((event) => {
+          return (
+            event.eventType === "input.prompt" &&
+            JSON.stringify(event).includes("Check the rollback steps too")
+          );
+        })
+        .map(({ runId }) => {
+          return runId;
+        }),
+    ).toStrictEqual([undefined]);
+    expect(metadata).toMatchObject({
+      selectedModel: "gpt-6-astra",
+      serviceTier: "priority",
+    });
+    expect(global.body).toMatchObject({
+      selectedModel: "gpt-6-astra",
+      serviceTier: "priority",
+    });
+    expect(threadIdOf(next)).toBe(threadId);
+    expect(next.prompt).toBe("Check the rollback steps too");
+    expect(executionEnvironment(next)).toMatchObject({
+      OKOU_CODEX_SERVICE_TIER: "fast",
+    });
+    expect(next.cliAgentType).toBe("codex");
+    expect(launched).toMatchObject({ source: { model: "gpt-6-astra" } });
   },
 );
