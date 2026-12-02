@@ -301,6 +301,9 @@ describe("POST /api/billing/redeem-code", () => {
       message: "Selected workspace does not match your session",
     });
 
+    if (!admin.orgId) {
+      throw new Error("Expected a provisioned workspace ID");
+    }
     const outsidePilot = await accept(
       redeemCodeApi().create({
         headers,
