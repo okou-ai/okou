@@ -1206,3 +1206,23 @@ This continuation accepted and pushed 3 distinct IDs. Round 82 has 23 of 50, wit
 `chat-events-attachments-026` is held again. The rebuilt case overlaps only the owner's two private publications, sends the four rejected picks in turn, and verifies unchanged storage, signatures and credits before the post-share Run. Every assertion passes, but six cold samples peak at 1151.5 ms. The member setup and publication cannot overlap because Clerk session mocks are global.
 
 Main is synchronized at `0cda6fdb`, the T+55 final sync for this continuation. #52839 and #52845 changed only Platform and iOS files. #52843 stopped reading the retired official workflow Run provenance, and no rebuilt test reads that column or completes an official workflow Run. The API production source diff is empty, and the inherited non-test API differences are unchanged.
+
+### Contract-gap review (2026-12-02)
+
+Ethan decided on 2026-12-02 that a revisit row whose feature has been retired is skipped and its test removed, and that every other row is first checked against current main. Round 82 candidate filling is paused for this review, and final cleanup waits for a separate decision.
+
+[Contract-gap review](contract-gap-review.tsv) lists the 54 revisit rows whose frozen Given or Then differed from the public contract. Each row gives the frozen intent, the verdict on current main, evidence with current file and line references and the PR that changed the behavior, and the proposed handling.
+
+| Verdict on main     | Rows | Examples                                                                                                                                                                                                                                                                             |
+| ------------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `retired`           |    0 | None of the 54 lost its user capability without a replacement entry.                                                                                                                                                                                                                 |
+| `present`           |   48 | `billing-status-005` (same route, different onboarding balance), `vnc-access-013` (now 401 from agent auth, #50970), `ssh-authorization-001` (passes with Remote Devices off, #51984), `webhooks-x-resource-usage-001` (no public pricing Given)                                     |
+| `partially-present` |    6 | `artifacts.bdd-002` (thread artifact inventory stubbed by #51627), `connector-check-022` (overlap now ambiguous, #51644), `chat-activity-summary-007` (trimming moved to the Runner guest agent, #52510), `integrations-wechat-032` (materialize and operation ID removed by #51627) |
+
+The present and partially-present rows stay in revisit without rewriting until Ethan decides whether to rewrite them against current behavior. Many present rows differ only in timing or fixture cost, or depend on whether a signed provider ingress such as the WeChat gateway counts as a public entry.
+
+The same file appends the 13 `billing-checkout` IDs that #52858 changed during this sync. `billing-checkout-020` and `billing-checkout-021` refused Plan checkout trials. #52858 removed trials and no billing contract accepts one, so both are skipped as retired. The other 11 are present through `POST /api/billing/usage-pack-checkout` and its confirm route, and they wait in revisit.
+
+None of the 69 retired or non-reproducible skips recorded earlier has remaining test code. None of the 54 IDs appears in a test file. The inventory now records 3,229 rewritten, 134 revisit and 188 skipped IDs.
+
+Main is synchronized at `e14c019c`. #52858 retired the legacy Plan checkout, so the 13 rebuilt `billing-checkout` cases left with main's file. The checkout completion Given now starts the Pro plan through the usage-pack checkout. #52840 replaced the dual Shell grant with live Remote Device access, so `pf-077` was removed and the new upstream case is queued as `pf-342`. #52822's reconnect-card inspection is queued as `pf-343`, and its prompt copy (`pf-344`) is not selected. #52870's inherited cleanup test is kept unchanged and screened as `pf-341`, which is not selected because it needs `isolatePg`. The first synchronization commit, `6dd47edc`, recorded main's changes without a merge parent. Merge `e7b57030` adds that parent and keeps the same API test resolution.
