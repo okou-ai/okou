@@ -1531,6 +1531,37 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         }
 
     @Test
+    fun lossOfReadAccessStopsFirstSendWithoutRestoringAnUnconfirmedInput() =
+        check { service, _, create ->
+            val target = ComposerTarget()
+            val model = create(false, identity)
+            model.open(target)
+            runCurrent()
+            service.firstWrite = { throw ApiFailure.Network(IOException("lost acceptance")) }
+            model.edit(target, "Original input")
+            model.send(target)
+            runCurrent()
+            val request = service.firstInputs.single()
+            var checks = 0
+            service.read = { thread, event ->
+                assertEquals(request.clientThreadId to request.clientEventId, thread to event)
+                checks++
+                throw ApiFailure.Http(403, "FORBIDDEN", null, null)
+            }
+            model.edit(target, "Newer workspace draft")
+            advanceTimeBy(3_000)
+            runCurrent()
+            advanceTimeBy(48_000)
+            runCurrent()
+
+            val state = model.uiState.value
+            assertEquals("Newer workspace draft", state.entry(target).text)
+            assertTrue(state.messagesFor(request.clientThreadId).isEmpty())
+            assertEquals(1, checks)
+            assertEquals(listOf(request), service.firstInputs)
+        }
+
+    @Test
     fun expiredRestoredFirstInputKeepsOnlyReadbackEvenAfterTheClockMovesBack() {
         val submittedAt = 1_800_000_000_000L
         var wallMillis = submittedAt
