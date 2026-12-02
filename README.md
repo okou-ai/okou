@@ -80,6 +80,14 @@ Slack · GitHub · Gmail · Google Calendar · Google Sheets · Notion · Linear
 - **Official APIs without the setup:** for example, [X](https://www.okou.ai/en/web-services/x) profiles, timelines, and search through one OAuth connect, with no X developer account.
 - **Your choice of model:** [pick the model](https://www.okou.ai/en/models) for each run, including Anthropic, OpenAI, Google, DeepSeek, Kimi, Qwen, MiniMax, and GLM.
 
+### Build with us: bring your service to Okou
+
+Okou already supports **5,000+ connectors**, and we want yours to be one of them. If you run a SaaS product, an API, or an MCP server, an official Okou connector lets Okou reach your service directly from chat, Slack, shared workflows, and scheduled runs. Each user connects their own account and approves what Okou can do with it.
+
+Your connector is listed in the [Okou connector directory](https://www.okou.ai/en/connectors) with its own page, next to the tools your users already work in.
+
+👉 **[Submit a connector →](mailto:support@okou.ai?subject=Connector%20submission)** · [Browse the 5,000+ connectors](https://www.okou.ai/en/connectors)
+
 ---
 
 ## Every workflow your team builds is an asset it keeps
