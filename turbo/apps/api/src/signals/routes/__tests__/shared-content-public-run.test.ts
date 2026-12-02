@@ -204,8 +204,16 @@ async function upload(
   filename: string,
   contentType: string,
   content: string,
-  purpose?: "artifact",
+  options?:
+    | "artifact"
+    | {
+        readonly purpose?: "artifact";
+        readonly mode?: "private" | "default";
+      },
 ) {
+  const purpose = typeof options === "string" ? options : options?.purpose;
+  const mode =
+    typeof options === "string" ? "private" : (options?.mode ?? "private");
   const request = {
     headers,
     body: {
@@ -215,7 +223,12 @@ async function upload(
       ...(purpose ? { purpose } : {}),
     },
   };
-  const prepared = await accept(uploads.preparePrivate(request), [200]);
+  const prepared = await accept(
+    mode === "default"
+      ? uploads.prepare(request)
+      : uploads.preparePrivate(request),
+    [200],
+  );
   if (!("uploadUrl" in prepared.body)) {
     throw new Error("Expected one direct upload URL");
   }
@@ -326,6 +339,76 @@ async function memberWithStore() {
   objectStorage();
   return { owner, headers: session(owner.actor) };
 }
+
+test(
+  "shared-thread-attachments-001 publishes two independent snapshot copies for standard workspace uploads that survive source removal",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { owner, headers } = await memberWithStore();
+    const firstSource = await upload(
+      headers,
+      "notes.txt",
+      "text/plain",
+      "release notes bytes",
+      { purpose: "artifact", mode: "default" },
+    );
+    const secondSource = await upload(
+      headers,
+      "diagram.png",
+      "image/png",
+      "diagram image bytes",
+      { purpose: "artifact", mode: "default" },
+    );
+    const { threadId, eventId } = await sendChat(
+      owner,
+      [firstSource, secondSource],
+      "Share both uploaded files",
+    );
+    const {
+      body: { id },
+    } = await publish(owner.actor, threadId, eventId);
+
+    const snapshot = await accept(share.get({ params: { id } }), [200]);
+    const [firstCopy, secondCopy] =
+      snapshot.body.messages[0]?.attachments ?? [];
+    if (!firstCopy || !secondCopy) {
+      throw new Error("Expected both shared attachment snapshots");
+    }
+    expect(firstCopy.url).not.toBe(secondCopy.url);
+    expect(firstCopy.url).not.toBe(firstSource.url);
+    expect(secondCopy.url).not.toBe(secondSource.url);
+    await expect(privateBytes(firstCopy.url)).resolves.toBe(
+      "release notes bytes",
+    );
+    await expect(privateBytes(secondCopy.url)).resolves.toBe(
+      "diagram image bytes",
+    );
+
+    // Workspace uploads default to private files; remove both sources and confirm copies stay readable.
+    for (const source of [firstSource, secondSource]) {
+      const params = { reference: referenceFrom(source.url) };
+      await accept(references.publicUrl({ params }), [404]);
+      const owned = await accept(
+        references.ownerArtifact({ headers, params }),
+        [200],
+      );
+      await accept(
+        catalog.delete({
+          headers,
+          params: { artifactId: owned.body.artifactId },
+        }),
+        [200],
+      );
+    }
+
+    await expect(privateBytes(firstCopy.url)).resolves.toBe(
+      "release notes bytes",
+    );
+    await expect(privateBytes(secondCopy.url)).resolves.toBe(
+      "diagram image bytes",
+    );
+  },
+);
 
 test(
   "shared-thread-attachments-002 keeps a private copy after the source is removed",
