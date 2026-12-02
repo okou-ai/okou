@@ -78,7 +78,6 @@ Slack · GitHub · Gmail · Google Calendar · Google Sheets · Notion · Linear
 
 - **Any service with an API:** custom connectors cover tools outside the catalog, including your internal ones, and they are approved the same way as everything else.
 - **Official APIs without the setup:** for example, [X](https://www.okou.ai/en/web-services/x) profiles, timelines, and search through one OAuth connect, with no X developer account.
-- **Your choice of model:** [pick the model](https://www.okou.ai/en/models) for each run, including Anthropic, OpenAI, Google, DeepSeek, Kimi, Qwen, MiniMax, and GLM.
 
 ### Build with us: bring your service to Okou
 
