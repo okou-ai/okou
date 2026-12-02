@@ -32,6 +32,14 @@
   <a href="https://www.okou.ai/en/blog"><b>Blog</b></a>
 </p>
 
+<p align="center">
+  <a href="https://x.com/okou_ai"><img src="https://img.shields.io/badge/X-@okou__ai-000000?logo=x&logoColor=white" alt="X" /></a>
+  <a href="https://www.linkedin.com/company/okou-ai/"><img src="https://img.shields.io/badge/LinkedIn-Okou-0A66C2?logo=linkedin&logoColor=white" alt="LinkedIn" /></a>
+  <a href="https://www.youtube.com/@okou-ai"><img src="https://img.shields.io/badge/YouTube-@okou--ai-FF0000?logo=youtube&logoColor=white" alt="YouTube" /></a>
+  <a href="https://www.instagram.com/okou_ai/"><img src="https://img.shields.io/badge/Instagram-@okou__ai-E4405F?logo=instagram&logoColor=white" alt="Instagram" /></a>
+  <a href="https://www.reddit.com/r/AgentTeammates/"><img src="https://img.shields.io/badge/Reddit-r%2FAgentTeammates-FF4500?logo=reddit&logoColor=white" alt="Reddit" /></a>
+</p>
+
 ⭐ **Star us on GitHub. It motivates us a lot!** ⭐
 
 ---
@@ -39,6 +47,8 @@
 ## Finished work, not a description of it
 
 Hand Okou a job, including the long, multi-step ones nobody has time to sit through. It comes back with a **real artifact** you can open, send, and edit.
+
+![An illustration, a presentation, and a website made by Okou](docs/images/readme/finished-work.jpg)
 
 | You get                   | For example                                                                                                                                        |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -76,6 +86,8 @@ Okou works inside the tools your team already uses. You authorize each account o
 
 Slack · GitHub · Gmail · Google Calendar · Google Sheets · Notion · Linear · Sentry · HubSpot · Intercom · Figma · Vercel · Dropbox · DocuSign · Airtable · Ahrefs · Meta Ads · X · …and [5,000+ more connectors](https://www.okou.ai/en/connectors).
 
+![In Slack, Okou reconciles last week's signups across Analytics and the ads account, posts the table in the thread, and attaches the spreadsheet](docs/images/readme/slack-thread.png)
+
 - **Any service with an API:** custom connectors cover tools outside the catalog, including your internal ones, and they are approved the same way as everything else.
 - **Official APIs without the setup:** for example, [X](https://www.okou.ai/en/web-services/x) profiles, timelines, and search through one OAuth connect, with no X developer account.
 
@@ -102,6 +114,8 @@ One person works out how a job should get done. That becomes something the whole
 
 Each teammate runs it **with their own permissions**. A shared workflow never borrows someone else's access.
 
+![A saved workflow in Okou, with its automations, instructions, visibility, and a private-copy option](docs/images/readme/workflow-settings.png)
+
 Real workflows other teams run on Okou, each with the finished output attached:
 
 - [Weekly growth report](https://www.okou.ai/en/workflow-automation-examples/website-analytics-to-weekly-growth-report): traffic and product behavior reconciled into one weekly read
@@ -127,6 +141,8 @@ Nothing runs on your computer. Close the laptop, get on a plane: the job keeps r
 ## Works where your team already talks
 
 Use the web app, or reach Okou in **Slack, Microsoft Teams, Discord, Telegram, iMessage, and WhatsApp**. Mention Okou in a Slack channel and the answer lands in the thread on your message, so the channel stays readable and the team can follow along.
+
+![In Telegram, Okou delivers a scheduled morning brief and drafts a reply that waits in Gmail, unsent](docs/images/readme/telegram-brief.png)
 
 ---
 
