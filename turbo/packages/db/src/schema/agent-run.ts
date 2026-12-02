@@ -1,5 +1,6 @@
 import { agentRunColumns } from "../columns/agent-run";
 import type {
+  AgentRunOfficialWorkflowProvenance,
   AgentRunSecretNames,
   AgentRunVars,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
@@ -17,6 +18,9 @@ import { sql } from "drizzle-orm";
 
 const migrationColumns = {
   ...agentRunColumns(),
+  officialWorkflowProvenance: jsonb(
+    "official_workflow_provenance",
+  ).$type<AgentRunOfficialWorkflowProvenance>(),
   // Retain historical statistics outside application runtime projections.
   artifactResult: varchar("artifact_result", { length: 20 }),
   // Retain historical diagnostics without exposing this column to application
