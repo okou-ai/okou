@@ -710,26 +710,6 @@ final class MailDraftBatchTests: XCTestCase {
     XCTAssertEqual(fixture.readCount(Fixture.ids[0]), 1)
     XCTAssertTrue(fixture.postedIDs.isEmpty)
   }
-}
-
-extension MailDraftBatchTests {
-  private func cleanUp<Value: Sendable, Failure: Error>(
-    _ task: Task<Value, Failure>, in scope: Scope, gates: [ModelResponseGate]
-  ) {
-    addTeardownBlock { @MainActor in
-      scope.registry.close()
-      task.cancel()
-      for gate in gates { gate.open() }
-      _ = await task.result
-    }
-  }
-
-  private struct Scope {
-    let graph: CCState.Store
-    let switches: CCState.State<WorkspaceFeatureSwitches.Confirmed>
-    let registry: ApprovalCardRegistry
-    let batch: MailDraftBatchStore
-  }
 
   private func setup(_ fixture: Fixture) throws -> Scope {
     let graph = makeTestWorkspaceGraph()
@@ -750,6 +730,26 @@ extension MailDraftBatchTests {
       ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
     return Scope(
       graph: graph, switches: switches, registry: registry, batch: registry.mailDraftBatch(action))
+  }
+}
+
+extension MailDraftBatchTests {
+  private func cleanUp<Value: Sendable, Failure: Error>(
+    _ task: Task<Value, Failure>, in scope: Scope, gates: [ModelResponseGate]
+  ) {
+    addTeardownBlock { @MainActor in
+      scope.registry.close()
+      task.cancel()
+      for gate in gates { gate.open() }
+      _ = await task.result
+    }
+  }
+
+  private struct Scope {
+    let graph: CCState.Store
+    let switches: CCState.State<WorkspaceFeatureSwitches.Confirmed>
+    let registry: ApprovalCardRegistry
+    let batch: MailDraftBatchStore
   }
 
   private func features(_ enabled: Bool) throws -> SidebarFeatureSwitches {
