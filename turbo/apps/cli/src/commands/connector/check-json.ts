@@ -260,6 +260,35 @@ function checkConnectionActions(
   return connectionActions;
 }
 
+async function unavailableCustomConnectorEvidence(
+  diagnostic: ConnectorCheckDiagnosticResult,
+  runBound: boolean,
+) {
+  if (
+    diagnostic.outcome !== "target-unavailable" ||
+    diagnostic.reason !== "connector-unavailable" ||
+    diagnostic.target.kind !== "custom"
+  ) {
+    return null;
+  }
+  const target = diagnostic.target;
+  const evidence = await loadCheckEvidence(target, runBound);
+  const label = evidence.definition?.displayName ?? target.customConnectorId;
+  return {
+    account: evidence.account,
+    accountSummary: evidence.accountSummary,
+    memberStatus: evidence.memberStatus,
+    allowedInChat: evidence.allowedInChat,
+    actions: connectorSearchActionLinks({
+      actions: checkConnectionActions(target, label, evidence),
+      origin: evidence.origin,
+      callbackPrompt: undefined,
+    }).map((link): CheckAction => {
+      return { kind: "link", ...link };
+    }),
+  };
+}
+
 export async function printConnectorCheckJson(
   request: ConnectorDiagnosticRequest,
   diagnostic: ConnectorCheckDiagnosticResult,
@@ -272,6 +301,10 @@ export async function printConnectorCheckJson(
     command: `${connectorCheckRetryCommand(request)} --json`,
   };
   if (diagnostic.outcome !== "resolved") {
+    const evidence = await unavailableCustomConnectorEvidence(
+      diagnostic,
+      runBound,
+    );
     console.log(
       JSON.stringify(
         {
@@ -280,7 +313,8 @@ export async function printConnectorCheckJson(
           diagnostic,
           message: connectorCheckDiagnosticError(request, diagnostic).message,
           guidance: diagnosticContextGuidance(request),
-          actions: [retry],
+          ...evidence,
+          actions: [...(evidence?.actions ?? []), retry],
         },
         null,
         2,

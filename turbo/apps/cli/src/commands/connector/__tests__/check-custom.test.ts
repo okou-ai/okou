@@ -747,6 +747,102 @@ describe("custom connector URL diagnostics", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.each(["text", "json"] as const)(
+    "reports a reconnect-required custom OAuth account when routing is unavailable in %s",
+    async (format) => {
+      stubDiagnostic({
+        outcome: "target-unavailable",
+        target: TARGET,
+        reason: "connector-unavailable",
+      });
+      server.use(
+        stubAllowedChatAccount(),
+        stubRunConnectorAccountInspection([
+          {
+            ...account("reconnect-required"),
+            authMethod: "oauth",
+            reconnectReason: null,
+          },
+          {
+            ...account(),
+            connectionId: DEFAULT_ACCOUNT_ID,
+            displayName: "Healthy default sibling",
+          },
+        ]),
+      );
+
+      if (format === "text") {
+        await expect(
+          check("--connector", `custom:${CUSTOM_ID}`),
+        ).rejects.toThrow("process.exit called");
+        expect(error.mock.calls.flat().join("\n")).toContain(
+          `Connector custom:${CUSTOM_ID} is unavailable`,
+        );
+        expect(output()).toContain(`Connection ID: ${ACCOUNT_ID}`);
+        expect(output()).toContain(
+          "The account selected for this run needs to be reconnected.",
+        );
+        expect(output()).toContain("After reconnecting, start a new run.");
+        expect(output()).toContain(
+          "[Connectors](http://localhost:3000/connectors)",
+        );
+      } else {
+        await check("--connector", `custom:${CUSTOM_ID}`, "--json");
+        const json: unknown = JSON.parse(output());
+        expect(json).toMatchObject({
+          diagnostic: {
+            outcome: "target-unavailable",
+            target: TARGET,
+            reason: "connector-unavailable",
+          },
+          account: {
+            state: "available",
+            connectionId: ACCOUNT_ID,
+            metadata: {
+              connectionStatus: "reconnect-required",
+              authMethod: "oauth",
+            },
+          },
+          allowedInChat: true,
+          actions: expect.arrayContaining([
+            expect.objectContaining({
+              kind: "link",
+              label: "Review Renamed Acme accounts",
+              url: "http://localhost:3000/connectors",
+              supportsCallback: false,
+            }),
+          ]),
+        });
+        expect(process.exitCode).toBe(1);
+      }
+      expect(output()).not.toMatch(
+        /Healthy default sibling|account selected for this run is connected|permission-request/,
+      );
+      expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
+    },
+  );
+
+  it.each(["text", "json"] as const)(
+    "guides an unmatched URL to explicit connector diagnosis in %s",
+    async (format) => {
+      stubDiagnostic({ outcome: "no-match", scope: "run" });
+      if (format === "text") {
+        await expect(check()).rejects.toThrow("process.exit called");
+        expect(error.mock.calls.flat().join("\n")).toContain(
+          "Retry with --connector <selector>",
+        );
+      } else {
+        await check("--json");
+        const json: unknown = JSON.parse(output());
+        expect(json).toMatchObject({
+          diagnostic: { outcome: "no-match", scope: "run" },
+          message: expect.stringContaining("Retry with --connector <selector>"),
+        });
+        expect(process.exitCode).toBe(1);
+      }
+    },
+  );
+
   it("selects a stable UUID and displays current metadata with the pinned account and bases", async () => {
     await check("--connector", `custom:${CUSTOM_ID}`);
 
@@ -1114,7 +1210,11 @@ describe("custom connector URL diagnostics", () => {
       expect(error.mock.calls.flat().join("\n")).toContain(
         `custom:${CUSTOM_ID}`,
       );
-      expect(output()).toBe("");
+      if (reason === "connector-unavailable") {
+        expect(output()).toContain(`Connection ID: ${ACCOUNT_ID}`);
+      } else {
+        expect(output()).toBe("");
+      }
     },
   );
 

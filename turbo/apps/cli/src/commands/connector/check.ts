@@ -643,6 +643,9 @@ Permission recovery:
   review routing/permission definitions. There is no custom unknown-endpoint
   approval control.
   An allowed permission check does not verify credentials or upstream API success.
+  Changing a custom OAuth definition's scopes requires reconnecting its accounts
+  in Connectors settings. If URL discovery finds no route, retry with --connector
+  to inspect the selected connector's availability and account status.
   Use a callback for a single supported action in the current Web Chat. For
   multiple access actions, use ordinary links and wait for all confirmations.
   Return every action URL verbatim. Use Connectors settings for custom permissions.`,
@@ -687,6 +690,17 @@ Permission recovery:
           awsContextIncomplete,
         );
         return;
+      }
+      if (
+        diagnostic.outcome === "target-unavailable" &&
+        diagnostic.reason === "connector-unavailable" &&
+        diagnostic.target.kind === "custom"
+      ) {
+        const custom = await loadCustomConnectorCheckContext(
+          diagnostic.target.customConnectorId,
+        );
+        const platformUrl = toPlatformUrl(await getApiUrl());
+        printCustomConnectorCheckStatus(custom, platformUrl.origin);
       }
       const resolved = resolveConnectorCheckDiagnostic(request, diagnostic);
       const target = resolved.connector.target;
