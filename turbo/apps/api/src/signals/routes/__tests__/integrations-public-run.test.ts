@@ -1292,13 +1292,14 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     expect(replies[0]).toMatchObject({
       channel: "D_BDD_052",
       thread_ts: dmEvent.ts,
+      text: expect.stringContaining("Upgrade to Pro"),
     });
-    expect(replies[0]?.text).toContain("Upgrade to Pro");
-    expect(replies[0]?.text).not.toContain("Sent via");
-    expect(
-      slackThreadStatuses().map((entry) => {
-        return entry.status;
-      }),
-    ).toStrictEqual(["processing", "active"]);
+    expect(replies[0]).not.toMatchObject({
+      text: expect.stringContaining("Sent via"),
+    });
+    expect(slackThreadStatuses()).toStrictEqual([
+      expect.objectContaining({ status: "processing" }),
+      expect.objectContaining({ status: "active" }),
+    ]);
   });
 });
