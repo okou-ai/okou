@@ -87,7 +87,8 @@ const threadHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   return body ? { status: 200 as const, body } : missing;
 });
 
-// Retain the response shape for older iOS clients after retiring this write.
+// Keep the response shape for older iOS clients that can still call this route.
+// Remove after a replacement iOS build is live and the client floor excludes those callers (#50170).
 const currentHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const body = await get(

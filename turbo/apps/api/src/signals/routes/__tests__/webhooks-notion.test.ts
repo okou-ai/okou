@@ -1,4 +1,3 @@
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { createHmac, randomUUID } from "node:crypto";
 
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -1740,9 +1739,7 @@ describe("POST /api/webhooks/notion", () => {
         [200],
       );
       await accept(
-        setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-          chatThreadConnectorSelectionContract,
-        ).update({
+        chatThreadConnectorSelectionsClient().update({
           headers: authHeaders(),
           params: { id: threadId },
           body: { target, connectionId: selected.id },
@@ -1829,9 +1826,7 @@ describe("POST /api/webhooks/notion", () => {
       routes: runConnectorAccountRoutes,
     })(runConnectorAccountsContract);
     const switched = await accept(
-      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-        chatThreadConnectorSelectionContract,
-      ).update({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
         params: { id: threadId },
         body: { target, connectionId: secondAccount.id },
@@ -1885,9 +1880,7 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
     await accept(
-      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-        chatThreadConnectorSelectionContract,
-      ).update({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
         params: { id: threadId },
         body: { target, connectionId: secondAccount.id },

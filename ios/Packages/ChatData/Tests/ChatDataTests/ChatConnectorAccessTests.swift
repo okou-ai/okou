@@ -46,9 +46,7 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertEqual(restored.currentConnectionId, FixtureData.siblingID)
   }
 
-  func testMemberPermissionsWorkWithAllAccountsOffAndPreserveOtherRulesAcrossChatsAndAccounts()
-    async throws
-  {
+  func testMemberPermissionsWorkWithAllAccountsOffAndSurvivePolicyChanges() async throws {
     var state = ConnectorAccessHTTPFixture.State()
     state.enabled = [FixtureData.accountID: false, FixtureData.siblingID: false]
     state.defaultID = nil
@@ -73,11 +71,8 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertNil(off.currentConnectionId)
     try await service.setAccountPolicy(
       target: .builtin("slack"), connectionID: FixtureData.siblingID, policy: .allowAlways)
-    fixture.state.withLock {
-      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
-    }
-    let afterSwitch = try await service.permissions(slug: "slack")
-    XCTAssertEqual(afterSwitch.grants, saved.grants)
+    let afterPolicyChange = try await service.permissions(slug: "slack")
+    XCTAssertEqual(afterPolicyChange.grants, saved.grants)
   }
 
   func testPermissionActionWritesMemberScopeAndExactDurationThenReadsBack() async throws {

@@ -1,4 +1,3 @@
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync, randomUUID, sign as signData } from "node:crypto";
 
@@ -1505,9 +1504,7 @@ describe("Google Forms Pub/Sub webhook", () => {
       throw new Error("Expected third Google Forms account");
     }
     await accept(
-      setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-        chatThreadConnectorSelectionContract,
-      ).update({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
         params: { id: second.chatThreadId },
         body: { target, connectionId: third.id },
