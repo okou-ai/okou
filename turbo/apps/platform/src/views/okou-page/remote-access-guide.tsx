@@ -3,6 +3,7 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
+  BookOpen,
   BookOpenText,
   Cable,
   ChevronDown,
@@ -29,7 +30,6 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  surfaceVariants,
 } from "@okouai/ui";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
@@ -395,18 +395,9 @@ export function RemoteAccessGuide() {
         }
       }}
     >
-      <DialogTrigger
-        className={surfaceVariants({
-          interactive: true,
-          radius: "compact",
-          className:
-            "flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left focus-visible:ring-2 focus-visible:ring-ring",
-        })}
-      >
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-nested-fill">
-          <BookOpenText size={16} aria-hidden />
-        </span>
-        <span className="min-w-0 truncate text-sm font-semibold">
+      <DialogTrigger className="group flex h-9 w-full min-w-0 items-center gap-1.5 rounded-lg text-start text-sm font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <BookOpen size={16} className="shrink-0" aria-hidden />
+        <span className="min-w-0 truncate underline-offset-4 group-hover:underline group-focus-visible:underline">
           {t(($) => {
             return $.remoteAccessGuide.bannerTitle;
           })}
