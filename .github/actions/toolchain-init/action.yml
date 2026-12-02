@@ -12,11 +12,32 @@ runs:
       with:
         node-version: 22.23.4
 
+    - name: Set up pinned pnpm
+      shell: bash
+      run: |
+        set -euo pipefail
+        package_manager=$(node -p "require('./turbo/package.json').packageManager")
+        # Read the installed version without triggering a package manager download.
+        if ! installed_version=$(COREPACK_ENABLE_NETWORK=0 npm_config_manage_package_manager_versions=false \
+          timeout --verbose --kill-after=5s 10s pnpm --version) || [[ "pnpm@$installed_version" != "$package_manager" ]]; then
+          echo "Installing $package_manager"
+          pnpm_prefix="$RUNNER_TEMP/toolchain-pnpm"
+          timeout --verbose --kill-after=5s 2m npm install --global --prefix "$pnpm_prefix" \
+            --ignore-scripts --no-audit --no-fund --loglevel=http -- "$package_manager"
+          installed_version=$("$pnpm_prefix/bin/pnpm" --version)
+          if [[ "pnpm@$installed_version" != "$package_manager" ]]; then
+            echo "::error::Expected $package_manager, found pnpm@$installed_version"
+            exit 1
+          fi
+          echo "$pnpm_prefix/bin" >> "$GITHUB_PATH"
+        fi
+        echo "Using pnpm $installed_version"
+
     - name: Install dependencies
       shell: bash
+      working-directory: turbo
       # Local development shares native dependencies across macOS and Linux;
       # an isolated CI job only needs packages for its own host.
       run: |
-        cd turbo
-        pnpm install --frozen-lockfile --strict-peer-dependencies \
+        timeout --verbose --kill-after=5s 5m pnpm install --frozen-lockfile --strict-peer-dependencies \
           --config.os=current --config.cpu=current --prefer-offline
