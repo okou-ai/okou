@@ -844,6 +844,17 @@ internal fun ConversationRoute(
                                     ConversationMessageRow(
                                         entry,
                                         artifactActions = visibleArtifacts,
+                                        retryRejectedSend =
+                                            composer
+                                                ?.takeIf { entry.preview?.rejectedSend != null }
+                                                ?.let {
+                                                    {
+                                                        it.retryRejectedSend(
+                                                            threadId,
+                                                            entry.message.id,
+                                                        )
+                                                    }
+                                                },
                                         findHighlight = highlight,
                                         links = links,
                                         code = code,

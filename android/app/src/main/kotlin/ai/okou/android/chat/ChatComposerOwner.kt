@@ -33,7 +33,6 @@ import android.net.Uri
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -1422,6 +1421,16 @@ internal class ChatComposerOwner(
         begin(connection, target.key)?.let(::dispatch)
     }
 
+    fun retryRejectedSend(connection: Connection, threadId: String, eventId: String) {
+        val state = mutable.value
+        if (!state.canRetryRejectedSend(threadId, eventId)) return
+        val pending = checkNotNull(state.receiptMessages[eventId]?.rejectedSend)
+        val target = ComposerTarget(threadId)
+        val op = begin(connection, target.key) ?: return
+        put(target.key, state.entry(target).copy(pending = pending, receipt = null))
+        dispatch(op)
+    }
+
     private suspend fun durableRecovery(op: Operation, attempt: ComposerRecovery) {
         val saved = store.load(identity)
         requireCurrent(op)
@@ -1824,6 +1833,7 @@ internal class ChatComposerOwner(
             requireCurrent(op)
             val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
             var retryAfterSeconds: Long? = null
+            var posting = false
             try {
                 if (pending.stage == TextStage.Sending) {
                     val observed =
@@ -1838,9 +1848,7 @@ internal class ChatComposerOwner(
                         return
                     }
                 }
-                // The event retention sweep may remove the write's deduplication evidence at 30
-                // days.
-                if (checkNotNull(pending.started).elapsedNow() < 30.days) {
+                if (pending.canReplayExistingSend()) {
                     var sending = pending
                     val create = pending.create
                     if (
@@ -1855,6 +1863,7 @@ internal class ChatComposerOwner(
                         sending = stage(op, sending, TextStage.Created)
                     }
                     sending = stage(op, sending, TextStage.Sending)
+                    posting = true
                     val receipt = op.connection.service.sendInput(sending.send)
                     requireCurrent(op)
                     if (receipt.threadId != sending.threadId)
@@ -1901,7 +1910,14 @@ internal class ChatComposerOwner(
                         )
                         deleteSentAttachmentFiles(latest)
                         fail(op, error)
-                    } else settle(op, latest, TextDisposition.Rejected)
+                    } else {
+                        settle(
+                            op,
+                            latest,
+                            TextDisposition.Rejected,
+                            retainRejectedSend = posting && !latest.createsChat,
+                        )
+                    }
                     return
                 }
                 retryAfterSeconds = error.retryAfterSeconds()
@@ -2079,6 +2095,7 @@ internal class ChatComposerOwner(
         disposition: TextDisposition,
         transcript: HistoryTranscript? = null,
         sequence: Long? = null,
+        retainRejectedSend: Boolean = false,
     ) {
         if (!current(op)) return
         val journal = mutable.value.journal ?: return
@@ -2171,7 +2188,15 @@ internal class ChatComposerOwner(
                 if (canonical?.hasSettledInput(pending.eventId) == true) receiptMessages
                 else
                     receiptMessages +
-                        (pending.eventId to pending.preview(disposition, sequence = sequence)),
+                        (pending.eventId to
+                            pending
+                                .preview(disposition, sequence = sequence)
+                                .copy(
+                                    rejectedSend =
+                                        pending
+                                            .takeIf { retainRejectedSend }
+                                            ?.copy(attachmentFiles = emptyMap()),
+                                )),
         )
         deleteSentAttachmentFiles(pending)
         if (pending.createsChat) {
