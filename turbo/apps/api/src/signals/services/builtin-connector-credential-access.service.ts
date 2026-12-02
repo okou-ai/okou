@@ -5,7 +5,7 @@ import {
   connectorAuthMethodRevokeMetadata,
   type ConnectorRevokeInputMetadata,
 } from "@okouai/connectors/connector-auth-method";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
 import {

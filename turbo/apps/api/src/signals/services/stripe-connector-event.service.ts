@@ -1,4 +1,4 @@
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import {

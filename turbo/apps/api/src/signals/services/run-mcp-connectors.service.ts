@@ -6,7 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { db$ } from "../external/db";
