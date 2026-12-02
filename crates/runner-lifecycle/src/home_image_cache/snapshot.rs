@@ -6,13 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tracing::info;
-
 use crate::active_runs::ActiveRuns;
 use runner_types::types::{HeldHomeState, MAX_HELD_HOME_STATES};
 
 use super::inventory::{cap_inventory_entries, project_inventory_entries};
-use super::{HomeCacheChange, HomeCacheInventory, HomeCacheKeyUpdates, cap_held_home_states};
+use super::{HomeCacheChange, HomeCacheInventory, HomeCacheKeyUpdates};
 
 #[derive(Clone, Default)]
 pub struct HomeCacheStateSnapshot {
@@ -43,6 +41,16 @@ pub struct HomeCacheRefreshOutcome {
     pub changed: bool,
     pub loaded: bool,
     pub needs_reconcile: bool,
+}
+
+impl HomeCacheRefreshOutcome {
+    /// Remove active reuse keys from the committed, ordered and capped projection.
+    pub fn into_inactive_states(mut self, active_runs: &ActiveRuns) -> Vec<HeldHomeState> {
+        let active_reuse_keys = active_runs.reuse_keys();
+        self.states
+            .retain(|state| !active_reuse_keys.contains(&state.reuse_key));
+        self.states
+    }
 }
 
 impl HomeCacheStateSnapshotInner {
@@ -250,8 +258,8 @@ impl HomeCacheStateSnapshot {
     }
 
     pub fn current_held_home_states(&self, active_runs: &ActiveRuns) -> Vec<HeldHomeState> {
-        let states = self.lock_inner().states();
-        filter_current_held_home_states(states, active_runs)
+        self.loaded_home_cache_snapshot()
+            .into_inactive_states(active_runs)
     }
 
     pub fn loaded_home_cache_snapshot(&self) -> HomeCacheRefreshOutcome {
@@ -269,44 +277,6 @@ impl HomeCacheStateSnapshot {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-}
-
-/// Filter a completed refresh result using current active-run ownership.
-pub fn filter_current_held_home_states(
-    states: Vec<HeldHomeState>,
-    active_runs: &ActiveRuns,
-) -> Vec<HeldHomeState> {
-    let active_reuse_keys = active_runs.reuse_keys();
-    let mut states = states
-        .into_iter()
-        .filter(|state| !active_reuse_keys.contains(&state.reuse_key))
-        .collect::<Vec<_>>();
-    let observed_home_states = states.len();
-    let observed_home_caches = states
-        .iter()
-        .map(|state| state.home_caches.len())
-        .sum::<usize>();
-    states.sort_unstable_by(|a, b| {
-        b.last_completed_at
-            .cmp(&a.last_completed_at)
-            .then_with(|| a.reuse_key.cmp(&b.reuse_key))
-    });
-    states = cap_held_home_states(states);
-    let retained_home_caches = states
-        .iter()
-        .map(|state| state.home_caches.len())
-        .sum::<usize>();
-    if states.len() < observed_home_states || retained_home_caches < observed_home_caches {
-        info!(
-            observed_home_states,
-            retained_home_states = states.len(),
-            observed_home_caches,
-            retained_home_caches,
-            "heartbeat held home state truncated"
-        );
-    }
-    states.sort_unstable_by(|a, b| a.reuse_key.cmp(&b.reuse_key));
-    states
 }
 
 #[cfg(test)]

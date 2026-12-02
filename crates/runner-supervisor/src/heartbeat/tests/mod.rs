@@ -7,7 +7,9 @@ use runner_lifecycle::home_image_cache::{
 use runner_lifecycle::idle_pool::{
     IdlePoolConfig, ParkResult, ParkedIdleCandidate, test_support::ParkedIdleCandidateBuilder,
 };
-use runner_types::types::{HomeCacheCapability, ReusableSandboxState};
+use runner_types::types::{
+    HomeCacheCapability, MAX_HOME_CACHES_PER_HEARTBEAT, ReusableSandboxState,
+};
 use sandbox::SandboxId;
 use tracing_test_support::capture_current_thread_events as capture_heartbeat_events;
 use tracing_test_support::{CapturedEvent, find_captured_event};
@@ -860,31 +862,69 @@ fn cached_home_snapshot_filters_profiles_and_serializes_empty_inventory() {
 }
 
 #[tokio::test]
-async fn home_cache_states_filter_active_reuse_key() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = RunnerPaths::new(dir.path().join("runner"));
-    tokio::fs::create_dir_all(paths.base_dir()).await.unwrap();
-    let cache = HomeImageCache::new(paths.clone());
-    seed_home_cache_state(&cache, &paths, "sess-cache", "2026-06-01T00:00:00.000Z").await;
-    seed_home_cache_state(&cache, &paths, "sess-job", "2026-06-01T00:00:01.000Z").await;
+async fn heartbeat_filters_active_key_from_capped_home_snapshot_in_order() {
+    let active_key = "active";
+    let completed_at = "2026-06-01T00:00:00.000Z";
+    // Two profiles per inactive group, with one capability spent on the active
+    // group. The committed projection trims the last retained group's profiles.
+    let mut states = vec![held_home_state(active_key, completed_at, &["vm0/default"])];
+    states.extend((0..=MAX_HOME_CACHES_PER_HEARTBEAT / 2).map(|index| {
+        held_home_state(
+            &format!("sess-{index:04}"),
+            completed_at,
+            &["vm0/large", "vm0/default"],
+        )
+    }));
+    let snapshot = HomeCacheStateSnapshot::new();
+    refresh_snapshot(&snapshot, states);
+    let committed = snapshot.loaded_home_cache_snapshot().states;
+    assert_eq!(committed.first().unwrap().reuse_key, active_key);
+    assert_eq!(
+        committed
+            .iter()
+            .map(|state| state.home_caches.len())
+            .sum::<usize>(),
+        MAX_HOME_CACHES_PER_HEARTBEAT,
+    );
+    assert_eq!(
+        committed.last().unwrap().home_caches,
+        vec![home_cache("vm0/default")],
+    );
+
     let active_runs = test_active_runs();
     let _active_guard = active_runs.register(
         runner_types::ids::RunId::new_v4(),
-        Some("sess-job".into()),
+        Some(active_key.into()),
         "vm0/default".into(),
     );
-    let profiles = test_profiles();
-    let cache_states = home_cache_states(Some(&cache), &profiles).await;
-    let states = filter_current_held_home_states(cache_states, &active_runs);
+    let mut profiles = test_profiles();
+    profiles.insert("vm0/large".into(), profiles["vm0/default"].clone());
+    let idle_pool = Arc::new(tokio::sync::Mutex::new(IdlePool::new(IdlePoolConfig {
+        max_idle: 0,
+    })));
+    let budget = Arc::new(ResourceBudget::new(8, 32768, 1.0, 4));
+    let provider = Arc::new(RecordingProvider::default());
+    let hb = HeartbeatContext::new(HeartbeatContextInit {
+        ingress_service_probe: Arc::new(|| Box::pin(async { false })),
+        idle_pool: &idle_pool,
+        runner_hostname: None,
+        sandbox_op_reporter: None,
+        runner_identity: test_runner_identity(),
+        group: "vm0/test",
+        profiles: &profiles,
+        budget: &budget,
+        provider: provider.clone(),
+        active_runs: &active_runs,
+        home_cache_snapshot: snapshot,
+    });
 
-    assert!(
-        states.iter().any(|state| state.reuse_key == "sess-cache"),
-        "unrelated home cache should remain advertised"
-    );
-    assert!(
-        !states.iter().any(|state| state.reuse_key == "sess-job"),
-        "the active Run's reuse key should remain unadvertised until completion"
-    );
+    send_heartbeat(&hb, RunnerMode::Running, 1, HeartbeatRequest::ordinary())
+        .await
+        .unwrap();
+
+    let sent = provider.heartbeats.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].held_home_states, committed[1..]);
 }
 
 #[tokio::test(flavor = "current_thread")]
