@@ -58,7 +58,7 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { AlertCircle, Coins, Image, Loader2, Play } from "lucide-react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
 
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
@@ -298,40 +298,6 @@ export function ChatVideoPreviewButton({
   );
 }
 
-type MarkdownAuthorizationCardRef = Extract<
-  MarkdownCardRef,
-  {
-    kind:
-      | "computer-use-authorization"
-      | "browser-authorization"
-      | "vnc-authorization"
-      | "ssh-authorization"
-      | "desktop-shell-authorization";
-  }
->;
-
-function MarkdownAuthorizationCardView({
-  card,
-}: {
-  card: MarkdownAuthorizationCardRef;
-}) {
-  switch (card.kind) {
-    case "computer-use-authorization": {
-      return <ComputerUseAuthorizationCard signals={card.signals} />;
-    }
-    case "browser-authorization": {
-      return <BrowserAuthorizationCard signals={card.signals} />;
-    }
-    case "vnc-authorization":
-    case "ssh-authorization": {
-      return <HostAuthorizationCard signals={card.signals} />;
-    }
-    case "desktop-shell-authorization": {
-      return <DesktopShellAuthorizationCard signals={card.signals} />;
-    }
-  }
-}
-
 /**
  * Renders action slots and explicit artifact preview cards. Artifact links and
  * image tiles keep their own Markdown renderers while sharing these signals.
@@ -343,17 +309,23 @@ export function MarkdownCardView({
   card: MarkdownCardRef;
   label?: string;
 }) {
+  if (card.kind === "artifact") {
+    return (
+      <ArtifactCardView
+        signals={card.signals}
+        threadId={card.threadId}
+        eventId={card.eventId}
+        label={label}
+      />
+    );
+  }
+  return renderMarkdownActionCard(card);
+}
+
+function renderMarkdownActionCard(
+  card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
+): ReactElement {
   switch (card.kind) {
-    case "artifact": {
-      return (
-        <ArtifactCardView
-          signals={card.signals}
-          threadId={card.threadId}
-          eventId={card.eventId}
-          label={label}
-        />
-      );
-    }
     case "subscription-reset": {
       return <SubscriptionResetCard signals={card.signals} />;
     }
@@ -391,6 +363,19 @@ export function MarkdownCardView({
     case "unavailable-action": {
       return <UnavailableActionCard />;
     }
+    case "computer-use-authorization": {
+      return <ComputerUseAuthorizationCard signals={card.signals} />;
+    }
+    case "browser-authorization": {
+      return <BrowserAuthorizationCard signals={card.signals} />;
+    }
+    case "vnc-authorization":
+    case "ssh-authorization": {
+      return <HostAuthorizationCard signals={card.signals} />;
+    }
+    case "desktop-shell-authorization": {
+      return <DesktopShellAuthorizationCard signals={card.signals} />;
+    }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
     }
@@ -405,9 +390,6 @@ export function MarkdownCardView({
     }
     case "browser-user-action": {
       return <BrowserUserActionCard signals={card.signals} />;
-    }
-    default: {
-      return <MarkdownAuthorizationCardView card={card} />;
     }
   }
 }
