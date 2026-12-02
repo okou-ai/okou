@@ -433,10 +433,8 @@ describe("My Okou proactive settings", () => {
       });
 
       expect(
-        snapshot.body.chatThreads.some((thread) => {
-          return thread.id === hiddenThreadId;
-        }),
-      ).toBeFalsy();
+        "chatThreads" in snapshot.body ? snapshot.body.chatThreads : [],
+      ).toStrictEqual([]);
       const visibleCreatedIds = events.body.events
         .filter((event) => {
           return event.kind === "created" && event.hidden !== true;

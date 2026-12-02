@@ -248,6 +248,7 @@ async function connectGoogleDriveAccount(
 ) {
   const bddUser: ApiTestUser = {
     userId: actor.userId,
+    email: `${label}@example.test`,
     orgId: actor.orgId,
     orgRole: "org:member",
   };
