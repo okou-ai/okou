@@ -258,6 +258,13 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
     def _metadata_aliases(self) -> set[str]:
         return self._metadata_alias_scopes[-1]
 
+    def _named_expr_target_scope_index(self) -> int:
+        return (
+            self._named_expr_target_scope_indexes[-1]
+            if self._named_expr_target_scope_indexes
+            else len(self._metadata_alias_scopes) - 1
+        )
+
     def _add_violation(self, violation: str) -> None:
         if self._state_only or violation in self._violation_messages:
             return
@@ -838,11 +845,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if isinstance(node.target, ast.Name):
             is_metadata_alias = self._is_metadata_alias_value(node.value)
             self.visit(node.value)
-            target_scope_index = (
-                self._named_expr_target_scope_indexes[-1]
-                if self._named_expr_target_scope_indexes
-                else len(self._metadata_alias_scopes) - 1
-            )
+            target_scope_index = self._named_expr_target_scope_index()
             for aliases in self._metadata_alias_scopes[target_scope_index:]:
                 if is_metadata_alias:
                     aliases.add(node.target.id)
@@ -1518,11 +1521,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if not first_generator.is_async and _iterable_is_statically_empty(first_generator.iter):
             return
 
-        named_expr_target_scope_index = (
-            self._named_expr_target_scope_indexes[-1]
-            if self._named_expr_target_scope_indexes
-            else len(self._metadata_alias_scopes) - 1
-        )
+        named_expr_target_scope_index = self._named_expr_target_scope_index()
         outer_scope_index = len(self._metadata_alias_scopes) - 1
         local_names: set[str] = set()
         for generator in generators:
