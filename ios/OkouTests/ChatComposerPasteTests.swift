@@ -357,15 +357,26 @@ final class ChatComposerPasteTests: XCTestCase {
       callback(file, true, nil)
       return Progress(totalUnitCount: 1)
     }
-    try await pasteAndWaitForResult(
-      [provider], in: input, conversation: conversation, fixture: fixture
+    let pasteStarted = ContinuousClock.now
+    let attachments = conversation.attachmentDraft
+    input.paste(itemProviders: [provider])
+    try await waitForBusinessResult(
+      watching: attachments.value, in: conversation.composer.store,
+      timeout: executionTimeAllowance,
+      message: pasteDiagnostics(
+        conversation, fixture: fixture, providers: [provider], since: pasteStarted)
     ) {
-      conversation.attachmentDraft.error?.contains("512 MB") == true
+      attachments.importingCount == 0
     }
+    XCTAssertTrue(attachments.error?.contains("512 MB") == true)
     XCTAssertEqual(conversation.draft, "Keep selected text")
     XCTAssertEqual(input.selectedRange, NSRange(location: 5, length: 8))
-    XCTAssertFalse(conversation.attachmentDraft.hasAttachments)
+    XCTAssertFalse(attachments.hasAttachments)
     XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 0)
+    print(
+      "Oversized paste import settled after \(pasteStarted.duration(to: .now)); "
+        + provider.timeline(since: pasteStarted))
   }
 
   func testRetiredNativeEditorCannotChangeAClearedDraftBeforeDismantling() async throws {
@@ -468,26 +479,6 @@ final class ChatComposerPasteTests: XCTestCase {
     try await mountNativeHost(host) { window in
       self.textView(in: host.view)?.window === window
     }
-  }
-
-  private func pasteAndWaitForResult(
-    _ providers: [PasteDiagnosticItemProvider], in input: ComposerTextView,
-    conversation: ConversationStore, fixture: AttachmentFlowFixture,
-    file: StaticString = #filePath, line: UInt = #line,
-    until ready: @escaping @MainActor () -> Bool
-  ) async throws {
-    let pasteStarted = ContinuousClock.now
-    input.paste(itemProviders: providers)
-    let pasteReturned = pasteStarted.duration(to: .now)
-    let importsAtReturn = conversation.attachmentDraft.importingCount
-    let waitCalled = pasteStarted.duration(to: .now)
-    try await waitForBusinessResult(
-      watching: conversation.composer, file: file, line: line,
-      message: "Since paste began, paste returned at \(pasteReturned) "
-        + "with importing=\(importsAtReturn), readiness wait called at \(waitCalled).\n"
-        + pasteDiagnostics(
-          conversation, fixture: fixture, providers: providers, since: pasteStarted),
-      ready)
   }
 
   private func pasteDiagnostics(
