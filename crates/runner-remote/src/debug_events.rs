@@ -9,7 +9,7 @@ use reqwest::{Client, redirect::Policy};
 use runner_rpc_proto::debug_events::{MAX_BATCH_BYTES, MAX_BATCH_EVENTS, RPC_TIMEOUT, read_batch};
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
 use runner_types::ids::RunId;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::value::RawValue;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
@@ -23,6 +23,7 @@ const QUEUE_BYTES: usize = 8 * MAX_BATCH_BYTES;
 const QUEUE_BATCHES: usize = 128;
 const INGEST_BYTES: usize = 4 * 1024 * 1024;
 const INGEST_EVENTS: usize = 50;
+const INGEST_RECEIPT_BYTES: usize = 64 * 1024;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -205,6 +206,25 @@ struct Ingest {
     events: usize,
 }
 
+#[derive(Deserialize)]
+struct IngestReceipt {
+    ingested: usize,
+    failed: usize,
+    #[serde(default)]
+    failures: Vec<IgnoredAny>,
+}
+
+async fn read_ingest_receipt(mut response: reqwest::Response) -> Option<IngestReceipt> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if chunk.len() > INGEST_RECEIPT_BYTES - body.len() {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).ok()
+}
+
 impl Ingest {
     async fn push(&mut self, event: Vec<u8>) {
         if self.body.len() + event.len() + 2 > INGEST_BYTES {
@@ -225,7 +245,7 @@ impl Ingest {
         if self.events == 0 {
             return;
         }
-        self.events = 0;
+        let expected = std::mem::take(&mut self.events);
         self.body.push(b']');
         let result = self
             .client
@@ -235,15 +255,35 @@ impl Ingest {
             .body(std::mem::take(&mut self.body))
             .send()
             .await;
-        match result {
-            Ok(response) if response.status().is_success() => (),
+        let response = match result {
+            Ok(response) if response.status().is_success() => response,
             Ok(response) => {
-                tracing::warn!(status = %response.status(), "debug event Axiom ingest rejected")
+                tracing::warn!(status = %response.status(), "debug event Axiom ingest rejected");
+                return;
             }
-            Err(error) => tracing::warn!(
-                timeout = error.is_timeout(),
-                "debug event Axiom ingest failed"
-            ),
+            Err(error) => {
+                tracing::warn!(
+                    timeout = error.is_timeout(),
+                    "debug event Axiom ingest failed"
+                );
+                return;
+            }
+        };
+        let Some(receipt) = read_ingest_receipt(response).await else {
+            tracing::warn!(
+                expected,
+                "debug event Axiom ingest receipt could not be verified"
+            );
+            return;
+        };
+        if receipt.ingested != expected || receipt.failed != 0 || !receipt.failures.is_empty() {
+            tracing::warn!(
+                expected,
+                ingested = receipt.ingested,
+                failed = receipt.failed,
+                failure_details = receipt.failures.len(),
+                "debug event Axiom ingest receipt reported incomplete delivery"
+            );
         }
     }
 }

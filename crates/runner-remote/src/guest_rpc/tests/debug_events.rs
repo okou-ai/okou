@@ -2,6 +2,8 @@ use super::*;
 use httpmock::prelude::*;
 use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer};
 use runner_rpc_proto::debug_events::{MAX_BATCH_EVENTS, METHOD, write_batch};
+use tracing_subscriber::prelude::*;
+use tracing_test_support::CapturedEvents;
 
 fn debug_run(run_id: runner_types::ids::RunId, sink: crate::debug_events::Sink) -> Harness {
     let (incoming, receiver) = mpsc::channel(1);
@@ -59,7 +61,9 @@ async fn debug_events_reach_axiom_with_host_run_id_after_rpc_cleanup() {
                     "eventType": "item.completed",
                     "eventData": event,
                 }]));
-            then.status(200);
+            then.status(200).json_body(json!({
+                "ingested": 1, "failed": 0, "processedBytes": 200,
+            }));
         })
         .await;
     let (sink, guard) = crate::debug_events::Sink::start(
@@ -76,6 +80,64 @@ async fn debug_events_reach_axiom_with_host_run_id_after_rpc_cleanup() {
     h.shutdown().await;
     guard.shutdown().await;
     ingest.assert_calls_async(1).await;
+}
+
+#[tokio::test]
+async fn debug_ingest_reports_partial_acceptance_without_logging_failure_details() {
+    let captured = CapturedEvents::default();
+    let subscriber = tracing_subscriber::registry()
+        .with(tracing_subscriber::filter::filter_fn(|metadata| {
+            metadata.target() == "runner_remote::debug_events"
+        }))
+        .with(captured.clone());
+    let _subscriber = tracing::subscriber::set_default(subscriber);
+    let server = MockServer::start_async().await;
+    let private_detail = "private-ingest-failure-detail";
+    let ingest = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/ingest");
+            then.status(200).json_body(json!({
+                "ingested": 1,
+                "failed": 1,
+                "processedBytes": 200,
+                "failures": [{"timestamp": "2026-12-02T00:00:00Z", "error": private_detail}],
+            }));
+        })
+        .await;
+    let (sink, guard) =
+        crate::debug_events::Sink::start(server.url("/ingest"), "test-token".into()).unwrap();
+    let h = debug_run(runner_types::ids::RunId::new_v4(), sink);
+    let batch = concat!(
+        "{\"type\":\"item.completed\",\"sequenceNumber\":1}\n",
+        "{\"type\":\"item.completed\",\"sequenceNumber\":2}\n",
+    );
+
+    assert_eq!(
+        submit_debug_batch(&h, batch.as_bytes()).await,
+        [json!({"type": "result", "data": null})]
+    );
+    h.shutdown().await;
+    guard.shutdown().await;
+    ingest.assert_calls_async(1).await;
+
+    let records = captured.entries();
+    let warning = records
+        .iter()
+        .find(|event| {
+            event.fields.get("message").map(String::as_str)
+                == Some("debug event Axiom ingest receipt reported incomplete delivery")
+        })
+        .unwrap();
+    assert_eq!(warning.level, tracing::Level::WARN);
+    for (field, value) in [("expected", "2"), ("ingested", "1"), ("failed", "1")] {
+        assert_eq!(warning.fields.get(field).map(String::as_str), Some(value));
+    }
+    assert!(records.iter().all(|event| {
+        event
+            .fields
+            .values()
+            .all(|value| !value.contains(private_detail))
+    }));
 }
 
 #[tokio::test]
