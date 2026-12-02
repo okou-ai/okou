@@ -1866,6 +1866,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "看看有什么新功能",
+      "quickActions": {
+        "title": "快捷操作"
+      },
       "research": {
         "description": "流量、广告、产品、话题",
         "items": {

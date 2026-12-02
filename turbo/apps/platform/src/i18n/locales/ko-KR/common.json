@@ -1866,6 +1866,9 @@
       },
       "explore": "탐색",
       "exploreWhatsNew": "새로운 소식 보기",
+      "quickActions": {
+        "title": "빠른 작업"
+      },
       "research": {
         "description": "트래픽, 광고, 제품, 주제",
         "items": {

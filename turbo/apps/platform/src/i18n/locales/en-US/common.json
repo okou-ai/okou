@@ -1872,6 +1872,9 @@
       },
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
+      "quickActions": {
+        "title": "Quick actions"
+      },
       "research": {
         "description": "Traffic, ads, products, topics",
         "items": {

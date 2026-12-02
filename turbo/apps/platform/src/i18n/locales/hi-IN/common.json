@@ -1872,6 +1872,9 @@
       },
       "explore": "एक्सप्लोर करें",
       "exploreWhatsNew": "देखें क्या नया है",
+      "quickActions": {
+        "title": "त्वरित कार्रवाइयाँ"
+      },
       "research": {
         "description": "ट्रैफ़िक, विज्ञापन, उत्पाद, विषय",
         "items": {

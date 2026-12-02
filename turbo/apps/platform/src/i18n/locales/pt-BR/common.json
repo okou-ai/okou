@@ -1902,6 +1902,9 @@
       },
       "explore": "Explorar",
       "exploreWhatsNew": "Veja as novidades",
+      "quickActions": {
+        "title": "Ações rápidas"
+      },
       "research": {
         "description": "Tráfego, anúncios, produtos, temas",
         "items": {

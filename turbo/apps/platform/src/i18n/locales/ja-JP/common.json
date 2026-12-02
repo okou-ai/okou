@@ -1866,6 +1866,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "新機能を見る",
+      "quickActions": {
+        "title": "クイックアクション"
+      },
       "research": {
         "description": "トラフィック、広告、製品、トピック",
         "items": {

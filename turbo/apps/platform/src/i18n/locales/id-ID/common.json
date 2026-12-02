@@ -1866,6 +1866,9 @@
       },
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
+      "quickActions": {
+        "title": "Tindakan cepat"
+      },
       "research": {
         "description": "Trafik, iklan, produk, topik",
         "items": {
