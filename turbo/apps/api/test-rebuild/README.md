@@ -1087,3 +1087,21 @@ All 48 previously accepted evidence rows and every earlier hold match the handof
 `webhooks-google-calendar-006` is held. The split rewrite verified the zero-dispatch acknowledgements with one rejected refresh, at a 139.0 ms non-first median. It also verified the reconnect-required account and the successful disable, at 161.0 ms. The reconnect-and-delete segment passed, but its non-first median stayed at 225.7 ms. Omitting the disable made it slower through watch reconciliation. Omitting the notification left the refresh unobserved.
 
 Round 82 continues in [Round 82 evidence](round-82-evidence.tsv). The dependency audit, file size and Knip records above still apply.
+
+### Round 82 public API journeys (in progress, 3 of 50 verified)
+
+Round 82 started after the Round 81 seal at `600db2b0`. This segment accepted and pushed 3 distinct IDs, with 47 to go. The frozen inventory gained 3 rewrites and records 3,226. [Round 82 evidence](round-82-evidence.tsv)
+
+Main is synchronized at `62aa4e60`. The API production source diff is empty, and the inherited non-test API differences are unchanged from the Round 81 handoff. All tests used the shared PostgreSQL migrated by the CI database command. Each file passed the public-route gate, Prettier, lint, types and a no-CI shuffle before its own push.
+
+| Newly accepted ID           | Local tier | Verification               |
+| --------------------------- | ---------: | -------------------------- |
+| `built-in-generation-001`   |     200 ms | 42.8 ms non-first median   |
+| `cron-sync-skills-006`      |     800 ms | 594.1 ms passing cold peak |
+| `mcp-oauth-foundations-027` |    1000 ms | 944.3 ms passing cold peak |
+
+`cron-sync-skills-006` and `mcp-oauth-foundations-027` start real Runs, so the earlier ordinary 200 ms classification was replaced by the cold-run tier. The Starter skills case timed out at 400 ms and peaked at 648.0 ms at 600 ms before qualifying at 800 ms.
+
+`webhooks-gmail-017` is held at a 229.0 ms ordinary non-first median. Setting the default and deleting the account with its watch handoff each cost about 50 ms after an 86 ms parallel setup.
+
+The next candidates are Run-backed cases that the frozen inventory classified as ordinary. `feishu-message-delivery-001` and `integration-model-recovery-telegram-001` are two-Run model recovery journeys. `chat-events-context-batches-002` sends two Runs with connector context. The file size, Knip and dependency audit records above remain for the final cleanup.
