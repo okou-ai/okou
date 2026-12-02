@@ -123,19 +123,9 @@ Use the web app, or reach Okou in **Slack, Microsoft Teams, Discord, Telegram, i
 
 ---
 
-## It drafts. You send.
+## Open source
 
-Anything that leaves your company or spends your money stops for a human.
-
-- **Drafts, not sends:** email lands in Gmail unsent; an ad budget shift waits in Meta for approval.
-- **One connector, one action:** you grant access per connector and per action. Sharing a workflow never shares your accounts or permissions.
-- **It stops and asks:** if a task needs access you have not granted, Okou pauses and waits for a person to approve.
-- **Isolated execution:** every run gets its own Firecracker microVM, destroyed when the run ends.
-- **Credentials stay out of the sandbox:** tokens are injected at the network layer, so agent code never sees them.
-- **Fully auditable:** every run's HTTP traffic, tool calls, and outputs are logged.
-- **Open source:** the core platform is this repository. Inspect it, audit it, contribute to it.
-
-Read the [Security overview](https://www.okou.ai/en/security) for details and current compliance status.
+The core platform is this repository. Inspect it, audit it, contribute to it. Read the [Security overview](https://www.okou.ai/en/security) for details and current compliance status.
 
 ---
 
