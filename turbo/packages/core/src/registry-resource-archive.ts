@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { entriesSync } from "tar";
+import { entriesSync, type ReadEntrySync } from "tar";
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const MAX_CONTENT_BYTES = 32 * 1024 * 1024;
@@ -43,6 +43,24 @@ function archivePath(value: string, directory: boolean): string {
   return path;
 }
 
+function registryEntryPath(entry: ReadEntrySync, directory: boolean): string {
+  if (!directory && !["File", "OldFile"].includes(entry.type)) {
+    throw new RegistryArchiveValidationError(
+      "Unsupported registry archive entry",
+    );
+  }
+  if (
+    !Number.isSafeInteger(entry.size) ||
+    entry.size < 0 ||
+    (directory && entry.size !== 0)
+  ) {
+    throw new RegistryArchiveValidationError(
+      "Invalid registry archive entry size",
+    );
+  }
+  return archivePath(entry.path, directory);
+}
+
 /** Validate in memory without extracting or changing an already published archive. */
 export function inspectRegistryResourceArchive(
   archive: Buffer,
@@ -69,21 +87,7 @@ export function inspectRegistryResourceArchive(
   let totalBytes = 0;
   for (const entry of entriesSync(bytes, { strict: true })) {
     const directory = entry.type === "Directory";
-    if (!directory && !["File", "OldFile"].includes(entry.type)) {
-      throw new RegistryArchiveValidationError(
-        "Unsupported registry archive entry",
-      );
-    }
-    if (
-      !Number.isSafeInteger(entry.size) ||
-      entry.size < 0 ||
-      (directory && entry.size !== 0)
-    ) {
-      throw new RegistryArchiveValidationError(
-        "Invalid registry archive entry size",
-      );
-    }
-    const path = archivePath(entry.path, directory);
+    const path = registryEntryPath(entry, directory);
     const packageMember = path === root || path.startsWith(`${root}/`);
     const parentDirectory = directory && root.startsWith(`${path}/`);
     if (!packageMember && !parentDirectory) {
