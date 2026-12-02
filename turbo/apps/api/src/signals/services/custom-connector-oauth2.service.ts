@@ -54,7 +54,7 @@ import {
   isOAuthProviderHttpError,
   OAuthProviderHttpError,
 } from "@okouai/connectors/auth-providers/oauth/error";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";

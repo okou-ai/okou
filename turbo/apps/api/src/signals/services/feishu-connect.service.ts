@@ -3,7 +3,7 @@ import { feishuDisconnectPublicationSql } from "./feishu-disconnect-publication"
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";

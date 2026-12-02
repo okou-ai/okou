@@ -1,6 +1,6 @@
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";

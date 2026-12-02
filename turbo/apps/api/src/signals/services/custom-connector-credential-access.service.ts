@@ -1,5 +1,5 @@
 import { computed, type Computed } from "ccstate";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import type {
   CustomConnectorAuthMode,
