@@ -46,21 +46,23 @@ and PKCS#8 key, with the classic password when required, in a
 `ClientIdentity` and calls `authenticate_with_client_certificate` with the
 saved server name and trust roots, including over an SSH tunnel.
 
-`authenticate_qemu_gssapi` is a separate **engine-only** verified-X509263
-entry point with explicit same-realm Kerberos identities and ticket/password/keytab
-sources. TLS must verify before native credential delivery or GSS tokens. The
-sealed MIT worker cannot discover destinations/ambient credentials; explicit online
-KDC traffic requires separate current caller authority. Imported tickets never
-fall back online. RFC4752 selects no inner security layer over verified TLS, and
-ticket/GSS/Run/session expiry clamps the original stream and two-hour session cap.
-Renewal cannot extend established authentication; the outer owner must close idle
-sessions. Neither this engine nor its fixtures add a saved capability or enable VNC.
+`authenticate_qemu_gssapi` selects only QEMU's VeNCrypt X509SASL subtype 263 for
+GSSAPI over verified TLS. The published RFB extension assigns subtype 264 to
+X509SASL. Runner calls the QEMU-specific entry point for the
+[saved QEMU Kerberos profiles](#qemu-kerberos-product-integration).
+
+The engine verifies TLS before passing credentials to the sealed MIT worker or
+exchanging GSS tokens. The worker uses only the supplied Kerberos identities and
+credentials, with online KDC exchanges delegated to the caller's checked route.
+RFC4752 selects no inner security layer over verified TLS. Ticket, GSS, Run and
+session expiry bound the stream lifetime, with a two-hour cap. Renewal applies
+only before authentication completes. The outer owner must close idle sessions.
+
 Routine CI exercises Rust protocol tests, native containment and an independent
-MIT/KDC acceptor with a controlled RFB peer on both native targets. It does not
-build QEMU or require VM firmware/screenshots. This entry point retains its
-explicit 263 compatibility profile; it does not claim generic standards
-X509SASL264 support. Optional external-server checks are separate from protocol CI.
-See [`tests/QEMU_GSSAPI.md`](tests/QEMU_GSSAPI.md) for exact evidence and limits.
+MIT/KDC acceptor with a controlled RFB peer on both native targets. QEMU builds,
+VM firmware and screenshots belong to optional real-server interoperability
+checks. Owner-to-Runner product acceptance requires separate evidence. See
+[`tests/QEMU_GSSAPI.md`](tests/QEMU_GSSAPI.md) for the fixture scope.
 
 `authenticate_apple_dh` is a separate entry point for Apple's legacy ARD
 security type 30. `authenticate_apple_vnc_password` separately selects the
@@ -183,6 +185,39 @@ includes the resolved certificate name, trust and credentials.
 constructs `X509Authentication::QemuScramSha256`.
 [Session startup](../runner-remote/src/vnc/sessions.rs) passes that profile,
 the server name and the trust roots to `rfb_client::authenticate`.
+
+## QEMU Kerberos product integration
+
+A saved desktop pairs `qemu_x509_gssapi` security with one of the following
+credentials. Configure an explicit initiator and `vnc/<instance>` service in the
+same Kerberos realm, independently of the TLS certificate identity.
+[Owner editor](../../turbo/apps/platform/src/views/okou-page/vnc-kerberos-fields.tsx)
+
+| Saved authentication method | Credential                            | KDC route |
+| --------------------------- | ------------------------------------- | --------- |
+| `qemu_kerberos_ticket`      | Imported ticket for the saved service | None      |
+| `qemu_kerberos_keytab`      | Client keytab                         | Required  |
+| `qemu_kerberos_password`    | Client password                       | Required  |
+
+Imported service tickets are offline-only. For keytabs and passwords, the KDC
+route has its own host, port and TCP transport. It is configured and authorized
+independently of the RFB route. Supported KDC transports are direct, SSH,
+Cloudflare Access and Tailscale. SSH requires Runner SSH support and a literal
+loopback destination (`127.0.0.1` or `::1`) on the SSH host.
+[KDC route validation](../runner-remote/src/vnc/kerberos.rs) ·
+[KDC exchange](../runner-remote/src/vnc/kerberos/exchange.rs)
+
+Runner initially resolves the connection without advertising Kerberos. After
+`unsupported_profile`, it advertises Kerberos in a second request only if the
+secret-free native worker bootstrap and teardown probe succeeds. The private
+API checks current authority and the exact authentication, security, RFB
+transport and KDC transport combination before decrypting credentials. The
+ticket profile advertises KDC transport `none`. On `resolved_kerberos`, Runner
+passes the connected RFB stream, resolved credentials, TLS server name and
+trust roots to `authenticate_qemu_gssapi`.
+[Runner admission](../runner-remote/src/vnc/authority.rs) ·
+[Private Runner API](../../turbo/apps/api/src/signals/services/runner-vnc.service.ts) ·
+[Session startup](../runner-remote/src/vnc/sessions.rs)
 
 ## RSA-AES product integration
 
