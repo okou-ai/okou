@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.81.0](https://github.com/okou-ai/okou/compare/android-v0.80.0...android-v0.81.0) (2026-12-02)
+
+
+### Features
+
+* **android:** choose a project when sending a new chat ([#52539](https://github.com/okou-ai/okou/issues/52539)) ([32fe191](https://github.com/okou-ai/okou/commit/32fe191060efb8c0e3e5c73e5667b8ec54f74ac1))
+
+
+### Bug Fixes
+
+* **android:** align conversation reading-edge navigation and feedback ([#52525](https://github.com/okou-ai/okou/issues/52525)) ([4d33ec4](https://github.com/okou-ai/okou/commit/4d33ec47d73a5e865f44e8868b14566c1386c513))
+* **android:** distinguish paused automation actions in for you ([#52519](https://github.com/okou-ai/okou/issues/52519)) ([0d7d6a9](https://github.com/okou-ai/okou/commit/0d7d6a9441bc1cf3bdfa3871ee3451ad0b50bfcc))
+* **android:** keep connector authorization feedback beside its actions ([#52597](https://github.com/okou-ai/okou/issues/52597)) ([f52d872](https://github.com/okou-ai/okou/commit/f52d872d7b369fc629c88964c3821fc5304943ed))
+* **android:** keep restored artifact previews stable during startup ([#52529](https://github.com/okou-ai/okou/issues/52529)) ([6921719](https://github.com/okou-ai/okou/commit/6921719ef91c865d34a0b4fcb1c3d4edefa0e814))
+* **android:** keep skeletons visible through first-content handoffs ([#52600](https://github.com/okou-ai/okou/issues/52600)) ([3d18ab6](https://github.com/okou-ai/okou/commit/3d18ab62c1fd85f07875b89275ecf8fc100ed7a0))
+* **android:** limit optimistic chat list success feedback to undo ([#52604](https://github.com/okou-ai/okou/issues/52604)) ([fefb214](https://github.com/okou-ai/okou/commit/fefb21419a32dda19c00466fe10fb8e7717cd07a))
+* **android:** return focus to email settings after account help ([#52516](https://github.com/okou-ai/okou/issues/52516)) ([f734f35](https://github.com/okou-ai/okou/commit/f734f35b154128d04c05a4677d7facd488ee083c))
+* **android:** show all saved gmail workflow conditions ([#52532](https://github.com/okou-ai/okou/issues/52532)) ([2908501](https://github.com/okou-ai/okou/commit/2908501e130f02f85b09e241ba6604d302cc43a9))
+* **android:** show when paused automation actions are processing ([#52593](https://github.com/okou-ai/okou/issues/52593)) ([b00366e](https://github.com/okou-ai/okou/commit/b00366ef664cb3a0d87554f374e98b2721462ebe))
+* **android:** space wrapped for you card actions ([#52596](https://github.com/okou-ai/okou/issues/52596)) ([c15eeec](https://github.com/okou-ai/okou/commit/c15eeec80eb7a69c560e4ac63c960cdd9d2c8889))
+* **android:** stop search loading after failed workspace preparation ([#52537](https://github.com/okou-ai/okou/issues/52537)) ([1aeba4e](https://github.com/okou-ai/okou/commit/1aeba4ebd65712e99576396304554a915f219504))
+
 ## [0.80.0](https://github.com/okou-ai/okou/compare/android-v0.79.0...android-v0.80.0) (2026-12-01)
 
 

@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.4.69](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.68...guest-state-restore-v0.4.69) (2026-12-02)
+
 ## [0.4.68](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.67...guest-state-restore-v0.4.68) (2026-12-01)
 
 ## [0.4.67](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.66...guest-state-restore-v0.4.67) (2026-12-01)

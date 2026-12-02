@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.897.0](https://github.com/okou-ai/okou/compare/core-v8.896.0...core-v8.897.0) (2026-12-02)
+
+
+### Features
+
+* add gated chat response feedback ([#52347](https://github.com/okou-ai/okou/issues/52347)) ([39f526b](https://github.com/okou-ai/okou/commit/39f526ba649e73cc0d8433c43664965ad93cbeec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.0
+
 ## [8.896.0](https://github.com/okou-ai/okou/compare/core-v8.895.1...core-v8.896.0) (2026-12-01)
 
 

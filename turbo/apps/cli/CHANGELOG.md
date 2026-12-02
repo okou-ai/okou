@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.49.1](https://github.com/okou-ai/okou/compare/cli-v10.49.0...cli-v10.49.1) (2026-12-02)
+
+
+### Refactoring
+
+* retire legacy connector access paths ([#52528](https://github.com/okou-ai/okou/issues/52528)) ([ae6bd49](https://github.com/okou-ai/okou/commit/ae6bd49322521cc28721e7c4ece63f4527cebd44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.154.0
+    * @okouai/core bumped to 8.897.0
+    * @okouai/pi-agent-runtime bumped to 1.52.137
+
 ## [10.49.0](https://github.com/okou-ai/okou/compare/cli-v10.48.5...cli-v10.49.0) (2026-12-01)
 
 

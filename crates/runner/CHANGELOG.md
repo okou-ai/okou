@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.255.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.1...runner-rs-v0.255.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** hold the base-directory lock through status writes ([#52533](https://github.com/okou-ai/okou/issues/52533)) ([25be3b1](https://github.com/okou-ai/okou/commit/25be3b111fd8e989506afdff9cc13e20f0119c92))
+
+
+### Refactoring
+
+* **python:** share abandoned model inspection coverage ([#52660](https://github.com/okou-ai/okou/issues/52660)) ([f3fe9a4](https://github.com/okou-ai/okou/commit/f3fe9a443a8c84abbe3b7baaa04fbb1cecaf403f))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.0...runner-rs-v0.255.1) (2026-12-01)
 
 

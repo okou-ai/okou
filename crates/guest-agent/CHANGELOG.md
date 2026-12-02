@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.116.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.1...guest-agent-v0.116.2) (2026-12-02)
+
+
+### Refactoring
+
+* **api:** retire the storage prepare parent version field ([#52607](https://github.com/okou-ai/okou/issues/52607)) ([85775b1](https://github.com/okou-ai/okou/commit/85775b1e8fe76598e5d231addaaa34d884c26dce))
+* **rust:** retire obsolete event-delivery carry counters ([#52536](https://github.com/okou-ai/okou/issues/52536)) ([dd495c5](https://github.com/okou-ai/okou/commit/dd495c5f37c780e02288a2713ac7b71eaa97d3f4))
+
 ## [0.116.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.0...guest-agent-v0.116.1) (2026-12-01)
 
 
