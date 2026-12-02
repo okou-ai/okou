@@ -251,10 +251,13 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       guard queriedTarget == target(state) else { return error(403, "Wrong connector") }
       return ChatHTTPResponse(body: try access(id, state: state))
     }
-    if parts[3] == "connector-current" || parts[3] == "member-connector-account-approval" {
+    switch (method, request.url?.path) {
+    case ("PUT", "/api/chat-threads/\(id)/connector-current"),
+      ("POST", "/api/chat-threads/\(id)/member-connector-account-approval"):
       return try currentAccountResponse(request, parts: parts, id: id, state: &state)
+    default:
+      return nil
     }
-    return nil
   }
 
   private static func catalogResponse(path: String) -> ChatHTTPResponse? {
