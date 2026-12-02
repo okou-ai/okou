@@ -5,6 +5,7 @@ mod tests;
 
 use std::{sync::Arc, time::Duration};
 
+use base64::Engine;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
 use sandbox::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream, Sandbox};
 use tokio::{
@@ -20,6 +21,24 @@ use crate::{native, run_usage, ssh, vnc};
 
 const RUN_REQUEST_CAPACITY: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Read claims from a token already supplied by the authenticated API publication.
+/// This decodes metadata and does not verify a token presented by a guest.
+pub(crate) fn decode_published_token_claims<T: serde::de::DeserializeOwned>(
+    token: &str,
+) -> Option<T> {
+    let mut parts = token.strip_prefix("vm0_sandbox_")?.split('.');
+    parts.next()?;
+    let payload = parts.next().filter(|part| part.len() <= 65536)?;
+    parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
 
 /// Required host cleanup failed. No SDK/provider error or panic payload crosses this boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -75,7 +94,7 @@ struct Consumers {
     ssh: Option<Arc<ssh::Run>>,
     vnc: Option<Arc<vnc::Run>>,
     usage: Option<Arc<run_usage::Run>>,
-    debug_events: Option<crate::debug_events::Sink>,
+    debug_events: Option<crate::debug_events::RunSink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
     diagnostics: crate::diagnostics::Handle,
     authority: Option<Arc<crate::diagnostics::Authority>>,
@@ -85,7 +104,7 @@ struct Consumers {
 struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
     authority: Option<Arc<crate::diagnostics::Authority>>,
-    debug_events: Option<crate::debug_events::Sink>,
+    debug_events: Option<crate::debug_events::RunSink>,
 }
 
 impl Runtime {
@@ -125,7 +144,9 @@ impl Runtime {
             .as_ref()
             .map(|runtime| runtime.for_context(context));
         let debug_events = if context.debug_run == Some(true) {
-            self.debug_events.clone()
+            self.debug_events
+                .as_ref()
+                .and_then(|sink| sink.for_run(context.run_id, &context.sandbox_token))
         } else {
             None
         };
@@ -347,8 +368,7 @@ async fn dispatch(
     };
     if request.method == runner_rpc_proto::debug_events::METHOD {
         if let Some(sink) = debug_events {
-            sink.receive(input, run, &request.params, started, scope)
-                .await;
+            sink.receive(input, &request.params, started, scope).await;
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }

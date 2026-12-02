@@ -30,6 +30,7 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct Batch {
     run_id: RunId,
+    user_id: Arc<str>,
     data: Vec<u8>,
     _budget: OwnedSemaphorePermit,
 }
@@ -38,6 +39,13 @@ struct Batch {
 pub struct Sink {
     queue: mpsc::Sender<Batch>,
     budget: Arc<Semaphore>,
+}
+
+#[derive(Clone)]
+pub(crate) struct RunSink {
+    sink: Sink,
+    run_id: RunId,
+    user_id: Arc<str>,
 }
 
 pub struct Guard {
@@ -92,9 +100,30 @@ impl Sink {
         ))
     }
 
+    pub(crate) fn for_run(&self, run_id: RunId, sandbox_token: &str) -> Option<RunSink> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Claims {
+            scope: String,
+            run_id: RunId,
+            user_id: String,
+        }
+
+        let claims = crate::guest_rpc::decode_published_token_claims::<Claims>(sandbox_token)?;
+        if claims.scope != "sandbox" || claims.run_id != run_id || claims.user_id.is_empty() {
+            return None;
+        }
+        Some(RunSink {
+            sink: self.clone(),
+            run_id,
+            user_id: claims.user_id.into(),
+        })
+    }
+}
+
+impl RunSink {
     fn enqueue(
         &self,
-        run_id: RunId,
         mut data: Vec<u8>,
         mut reservation: OwnedSemaphorePermit,
     ) -> Result<(), ErrorCode> {
@@ -111,9 +140,11 @@ impl Sink {
         let budget = reservation
             .split(data.len())
             .ok_or(ErrorCode::ResourceExhausted)?;
-        self.queue
+        self.sink
+            .queue
             .try_send(Batch {
-                run_id,
+                run_id: self.run_id,
+                user_id: self.user_id.clone(),
                 data,
                 _budget: budget,
             })
@@ -123,7 +154,6 @@ impl Sink {
     pub(crate) async fn receive(
         &self,
         mut input: Box<dyn sandbox::GuestRpcStream>,
-        run_id: RunId,
         params: &RawValue,
         started: Instant,
         scope: Scope,
@@ -143,13 +173,13 @@ impl Sink {
         // Reserve capacity before reading an untrusted stream, including across
         // assignments. Admission releases the unused portion of the reservation.
         let Ok(reservation) =
-            Arc::clone(&self.budget).try_acquire_many_owned(MAX_BATCH_BYTES as u32)
+            Arc::clone(&self.sink.budget).try_acquire_many_owned(MAX_BATCH_BYTES as u32)
         else {
             scope.error(input, ErrorCode::ResourceExhausted).await;
             return;
         };
         let admission = match scope.wait(read_batch(&mut input)).await {
-            Some(Ok(data)) => self.enqueue(run_id, data, reservation),
+            Some(Ok(data)) => self.enqueue(data, reservation),
             Some(Err(_)) => Err(ErrorCode::InvalidRequest),
             None => return,
         };
@@ -177,12 +207,13 @@ struct EventMetadata {
 #[serde(rename_all = "camelCase")]
 struct AxiomEvent<'a> {
     run_id: RunId,
+    user_id: &'a str,
     sequence_number: u32,
     event_type: &'a str,
     event_data: &'a RawValue,
 }
 
-fn axiom_event(run_id: RunId, event: &[u8]) -> Option<Vec<u8>> {
+fn axiom_event(run_id: RunId, user_id: &str, event: &[u8]) -> Option<Vec<u8>> {
     let raw: &RawValue = serde_json::from_slice(event).ok()?;
     let metadata: EventMetadata = serde_json::from_str(raw.get()).ok()?;
     // Run detail and its pagination cursors use the webhook's signed integer range.
@@ -195,6 +226,7 @@ fn axiom_event(run_id: RunId, event: &[u8]) -> Option<Vec<u8>> {
     let reduced = reduce::event_data(raw, &metadata).ok()?;
     serde_json::to_vec(&AxiomEvent {
         run_id,
+        user_id,
         sequence_number: metadata.sequence_number,
         event_type: &metadata.event_type,
         event_data: reduced.as_deref().unwrap_or(raw),
@@ -327,7 +359,7 @@ async fn dispatcher(
             return;
         };
         for event in batch.data.split(|&byte| byte == b'\n') {
-            if let Some(event) = axiom_event(batch.run_id, event) {
+            if let Some(event) = axiom_event(batch.run_id, &batch.user_id, event) {
                 ingest.push(event).await;
             }
         }

@@ -1,4 +1,5 @@
 use super::*;
+use base64::Engine;
 use httpmock::prelude::*;
 use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer};
 use runner_network::proxy::{MitmProxy, MitmUsageHandle};
@@ -20,6 +21,11 @@ fn assigned_run(
     sandbox.bind_run_control(&run_id.to_string()).unwrap();
     let mut context = crate::test_fixtures::execution_context::execution_context_for_test(run_id);
     context.debug_run = debug_run;
+    let claims = json!({"scope": "sandbox", "runId": run_id, "userId": "user-assigned"});
+    context.sandbox_token = format!(
+        "vm0_sandbox_e30.{}.signature",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string())
+    );
 
     let (proxy, _crash_rx) = MitmProxy::noop();
     let usage = crate::run_usage::Runtime::new(MitmUsageHandle::from(&proxy));
@@ -76,6 +82,7 @@ async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc
     let max_sequence = i32::MAX as u32;
     let event = json!({
         "type": "item.completed", "sequenceNumber": max_sequence, "runId": "guest-supplied",
+        "userId": "guest-supplied",
         "item": {"type": "command_execution", "aggregated_output": "[REDACTED]"}
     });
     let invalid_event = json!({
@@ -88,6 +95,7 @@ async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc
                 .header("authorization", "Bearer example-axiom-token")
                 .json_body(json!([{
                     "runId": actual_run,
+                    "userId": "user-assigned",
                     "sequenceNumber": max_sequence,
                     "eventType": "item.completed",
                     "eventData": event,
