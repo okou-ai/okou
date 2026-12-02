@@ -66,8 +66,18 @@ final class QuotedFollowupTests: XCTestCase {
     conversation.draft = "Keep the ordinary draft."
     await conversation.refresh()
     let message = try XCTUnwrap(conversation.messages.first)
-    let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))
-    let window = try await mountMentionHost(host)
+    let composerHost = UIHostingController(
+      rootView: MentionComposerHarness(state: conversation.composer))
+    let host = UIViewController()
+    host.addChild(composerHost)
+    let composerView = try XCTUnwrap(composerHost.view)
+    composerView.frame = host.view.bounds
+    composerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    host.view.addSubview(composerView)
+    composerHost.didMove(toParent: host)
+    let window = try await mountNativeHost(host) { window in
+      mentionInputs(in: composerView).first?.window === window
+    }
     defer { unmount(window) }
     // Exercise the production selection action without waiting for a transcript viewport.
     let cell = MessageSelectionCell(
@@ -123,11 +133,12 @@ final class QuotedFollowupTests: XCTestCase {
     try await eventually { note.text == "拼音" }
     XCTAssertTrue(note.isFirstResponder)
     let ordinary = try XCTUnwrap(
-      textViews(in: host.view).first {
+      textViews(in: composerView).first {
         $0.accessibilityIdentifier == "message-input" && $0.text == "Keep the ordinary draft."
       })
     XCTAssertEqual(ordinary.text, "Keep the ordinary draft.")
     XCTAssertNil(host.presentedViewController)
+    XCTAssertNil(composerHost.presentedViewController)
     await conversation.send()
     let data = try XCTUnwrap(fixture.requests.sentMessages.withLock { $0.first })
     let sent = try JSONDecoder().decode(QuotedSend.self, from: data)
