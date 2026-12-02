@@ -375,10 +375,7 @@ class SessionModel(
         val session = checkNotNull(snapshot.session)
         val ticket = generation
         entrySelection = selection
-        val initialIdentity =
-            session.workspaceId
-                ?.takeIf { snapshot.complete && session.active }
-                ?.let { WorkspaceIdentity(apiOrigin, session.userId, session.sessionId, it) }
+        val initialIdentity = session.takeIf { snapshot.complete && it.active }?.workspaceIdentity()
         val cachedMembership = initialIdentity?.let {
             authentication.cachedWorkspaceMembership(session)
         }
@@ -518,6 +515,7 @@ class SessionModel(
                 }
                 val role = fastAccess?.role ?: membership?.role
                 if (initialIdentity == null || role == null) {
+                    initialIdentity?.let(composerJournal::discardFirstInputs)
                     entrySelection = null
                     val entryFeedback =
                         mutable.value.entryFailure?.takeIf {
@@ -795,6 +793,10 @@ class SessionModel(
             // The authorized cache read owns reporting and recovery.
             null
         }
+
+    private fun NativeSession.workspaceIdentity() = workspaceId?.let {
+        WorkspaceIdentity(apiOrigin, userId, sessionId, it)
+    }
 
     private fun WorkspaceIdentity.withAccess(role: String, access: MembershipAccess?) =
         copy(
@@ -1102,6 +1104,7 @@ class SessionModel(
                     SessionStage.AccessRemoved
                 else -> return false
             }
+        snapshot.session?.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
         retire()
         publishSessionState(SessionUiState(generation, stage))
         return true

@@ -177,6 +177,19 @@ internal class ChatComposerOwner(
         return true
     }
 
+    fun discardFirstInput(sessionId: String) {
+        if (identity.sessionId != sessionId) return
+        val (key, entry) =
+            mutable.value.journal?.entries?.entries?.firstOrNull {
+                it.value.pending?.firstInput != null
+            } ?: return
+        put(key, entry.copy(pending = null))
+        operations[key]?.let { op ->
+            finish(op)
+            op.job?.cancel()
+        }
+    }
+
     private fun current(op: Operation) = operations[op.key] === op && op.connection.current()
 
     private suspend fun requireCurrent(op: Operation) {
