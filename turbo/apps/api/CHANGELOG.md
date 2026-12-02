@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.159.0](https://github.com/okou-ai/okou/compare/api-v2.158.0...api-v2.159.0) (2026-12-02)
+
+
+### Features
+
+* add gated chat response feedback ([#52347](https://github.com/okou-ai/okou/issues/52347)) ([39f526b](https://github.com/okou-ai/okou/commit/39f526ba649e73cc0d8433c43664965ad93cbeec))
+
+
+### Bug Fixes
+
+* **api:** scope the first-input model to its new chat ([#52540](https://github.com/okou-ai/okou/issues/52540)) ([64b2972](https://github.com/okou-ai/okou/commit/64b29723364dc8009433f0b2fe7997115f680667))
+
+
+### Refactoring
+
+* **api:** retire the storage prepare parent version field ([#52607](https://github.com/okou-ai/okou/issues/52607)) ([85775b1](https://github.com/okou-ai/okou/commit/85775b1e8fe76598e5d231addaaa34d884c26dce))
+* **db:** drop retired run activity and output columns ([#52741](https://github.com/okou-ai/okou/issues/52741)) ([e5c5f6c](https://github.com/okou-ai/okou/commit/e5c5f6cd8dfe29677c1897fa3e29d7b4e1052e3a))
+* retire legacy connector access paths ([#52528](https://github.com/okou-ai/okou/issues/52528)) ([ae6bd49](https://github.com/okou-ai/okou/commit/ae6bd49322521cc28721e7c4ece63f4527cebd44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.0
+    * @okouai/core bumped to 8.897.0
+    * @okouai/db bumped to 2.78.0
+    * @okouai/pi-agent-runtime bumped to 1.52.137
+
 ## [2.158.0](https://github.com/okou-ai/okou/compare/api-v2.157.0...api-v2.158.0) (2026-12-01)
 
 

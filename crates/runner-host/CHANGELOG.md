@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.41](https://github.com/okou-ai/okou/compare/runner-host-v0.12.40...runner-host-v0.12.41) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** hold the base-directory lock through status writes ([#52533](https://github.com/okou-ai/okou/issues/52533)) ([25be3b1](https://github.com/okou-ai/okou/commit/25be3b111fd8e989506afdff9cc13e20f0119c92))
+
 ## [0.12.40](https://github.com/okou-ai/okou/compare/runner-host-v0.12.39...runner-host-v0.12.40) (2026-12-01)
 
 

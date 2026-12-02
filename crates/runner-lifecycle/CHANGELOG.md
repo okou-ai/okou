@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.1...runner-lifecycle-v0.19.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** hold the base-directory lock through status writes ([#52533](https://github.com/okou-ai/okou/issues/52533)) ([25be3b1](https://github.com/okou-ai/okou/commit/25be3b111fd8e989506afdff9cc13e20f0119c92))
+
 ## [0.19.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.0...runner-lifecycle-v0.19.1) (2026-12-01)
 
 
