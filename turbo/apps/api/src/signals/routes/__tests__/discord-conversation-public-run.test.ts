@@ -37,6 +37,7 @@ import {
   uniqueDiscordSnowflake,
 } from "./helpers/discord";
 import {
+  discordChatThreads,
   discordMessageForTest,
   DISCORD_TEST_APPLICATION_ID,
   DISCORD_TEST_GATEWAY_SECRET,
@@ -67,9 +68,9 @@ async function discordInbox() {
   function message(options: Parameters<typeof discordMessageForTest>[1]) {
     return discordMessageForTest(linked, options);
   }
-  function receive(
+  function signedDelivery(
     payload: ReturnType<typeof message>,
-    eventId = `MESSAGE_CREATE:${payload.id}`,
+    eventId: string,
   ) {
     const body: DiscordGatewayEnvelope = {
       version: 1,
@@ -82,17 +83,25 @@ async function discordInbox() {
     const signature = createHmac("sha256", DISCORD_TEST_GATEWAY_SECRET)
       .update(discordGatewaySigningPayload(timestamp, JSON.stringify(body)))
       .digest("hex");
+    return gateway.post({
+      extraHeaders: {
+        "x-discord-gateway-timestamp": timestamp,
+        "x-discord-gateway-signature": signature,
+      },
+      body,
+    });
+  }
+  function receive(
+    payload: ReturnType<typeof message>,
+    eventId = `MESSAGE_CREATE:${payload.id}`,
+  ) {
     return owner.run(() => {
-      return accept(
-        gateway.post({
-          extraHeaders: {
-            "x-discord-gateway-timestamp": timestamp,
-            "x-discord-gateway-signature": signature,
-          },
-          body,
-        }),
-        [200],
-      );
+      return accept(signedDelivery(payload, eventId), [200]);
+    });
+  }
+  function reject(payload: ReturnType<typeof message>, eventId: string) {
+    return owner.run(() => {
+      return accept(signedDelivery(payload, eventId), [400]);
     });
   }
   function nextExecution() {
@@ -102,7 +111,7 @@ async function discordInbox() {
       return execution;
     });
   }
-  return { linked, provider, message, receive, nextExecution };
+  return { linked, provider, message, receive, reject, nextExecution };
 }
 
 type DiscordInbox = Awaited<ReturnType<typeof discordInbox>>;
@@ -667,3 +676,84 @@ test("discord-conversation-parity-007 replies to the target only on the first of
     }),
   );
 });
+
+test(
+  "discord-gateway-identity-001 rejects a replay with a changed author and keeps the single original prompt",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await discordInbox();
+    const prompt = `<@${inbox.linked.botUserId}> Summarize the incident review`;
+    const mention = inbox.message({
+      channelId: inbox.provider.guildChannelId,
+      content: prompt,
+    });
+    const deliveries = await Promise.all([
+      inbox.receive(mention, `MESSAGE_CREATE:${mention.id}:first`),
+      inbox.receive(mention, `MESSAGE_CREATE:${mention.id}:second`),
+    ]);
+    const execution = await inbox.nextExecution();
+    const chatThreadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!chatThreadId) {
+      throw new Error("Expected the guild mention to open a Chat");
+    }
+    const threadId: string = chatThreadId;
+
+    function readEvents() {
+      createRouteMocks(context).clerk.session(
+        inbox.linked.userId,
+        inbox.linked.orgId,
+        "org:admin",
+      );
+      return readProjectedChatEvents(context, {
+        threadId,
+        headers: { authorization: "Bearer clerk-session" },
+      });
+    }
+    function livePrompts(events: Awaited<ReturnType<typeof readEvents>>) {
+      const revoked = new Set(
+        events.flatMap((event) => {
+          return "revokesEventId" in event && event.revokesEventId
+            ? [event.revokesEventId]
+            : [];
+        }),
+      );
+      return events.filter((event) => {
+        return event.eventType === "input.prompt" && !revoked.has(event.id);
+      });
+    }
+    const before = livePrompts(await readEvents());
+
+    const changed = await inbox.reject(
+      {
+        ...mention,
+        author: { ...mention.author, id: uniqueDiscordSnowflake() },
+      },
+      `MESSAGE_CREATE:${mention.id}:changed`,
+    );
+    const replayed = await inbox.receive(
+      mention,
+      `MESSAGE_CREATE:${mention.id}:replayed`,
+    );
+    const threads = await discordChatThreads(context, inbox.linked);
+    const after = livePrompts(await readEvents());
+    await completeDiscordRun(execution);
+
+    expect(
+      deliveries
+        .map(({ body }) => {
+          return body.outcome;
+        })
+        .sort(),
+    ).toStrictEqual(["accepted", "duplicate"]);
+    expect(changed.body).toMatchObject({
+      error: { code: "BAD_REQUEST", message: "Message identity changed" },
+    });
+    expect(replayed.body.outcome).toBe("duplicate");
+    expect(threads).toMatchObject([{ id: threadId }]);
+    expect(after).toStrictEqual(before);
+    expect(after).toMatchObject([
+      { runId: execution.runId, eventType: "input.prompt" },
+    ]);
+    expect(JSON.stringify(after)).toContain("Summarize the incident review");
+  },
+);
