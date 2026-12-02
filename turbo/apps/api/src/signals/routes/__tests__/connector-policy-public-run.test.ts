@@ -436,3 +436,97 @@ test(
     });
   },
 );
+
+test(
+  "connector-check-022 redacts explicit custom diagnostics, reflects permission patches, and reports ambiguous without target intent",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture: { customId?: string } = {};
+    const owner = await publicChatActor(context, {
+      stripeTransport: "http",
+      beforeWorkspaceCleanup: async (actor) => {
+        if (fixture.customId) {
+          await connectors.deleteCustomConnector(actor, fixture.customId);
+        }
+      },
+    });
+    const { actor } = owner;
+    const base = "https://shared-reap-custom.example.org/v1";
+    const secretValue = "synthetic-custom-secret-022";
+    await connectors.connectManualGrant(actor, "reap", "api-token", {
+      apiKey: "synthetic-reap-account-022",
+      apiBaseUrl: base,
+    });
+    const overlay = await connectors.createCustomConnector(
+      actor,
+      manualHttpCustomConnectorCreateBody({
+        displayName: "Slack-rule overlay",
+        prefixTemplates: [`${base}/`],
+        permissionBundleRef: "builtin:slack@1",
+      }),
+    );
+    fixture.customId = overlay.id;
+    const account = await connectors.setCustomConnectorValues(
+      actor,
+      overlay.id,
+      [{ key: "secret", kind: "secret", value: secretValue }],
+    );
+    const customTarget = {
+      kind: "custom",
+      customConnectorId: overlay.id,
+    } as const;
+    const live = await launch(owner, "Check explicit custom connector policy");
+    const url = `${base}/chat.postMessage`;
+
+    const before = await live.check({
+      mode: "url",
+      method: "POST",
+      url,
+      target: customTarget,
+    });
+    expect(before.body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: customTarget },
+      base,
+      run: { status: "configured" },
+      permission: matchPermission("chat:write", "deny"),
+    });
+    const serialized = JSON.stringify(before.body);
+    expect(serialized).not.toContain(secretValue);
+    expect(serialized).not.toContain(account.connectionId);
+    expect(serialized).not.toContain("Bearer {{secrets.secret}}");
+
+    await Promise.all([
+      grant(actor, customTarget, [
+        { permission: "chat:write", action: "allow" },
+      ]),
+      grant(actor, reap, [{ permission: "write", action: "deny" }]),
+    ]);
+
+    const afterExplicit = await live.check({
+      mode: "url",
+      method: "POST",
+      url,
+      target: customTarget,
+    });
+    expect(afterExplicit.body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: customTarget },
+      permission: matchPermission("chat:write", "allow", "allow-list"),
+    });
+
+    const sharedWithoutTarget = await live.check({
+      mode: "url",
+      method: "POST",
+      url,
+      includeCustomConnectors: true,
+    });
+    expect(sharedWithoutTarget.body).toMatchObject({
+      outcome: "ambiguous",
+      candidates: expect.arrayContaining([
+        expect.objectContaining({ target: reap }),
+        expect.objectContaining({ target: customTarget }),
+      ]),
+    });
+  },
+);
