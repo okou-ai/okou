@@ -957,7 +957,7 @@ async function signedApplyScenario(provider: "cloudflare" | "vercel") {
   expect(automatic.searchParams.get("host")).toBe(site.publicSlug);
   expect(automatic.searchParams.get("target")).toBe("connect");
   expect(automatic.searchParams.get("redirect_uri")).toBe(
-    "https://app.okou.ai/artifacts",
+    "https://app.okou.ai/artifacts?domain-connect-return=1",
   );
   const signedParams = params.filter(([name]) => {
     return name !== "sig" && name !== "key";
