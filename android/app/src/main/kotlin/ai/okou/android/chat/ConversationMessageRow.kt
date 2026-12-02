@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,6 +57,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -224,8 +226,12 @@ private fun OutgoingMessageBubble(
     val message = entry.message
     val colors = MaterialTheme.colorScheme
     Box(Modifier.wrapContentWidth(Alignment.End)) {
-        val delivery = entry.preview?.pendingDelivery
-        val status = delivery?.let { stringResource(it.label()) }
+        val status =
+            when {
+                message.rejected -> stringResource(R.string.history_rejected)
+                entry.preview?.sending == true -> stringResource(R.string.composer_sending)
+                else -> null
+            }
         val returnKey = artifactActions?.restoreKey
         val missingAttachment =
             attachmentFocusMessage(returnKey) == message.id &&
@@ -268,9 +274,9 @@ private fun OutgoingMessageBubble(
                 MessageStatus(message)
             }
         }
-        if (delivery != null) {
+        if (status != null) {
             DeliveryIndicator(
-                delivery,
+                message.rejected,
                 Modifier.align(Alignment.CenterStart).offset(x = (-24).dp),
             )
         }
@@ -732,7 +738,6 @@ internal fun Modifier.conversationFindHighlight(
 
 @Composable
 private fun MessageStatus(message: HistoryMessage) {
-    if (message.rejected) ConversationMeta(stringResource(R.string.history_rejected))
     when (message.status) {
         "run.cancelled" ->
             ConversationActivity(
@@ -754,21 +759,42 @@ private fun LegacyFailureCard(message: HistoryMessage) {
     }
 }
 
-private fun PendingDelivery.label() =
-    when (this) {
-        PendingDelivery.Sending -> R.string.composer_sending
-        PendingDelivery.Checking -> R.string.composer_checking_delivery
-        PendingDelivery.Unconfirmed -> R.string.composer_unconfirmed
+@Composable
+private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier) {
+    Box(
+        modifier.size(16.dp).testTag("message_delivery_indicator").clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        if (rejected)
+            Icon(
+                painterResource(R.drawable.ic_error_circle),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.error,
+            )
+        else SendingProgress()
     }
+}
 
 @Composable
-private fun DeliveryIndicator(delivery: PendingDelivery, modifier: Modifier) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(modifier.size(16.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        if (delivery == PendingDelivery.Unconfirmed) {
-            Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, tint = color)
-        } else {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+private fun SendingProgress() {
+    val color = MaterialTheme.colorScheme.primary
+    val reducedMotion =
+        rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    if (reducedMotion) {
+        Canvas(Modifier.size(14.dp)) {
+            val inset = 1.dp.toPx()
+            drawArc(
+                color,
+                startAngle = -90f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                style = Stroke(2.dp.toPx()),
+            )
         }
+    } else {
+        CircularProgressIndicator(Modifier.size(14.dp), color = color, strokeWidth = 2.dp)
     }
 }
