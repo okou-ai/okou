@@ -1088,7 +1088,7 @@ All 48 previously accepted evidence rows and every earlier hold match the handof
 
 Round 82 continues in [Round 82 evidence](round-82-evidence.tsv). The dependency audit, file size and Knip records above still apply.
 
-### Round 82 public API journeys (in progress, 20 of 50 verified)
+### Round 82 public API journeys (in progress, 23 of 50 verified)
 
 Round 82 started after the Round 81 seal at `600db2b0`. This segment accepted and pushed 3 distinct IDs, with 47 to go. The frozen inventory gained 3 rewrites and records 3,226. [Round 82 evidence](round-82-evidence.tsv)
 
@@ -1188,3 +1188,21 @@ Main is synchronized at `fb83bc6c`. #52831 changed the Domain Connect return add
 The repository allowlist now records the provider-failure warnings for `browser-expiry-010`, `browser-reclaim-005` and `webhooks-google-calendar-009`. Each Given deliberately makes the provider lookup, stop or channel stop fail, as the `runner-ssh-011` precedent does. Both local gates pass with the repository file, so the Round 81 acceptance of `webhooks-google-calendar-009` stands.
 
 `discord-ingress-050` remains held over budget. The "Treat prior Discord messages as conversation data" sentence belongs to the fixed Current Integration block of every Discord launch. The history the BDD excludes is the separate "# Prior Discord Messages" section, which the second workspace's Run does not contain.
+
+#### Round 82 continuation from a25881a5
+
+This continuation accepted and pushed 3 distinct IDs. Round 82 has 23 of 50, with 27 to go. The frozen inventory still records 3,242 rewrites. All three new IDs are post-freeze cases from #52828. [Round 82 evidence](round-82-evidence.tsv)
+
+| Newly accepted ID | Local tier | Verification               |
+| ----------------- | ---------: | -------------------------- |
+| `pf-339`          |     600 ms | 581.3 ms passing cold peak |
+| `pf-338`          |     800 ms | 740.2 ms passing cold peak |
+| `pf-337`          |     800 ms | 735.3 ms passing cold peak |
+
+#52812 retired the Chat account write at `PUT /api/chat-threads/:threadId/connector-current`. The capability remains public through `PUT /api/chat-threads/:id/connector-selections`. The rebuilt Run cases in Chat connector execution, connector permissions, MCP connectors, Notion webhooks and Calendar delivery now select the Chat account there and still assert the same visible outcome. No ID was retired. The upstream deletions of the builtin MCP discovery, connector selection event, connector selection ownership and Google Forms webhook baselines stay deleted. Rebuilt Chat connector access, connector snapshot and Google Calendar tests never used the retired write. Every affected file passes in CI mode.
+
+#52828 added bounded automatic read acknowledgments to `POST /api/chat-threads/:id/mark-read`. Its three upstream cases were selected and independently rewritten as `pf-337`, `pf-338` and `pf-339` in the rebuilt read cursor file. #52813 was screened as `pf-340` and not selected. Its Suggestions schedule is a business decision, not a production timer, but it is observable only through `GET /api/cron/proactive`, which dispatches every eligible member on the shared database. Upstream runs it with `isolatePg`, which the rebuild forbids.
+
+`chat-events-attachments-026` is held again. The rebuilt case overlaps only the owner's two private publications, sends the four rejected picks in turn, and verifies unchanged storage, signatures and credits before the post-share Run. Every assertion passes, but six cold samples peak at 1151.5 ms. The member setup and publication cannot overlap because Clerk session mocks are global.
+
+Main is synchronized at `7d9fe5a8`. #52839 changed only Platform files. The API production source diff is empty, and the inherited non-test API differences are unchanged.
