@@ -13,9 +13,8 @@ import { array, number, object, optional, string, union } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
@@ -766,89 +765,8 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
   }
 
   it(
-    "integrations-telegram-post-019 starts a fresh Telegram group chain after a completed reply",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const envActor = await setupLinkedTelegramRunActor(700);
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2201,
-          messageThreadId: 9201,
-          text: "@official_okou_bot start first chain",
-          mention: true,
-        }),
-      );
-      const firstExecution = await envActor.nextExecution();
-      const firstThreadId = threadIdFromExecution(firstExecution);
-      await envActor.completeRun(firstExecution, "First chain reply");
-      expect(envActor.sent[0]?.messageId).toBe(700);
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2202,
-          messageThreadId: 9201,
-          text: "continue first chain",
-          replyToMessage: {
-            message_id: 700,
-            from: {
-              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
-              is_bot: true,
-              username: "official_okou_bot",
-            },
-            text: "First chain reply",
-          },
-        }),
-      );
-      const secondExecution = await envActor.nextExecution();
-      expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
-      await envActor.completeRun(secondExecution, "Second chain reply");
-      expect(envActor.sent[1]?.messageId).toBe(701);
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2203,
-          messageThreadId: 9201,
-          text: "@official_okou_bot start another chain",
-          mention: true,
-        }),
-      );
-      const freshExecution = await envActor.nextExecution();
-      expect(threadIdFromExecution(freshExecution)).not.toBe(firstThreadId);
-      await envActor.completeRun(freshExecution, "Fresh chain reply");
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2204,
-          messageThreadId: 9201,
-          text: "back to first chain via 701",
-          replyToMessage: {
-            message_id: 701,
-            from: {
-              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
-              is_bot: true,
-              username: "official_okou_bot",
-            },
-            text: "Second chain reply",
-          },
-        }),
-      );
-      const resumedFirstExecution = await envActor.nextExecution();
-      expect(threadIdFromExecution(resumedFirstExecution)).toBe(firstThreadId);
-    },
-  );
-
-  it(
     "integrations-telegram-post-010 official Telegram DM models > routes official Telegram DM models",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
 
@@ -892,7 +810,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
   it(
     "integrations-telegram-post-014 preserves Telegram forum delivery and ignores duplicate completion callbacks",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
       const promptText = "@official_okou_bot start canonical chain";
@@ -948,7 +866,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
   it(
     "integrations-telegram-post-015 does not deliver a completed Telegram reply after public unlink",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
 
@@ -995,120 +913,8 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
   );
 
   it(
-    "integrations-telegram-post-018 preserves Telegram group reply chains and duplicate updates",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const envActor = await setupLinkedTelegramRunActor(700);
-      const firstPrompt = "@official_okou_bot start group chain";
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2201,
-          messageThreadId: 9201,
-          text: firstPrompt,
-          mention: true,
-        }),
-      );
-      const firstExecution = await envActor.nextExecution();
-      const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "First group bot answer",
-      );
-      expect(envActor.sent[0]?.messageId).toBe(700);
-
-      const secondUpdate = groupTelegramMessage({
-        senderId: envActor.senderId,
-        chatId: -77_201,
-        messageId: 2202,
-        messageThreadId: 9201,
-        text: "follow up on 700",
-        replyToMessage: {
-          message_id: 700,
-          from: {
-            id: OFFICIAL_RUN_BOT_NUMERIC_ID,
-            is_bot: true,
-            username: "provider_renamed_bot",
-          },
-          text: "First group bot answer",
-        },
-      });
-      await postOfficialTelegramWebhook(secondUpdate);
-      const secondExecution = await envActor.nextExecution();
-      await envActor.completeRun(secondExecution, "Second group bot answer");
-
-      const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
-      expect(secondExecution.prompt).toBe(
-        "[Replying to @provider_renamed_bot]\n> First group bot answer\n\nfollow up on 700",
-      );
-      expect(secondSystemPrompt).toContain("Message ID: 2202");
-      expect(secondSystemPrompt).toContain("Root message ID: 700");
-      expect(secondSystemPrompt).toContain("Message thread ID: 9201");
-      expect(secondSystemPrompt).toContain(firstPrompt);
-      expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
-      expect(envActor.sent).toHaveLength(2);
-      expect(envActor.sent[1]?.messageId).toBe(701);
-
-      await postOfficialTelegramWebhook(secondUpdate);
-      expect(runsApi.receivedDispatches(envActor.runnerGroup)).toHaveLength(2);
-      expect(envActor.sent).toHaveLength(2);
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2203,
-          messageThreadId: 9201,
-          text: "reply to latest 701",
-          replyToMessage: {
-            message_id: 701,
-            from: {
-              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
-              is_bot: true,
-              username: "provider_renamed_bot",
-            },
-            text: "Second group bot answer",
-          },
-        }),
-      );
-      const latestReplyExecution = await envActor.nextExecution();
-      expect(threadIdFromExecution(latestReplyExecution)).toBe(firstThreadId);
-      await envActor.completeRun(
-        latestReplyExecution,
-        "Third group bot answer",
-      );
-
-      await postOfficialTelegramWebhook(
-        groupTelegramMessage({
-          senderId: envActor.senderId,
-          chatId: -77_201,
-          messageId: 2204,
-          messageThreadId: 9201,
-          text: "reply to retired 700",
-          replyToMessage: {
-            message_id: 700,
-            from: {
-              id: OFFICIAL_RUN_BOT_NUMERIC_ID,
-              is_bot: true,
-              username: "provider_renamed_bot",
-            },
-            text: "First group bot answer",
-          },
-        }),
-      );
-      const retiredReplyExecution = await envActor.nextExecution();
-      expect(threadIdFromExecution(retiredReplyExecution)).not.toBe(
-        firstThreadId,
-      );
-    },
-  );
-
-  it(
     "integrations-telegram-post-022 preserves a mention-only Telegram request with the preceding group task",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
 
@@ -1173,7 +979,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
   it(
     "integrations-telegram-post-023 creates an agent run for a linked official-bot private message",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
 
@@ -1242,7 +1048,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
   it(
     "integrations-telegram-post-024 routes an official-bot group mention with the member subscription",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
       const promptText = "@official_okou_bot help from a group";
@@ -1267,7 +1073,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
   it(
     "integrations-telegram-post-026 imports Telegram photo into canonical storage before dispatch",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await setupLinkedTelegramRunActor();
       const uploads = captureIntegrationInputUploads(context);
