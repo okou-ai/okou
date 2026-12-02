@@ -192,8 +192,11 @@ internal fun WorkflowRuleRow(
                 else "$nextRun · $label"
             WorkflowSecondary(schedule, small = true)
         } else {
-            if (rule is WorkflowAutomationVariant3) WorkflowGmailConditions(rule.eventConfig)
-            else ruleDescription(rule)?.let { WorkflowSecondary(it, small = true) }
+            when {
+                rule is WorkflowAutomationVariant3 -> WorkflowGmailConditions(rule.eventConfig)
+                rule.source == RuleSource.Github -> WorkflowGithubConditions(rule)
+                else -> ruleDescription(rule)?.let { WorkflowSecondary(it, small = true) }
+            }
             if (nextRun != null) WorkflowSecondary(nextRun, small = true)
         }
         if (connectionRequired) {
@@ -362,7 +365,7 @@ private fun ruleDescription(rule: WorkflowAutomation): String? =
         is WorkflowAutomationVariant11 -> rule.eventConfig.calendarId
         is WorkflowAutomationVariant12 -> rule.eventConfig.calendarId
         is WorkflowAutomationVariant13 -> rule.eventConfig.calendarId
-        else -> rule.githubRepositorySummary() ?: stringResource(rule.source.label)
+        else -> stringResource(rule.source.label)
     }
 
 private fun ruleScheduleZone(rule: WorkflowAutomation): String? =

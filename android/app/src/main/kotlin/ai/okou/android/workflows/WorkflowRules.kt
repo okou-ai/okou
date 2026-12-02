@@ -159,19 +159,6 @@ internal fun WorkflowAutomation.needsConnection(connected: Set<String>?): Boolea
 internal fun WorkflowAutomation.canEnable(connected: Set<String>?): Boolean =
     (source.connector == null || connected != null) && !needsConnection(connected)
 
-internal fun WorkflowAutomation.githubRepositorySummary(): String? =
-    when (this) {
-            is WorkflowAutomationVariant5 -> eventConfig.filters.repositories
-            is WorkflowAutomationVariant6 -> eventConfig.filters.repositories
-            is WorkflowAutomationVariant7 -> listOf(eventConfig.repository)
-            is WorkflowAutomationVariant8 -> eventConfig.filters.repositories
-            is WorkflowAutomationVariant9 -> eventConfig.filters.repositories
-            is WorkflowAutomationVariant10 -> eventConfig.filters.repositories
-            else -> null
-        }
-        ?.takeIf { it.isNotEmpty() }
-        ?.joinToString()
-
 // The detail endpoint already scopes the workflow to callers with access.
 internal val WorkflowDetail.canAddAutomation: Boolean
     get() = official == null

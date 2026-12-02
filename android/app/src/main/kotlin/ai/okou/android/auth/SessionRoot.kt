@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
@@ -22,12 +23,11 @@ import ai.okou.android.entryTopPadding
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
-import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.EmailSubscriptionSetting
 import ai.okou.android.settings.ProactiveSettingsPage
-import ai.okou.android.settings.SettingsPlaceholder
+import ai.okou.android.settings.SettingsDetailStatus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -322,15 +323,17 @@ private fun WorkspaceSettingsContent(
     val ready = state.ready
     val entries = state.ready?.entries ?: state.opening.entryModels()
     val settings = entries?.settings
+    val tools = settings?.builtInTools
+    val proactive = settings?.proactive
     val workspaceName =
         ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
     val actionsEnabled = ready != null
+    val waitingForSettings = settings == null && state.working
     val startupReadFailed =
         state.stage == SessionStage.Unavailable &&
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
     if (settings != null) {
-        val tools = settings.builtInTools
         DisposableEffect(tools) { onDispose { tools?.leaveSettings() } }
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
@@ -356,47 +359,51 @@ private fun WorkspaceSettingsContent(
             restore = null
         }
     }
+    val hasPageContent =
+        when (destination) {
+            SettingsDestination.ModelAccounts,
+            SettingsDestination.CreditBalance -> settings != null
+            SettingsDestination.BuiltInTools -> tools != null
+            SettingsDestination.ProactiveServices -> proactive != null
+            else -> true
+        }
+    if (!hasPageContent && !waitingForSettings) {
+        ContentReadFailure(
+            R.string.chat_list_first_load_failed,
+            Modifier.fillMaxWidth().heightIn(min = viewportHeight),
+        )
+        return
+    }
     when (destination) {
         SettingsDestination.ModelAccounts,
-        SettingsDestination.CreditBalance -> {
-            if (settings == null && !state.working) WorkspaceSettingsPreparation(state)
-            else
-                WorkspaceSettingsDataPage(
-                    destination,
-                    workspaceName,
-                    settings,
-                    viewportHeight,
-                    actionsEnabled,
-                    startupReadFailed,
-                )
-        }
+        SettingsDestination.CreditBalance ->
+            WorkspaceSettingsDataPage(
+                destination,
+                workspaceName,
+                settings,
+                viewportHeight,
+                actionsEnabled,
+                startupReadFailed,
+            )
         SettingsDestination.Account ->
             AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)
-        SettingsDestination.BuiltInTools -> {
-            val tools = settings?.builtInTools
-            if (tools != null || settings == null && state.working) {
-                BuiltInToolsPage(
-                    workspaceName,
-                    tools,
-                    snackbar,
-                    actionsEnabled = actionsEnabled,
-                    startupReadFailed = startupReadFailed,
-                    onFeedbackInOverlay = onFeedbackInOverlay,
-                )
-            } else WorkspaceSettingsPreparation(state)
-        }
-        SettingsDestination.ProactiveServices -> {
-            val proactive = settings?.proactive
-            if (proactive != null || settings == null && state.working) {
-                ProactiveSettingsPage(
-                    workspaceName,
-                    proactive,
-                    ready?.preferences,
-                    actionsEnabled,
-                    startupReadFailed,
-                )
-            } else WorkspaceSettingsPreparation(state)
-        }
+        SettingsDestination.BuiltInTools ->
+            BuiltInToolsPage(
+                workspaceName,
+                tools,
+                snackbar,
+                actionsEnabled = actionsEnabled,
+                startupReadFailed = startupReadFailed,
+                onFeedbackInOverlay = onFeedbackInOverlay,
+            )
+        SettingsDestination.ProactiveServices ->
+            ProactiveSettingsPage(
+                workspaceName,
+                proactive,
+                ready?.preferences,
+                actionsEnabled,
+                startupReadFailed,
+            )
         SettingsDestination.Overview,
         SettingsDestination.Instructions -> {
             val instructionsOpen = destination == SettingsDestination.Instructions
@@ -407,7 +414,7 @@ private fun WorkspaceSettingsContent(
                 workspacePreferences = {
                     MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
                     if (state.stage == SessionStage.Unavailable && !state.working) {
-                        WorkspaceSettingsPreparation(state)
+                        SettingsDetailStatus(stringResource(R.string.auth_unavailable))
                     }
                 },
                 workspace = {
@@ -514,28 +521,6 @@ private fun workspacePreparationMessage(state: SessionUiState): Int? =
         state.stage == SessionStage.Unavailable -> R.string.chat_list_first_load_failed
         else -> R.string.auth_preparing_workspace
     }
-
-@Composable
-private fun WorkspaceSettingsPreparation(state: SessionUiState) {
-    if (state.stage != SessionStage.Unavailable) {
-        SettingsPlaceholder(
-            stringResource(R.string.auth_preparing_workspace),
-            visible = rememberPreparationSkeleton(state.working),
-        )
-        return
-    }
-    val message =
-        workspacePreparationMessage(state)
-            ?: R.string.auth_unavailable.takeIf { state.stage == SessionStage.Unavailable }
-    if (message != null) {
-        Text(
-            stringResource(message),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-}
 
 @Composable
 private fun WorkspaceStartupRecovery(

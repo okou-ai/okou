@@ -1073,14 +1073,26 @@ private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
                     modifier = Modifier.size(ChatListLeadingIconSize),
                 )
                 Spacer(Modifier.width(ChatListLeadingIconGap))
-                Text(stringResource(R.string.for_you), Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.for_you),
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (entry.unread > 0) {
                     Badge(
                         containerColor = colors.primary,
                         contentColor = colors.onPrimary,
                         modifier = Modifier.clearAndSetSemantics {}.testTag("for_you_unread"),
                     ) {
-                        Text(count, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            count,
+                            maxLines = 1,
+                            style =
+                                MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                        )
                     }
                 }
             }

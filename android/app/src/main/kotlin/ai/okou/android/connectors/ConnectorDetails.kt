@@ -450,7 +450,9 @@ internal fun ConnectorDetails(
                             ConnectorAccountActions(
                                 account,
                                 canModify,
-                                action?.takeIf { it.target.connectionId == account.id },
+                                action?.takeIf {
+                                    !confirmingDisconnect && it.target.connectionId == account.id
+                                },
                                 onPolicy = { model.setMemberPolicy(account.id, it) },
                                 renameFocus = renameFocus,
                                 primaryAccountFocus = primaryAccountFocus,
@@ -509,7 +511,7 @@ internal fun ConnectorDetails(
             account,
             disconnectImpact.read,
             canModify,
-            action,
+            action?.takeIf { it.target.connectionId == account.id },
             confirm = { model.disconnect(account.id) },
             cancel = {
                 if (!busy) {
@@ -909,6 +911,7 @@ private fun ConnectorDisconnectDialog(
         confirmEnabled = canModify && count != null,
         dismissEnabled = action?.busy != true,
         destructive = true,
+        keepActionsVisible = true,
         pendingConfirmLabel = stringResource(R.string.connector_submitting),
         confirmPending = action?.busy == true,
         actionStatus = { ConnectorActionFeedback(action?.takeUnless { it.busy }) },

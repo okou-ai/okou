@@ -770,7 +770,14 @@ internal fun OkouApp(
         keyboard?.hide()
         artifacts?.showArtifactVisit(visit)
         navigation =
-            navigation.copy(artifacts = ArtifactsDestination(searchResultId = searchResultId))
+            navigation.copy(
+                artifacts =
+                    ArtifactsDestination(
+                        searchResultId = searchResultId,
+                        searchResultIsImage =
+                            visit?.let { it.entries[it.selectedIndex].isImage } == true,
+                    ),
+            )
     }
 
     fun returnToList() {
@@ -1642,6 +1649,7 @@ internal fun OkouApp(
                 listWidth,
                 onClose = { closeArtifacts(restoreFocus = searchArtifactId == null) },
                 searchArtifactId = searchArtifactId,
+                searchArtifactIsImage = navigation.artifacts?.searchResultIsImage == true,
                 startupRecovery = startupRecovery.takeIf { chats == null },
                 onSource = { source ->
                     leaveWorkflowChat()

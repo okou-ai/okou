@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactsRoute
 import android.os.Looper
 import android.webkit.WebView
@@ -21,6 +20,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -153,13 +153,13 @@ class ColdStartArtifactPreviewTest {
                 assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
                 assertEquals(startingBack, back.getUnclippedBoundsInRoot())
                 compose.onNode(expand).assertDoesNotExist()
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                val loading = compose.onNodeWithTag("artifact_image_loading_skeleton")
+                loading.assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(195.dp)
+                compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
                 back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 back.assertIsFocused()
                 compose.runOnIdle { model = scoped }
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    scoped.state.value.preview(opened.id)?.info?.item?.kind == ArtifactKind.Image
-                }
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
                 back.assertIsFocused()
                 scope.assertTextEquals("Files")
@@ -205,15 +205,22 @@ class ColdStartArtifactPreviewTest {
                             onClose = {},
                             onSource = {},
                             searchArtifactId = fixture.image.id,
+                            searchArtifactIsImage = true,
                         )
                     }
                 }
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                val loading = compose.onNodeWithTag("artifact_image_loading_skeleton")
+                loading.assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(195.dp)
+                val startupBounds = loading.getUnclippedBoundsInRoot()
+                compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
                 compose.runOnIdle { model = owner }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview"), 10_000)
                 compose.waitUntilExactlyOneExists(
                     hasTestTag("artifact_image_loading_skeleton"),
                     10_000,
                 )
+                assertEquals(startupBounds, loading.getUnclippedBoundsInRoot())
 
                 val back = compose.onNodeWithContentDescription("Close artifact preview")
                 back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }

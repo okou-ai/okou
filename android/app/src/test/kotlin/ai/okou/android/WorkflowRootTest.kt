@@ -1729,9 +1729,10 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_tab_automations").performClick()
         waitFor("Paused · Needs connection")
-        compose.onNodeWithText("example/release").assertIsDisplayed()
+        compose.onNodeWithText("Repository · example/release").assertIsDisplayed()
         compose
             .onNodeWithTag("workflow_toggle_github")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()
@@ -1752,6 +1753,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         waitFor("Paused · Needs connection")
         compose
             .onNodeWithTag("workflow_toggle_github")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()

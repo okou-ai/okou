@@ -672,12 +672,7 @@ private fun ImageViewport(
         if (!hasImage && problem != null) {
             ContentReadFailure(problem, Modifier.fillMaxSize())
         } else if (!hasImage && skeleton) {
-            val width = minOf(260.dp, maxWidth, maxHeight * skeletonRatio)
-            ImageLoadingSkeleton(
-                Modifier.size(width, width / skeletonRatio),
-                skeletonAnimationScale,
-                loadingLabel,
-            )
+            ImageLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
         val feedback =
             if (sharing) R.string.artifact_share_preparing
@@ -719,7 +714,23 @@ private fun ImageViewport(
 }
 
 @Composable
-private fun ImageLoadingSkeleton(modifier: Modifier, animationScale: Float, announce: Boolean) {
+internal fun ArtifactImageStartupPlaceholder(loading: Boolean, modifier: Modifier) {
+    BoxWithConstraints(
+        modifier.background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading)
+            ImageLoadingSkeleton(4f / 3f, rememberImageViewerAnimationScale(), announce = true)
+    }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.ImageLoadingSkeleton(
+    ratio: Float,
+    animationScale: Float,
+    announce: Boolean,
+) {
+    val width = minOf(260.dp, maxWidth, maxHeight * ratio)
     val fade =
         if (animationScale == 0f) Modifier
         else {
@@ -754,7 +765,7 @@ private fun ImageLoadingSkeleton(modifier: Modifier, animationScale: Float, anno
             }
         } else Modifier
     Spacer(
-        modifier
+        Modifier.size(width, width / ratio)
             .then(fade)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
             .then(accessibility)
