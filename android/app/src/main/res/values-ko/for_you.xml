@@ -29,7 +29,6 @@
     <string name="for_you_note">어떤 생각을 하고 계신가요?</string>
     <string name="for_you_later">나중에</string>
     <string name="for_you_feedback_less">비슷한 제안 줄이기</string>
-    <string name="for_you_sent">메시지를 보냈습니다</string>
     <string name="for_you_loading">제안 불러오는 중</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">기존 채팅에 초안 준비</string>

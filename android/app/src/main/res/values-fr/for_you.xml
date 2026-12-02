@@ -29,7 +29,6 @@
     <string name="for_you_note">Qu’avez-vous en tête ?</string>
     <string name="for_you_later">Plus tard</string>
     <string name="for_you_feedback_less">Moins de ce type</string>
-    <string name="for_you_sent">Message envoyé</string>
     <string name="for_you_loading">Chargement des suggestions</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Préparer un brouillon dans la conversation existante</string>

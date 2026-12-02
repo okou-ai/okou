@@ -29,7 +29,6 @@
     <string name="for_you_note">どんなことを考えていますか？</string>
     <string name="for_you_later">あとで</string>
     <string name="for_you_feedback_less">このような提案を減らす</string>
-    <string name="for_you_sent">メッセージを送信しました</string>
     <string name="for_you_loading">提案を読み込み中</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">既存のチャットに下書きを作成</string>

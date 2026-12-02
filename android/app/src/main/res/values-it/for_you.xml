@@ -29,7 +29,6 @@
     <string name="for_you_note">Cosa hai in mente?</string>
     <string name="for_you_later">Più tardi</string>
     <string name="for_you_feedback_less">Meno suggerimenti simili</string>
-    <string name="for_you_sent">Messaggio inviato</string>
     <string name="for_you_loading">Caricamento dei suggerimenti</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Prepara una bozza nella chat esistente</string>

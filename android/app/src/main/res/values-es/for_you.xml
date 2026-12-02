@@ -29,7 +29,6 @@
     <string name="for_you_note">¿Qué tienes en mente?</string>
     <string name="for_you_later">Más tarde</string>
     <string name="for_you_feedback_less">Menos como esta</string>
-    <string name="for_you_sent">Mensaje enviado</string>
     <string name="for_you_loading">Cargando sugerencias</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Preparar un borrador en el chat existente</string>

@@ -413,7 +413,7 @@ internal constructor(
                             } != null,
                         )
                         // The input acceptance path consumes custom directions.
-                        remove(card, R.string.for_you_sent)
+                        remove(card)
                     }
                     is ForYouAction.Choose ->
                         choose(composer, card as ForYouCard.Suggestion, action.option, attempt)
@@ -514,13 +514,7 @@ internal constructor(
             )
         }
         settleIfGone { service.consume(card.id, ForYouConsumeRequest(option.id, card.snapshot)) }
-        val message =
-            when {
-                threadId == null -> R.string.for_you_sent
-                openDestination -> null
-                else -> R.string.for_you_chat_failed
-            }
-        remove(card, message)
+        remove(card, R.string.for_you_chat_failed.takeIf { threadId != null && !openDestination })
         if (openDestination && visible) mutable.update { it.copy(openChat = threadId) }
     }
 

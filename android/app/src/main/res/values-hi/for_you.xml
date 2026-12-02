@@ -29,7 +29,6 @@
     <string name="for_you_note">आपके मन में क्या है?</string>
     <string name="for_you_later">बाद में</string>
     <string name="for_you_feedback_less">ऐसे सुझाव कम दिखाएँ</string>
-    <string name="for_you_sent">संदेश भेजा गया</string>
     <string name="for_you_loading">सुझाव लोड हो रहे हैं</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">मौजूदा चैट में ड्राफ़्ट तैयार करें</string>
