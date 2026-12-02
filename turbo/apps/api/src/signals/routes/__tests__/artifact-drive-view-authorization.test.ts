@@ -1,5 +1,9 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -7,12 +11,17 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
+import { chatThreadsArtifactsSyncRoutes } from "../chat-threads-artifacts-sync";
+import { connectorAccountRoutes } from "../connector-accounts";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createConnectorBddApi,
+  mockGoogleDriveArtifactUpload,
   mockGoogleDriveConnectorOAuth,
   mockGoogleDriveFilesList,
 } from "./helpers/api-bdd-connectors";
@@ -35,6 +44,26 @@ const uploads = setupApp({
   context,
   routes: [...uploadsCompleteRoutes, ...uploadsPrepareRoutes],
 })(uploadsContract);
+const driveUploads = setupApp({
+  context,
+  routes: chatThreadsArtifactsSyncRoutes,
+})(artifactGoogleDriveContract);
+const selections = setupApp({
+  context,
+  routes: chatThreadConnectorSelectionRoutes,
+})(chatThreadConnectorSelectionContract);
+const connectorAccounts = setupApp({
+  context,
+  routes: connectorAccountRoutes,
+})(connectorAccountsContract);
+const connectorAccess = setupApp({
+  context,
+  routes: chatConnectorAccessRoutes,
+})(chatConnectorAccessContract);
+const DRIVE_TARGET = Object.freeze({
+  kind: "builtin" as const,
+  connectorSlug: "google-drive" as const,
+});
 
 function session(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
@@ -110,6 +139,15 @@ async function connectDrive(actor: ApiTestUser, label: string) {
     state,
   });
   expect(result.body.status).toBe("success");
+  const receipt = await accept(
+    connectorAccounts.oauthCompletion({
+      headers: session(actor),
+      params: { attemptId: started.oauthAttemptId },
+      query: { kind: "builtin", connectorSlug: "google-drive" },
+    }),
+    [200],
+  );
+  return receipt.body.connectionId;
 }
 
 async function runCsv() {
@@ -194,5 +232,242 @@ test(
       [404],
     );
     expect(provider.queries).toStrictEqual([]);
+  },
+);
+
+test("artifact-catalog-drive-002 (1/3) uses the view thread's selected Drive account for detail sync and upload while rejecting the unselected default account", async () => {
+  const actor = bdd.user();
+  installSharedThreadStorage(context);
+  const file = await upload(session(actor), {
+    filename: "report.csv",
+    contentType: "text/csv",
+    bytes: "Name,Attendance\nAda,12\n",
+  });
+  const entry = await accept(
+    refs.ownerArtifact({ headers: session(actor), params: file.params }),
+    [200],
+  );
+  const defaultId = await connectDrive(actor, "default-drive");
+  const selectedId = await connectDrive(actor, "selected-drive");
+  expect(selectedId).not.toBe(defaultId);
+
+  const viewChat = await chat.createThread(actor, {
+    title: "Selected Drive View",
+  });
+  await accept(
+    selections.update({
+      headers: session(actor),
+      params: { id: viewChat.id },
+      body: { target: DRIVE_TARGET, connectionId: selectedId },
+    }),
+    [200],
+  );
+
+  const listMock = mockGoogleDriveFilesList(() => {
+    return {
+      status: 200,
+      files: [
+        {
+          id: "drive-synced-csv",
+          name: "report.csv",
+          mimeType: "text/csv",
+          webViewLink: "https://drive.google.com/file/d/drive-synced-csv/view",
+          appProperties: {
+            vm0Artifact: "true",
+            vm0FileId: file.fileId,
+          },
+        },
+      ],
+    };
+  });
+
+  const detail = await accept(
+    catalog.get({
+      headers: session(actor),
+      params: { artifactId: entry.body.artifactId },
+      query: { chatThreadId: viewChat.id },
+    }),
+    [200],
+  );
+  expect(detail.body).toMatchObject({
+    id: entry.body.artifactId,
+    googleDriveConnectionId: selectedId,
+    googleDriveSync: {
+      status: "synced",
+      id: "drive-synced-csv",
+      name: "report.csv",
+    },
+  });
+  expect(listMock.authorizationHeaders).toStrictEqual([
+    "Bearer drive-access-selected-drive",
+  ]);
+  expect(listMock.queries[0]).toContain(
+    `appProperties has { key='vm0FileId' and value='${file.fileId}' }`,
+  );
+
+  const uploadMock = mockGoogleDriveArtifactUpload({
+    id: "drive-never-uploaded",
+    name: "report.csv",
+  });
+
+  // Requesting the unselected default account for this view thread is denied before calling Drive.
+  const wrongAccount = await accept(
+    driveUploads.uploadFromChat({
+      headers: session(actor),
+      params: { artifactId: entry.body.artifactId },
+      body: {
+        chatThreadId: viewChat.id,
+        connectionId: defaultId,
+        mode: "original",
+      },
+    }),
+    [400],
+  );
+  expect(wrongAccount.body.error.code).toBe("BAD_REQUEST");
+  expect(uploadMock.authorizationHeaders).toStrictEqual([]);
+});
+
+test("artifact-catalog-drive-002 (2/3) blocks detail sync and chat uploads when the view thread's Drive account is denied or disconnected", async () => {
+  const actor = bdd.user();
+  installSharedThreadStorage(context);
+  const file = await upload(session(actor), {
+    filename: "report.csv",
+    contentType: "text/csv",
+    bytes: "Name,Attendance\nAda,12\n",
+  });
+  const entry = await accept(
+    refs.ownerArtifact({ headers: session(actor), params: file.params }),
+    [200],
+  );
+  const accountId = await connectDrive(actor, "denied-or-disconnected-drive");
+  const viewChat = await chat.createThread(actor, {
+    title: "Unavailable Drive View",
+  });
+
+  await accept(
+    connectorAccess.updateAccountPolicy({
+      headers: session(actor),
+      params: { connectionId: accountId },
+      body: { target: DRIVE_TARGET, policy: "deny" },
+    }),
+    [200],
+  );
+
+  const listMock = mockGoogleDriveFilesList(() => {
+    return { status: 200, files: [] };
+  });
+  const uploadMock = mockGoogleDriveArtifactUpload({
+    id: "drive-never-uploaded",
+    name: "report.csv",
+  });
+
+  const deniedDetail = await accept(
+    catalog.get({
+      headers: session(actor),
+      params: { artifactId: entry.body.artifactId },
+      query: { chatThreadId: viewChat.id },
+    }),
+    [200],
+  );
+  expect(deniedDetail.body).toMatchObject({
+    id: entry.body.artifactId,
+    googleDriveSync: {
+      status: "disconnected",
+      recovery: { action: "unavailable" },
+    },
+  });
+  const deniedUpload = await accept(
+    driveUploads.uploadFromChat({
+      headers: session(actor),
+      params: { artifactId: entry.body.artifactId },
+      body: { chatThreadId: viewChat.id, mode: "original" },
+    }),
+    [400],
+  );
+  expect(deniedUpload.status).toBe(400);
+
+  await accept(
+    connectorAccounts.delete({
+      headers: session(actor),
+      params: { connectionId: accountId },
+      body: { target: DRIVE_TARGET },
+    }),
+    [200],
+  );
+  const disconnectedDetail = await accept(
+    catalog.get({
+      headers: session(actor),
+      params: { artifactId: entry.body.artifactId },
+      query: { chatThreadId: viewChat.id },
+    }),
+    [200],
+  );
+  expect(disconnectedDetail.body).toMatchObject({
+    id: entry.body.artifactId,
+    googleDriveSync: {
+      status: "disconnected",
+      recovery: { action: "connect" },
+    },
+  });
+  const disconnectedUpload = await accept(
+    driveUploads.uploadFromChat({
+      headers: session(actor),
+      params: { artifactId: entry.body.artifactId },
+      body: { chatThreadId: viewChat.id, mode: "original" },
+    }),
+    [400],
+  );
+  expect(disconnectedUpload.status).toBe(400);
+  expect(listMock.authorizationHeaders).toStrictEqual([]);
+  expect(uploadMock.authorizationHeaders).toStrictEqual([]);
+});
+
+test(
+  "artifact-catalog-drive-002 (3/3) blocks an old Run token from uploading through the view thread's selected Drive account while allowing the owner session",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await runCsv();
+    const selectedId = await scene.owner.run(() => {
+      return connectDrive(scene.actor, "selected-run-drive");
+    });
+    const viewChat = await chat.createThread(scene.actor, {
+      title: "Run Artifact Drive View",
+    });
+    await accept(
+      selections.update({
+        headers: session(scene.actor),
+        params: { id: viewChat.id },
+        body: { target: DRIVE_TARGET, connectionId: selectedId },
+      }),
+      [200],
+    );
+
+    const uploadMock = mockGoogleDriveArtifactUpload({
+      id: "drive-run-csv",
+      name: "report.csv",
+    });
+    const oldRunDenied = await accept(
+      driveUploads.uploadFromChat({
+        headers: scene.oldHeaders,
+        params: { artifactId: scene.artifactId },
+        body: { chatThreadId: viewChat.id, mode: "original" },
+      }),
+      [400],
+    );
+    expect(oldRunDenied.body.error.code).toBe("BAD_REQUEST");
+    expect(uploadMock.authorizationHeaders).toStrictEqual([]);
+
+    const ownerUploaded = await accept(
+      driveUploads.uploadFromChat({
+        headers: session(scene.actor),
+        params: { artifactId: scene.artifactId },
+        body: { chatThreadId: viewChat.id, mode: "original" },
+      }),
+      [200],
+    );
+    expect(ownerUploaded.body).toMatchObject({ id: "drive-run-csv" });
+    expect(uploadMock.authorizationHeaders).toStrictEqual([
+      "Bearer drive-access-selected-run-drive",
+    ]);
   },
 );
