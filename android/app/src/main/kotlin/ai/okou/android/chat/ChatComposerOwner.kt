@@ -1730,15 +1730,12 @@ internal class ChatComposerOwner(
                 if (
                     error is ApiFailure.Unauthenticated ||
                         error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status == 401
+                        error is ApiFailure.Http && error.status in setOf(401, 403)
                 ) {
+                    // A read denial leaves earlier delivery unknown.
                     val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
                     put(op.key, entry.copy(pending = null))
-                    report(op.connection, error)
-                    return
-                }
-                if (error is ApiFailure.Http && error.status in setOf(400, 403, 422)) {
-                    rejectFirstInput(op, sending, error)
+                    op.connection.onFailure(error)
                     return
                 }
                 retryAfterSeconds = error.retryAfterSeconds()
