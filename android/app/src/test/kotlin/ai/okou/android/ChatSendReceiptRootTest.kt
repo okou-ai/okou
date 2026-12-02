@@ -78,13 +78,17 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertTrue(
             notice.getUnclippedBoundsInRoot().bottom < destination.getUnclippedBoundsInRoot().top,
         )
-        compose.mainClock.advanceTimeBy(5_500)
-        notice.assertDoesNotExist()
-        assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
-
         send.performClick()
+        awaitConversation {
+            app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" } == 2 &&
+                editor?.uiState?.value?.canSend(ComposerTarget()) == true
+        }
+        notice.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5_500)
         compose.waitUntilExactlyOneExists(inFeedback, 10_000)
         notice.assertIsDisplayed()
+        compose.onAllNodes(hasText(message)).assertCountEquals(1)
+        assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
         input.assertTextContains("$prompt\n\n$newer")
         assertTrue(app.fixture.created.isEmpty())
         assertTrue(app.fixture.inputs.isEmpty())

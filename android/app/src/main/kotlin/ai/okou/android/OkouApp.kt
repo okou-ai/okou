@@ -1417,19 +1417,25 @@ internal fun OkouApp(
             ?.takeIf { detailPaneVisible }
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
-    val conversationSnackbar = remember(chats, firstSendFeedbackTarget) { SnackbarHostState() }
+    val conversationSnackbar =
+        remember(
+            chats,
+            firstSendFeedbackTarget,
+            composer.takeIf { firstSendFeedbackTarget != null },
+        ) {
+            SnackbarHostState()
+        }
     DisposableEffect(composer, firstSendFeedbackTarget) {
         composer?.showFirstSendFeedbackFor(firstSendFeedbackTarget)
         onDispose { composer?.showFirstSendFeedbackFor(null) }
     }
     val firstSendFailure =
-        composer
-            ?.firstSendFeedback
-            ?.collectAsStateWithLifecycle()
-            ?.value
-            ?.takeIf { it.targetKey == firstSendFeedbackTarget }
-            ?.failures
-            ?.firstOrNull()
+        if (composer != null && firstSendFeedbackTarget != null)
+            key(composer, firstSendFeedbackTarget) {
+                val feedback by composer.firstSendFeedback.collectAsStateWithLifecycle()
+                feedback.takeIf { it.targetKey == firstSendFeedbackTarget }?.failures?.firstOrNull()
+            }
+        else null
     // The transcript and complete source are destinations within the same live visit.
     val conversationReadVisit =
         if (

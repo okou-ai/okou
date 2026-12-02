@@ -427,10 +427,11 @@ and gesture context and return once.
   announces `Not sent`. Check the destination while confirmation is pending.
 - Reject a first send outside Projects, to an existing Project and with a
   pending Project. Verify the restored editor shows one shared Snackbar above
-  `Send to` without moving the input. Let it expire and reject a retry. Verify
-  the new failure appears once. Leave the originating pane and verify its
-  notice disappears. Settle another rejection off-pane and verify the draft
-  is restored without displaying the notice on the other pane or on return.
+  `Send to` without moving the input. Reject a retry while that notice is
+  visible. When it expires, verify the new failure appears once. Leave the
+  originating pane and verify its notice disappears. Settle another rejection
+  off-pane and verify the draft is restored without displaying the notice on
+  the other pane or on return.
 - Reject a first send because its Project is unavailable. Verify the
   unavailable-Project Snackbar and the retained destination. Let it expire,
   verify Send is still disabled, and select a destination to re-enable Send.
