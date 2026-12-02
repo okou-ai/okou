@@ -3,6 +3,7 @@
 
 use guest_agent_tests as common;
 
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -162,16 +163,16 @@ fi
     std::env::set_current_dir(tmp.path())?;
 
     let runtime = common::guest_runtime_from_process_env()?;
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_for_runtime(
             &runtime,
             &SecretMasker::from_raw("c3VwZXJzZWNyZXQ="),
             common::spawn_dummy_heartbeat(),
         ),
-    )
-    .await
-    .expect("canonical Pi CLI process should finish")?;
+    ))
+    .await;
+    let result = result.expect("canonical Pi CLI process should finish")?;
 
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert_eq!(result.last_event_sequence, Some(14));
@@ -179,79 +180,70 @@ fi
         result.jsonl_result.map(|summary| summary.status),
         Some(guest_agent::cli::JsonlResultStatus::Success)
     );
-    let mut delivered_events = Vec::new();
-    for request in server.requests()? {
+    let requests = server.into_requests()?;
+    for request in &requests {
         assert_eq!(request.path, "/api/webhooks/run/events");
         assert_eq!(request.authorization.as_deref(), Some("Bearer test-token"));
-        let body: Value = serde_json::from_str(&request.body)?;
-        delivered_events.extend(
-            body.get("events")
-                .and_then(Value::as_array)
-                .expect("Pi event request should contain an events array")
-                .iter()
-                .cloned(),
-        );
     }
-    delivered_events.sort_by_key(|event| {
-        event
-            .get("sequenceNumber")
-            .and_then(Value::as_u64)
-            .unwrap_or(u64::MAX)
-    });
-    assert_eq!(delivered_events.len(), 14);
     assert_eq!(
-        delivered_events
+        common::webhook_event_sequences(&requests)?,
+        [1, 4, 7, 10, 12, 13, 14]
+    );
+    let debug_events = debug_payloads
+        .into_iter()
+        .map(|payload| serde_json::from_slice::<Value>(&payload))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(debug_events.len(), 14);
+    assert_eq!(
+        debug_events
             .iter()
             .map(|event| event["sequenceNumber"].as_u64())
             .collect::<Vec<_>>(),
         (1..15).map(Some).collect::<Vec<_>>()
     );
-    assert!(delivered_events.iter().all(|event| {
+    assert!(debug_events.iter().all(|event| {
         let serialized = event.to_string();
         !serialized.contains("supersecret")
     }));
-    assert_eq!(delivered_events[0]["type"], "system");
-    assert_eq!(delivered_events[0]["subtype"], "init");
+    assert_eq!(debug_events[0]["type"], "system");
+    assert_eq!(debug_events[0]["subtype"], "init");
     assert_eq!(
-        delivered_events[0]["session_id"],
+        debug_events[0]["session_id"],
         "11111111-1111-4111-8111-111111111111"
     );
-    assert_eq!(delivered_events[1]["type"], "assistant");
+    assert_eq!(debug_events[1]["type"], "assistant");
     assert_eq!(
-        delivered_events[1].pointer("/message/content/0/type"),
+        debug_events[1].pointer("/message/content/0/type"),
         Some(&Value::String("tool_use".to_string()))
     );
-    assert_eq!(delivered_events[1]["message"]["content"][0]["id"], "tool-1");
+    assert_eq!(debug_events[1]["message"]["content"][0]["id"], "tool-1");
     assert_eq!(
-        delivered_events[1]["message"]["content"][0]["name"],
+        debug_events[1]["message"]["content"][0]["name"],
         "web_search"
     );
     assert_eq!(
-        delivered_events[1]["message"]["content"][0]["input"]["query"],
+        debug_events[1]["message"]["content"][0]["input"]["query"],
         "find ***"
     );
 
-    assert_eq!(delivered_events[2]["type"], "user");
+    assert_eq!(debug_events[2]["type"], "user");
     assert_eq!(
-        delivered_events[2].pointer("/message/content/0/type"),
+        debug_events[2].pointer("/message/content/0/type"),
         Some(&Value::String("tool_result".to_string()))
     );
     assert_eq!(
-        delivered_events[2]["message"]["content"][0]["tool_use_id"],
+        debug_events[2]["message"]["content"][0]["tool_use_id"],
         "tool-1"
     );
     assert_eq!(
-        delivered_events[2]["message"]["content"][0]["content"][0]["text"],
+        debug_events[2]["message"]["content"][0]["content"][0]["text"],
         "result ***"
     );
-    assert_eq!(
-        delivered_events[2]["message"]["content"][0]["is_error"],
-        false
-    );
+    assert_eq!(debug_events[2]["message"]["content"][0]["is_error"], false);
 
-    assert_eq!(delivered_events[3]["type"], "assistant");
+    assert_eq!(debug_events[3]["type"], "assistant");
     assert_eq!(
-        delivered_events[1..=12]
+        debug_events[1..=12]
             .iter()
             .map(|event| event
                 .pointer("/message/content")
@@ -261,7 +253,7 @@ fi
         vec![Some(1); 12]
     );
     assert_eq!(
-        delivered_events[1..=12]
+        debug_events[1..=12]
             .iter()
             .map(|event| event
                 .pointer("/message/content/0/type")
@@ -282,54 +274,48 @@ fi
             Some("text"),
         ]
     );
-    assert!(delivered_events[3..=6].iter().all(|event| {
+    assert!(debug_events[3..=6].iter().all(|event| {
         event.pointer("/message/id").and_then(Value::as_str) == Some("response-2")
             && event.pointer("/message/model").and_then(Value::as_str) == Some("deepseek-v4-flash")
     }));
     assert_eq!(
-        delivered_events[3].pointer("/message/content/0/text"),
+        debug_events[3].pointer("/message/content/0/text"),
         Some(&Value::String("text A ***".to_string()))
     );
-    assert_eq!(delivered_events[4]["message"]["content"][0]["id"], "tool-2");
+    assert_eq!(debug_events[4]["message"]["content"][0]["id"], "tool-2");
     assert_eq!(
-        delivered_events[4]["message"]["content"][0]["input"]["path"],
+        debug_events[4]["message"]["content"][0]["input"]["path"],
         "***/README.md"
     );
-    assert_eq!(delivered_events[5]["message"]["content"][0]["id"], "tool-3");
+    assert_eq!(debug_events[5]["message"]["content"][0]["id"], "tool-3");
     assert_eq!(
-        delivered_events[6].pointer("/message/content/0/text"),
+        debug_events[6].pointer("/message/content/0/text"),
         Some(&Value::String("text B".to_string()))
     );
 
-    assert_eq!(delivered_events[7]["type"], "user");
+    assert_eq!(debug_events[7]["type"], "user");
     assert_eq!(
-        delivered_events[7]["message"]["content"][0]["tool_use_id"],
+        debug_events[7]["message"]["content"][0]["tool_use_id"],
         "tool-2"
     );
     assert_eq!(
-        delivered_events[7]["message"]["content"][0]["content"][0]["text"],
+        debug_events[7]["message"]["content"][0]["content"][0]["text"],
         "file contents"
     );
-    assert_eq!(
-        delivered_events[7]["message"]["content"][0]["is_error"],
-        false
-    );
+    assert_eq!(debug_events[7]["message"]["content"][0]["is_error"], false);
 
-    assert_eq!(delivered_events[8]["type"], "user");
+    assert_eq!(debug_events[8]["type"], "user");
     assert_eq!(
-        delivered_events[8]["message"]["content"][0]["tool_use_id"],
+        debug_events[8]["message"]["content"][0]["tool_use_id"],
         "tool-3"
     );
+    assert_eq!(debug_events[8]["message"]["content"][0]["is_error"], true);
     assert_eq!(
-        delivered_events[8]["message"]["content"][0]["is_error"],
-        true
-    );
-    assert_eq!(
-        delivered_events[8].pointer("/message/content/0/content/0/text"),
+        debug_events[8].pointer("/message/content/0/content/0/text"),
         Some(&Value::String("render failed ***".to_string()))
     );
     assert_eq!(
-        delivered_events[8].pointer("/message/content/0/content/1/source"),
+        debug_events[8].pointer("/message/content/0/content/1/source"),
         Some(&serde_json::json!({
             "type": "base64",
             "media_type": "image/png",
@@ -337,40 +323,37 @@ fi
         }))
     );
 
-    assert_eq!(delivered_events[9]["type"], "assistant");
+    assert_eq!(debug_events[9]["type"], "assistant");
     assert_eq!(
-        delivered_events[9].pointer("/message/content/0/text"),
+        debug_events[9].pointer("/message/content/0/text"),
         Some(&Value::String(
             "official rpc projection 界<div>".to_string()
         ))
     );
     assert_eq!(
-        delivered_events[10].pointer("/message/content/0/type"),
+        debug_events[10].pointer("/message/content/0/type"),
         Some(&Value::String("tool_use".to_string()))
     );
+    assert_eq!(debug_events[10]["message"]["content"][0]["id"], "tool-4");
     assert_eq!(
-        delivered_events[10]["message"]["content"][0]["id"],
-        "tool-4"
-    );
-    assert_eq!(
-        delivered_events[10]["message"]["content"][0]["name"],
+        debug_events[10]["message"]["content"][0]["name"],
         "large_payload"
     );
     assert_eq!(
-        delivered_events[10]["message"]["content"][0]["input"]["payload"]
+        debug_events[10]["message"]["content"][0]["input"]["payload"]
             .as_str()
             .map(str::len),
         Some(1024 * 1024)
     );
     assert_eq!(
-        delivered_events[11].pointer("/message/content/0/text"),
+        debug_events[11].pointer("/message/content/0/text"),
         Some(&Value::String("界🙂".to_string()))
     );
     assert_eq!(
-        delivered_events[12].pointer("/message/content/0/text"),
+        debug_events[12].pointer("/message/content/0/text"),
         Some(&Value::String("完成</div>".to_string()))
     );
-    for assistant in &delivered_events[9..=12] {
+    for assistant in &debug_events[9..=12] {
         assert_eq!(assistant["message"]["id"], "response-3");
         assert_eq!(
             assistant["message"]["usage"],
@@ -382,10 +365,10 @@ fi
             })
         );
     }
-    assert_eq!(delivered_events[13]["type"], "result");
-    assert_eq!(delivered_events[13]["subtype"], "success");
+    assert_eq!(debug_events[13]["type"], "result");
+    assert_eq!(debug_events[13]["subtype"], "success");
     assert_eq!(
-        delivered_events[13]["result"],
+        debug_events[13]["result"],
         "official rpc projection 界<div>\n\n界🙂\n\n完成</div>"
     );
     assert_eq!(std::fs::read_to_string(capture_path)?, run_id);

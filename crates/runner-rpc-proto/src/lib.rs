@@ -3,6 +3,7 @@
 //! Each wire frame is a big-endian u32 length followed by strict envelope JSON.
 //! Method dispatch, authority checks and business outcomes belong to consumers.
 
+pub mod debug_events;
 pub mod stream;
 
 use std::io;

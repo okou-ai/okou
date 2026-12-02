@@ -19,9 +19,10 @@ async fn claude_code_event_delivery_count_overload_keeps_recent_events()
     let tmp = tempfile::tempdir()?;
     let mut server = common::ControlledHttpServer::start().await?;
     let mut prompt_lines = vec!["@ECHO@".to_string()];
-    prompt_lines
-        .extend((0..640).map(|index| json!({ "type": "assistant", "index": index }).to_string()));
-    prompt_lines.push(json!({ "type": "result", "marker": "count-overload-finished" }).to_string());
+    prompt_lines.extend(
+        (0..640).map(|index| common::claude_text_event(format!("Output {index}")).to_string()),
+    );
+    prompt_lines.push(json!({ "type": "result", "result": "count-overload-finished" }).to_string());
     let prompt = prompt_lines.join("\n");
 
     let runtime_dir = guest_contracts::runtime_paths::run_dir_for_home(tmp.path(), RUN_ID)?;
@@ -67,7 +68,6 @@ async fn claude_code_event_delivery_count_overload_keeps_recent_events()
             &server.base_url,
         )
         .env(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token")
-        .env(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1")
         .env(
             guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
             "00000000-0000-4000-8000-000000000abc",

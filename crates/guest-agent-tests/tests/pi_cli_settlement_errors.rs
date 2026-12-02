@@ -3,6 +3,7 @@
 
 use guest_agent_tests as common;
 
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{
     AgentFramework, FailureClass, FailureDetailSource, FailureReason,
@@ -35,6 +36,7 @@ async fn run_settlement_case(
     original_directory: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let completed = matches!(expected_result, ExpectedTerminalResult::Completed(_));
+    let empty_result = matches!(expected_result, ExpectedTerminalResult::Completed(""));
     let tmp = tempfile::tempdir()?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let bin_dir = tmp.path().join("bin");
@@ -91,7 +93,9 @@ fi
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
+        if empty_result {
+            std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
+        }
         std::env::set_var(
             guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
             "00000000-0000-4000-8000-000000000abc",
@@ -121,16 +125,18 @@ fi
     std::env::set_current_dir(tmp.path())?;
 
     let runtime = common::guest_runtime_from_process_env()?;
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_for_runtime(
             &runtime,
             &SecretMasker::from_raw(""),
             common::spawn_dummy_heartbeat(),
         ),
-    )
-    .await
-    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "Pi CLI process timed out"))??;
+    ))
+    .await;
+    let result = result.map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::TimedOut, "Pi CLI process timed out")
+    })??;
 
     std::env::set_current_dir(original_directory)?;
     assert_eq!(result.exit_code, i32::from(!completed));
@@ -362,17 +368,30 @@ fi
     } else {
         assert!(assistants.is_empty());
     }
-    assert_eq!(
+    let result_events = if empty_result {
+        assert!(
+            delivered_events
+                .iter()
+                .all(|event| event["type"] == "system")
+        );
+        debug_payloads
+            .into_iter()
+            .map(|payload| serde_json::from_slice::<Value>(&payload))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
         delivered_events
+    };
+    assert_eq!(
+        result_events
             .iter()
             .filter(|event| event["type"] == "result")
             .count(),
         1
     );
-    let terminal = delivered_events
+    let terminal = result_events
         .iter()
         .find(|event| event["type"] == "result")
-        .ok_or_else(|| std::io::Error::other("terminal result was not delivered"))?;
+        .ok_or_else(|| std::io::Error::other("missing terminal result event"))?;
     assert_eq!(
         terminal["subtype"],
         if completed {

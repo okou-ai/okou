@@ -157,6 +157,7 @@ readonly OFFICIAL_WORKFLOW_ARTIFACT_READER_PATH=turbo/packages/core/src/official
 readonly CONTENT_BUNDLE_ARCHIVE_READER_PATH=.github/rollback-floors/content-bundle-archive-reader
 readonly RUN_EVENTS_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/run-events-columns-independent-api
 readonly RUN_EVENTS_RELEASE_1_PATH=.github/rollback-floors/run-events-release-1
+readonly RUNNER_DIRECT_DEBUG_AXIOM_PATH=.github/rollback-floors/runner-direct-debug-axiom
 readonly RUN_WEBHOOK_PATHS_PATH=.github/rollback-floors/run-mitm-webhooks
 readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-mutations
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
@@ -1471,6 +1472,14 @@ runner_tag=$(runner_image_release_tag "$runner_version")
 runner_tag_commit=$(git rev-list -n 1 "$runner_tag" || true)
 if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
+fi
+runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')
+if [[ ! "$runner_direct_debug_axiom_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Runner direct debug Axiom rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$runner_direct_debug_axiom_commit" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates direct debug Axiom delivery: ${runner_direct_debug_axiom_commit}."
 fi
 if ! git merge-base --is-ancestor "$run_events_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Run events Release 1: ${run_events_floor}."

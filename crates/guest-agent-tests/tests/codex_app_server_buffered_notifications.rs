@@ -4,6 +4,7 @@
 mod codex_large_stdout;
 
 use codex_large_stdout::LocalItem;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use serde_json::Value;
@@ -21,7 +22,7 @@ struct LocalEvent<'a> {
 }
 
 #[tokio::test]
-async fn codex_app_server_delivers_buffered_notifications_before_turn_start_response()
+async fn codex_app_server_preserves_notifications_before_turn_start_response()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let tmp = tempfile::tempdir()?;
@@ -49,12 +50,12 @@ async fn codex_app_server_delivers_buffered_notifications_before_turn_start_resp
     )?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let masker = SecretMasker::from_raw("");
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(30),
         common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
-    )
-    .await
-    .expect("buffered notifications must allow response and turn completion")?;
+    ))
+    .await;
+    let result = result.expect("buffered notifications must allow response and turn completion")?;
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
     assert!(result.event_delivery.is_none());
@@ -95,45 +96,38 @@ async fn codex_app_server_delivers_buffered_notifications_before_turn_start_resp
     assert_eq!(local_order, expected_order);
     drop(log);
 
-    let requests = server.into_requests()?;
-    let mut delivered_order = Vec::new();
-    let mut delivered_warnings = 0;
-    for request in requests {
-        if request.path != "/api/webhooks/run/events" {
-            continue;
-        }
-        assert!(request.body.len() <= 4 * 1024 * 1024);
-        let payload: Value = serde_json::from_str(&request.body)?;
-        for event in payload["events"]
-            .as_array()
-            .ok_or("delivered events missing")?
-        {
-            delivered_order.push(
-                event["type"]
-                    .as_str()
-                    .ok_or("delivered event type missing")?
-                    .to_owned(),
+    assert_eq!(
+        common::webhook_event_sequences(&server.into_requests()?)?,
+        [0]
+    );
+    let mut debug_order = Vec::new();
+    let mut debug_warnings = 0;
+    for payload in debug_payloads {
+        assert!(payload.len() < 4 * 1024 * 1024);
+        let event: Value = serde_json::from_slice(&payload)?;
+        let kind = event["type"]
+            .as_str()
+            .ok_or("missing diagnostic event type")?;
+        debug_order.push(kind.to_owned());
+        if kind == "warning" {
+            assert_eq!(
+                event["message"],
+                format!("codex-mock warning {debug_warnings}")
             );
-            if event["type"] == "warning" {
-                assert_eq!(
-                    event["message"],
-                    format!("codex-mock warning {delivered_warnings}")
-                );
-                delivered_warnings += 1;
-            }
-            if event["type"] == "item.completed" {
-                assert_eq!(event["item"]["id"], "large-command");
-                let output = event
-                    .pointer("/item/aggregated_output")
-                    .and_then(Value::as_str)
-                    .ok_or("delivered command output missing")?;
-                assert!(output.starts_with("large-head-"));
-                assert!(output.ends_with("-large-tail"));
-                assert!(output.contains("bytes truncated for delivery"));
-            }
+            debug_warnings += 1;
+        }
+        if kind == "item.completed" {
+            assert_eq!(event["item"]["id"], "large-command");
+            let output = event
+                .pointer("/item/aggregated_output")
+                .and_then(Value::as_str)
+                .ok_or("diagnostic command output missing")?;
+            assert!(output.starts_with("large-head-"));
+            assert!(output.ends_with("-large-tail"));
+            assert!(output.contains("bytes truncated for delivery"));
         }
     }
-    assert_eq!(delivered_warnings, 129);
-    assert_eq!(delivered_order, expected_order);
+    assert_eq!(debug_warnings, 129);
+    assert_eq!(debug_order, expected_order);
     Ok(())
 }
