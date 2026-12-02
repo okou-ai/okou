@@ -3,13 +3,14 @@ import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudf
 import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
-import { HttpResponse } from "msw";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { createBddApi } from "./helpers/api-bdd";
 import {
@@ -38,12 +39,28 @@ async function setupCustomOAuthFirewall(
     readonly refresh?: OAuthIdentityFixtureOptions;
   },
   publicFixture: PublicFirewallFixture,
-  automaticOptions: {
+  setupOptions: {
     readonly registration?: "cimd" | "dcr";
     readonly dcrClientSecretExpiresAt?: number;
     readonly protectedIssuer?: boolean;
+    readonly configuredClient?: {
+      readonly clientId: string;
+      readonly clientSecret: string;
+      readonly tokenEndpointAuthMethod:
+        "client_secret_basic" | "client_secret_post";
+      readonly refreshToken: string;
+    };
   } = {},
 ) {
+  const {
+    configuredClient = {
+      clientId: "custom-refresh-client",
+      clientSecret: "custom-refresh-secret",
+      tokenEndpointAuthMethod: "client_secret_post",
+      refreshToken: "custom-oauth-refresh-token",
+    },
+    ...automaticOptions
+  } = setupOptions;
   mockEnv("APP_URL", "https://app.okou.ai");
   mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   const endpoint = `https://${randomUUID()}.example.test/mcp/`;
@@ -65,7 +82,8 @@ async function setupCustomOAuthFirewall(
           ...(refreshResponse ? { refreshResponse } : {}),
           ...(identity.initial ? { identity: identity.initial } : {}),
           ...(identity.refresh ? { refreshIdentity: identity.refresh } : {}),
-          identityAudience: "custom-refresh-client",
+          identityAudience: configuredClient.clientId,
+          initialRefreshToken: configuredClient.refreshToken,
         });
   const bdd = createBddApi(context);
   const fw = createFirewallApi(context);
@@ -119,11 +137,11 @@ async function setupCustomOAuthFirewall(
           authMode: "oauth",
           oauthConfig: {
             providerAdapter: "standard",
-            clientId: "custom-refresh-client",
-            clientSecret: "custom-refresh-secret",
+            clientId: configuredClient.clientId,
+            clientSecret: configuredClient.clientSecret,
             authorizationUrl: provider.authorizationUrl,
             tokenUrl: provider.tokenUrl,
-            tokenEndpointAuthMethod: "client_secret_post",
+            tokenEndpointAuthMethod: configuredClient.tokenEndpointAuthMethod,
             pkceMethod: "none",
             scopes: ["read"],
             authorizationParams: {},
@@ -741,6 +759,74 @@ test(
           reconnectReason: null,
         }),
       );
+    });
+  },
+);
+
+test(
+  "mcp-oauth-foundations-027 rejects a redirected token refresh without replaying it",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture = createPublicFirewallFixture(context, {
+      orgRole: "org:admin",
+    });
+    await fixture.run(async () => {
+      const redirectTarget = `https://${randomUUID()}.example.test/other-token`;
+      const redirected: string[] = [];
+      server.use(
+        http.post(redirectTarget, ({ request }) => {
+          redirected.push(request.url);
+          return HttpResponse.json({ access_token: "replayed" });
+        }),
+      );
+      const custom = await setupCustomOAuthFirewall(
+        "configured",
+        () => {
+          return new HttpResponse(null, {
+            status: 307,
+            headers: { location: redirectTarget },
+          });
+        },
+        {},
+        fixture,
+        {
+          configuredClient: {
+            clientId: "redirect-client",
+            clientSecret: "redirect-secret",
+            tokenEndpointAuthMethod: "client_secret_basic",
+            refreshToken: "secret",
+          },
+        },
+      );
+      const provider = custom.provider;
+      if (!("authorizationHeaders" in provider)) {
+        throw new Error("Expected the configured OAuth provider");
+      }
+      const refreshesBefore = provider.tokenBodies.length;
+
+      const refused = await custom.request(custom.account.id, true);
+
+      expect(refused).toMatchObject({
+        status: 502,
+        body: {
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            message: expect.stringContaining(custom.connector.id),
+            connectors: [custom.connector.id],
+            failureReason: "upstream_provider",
+          },
+        },
+      });
+      const refreshes = provider.tokenBodies.slice(refreshesBefore);
+      expect(
+        refreshes.map((body) => {
+          return body.toString();
+        }),
+      ).toStrictEqual(["grant_type=refresh_token&refresh_token=secret"]);
+      expect(provider.authorizationHeaders.at(-1)).toBe(
+        `Basic ${Buffer.from("redirect-client:redirect-secret").toString("base64")}`,
+      );
+      expect(redirected).toStrictEqual([]);
     });
   },
 );
