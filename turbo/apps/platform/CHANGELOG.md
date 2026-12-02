@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1213.1](https://github.com/okou-ai/okou/compare/app-v0.1213.0...app-v0.1213.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **app:** consolidate response feedback into a circular menu ([#52871](https://github.com/okou-ai/okou/issues/52871)) ([7003e10](https://github.com/okou-ai/okou/commit/7003e1080c63698c0d13ff0ad1090d2c57fe381d))
+* reuse connector authorization for google drive picker ([#52850](https://github.com/okou-ai/okou/issues/52850)) ([f430000](https://github.com/okou-ai/okou/commit/f430000dc0dd58781e3a82f22e685cd0d36a826b))
+
+
+### Performance Improvements
+
+* keep hidden threads out of chat search and the sidebar ([#52859](https://github.com/okou-ai/okou/issues/52859)) ([9b6bf20](https://github.com/okou-ai/okou/commit/9b6bf20786e46c5423f7c5daa4b6bcae8d7be55a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.1
+    * @okouai/core bumped to 8.899.1
+    * @okouai/ui bumped to 1.23.5
+
 ## [0.1213.0](https://github.com/okou-ai/okou/compare/app-v0.1212.0...app-v0.1213.0) (2026-12-02)
 
 
