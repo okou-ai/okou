@@ -1,5 +1,15 @@
 /** Public App destinations; each provider owns its query and authorization state. */
-export const DOMAIN_CONNECT_RETURN_PATH = "/domain-connect/return";
+// An older App Worker can still serve the catalog during promotion or rollback.
+const artifactCatalogPath = "/artifacts";
+const domainConnectReturnParam = "domain-connect-return";
+export const DOMAIN_CONNECT_RETURN_PATH = `${artifactCatalogPath}?${domainConnectReturnParam}=1`;
+
+export function isDomainConnectReturn(url: URL): boolean {
+  return (
+    url.pathname === artifactCatalogPath &&
+    url.searchParams.get(domainConnectReturnParam) === "1"
+  );
+}
 
 export const CONNECTOR_PERMISSION_PATHS = {
   single: "/connectors/permissions",

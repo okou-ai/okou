@@ -1,6 +1,6 @@
 import { createClerkClient } from "@clerk/backend";
 import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
-import { DOMAIN_CONNECT_RETURN_PATH } from "@okouai/core/integration-routes";
+import { isDomainConnectReturn } from "@okouai/core/integration-routes";
 import { artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
@@ -797,7 +797,7 @@ function withAppHeaders(response, requestUrl) {
   }
   if (
     requestUrl.pathname === COPPER_CALLBACK_PATH ||
-    requestUrl.pathname === DOMAIN_CONNECT_RETURN_PATH ||
+    isDomainConnectReturn(requestUrl) ||
     requestUrl.pathname === "/native/connector-authorization"
   ) {
     headers.set("Cache-Control", "no-store");
@@ -1154,7 +1154,7 @@ export function createWorker(
   return {
     async fetch(request, env) {
       const requestUrl = new URL(request.url);
-      if (requestUrl.pathname === DOMAIN_CONNECT_RETURN_PATH) {
+      if (isDomainConnectReturn(requestUrl)) {
         return withAppHeaders(
           domainConnectReturnResponse(request.method),
           requestUrl,

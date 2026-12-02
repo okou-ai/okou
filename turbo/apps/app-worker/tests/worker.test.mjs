@@ -552,18 +552,20 @@ async function requestAppPage(origin) {
 }
 
 // Both consent and cancellation return to the same public, stateless page.
-for (const query of ["", "?error=access_denied&state=provider-state"]) {
+for (const query of [
+  "domain-connect-return=1",
+  "error=access_denied&domain-connect-return=1&state=provider-state",
+]) {
   const response = await worker.fetch(
-    new Request(`https://app.okou.ai/domain-connect/return${query}`),
+    new Request(`https://app.okou.ai/artifacts?${query}`),
     {},
   );
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type"), /text\/html/u);
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
-  const [, script] = /<script>([^<]+)<\/script>/u.exec(html) ?? [];
-  assert.ok(script);
-  assert.match(script, /window\.close\(\)/u);
+  const script = "window.close();";
+  assert.ok(html.includes(`<script>${script}</script>`));
   const hash = createHash("sha256").update(script).digest("base64");
   assert.ok(
     response.headers
@@ -572,6 +574,15 @@ for (const query of ["", "?error=access_denied&state=provider-state"]) {
   );
   assert.match(html, /close this tab/iu);
   assert.doesNotMatch(html, /provider-state|access_denied|<script[^>]+src=/iu);
+}
+
+for (const path of ["/artifacts", "/artifacts?state=provider-state"]) {
+  const response = await worker.fetch(
+    new Request(new URL(path, "https://app.okou.ai")),
+    assetEnvironment(),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(documentTitle(await response.text()), okouTitle);
 }
 
 const posthogMetadataUrl =
