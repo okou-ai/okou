@@ -68,12 +68,21 @@ final class MessageAttachmentStore {
   }
 
   func open(_ attachment: ChatMessageAttachment) {
-    guard !closed else { return }
+    open([attachment])
+  }
+
+  func open(_ attachments: [ChatMessageAttachment], at index: Int = 0) {
+    guard !closed, attachments.indices.contains(index) else { return }
     preview?.close()
     let next = MessageAttachmentPreviewResource(
-      attachment: attachment, thumbnail: cachedThumbnail(attachment),
+      attachments: attachments, index: index, thumbnail: cachedThumbnail(attachments[index]),
       commands: commands, graph: graph, didFail: didFail)
     update { $0.preview = next }
+  }
+
+  func navigateImage(_ direction: Int, previewID: UUID) {
+    guard let preview, preview.id == previewID, direction == -1 || direction == 1 else { return }
+    open(preview.attachments, at: preview.index + direction)
   }
 
   func dismiss() {

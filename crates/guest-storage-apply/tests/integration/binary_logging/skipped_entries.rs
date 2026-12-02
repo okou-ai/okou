@@ -373,15 +373,34 @@ fn skipped_entry_summary_survives_first_unpack_error() -> io::Result<()> {
     append_file(&mut tar, b"after.txt", b"must not extract")?;
     let (mount, url) = stage_archive(&fixture, "mount", &gzip(tar, Compression::fast(), 0)?)?;
     let output = apply(&fixture, &mount, &url)?;
-    assert!(!output.status.success());
+    assert_eq!(
+        output.status.code(),
+        Some(guest_storage_apply::TARGET_UNAVAILABLE_EXIT_CODE)
+    );
     let lines = matching_sink_diagnostics(&fixture, &output)?;
     assert_eq!(lines.len(), 33);
     assert_attempt_diagnostics(&lines, &mount, 40);
     assert_eq!(std::fs::read(mount.join("before.txt"))?, b"accepted before");
     assert_eq!(std::fs::read(mount.join("blocker"))?, b"accepted blocker");
     assert!(!mount.join("after.txt").exists());
+    let stderr = std::str::from_utf8(&output.stderr).map_err(io::Error::other)?;
+    assert_eq!(stderr, fixture.read_system_log()?);
+    assert!(stderr.ends_with('\n'));
+    let mut entry_errors = stderr.split_terminator('\n').filter_map(|line| {
+        line.split_once("] [ERROR] [sandbox:guest-storage-apply] ")
+            .and_then(|(_, detail)| detail.split_once(" download failed: "))
+            .and_then(|(_, message)| {
+                message.strip_prefix("Failed to extract entry blocker/child: ")
+            })
+    });
+    let cause = entry_errors.next().expect("missing extraction failure");
+    assert!(cause.ends_with(')'), "{cause:?}");
+    assert!(cause.contains(" (os error "), "{cause:?}");
+    assert!(entry_errors.next().is_none());
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("Failed to extract entry blocker/child")
+        stderr
+            .split_terminator('\n')
+            .all(|line| { line.starts_with('[') && !line.chars().any(char::is_control) })
     );
     assert_outside_unchanged(&fixture, &mount)?;
     Ok(())

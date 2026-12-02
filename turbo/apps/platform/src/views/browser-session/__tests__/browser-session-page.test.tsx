@@ -22,6 +22,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { mockNow } from "../../../lib/time.ts";
 import {
   arrangeNativePage,
   expectStreamingAt,
@@ -360,6 +361,10 @@ test("browser-session-page-022 A restarted viewer searches after an unfinished c
 });
 
 test("browser-session-page-032 Service permission restored then revoked removes the active viewer", async () => {
+  let clock = 10_000;
+  mockNow(() => {
+    return clock;
+  }, context.signal);
   const s = arrangeNativePage(context);
   let authorized = false;
   context.mocks.api(browserContract.get, ({ respond }) => {
@@ -375,6 +380,7 @@ test("browser-session-page-032 Service permission restored then revoked removes 
   permission.signal(true);
   await expectStreamingAt(address);
   expect(screen.queryByText(denied)).toBeNull();
+  clock += 1000;
   authorized = false;
   permission.revokeAgain();
   await screen.findByText(denied);

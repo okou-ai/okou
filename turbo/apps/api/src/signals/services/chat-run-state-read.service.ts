@@ -55,6 +55,7 @@ export function runLifecycleMarkerReadPlan(
   return {
     columns: {
       id: chatEvents.id,
+      seqId: chatEvents.seqId,
       createdAt: chatEvents.createdAt,
       failureReason: chatEvents.failureReason,
     },

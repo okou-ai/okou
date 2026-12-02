@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
@@ -50,4 +51,5 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CustomConnectorReconnectCards = "customConnectorReconnectCards",
   CloudBrowserPanel = "cloudBrowserPanel",
+  ComposerQuickActions = "composerQuickActions",
 }

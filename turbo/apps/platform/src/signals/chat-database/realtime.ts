@@ -34,10 +34,12 @@ import {
 const L = logger("ChatDatabaseRealtime");
 
 const CHAT_EVENT_CATCH_UP_THROTTLE_MS = 1000;
+const THREAD_LIST_SYNC_THROTTLE_MS = 1000;
 const RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT = 100;
 
 interface RealtimeInboundMessage {
   readonly name?: string | null;
+  readonly data?: unknown;
 }
 
 function isRealtimeInboundMessage(
@@ -51,6 +53,25 @@ function isRealtimeInboundMessage(
       value.name === null ||
       typeof value.name === "string")
   );
+}
+
+function chatThreadMessageSyncThroughSeqId(
+  message: RealtimeInboundMessage,
+): number | undefined {
+  const { data } = message;
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("syncThroughSeqId" in data)
+  ) {
+    return undefined;
+  }
+  const { syncThroughSeqId } = data;
+  return typeof syncThroughSeqId === "number" &&
+    Number.isSafeInteger(syncThroughSeqId) &&
+    syncThroughSeqId > 0
+    ? syncThroughSeqId
+    : undefined;
 }
 
 const executeCatchUpChatEvent$ = command(
@@ -95,7 +116,7 @@ const executeCatchUpChatEvent$ = command(
     signal.throwIfAborted();
     await Promise.all(
       updatedThreadIds.map((threadId) => {
-        return set(syncActiveChatEvents$, threadId, signal);
+        return set(syncActiveChatEvents$, threadId, undefined, signal);
       }),
     );
     signal.throwIfAborted();
@@ -120,6 +141,34 @@ const startChatEventWarming$ = command(({ get, set }): void => {
   );
 });
 
+const syncProjectsThrottle$ = computed((get) => {
+  get(rootVersion$);
+  return throttleCommand(syncProjects$, THREAD_LIST_SYNC_THROTTLE_MS);
+});
+
+const catchUpChatThreadEventSourceThrottle$ = computed((get) => {
+  get(rootVersion$);
+  return throttleCommand(
+    catchUpChatThreadEventSource$,
+    THREAD_LIST_SYNC_THROTTLE_MS,
+  );
+});
+
+/** Serialize thread-list and project realtime refreshes with leading+trailing throttling. */
+const startThreadListSync$ = command(({ get, set }): void => {
+  const signal = get(rootSignal$);
+  detach(
+    set(get(syncProjectsThrottle$), signal),
+    Reason.Daemon,
+    "sync projects",
+  );
+  detach(
+    set(get(catchUpChatThreadEventSourceThrottle$), signal),
+    Reason.Daemon,
+    "catch up chat thread events",
+  );
+});
+
 const handleChatDatabaseRealtimeMessage$ = command(
   ({ set }, payload: unknown, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
@@ -131,11 +180,17 @@ const handleChatDatabaseRealtimeMessage$ = command(
       ? topic.slice("chatThreadMessageCreated:".length)
       : null;
     if (threadId !== null && threadId.length > 0) {
+      const syncThroughSeqId = chatThreadMessageSyncThroughSeqId(payload);
       // Dispatch the exact thread sync before the broader cache warm.
       // Both run detached so a slow consumer side effect or cache warm cannot
       // hold this realtime payload loop.
       detach(
-        set(syncActiveChatEvents$, threadId, signal),
+        set(
+          syncActiveChatEvents$,
+          threadId,
+          syncThroughSeqId === undefined ? undefined : { syncThroughSeqId },
+          signal,
+        ),
         Reason.Daemon,
         "sync active chat events",
       );
@@ -143,12 +198,7 @@ const handleChatDatabaseRealtimeMessage$ = command(
       return false;
     }
     if (topic === "threadListChanged") {
-      detach(set(syncProjects$, signal), Reason.Daemon, "sync projects");
-      detach(
-        set(catchUpChatThreadEventSource$, signal),
-        Reason.Daemon,
-        "catch up chat thread events",
-      );
+      set(startThreadListSync$);
     }
     return false;
   },

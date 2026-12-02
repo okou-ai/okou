@@ -64,6 +64,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
   let viewer: MessageArtifactStore
   let artifactGroup: MessageArtifactGroup?
   let loadsContent: Bool
+  let stacksImages: Bool
 
   private struct Request: Hashable {
     let hiddenSources: [String]
@@ -82,13 +83,14 @@ struct MessageRemainingArtifactsView: View, Equatable {
   init(
     hiddenSources: [String], finalSource: String, markdown: MessageMarkdownCache,
     viewer: MessageArtifactStore, artifactGroup: MessageArtifactGroup? = nil,
-    loadsContent: Bool = false
+    loadsContent: Bool = false, stacksImages: Bool = false
   ) {
     self.hiddenSources = hiddenSources
     self.finalSource = finalSource
     self.markdown = markdown
     self.viewer = viewer
     self.artifactGroup = artifactGroup
+    self.stacksImages = stacksImages
     self.loadsContent = loadsContent
     let request = Request(
       hiddenSources: hiddenSources, finalSource: finalSource,
@@ -104,6 +106,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
     lhs.hiddenSources == rhs.hiddenSources && lhs.finalSource == rhs.finalSource
       && lhs.markdown === rhs.markdown && lhs.viewer === rhs.viewer
       && lhs.artifactGroup == rhs.artifactGroup && lhs.loadsContent == rhs.loadsContent
+      && lhs.stacksImages == rhs.stacksImages
   }
 
   private var currentEntries: [MessageRemainingArtifacts.Entry] {
@@ -131,10 +134,19 @@ struct MessageRemainingArtifactsView: View, Equatable {
               .foregroundStyle(OkouColor.mutedForeground)
               .accessibilityIdentifier("remaining-artifacts-view-all")
           }
-          ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: OkouSpace.sm) {
-              ForEach(entries) { entry in
-                compactCard(entry, all: entries)
+          if stacksImages, let first = entries.first,
+            entries.allSatisfy({ $0.destination == nil && $0.resource.kind == .image })
+          {
+            MessageArtifactCard(
+              resource: first.resource, label: first.label, destination: nil,
+              images: entries.map(\.resource), group: .imageStack, viewer: viewer,
+              loadsContent: loadsContent)
+          } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: OkouSpace.sm) {
+                ForEach(entries) { entry in
+                  compactCard(entry, all: entries)
+                }
               }
             }
           }

@@ -1,2 +1,8 @@
 keyword_only_default_aliases.py:2: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
 keyword_only_default_aliases.py:4: use metadata_keys.FIREWALL_NAME for flow.metadata access
+keyword_only_default_aliases.py:20: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
+keyword_only_default_aliases.py:21: use metadata_keys.FIREWALL_NAME for flow.metadata access
+keyword_only_default_aliases.py:39: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
+keyword_only_default_aliases.py:40: use metadata_keys.FIREWALL_NAME for flow.metadata access
+keyword_only_default_aliases.py:57: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access
+keyword_only_default_aliases.py:58: use metadata_keys.FIREWALL_NAME for flow.metadata access

@@ -1,3 +1,4 @@
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { randomUUID } from "node:crypto";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -24,6 +25,7 @@ import type {
 } from "./workflow-input-queue.service";
 import type { threadModelReplacementWritePlan } from "./chat-input-model.service";
 import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
+import { workflowLoopHasCredits } from "./workflow-loop-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
 import { workflowRewardQueuedEventInsert } from "./workflow-reward-source-publication";
 
@@ -215,7 +217,14 @@ export function workflowInputCommitSql(args: {
   if (args.recurringScheduleClaim) {
     const { binding, claim } = args.recurringScheduleClaim;
     ctes.push(
-      ...consumeRecurringWorkflowScheduleCtes(binding, claim, accepted),
+      ...consumeRecurringWorkflowScheduleCtes(
+        binding,
+        claim,
+        binding.automation.scheduleType === "loop" &&
+          isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
+          ? sql`${accepted} AND ${workflowLoopHasCredits(currentTime)}`
+          : accepted,
+      ),
     );
     guards.push(
       sql`WHEN NOT EXISTS (SELECT 1 FROM workflow_consumed_claim) THEN '__TX0333_V1_SCHEDULE__'`,

@@ -324,7 +324,6 @@ describe("system storage presigned URL cache", () => {
     expect(firstPrune.body).toStrictEqual({
       success: true,
       system: { pruned: 0 },
-      workflowSkill: { pruned: 0 },
       readOnly: { pruned: 0 },
       presentationTemplatePreview: { pruned: 0 },
       privateArtifactPreview: { pruned: 1 },
@@ -337,7 +336,6 @@ describe("system storage presigned URL cache", () => {
     expect(repeatPrune.body).toStrictEqual({
       success: true,
       system: { pruned: 0 },
-      workflowSkill: { pruned: 0 },
       readOnly: { pruned: 0 },
       presentationTemplatePreview: { pruned: 0 },
       privateArtifactPreview: { pruned: 0 },
@@ -358,7 +356,6 @@ describe("system storage presigned URL cache", () => {
     expect(secondPrune.body).toStrictEqual({
       success: true,
       system: { pruned: 0 },
-      workflowSkill: { pruned: 0 },
       readOnly: { pruned: 0 },
       presentationTemplatePreview: { pruned: 0 },
       privateArtifactPreview: { pruned: 1 },

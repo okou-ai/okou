@@ -1785,7 +1785,7 @@ describe("Browser user-action route", () => {
         [200],
       );
       const threadId = browser.body.browser.threadId;
-      const callbackPrompt = "Continue signing in after native input";
+      const callbackPrompt = "Continue signing in after native input.";
       const created = await accept(
         userActionClient().create({
           headers,
@@ -1797,8 +1797,15 @@ describe("Browser user-action route", () => {
       const { requestToken, callbackIds } = created.body.action;
       expect(url.origin).toBe("https://app.okou.test");
       expect(url.pathname).toBe(`/browser/actions/${requestToken}`);
+      expect([...url.searchParams.keys()]).toStrictEqual([
+        "callbackPrompt",
+        "threadId",
+      ]);
       expect(url.searchParams.get("threadId")).toBe(threadId);
       expect(url.searchParams.get("callbackPrompt")).toBe(callbackPrompt);
+      expect(
+        created.body.actionUrl.endsWith(`&threadId=${threadId}`),
+      ).toBeTruthy();
 
       createRouteMocks(context).clerk.session(
         actor.userId,

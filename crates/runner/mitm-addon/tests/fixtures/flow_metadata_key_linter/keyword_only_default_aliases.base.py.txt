@@ -2,3 +2,60 @@ def function_case(*, metadata=flow.metadata):
     return metadata["sandbox_run_id"]
 
 lambda_case = lambda *, metadata=flow.metadata: metadata["firewall_name"]
+
+
+def function_with_rebound_defaults(flow):
+    to_attach = {}
+    to_detach = flow.metadata
+
+    def run(
+        captured=to_detach,
+        _attach=(to_attach := flow.metadata),
+        /,
+        *,
+        attached=to_attach,
+        _detach=(to_detach := {}),
+        detached=to_detach,
+    ):
+        captured.setdefault("sandbox_run_id", "captured")
+        attached.setdefault("firewall_name", "attached")
+        detached.setdefault("original_url", "detached")
+
+    return run
+
+
+def async_function_with_rebound_defaults(flow):
+    to_attach = {}
+    to_detach = flow.metadata
+
+    async def run(
+        captured=to_detach,
+        _attach=(to_attach := flow.metadata),
+        attached=to_attach,
+        *,
+        _detach=(to_detach := {}),
+        detached=to_detach,
+    ):
+        captured.setdefault("sandbox_run_id", "captured")
+        attached.setdefault("firewall_name", "attached")
+        detached.setdefault("original_url", "detached")
+
+    return run
+
+
+def lambda_with_rebound_defaults(flow):
+    to_attach = {}
+    to_detach = flow.metadata
+
+    return (
+        lambda *,
+        captured=to_detach,
+        _attach=(to_attach := flow.metadata),
+        attached=to_attach,
+        _detach=(to_detach := {}),
+        detached=to_detach: (
+            captured.setdefault("sandbox_run_id", "captured"),
+            attached.setdefault("firewall_name", "attached"),
+            detached.setdefault("original_url", "detached"),
+        )
+    )

@@ -17,7 +17,6 @@ export const pruneStoragePresignedUrlCache$ = command(
     };
     return {
       system: { pruned: pruned("system_storage") },
-      workflowSkill: { pruned: pruned("workflow_skill_storage") },
       readOnly: { pruned: pruned("readonly_storage") },
       presentationTemplatePreview: {
         pruned: pruned("presentation_template_preview"),
