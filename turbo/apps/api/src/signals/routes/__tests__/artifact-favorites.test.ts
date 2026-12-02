@@ -94,7 +94,10 @@ async function upload(
   }
   const stored = await fetch(prepared.body.uploadUrl, {
     method: "PUT",
-    headers: prepared.body.uploadHeaders,
+    headers: {
+      ...prepared.body.uploadHeaders,
+      "Content-Type": prepared.body.contentType,
+    },
     body: content,
   });
   expect(stored.status).toBe(200);
@@ -399,7 +402,10 @@ describe("artifact favorites", () => {
       (
         await fetch(prepared.body.uploadUrl, {
           method: "PUT",
-          headers: prepared.body.uploadHeaders,
+          headers: {
+            ...prepared.body.uploadHeaders,
+            "Content-Type": prepared.body.contentType,
+          },
           body: content,
         })
       ).status,
