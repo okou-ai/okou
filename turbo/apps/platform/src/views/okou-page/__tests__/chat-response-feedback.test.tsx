@@ -681,59 +681,99 @@ test("Liking shows a background-free happy avatar, settles to an outline thumb a
   await findFeedbackTrigger(actions);
 });
 
-test("The feedback menu supports keyboard choices, Escape dismissal and focus return", async () => {
-  installConversation();
-  await openConversation();
-  const actions = await responseActions();
-  const trigger = await findFeedbackTrigger(actions);
-  const user = userEvent.setup({ delay: null });
+test.each([
+  { input: "mouse", press: "[MouseLeft>]", release: "[/MouseLeft]" },
+  { input: "touch", press: "[TouchA>]", release: "[/TouchA]" },
+])(
+  "Opening feedback with $input leaves both choices neutral",
+  async ({ press, release }) => {
+    installConversation();
+    await openConversation();
+    const actions = await responseActions();
+    const trigger = await findFeedbackTrigger(actions);
+    const user = userEvent.setup({ delay: null });
 
-  let menu = await openFeedbackMenu(actions);
-  expect(queryAllByRoleFast("menuitem", menu)).toHaveLength(2);
-  const good = feedbackMenuItem(menu, "Like response");
-  const bad = feedbackMenuItem(menu, "Dislike response");
-  expect(good).toHaveAccessibleName(GOOD_RESPONSE);
-  expect(good).toHaveAccessibleDescription("Like response");
-  expect(good).toHaveTextContent(GOOD_RESPONSE);
-  expect(bad).toHaveAccessibleName(BAD_RESPONSE);
-  expect(bad).toHaveAccessibleDescription("Dislike response");
-  expect(bad).toHaveTextContent(BAD_RESPONSE);
-  await user.keyboard("{Home}");
-  expect(good).toHaveFocus();
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
-  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-  expect(trigger).not.toHaveAttribute("aria-description");
+    await user.pointer([{ keys: press, target: trigger }, { keys: release }]);
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => {
+      expect(menu).toHaveFocus();
+    });
 
-  await user.keyboard("{Enter}");
-  menu = await screen.findByRole("menu");
-  await user.keyboard("{Home}{ArrowDown}");
-  expect(feedbackMenuItem(menu, "Dislike response")).toHaveFocus();
-  await user.keyboard("{Enter}");
-  const dialog = await screen.findByRole("dialog", { name: DIALOG_TITLE });
-  await waitFor(() => {
-    expect(dialog.contains(document.activeElement)).toBeTruthy();
-  });
-  await user.keyboard("{Escape}");
-  await expectDialogClosed();
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
-  expect(trigger).not.toHaveAttribute("aria-description");
+    const bad = feedbackMenuItem(menu, "Dislike response");
+    await user.pointer([{ keys: press, target: bad }, { keys: release }]);
+    const dialog = await screen.findByRole("dialog", { name: DIALOG_TITLE });
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBeTruthy();
+    });
+    click(await findEnabledButton("Cancel", dialog));
+    await expectDialogClosed();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(trigger).not.toHaveAttribute("aria-description");
+  },
+);
 
-  await user.keyboard("{Enter}");
-  menu = await screen.findByRole("menu");
-  await user.keyboard("{Home}");
-  expect(feedbackMenuItem(menu, "Like response")).toHaveFocus();
-  await user.keyboard("{Enter}");
-  const selected = await findFeedbackTrigger(actions, GOOD_RESPONSE);
-  await waitFor(() => {
-    expect(selected).toHaveFocus();
-  });
-  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-});
+test.each([
+  { key: "{Enter}", name: "Enter" },
+  { key: " ", name: "Space" },
+])(
+  "The feedback menu supports $name activation, keyboard choices, Escape dismissal and focus return",
+  async ({ key }) => {
+    installConversation();
+    await openConversation();
+    const actions = await responseActions();
+    const trigger = await findFeedbackTrigger(actions);
+    const user = userEvent.setup({ delay: null });
+
+    let menu = await openFeedbackMenu(actions);
+    expect(queryAllByRoleFast("menuitem", menu)).toHaveLength(2);
+    const good = feedbackMenuItem(menu, "Like response");
+    const bad = feedbackMenuItem(menu, "Dislike response");
+    expect(good).toHaveAccessibleName(GOOD_RESPONSE);
+    expect(good).toHaveAccessibleDescription("Like response");
+    expect(good).toHaveTextContent(GOOD_RESPONSE);
+    expect(bad).toHaveAccessibleName(BAD_RESPONSE);
+    expect(bad).toHaveAccessibleDescription("Dislike response");
+    expect(bad).toHaveTextContent(BAD_RESPONSE);
+    await user.keyboard("{Home}");
+    expect(good).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute("aria-description");
+
+    await user.keyboard(key);
+    menu = await screen.findByRole("menu");
+    expect(feedbackMenuItem(menu, "Like response")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(feedbackMenuItem(menu, "Dislike response")).toHaveFocus();
+    await user.keyboard(key);
+    const dialog = await screen.findByRole("dialog", { name: DIALOG_TITLE });
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBeTruthy();
+    });
+    await user.keyboard("{Escape}");
+    await expectDialogClosed();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(trigger).not.toHaveAttribute("aria-description");
+
+    await user.keyboard(key);
+    menu = await screen.findByRole("menu");
+    await user.keyboard("{Home}");
+    expect(feedbackMenuItem(menu, "Like response")).toHaveFocus();
+    await user.keyboard(key);
+    const selected = await findFeedbackTrigger(actions, GOOD_RESPONSE);
+    await waitFor(() => {
+      expect(selected).toHaveFocus();
+    });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  },
+);
 
 test("Opening another chat beside the same thread settles its active like reaction", async () => {
   installConversation();

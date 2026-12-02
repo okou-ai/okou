@@ -334,17 +334,19 @@ function DislikeFeedbackAction({
       {content}
     </DropdownMenuItem>
   ) : (
-    <DialogTrigger
-      nativeButton={false}
-      role="menuitem"
-      data-response-feedback-run-id={runId}
+    <DropdownMenuItem
+      nativeButton
       disabled={disabled}
       aria-description={description}
-      aria-haspopup="dialog"
-      render={<DropdownMenuItem disabled={disabled} />}
+      render={
+        <DialogTrigger
+          data-response-feedback-run-id={runId}
+          disabled={disabled}
+        />
+      }
     >
       {content}
-    </DialogTrigger>
+    </DropdownMenuItem>
   );
 }
 
