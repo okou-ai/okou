@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountImpactQueryVariant1Kind
+import ai.okou.android.api.generated.ConnectorAccountInspectQuery
 import ai.okou.android.api.generated.ConnectorAccountInspectionRequest
 import ai.okou.android.api.generated.ConnectorAccountInspectionRequestSelectionsItem
 import ai.okou.android.api.generated.ConnectorAccountInspectionRequestSelectionsItemTargetVariant1
@@ -262,7 +263,11 @@ class ConnectorService(private val api: ApiClient) {
         return buildMap {
             for (batch in selections.chunked(256)) {
                 val response = api.read {
-                    connectorAccountInspect(it, ConnectorAccountInspectionRequest(batch))
+                    connectorAccountInspect(
+                        it,
+                        ConnectorAccountInspectionRequest(batch),
+                        ConnectorAccountInspectQuery(),
+                    )
                 }
                 for (item in
                     response.results.filterIsInstance<

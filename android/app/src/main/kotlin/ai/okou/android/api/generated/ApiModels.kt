@@ -1328,6 +1328,26 @@ enum class ConnectorAccountInspectionResultsItemVariant1ReconnectReason {
     @SerialName("account_unavailable") ACCOUNT_UNAVAILABLE,
 }
 
+@Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
+
+object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {
+    override val descriptor = JsonPrimitive.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): CanonicalTrue {
+        val input =
+            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
+        if (input.decodeJsonElement() != JsonPrimitive(true))
+            throw SerializationException("Unexpected boolean literal")
+        return CanonicalTrue
+    }
+
+    override fun serialize(encoder: Encoder, value: CanonicalTrue) {
+        val output =
+            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
+        output.encodeJsonElement(JsonPrimitive(true))
+    }
+}
+
 @Serializable
 data class ConnectorAccountInspectionResultsItemVariant1(
     val `missingRequiredFields`: List<String>,
@@ -1342,6 +1362,7 @@ data class ConnectorAccountInspectionResultsItemVariant1(
     val `externalEmail`: String?,
     val `connectionStatus`: ConnectorAccountInspectionResultsItemVariant1ConnectionStatus,
     val `reconnectReason`: ConnectorAccountInspectionResultsItemVariant1ReconnectReason?,
+    val `supportsReconnectCard`: CanonicalTrue? = null,
 ) : ConnectorAccountInspectionResultsItem
 
 @Serializable
@@ -4839,26 +4860,6 @@ object ArtifactDetailSerializer : KSerializer<ArtifactDetail> {
             is ArtifactDetailVariant6 ->
                 encoder.encodeSerializableValue(ArtifactDetailVariant6.serializer(), value)
         }
-    }
-}
-
-@Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
-
-object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {
-    override val descriptor = JsonPrimitive.serializer().descriptor
-
-    override fun deserialize(decoder: Decoder): CanonicalTrue {
-        val input =
-            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
-        if (input.decodeJsonElement() != JsonPrimitive(true))
-            throw SerializationException("Unexpected boolean literal")
-        return CanonicalTrue
-    }
-
-    override fun serialize(encoder: Encoder, value: CanonicalTrue) {
-        val output =
-            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
-        output.encodeJsonElement(JsonPrimitive(true))
     }
 }
 
@@ -17534,6 +17535,16 @@ object ConnectorAccountQuerySerializer : KSerializer<ConnectorAccountQuery> {
         }
     }
 }
+
+@Serializable
+enum class ConnectorAccountInspectQueryIncludeReconnectAction {
+    @SerialName("true") TRUE,
+}
+
+@Serializable
+data class ConnectorAccountInspectQuery(
+    val `includeReconnectAction`: ConnectorAccountInspectQueryIncludeReconnectAction? = null,
+)
 
 @Serializable(with = ConnectorAccountImpactQuerySerializer::class)
 sealed interface ConnectorAccountImpactQuery
