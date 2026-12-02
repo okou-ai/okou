@@ -1097,6 +1097,18 @@ impl PendingGuestArchives {
         guest_contracts::storage_files::inline_archives::encode_input(manifest, &sources)
     }
 
+    /// Attach ready archives and a prepared decoded batch within one request.
+    pub fn inline_ordered_input(
+        &self,
+        manifest: &[u8],
+        files: &guest_contracts::storage_files::PreparedInput<'_>,
+    ) -> Option<Vec<u8>> {
+        let sources = self.inline_sources().collect::<Vec<_>>();
+        guest_contracts::storage_files::inline_archives::encode_ordered_input(
+            manifest, &sources, files,
+        )
+    }
+
     fn inline_sources(&self) -> impl ExactSizeIterator<Item = (&str, &[u8])> {
         self.batch
             .writes()
