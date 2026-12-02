@@ -13,6 +13,11 @@ import { mockNow, now } from "../../../lib/time";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { createRouteMocks } from "./helpers/route-test";
+import {
+  generatedStripeCustomerId,
+  generatedStripeSubscriptionId,
+  postSubscriptionInvoicePaid,
+} from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 
@@ -886,6 +891,53 @@ describe("POST /api/billing/usage-pack-checkout", () => {
 });
 
 describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
+  /** A signed Stripe invoice activates a Plan subscription for the workspace. */
+  async function activePlan(tier: "pro" | "team") {
+    const workspace = setup();
+    await postSubscriptionInvoicePaid(context.signal, {
+      ...workspace.admin,
+      tier,
+      customerId: generatedStripeCustomerId(),
+      subscriptionId: generatedStripeSubscriptionId(),
+      currentPeriodEnd: new Date("2099-04-20T00:00:00.000Z"),
+    });
+    await expect(
+      accept(workspace.status.get({ headers }), [200]),
+    ).resolves.toMatchObject({ body: { tier, status: "active" } });
+    stripeUsagePackCatalog();
+    return workspace;
+  }
+
+  it.each([
+    ["billing-checkout-017", "team"],
+    ["billing-checkout-018", "pro"],
+  ] as const)(
+    "%s refuses a new Pro Plan checkout while a %s subscription is active",
+    async (_id, current) => {
+      const { admin, checkout } = await activePlan(current);
+
+      const response = await accept(
+        checkout.create({
+          headers,
+          body: {
+            tier: "pro",
+            memberUsagePacks: packs([admin.userId, 20]),
+            ...redirects,
+          },
+        }),
+        [400],
+      );
+
+      expect(response.body.error).toStrictEqual({
+        message:
+          "Existing subscriptions must migrate before starting usage pack checkout",
+        code: "BAD_REQUEST",
+      });
+      expect(
+        context.mocks.stripe.checkout.sessions.create,
+      ).not.toHaveBeenCalled();
+    },
+  );
   it("billing-checkout-003 refuses Plan checkout for a member who is not an organization admin", async () => {
     const { admin, checkout } = setup();
     createRouteMocks(context).clerk.session(
