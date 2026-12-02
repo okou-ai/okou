@@ -8,12 +8,14 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
+import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   chatResponseFeedbackForThread,
   removeChatResponseFeedback$,
   upsertChatResponseFeedback$,
 } from "../services/chat-response-feedback.service";
+import { captureChatResponseFeedback$ } from "../services/chat-response-feedback-telemetry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 
 const featureContext$ = createUserFeatureSwitchContext(
@@ -71,9 +73,23 @@ const upsert$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  return feedback === null
-    ? notFound("Run not found")
-    : { status: 200 as const, body: feedback };
+  if (feedback === null) {
+    return notFound("Run not found");
+  }
+  waitUntil(
+    set(
+      captureChatResponseFeedback$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        threadId: params.threadId,
+        runId: params.runId,
+        feedback,
+      },
+      signal,
+    ),
+  );
+  return { status: 200 as const, body: feedback };
 });
 
 const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -95,9 +111,23 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  return removed
-    ? { status: 204 as const, body: undefined }
-    : notFound("Run not found");
+  if (!removed) {
+    return notFound("Run not found");
+  }
+  waitUntil(
+    set(
+      captureChatResponseFeedback$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        threadId: params.threadId,
+        runId: params.runId,
+        feedback: null,
+      },
+      signal,
+    ),
+  );
+  return { status: 204 as const, body: undefined };
 });
 
 export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [

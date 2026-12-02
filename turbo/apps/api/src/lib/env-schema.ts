@@ -71,6 +71,8 @@ function coreEnvSchema() {
     FINICITY_PARTNER_ID: string().min(1).optional(),
     FINICITY_WEBHOOK_BASE_URL: url().optional(),
     SENTRY_DSN: url().optional(),
+    POSTHOG_KEY: string().min(1).optional(),
+    POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
     GIT_COMMIT_SHA: string(),
     ENV: zEnum(["production", "preview", "development"]),
     VITEST: zEnum(["true", "false"]).default("false"),
