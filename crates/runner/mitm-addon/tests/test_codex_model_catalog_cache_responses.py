@@ -287,6 +287,11 @@ async def test_set_cookie_is_not_replayed_from_cached_brotli_response(real_flow)
             id="unbounded-json-integer",
         ),
         pytest.param(
+            catalog_response(body=b'{"models":' + b"[" * 128 + b"0" + b"]" * 128 + b"}"),
+            "response_json",
+            id="json-depth-129",
+        ),
+        pytest.param(
             catalog_response(
                 body=b'{"models":[],"value":' + b"[" * 50_000 + b"0" + b"]" * 50_000 + b"}",
             ),
@@ -371,20 +376,32 @@ async def test_invalid_identity_responses_pass_through_without_installing(
     catalog_cache.handle_error(retry)
 
 
-async def test_json_nesting_bound_ignores_structural_characters_inside_strings(real_flow):
-    body = json.dumps(
-        {
-            "models": [],
-            "instructions": '[{"escaped":"value"}]' * 256,
-        },
-        separators=(",", ":"),
-    ).encode()
-    flow = catalog_flow(real_flow, version="string-syntax")
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            b'{"models":' + b"[" * 127 + b"0" + b"]" * 127 + b"}",
+            id="json-depth-128",
+        ),
+        pytest.param(
+            json.dumps(
+                {
+                    "models": [],
+                    "instructions": '[{"escaped":"value"}]' * 256,
+                },
+                separators=(",", ":"),
+            ).encode(),
+            id="quoted-delimiters",
+        ),
+    ],
+)
+async def test_valid_catalog_json_nesting_is_cached(real_flow, body: bytes):
+    flow = catalog_flow(real_flow)
 
     telemetry = await install_catalog(flow, body=body)
 
     assert telemetry["model_catalog_cache_status"] == "model_catalog_cold_stored"
-    hit = catalog_flow(real_flow, version="string-syntax")
+    hit = catalog_flow(real_flow)
     await catalog_cache.prepare_request(hit, request_end_stream=True)
     assert hit.response is not None
     assert hit.response.content == body
