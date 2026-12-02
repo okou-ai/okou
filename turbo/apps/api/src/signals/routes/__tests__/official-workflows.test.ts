@@ -12,10 +12,12 @@ import { notificationsRoutes } from "../notifications";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import {
   cronCleanupSandboxesContract,
+  cronCompactChatThreadSnapshotsContract,
   cronProactiveContract,
   cronExecuteWorkflowAutomationsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
+import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
@@ -39,6 +41,8 @@ import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { feedRoutes } from "../feed";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/contracts/chat-threads";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -814,6 +818,112 @@ describe("Standalone proactive dispatch", () => {
       [200],
     );
     await flushWaitUntilForTest();
+  });
+
+  it("keeps the hidden Morning Brief conversation out of chat search and the sidebar", async () => {
+    const app = await setupApp({
+      context,
+      isolatePg: true,
+      routes: [
+        ...cronProactiveRoutes,
+        ...cronCleanupSandboxesRoutes,
+        ...cronCompactChatThreadSnapshotsRoutes,
+        ...morningBriefPreferenceRoutes,
+        ...proactiveSuggestionsRoutes,
+      ],
+    });
+    let clockTime = Date.UTC(2030, 0, 2, 4);
+    mockNow(clockTime);
+    const owned = await publicChatActor(context, {
+      // This owner's Morning Brief is due by 06:59 UTC.
+      actor: bdd.user({
+        userId: "user_ts_ci_morning_5",
+        orgId: "org_ts_ci_morning_fixture",
+      }),
+      clockTime: () => {
+        return clockTime;
+      },
+    });
+    const { actor } = owned;
+    const headers = authHeaders(actor);
+    // A recent manual Run keeps the member eligible for platform schedules.
+    const visible = await owned.sendChatRun(actor, {
+      prompt: "Outline my Morning Brief checklist.",
+    });
+    await launchBudgetRun(context, owned, visible);
+    const storage = installWorkflowVolumeS3Fixture(context);
+    await bdd.completeOnboarding(actor, { timezone: "UTC" });
+    await accept(
+      app(proactiveSuggestionsContract).updateWithFeed({
+        headers,
+        body: { enabled: false },
+      }),
+      [200],
+    );
+    await accept(
+      app(morningBriefPreferenceContract).update({
+        headers,
+        body: { enabled: true },
+      }),
+      [200],
+    );
+    clockTime = Date.UTC(2030, 0, 2, 6, 59);
+    mockNow(clockTime);
+    await owned.run(() => {
+      return runs.registerDirectRunner(owned.runnerGroup);
+    });
+    const scheduled = createProactiveCronApi(context);
+    await expect(scheduled.dispatch()).resolves.toMatchObject({ enqueued: 1 });
+    const runId = await scheduled.latestRun(actor, "Morning Brief");
+    const { execution, sandboxHeaders } = await owned.runExecution(runId);
+    const hiddenThreadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+    if (!hiddenThreadId) {
+      throw new Error("Expected the Morning Brief thread");
+    }
+    await expect(
+      chat.readThreadMetadata(actor, hiddenThreadId),
+    ).resolves.toMatchObject({ hidden: true });
+    await webhooks.requestAgentComplete(
+      { runId, exitCode: 0 },
+      sandboxHeaders,
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    const { results } = await chat.searchChat(actor, "Morning Brief");
+    expect(
+      results.map(({ chatThreadId }) => {
+        return chatThreadId;
+      }),
+    ).toStrictEqual([visible.threadId]);
+
+    // The completed Run no longer reorders a sidebar that cannot show it.
+    const threadEvents = await chat.requestThreadEvents(actor, {}, [200]);
+    if (threadEvents.status !== 200) {
+      throw new Error("Expected the sidebar thread events");
+    }
+    expect(
+      threadEvents.body.events.flatMap((event) => {
+        return event.chatThreadId === hiddenThreadId ? [event.kind] : [];
+      }),
+    ).toStrictEqual(["created"]);
+    await accept(
+      app(cronCompactChatThreadSnapshotsContract).compact({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    const sidebarThreadIds = [...storage.objects].flatMap(([key, body]) => {
+      return key.startsWith("chat-thread-snapshots/")
+        ? chatThreadSnapshotArchiveSchema
+            .parse(JSON.parse(gunzipSync(body).toString("utf8")))
+            .chatThreads.map(({ id }) => {
+              return id;
+            })
+        : [];
+    });
+    expect(sidebarThreadIds).toContain(visible.threadId);
+    expect(sidebarThreadIds).not.toContain(hiddenThreadId);
   });
 
   it("claims one hourly slot across simultaneous ticks, cancels unstarted work after opting out and covers search credits on the next Run", async () => {
