@@ -4,7 +4,6 @@ import type {
   ConnectorAuthCodeCallbackOrigin,
   ConnectorAuthCodeGrantConfig,
   ConnectorAuthMethodRuntimeConfig,
-  ConnectorBrowserAuthCallbackOrigin,
   ConnectorDeviceAuthStartOptionConfig,
   ConnectorDeviceAuthStartOptions,
   ConnectorDeviceAuthStartOptionsConfig,
@@ -13,7 +12,6 @@ import type {
   ConnectorGrantConfig,
   ConnectorGrantOutputBindings,
   ConnectorManualGrantFieldConfig,
-  ConnectorOpenIdAuthGrantConfig,
   ConnectorOutputValueRef,
   ConnectorPlatformSecretName,
   ConnectorRefreshTokenInputBindings,
@@ -636,11 +634,6 @@ export function connectorAuthMethodEnvBindings(
   return connectorAccessRuntimeEnvBindings(method.access);
 }
 
-export function connectorOpenIdAuthGrantCallbackOrigin(
-  grant: ConnectorOpenIdAuthGrantConfig,
-): ConnectorBrowserAuthCallbackOrigin {
-  return grant.callbackOrigin ?? "api";
-}
 export function connectorAuthCodeGrantCallbackOrigin(
   grant: ConnectorAuthCodeGrantConfig,
 ): ConnectorAuthCodeCallbackOrigin {

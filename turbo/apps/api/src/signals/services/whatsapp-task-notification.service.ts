@@ -2,7 +2,7 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { webUrl } from "../../lib/web-url";
+import { env } from "../../lib/env";
 import {
   isAgentPhoneWhatsappWindowClosed,
   sendAgentPhoneMessage,
@@ -45,7 +45,7 @@ export const loadWhatsappCompletedTask$ = command(
     }
     return {
       name: (thread.title?.trim() || "Okou task").replace(/\s+/gu, " "),
-      resultUrl: `${webUrl()}/chats/${thread.id}`,
+      resultUrl: `${env("APP_URL")}/chats/${thread.id}`,
     };
   },
 );

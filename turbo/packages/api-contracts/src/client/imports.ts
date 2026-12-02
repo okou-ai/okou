@@ -253,6 +253,22 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "chat-thread-followup",
+    contracts: ["chatThreadFollowupContract"],
+    bindings: [
+      {
+        name: "chatThreadFollowupResponseSchema",
+        source: "validators/chat-thread-followup",
+        imported: "chatThreadFollowupResponseSchema",
+      },
+      {
+        name: "chatThreadFollowupSchema",
+        source: "validators/chat-thread-followup",
+        imported: "chatThreadFollowupSchema",
+      },
+    ],
+  },
+  {
     module: "chat-thread-pdf-filename",
     contracts: ["chatThreadPdfFilenameContract"],
     bindings: [],

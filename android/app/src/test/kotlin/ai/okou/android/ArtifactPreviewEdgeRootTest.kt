@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactPreviewEdge
+import android.os.Looper
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -129,10 +131,17 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(5_000) { appends.get() >= 1 }
             compose.onNodeWithText(fixture.checklist.title).performClick()
             compose.waitUntil(5_000) { appends.get() >= 2 }
-            val visit = checkNotNull(ready.chatArtifacts.previewVisit)
+            awaitText("Loading more artifacts…")
+            val model = ready.chatArtifacts
+            val visit = checkNotNull(model.previewVisit)
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.CREATED)
-            compose.waitUntil(5_000) { visit.edge == ArtifactPreviewEdge.Idle }
+            compose.waitUntil("stopped preview continuation is canceled", 5_000) {
+                // Cancellation returns from IO through the paused Robolectric main looper.
+                shadowOf(Looper.getMainLooper()).idle()
+                !model.active && visit.edge == ArtifactPreviewEdge.Idle
+            }
+            assertEquals(2, appends.get())
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.waitUntil(5_000) { appends.get() >= 3 }
 

@@ -1,3 +1,5 @@
+import { HOSTED_SITE_VIEWER_HEADER } from "@okouai/api-contracts/contracts/hosted-site-access";
+import { checkHostedSitePolicyAccess$ } from "../services/hosted-site-access.service";
 import { hostedSiteDomainRoutes } from "./hosted-site-domains";
 import { resolveHostedCustomDomain$ } from "../services/hosted-site-domains.service";
 import { hostedSiteAccessRoutes } from "./hosted-site-access";
@@ -17,7 +19,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
-  authorizeHostedSiteDelivery$,
+  readHostedSiteDeliveryPolicy$,
   completeHostedSiteDeployment$,
   deleteHostedSite$,
   getHostedSiteDeployments$,
@@ -103,6 +105,7 @@ const deliveryQuery$ = queryOf(hostContract.deliveryAuthorization);
 const deliveryAuthorization$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
+    set(setResHeader$, HOSTED_SITE_VIEWER_HEADER, "anonymous");
     const args = { ...get(deliveryParams$), ...get(deliveryQuery$) };
     if (args.hostname) {
       const binding = await set(
@@ -127,9 +130,10 @@ const deliveryAuthorization$ = command(
         body: { allowed: false as const, decision: "deny" as const },
       };
     }
-    let body = await set(authorizeHostedSiteDelivery$, args, signal);
-    if (body.decision === "authenticate") {
-      const userId = await set(
+    const policy = await set(readHostedSiteDeliveryPolicy$, args, signal);
+    let userId: string | undefined;
+    if (policy && policy.visibility !== "public") {
+      userId = await set(
         hostedSiteSessionViewer$,
         {
           siteId: args.siteId,
@@ -144,13 +148,15 @@ const deliveryAuthorization$ = command(
       );
       signal.throwIfAborted();
       if (userId) {
-        body = await set(
-          authorizeHostedSiteDelivery$,
-          { ...args, viewerUserId: userId },
-          signal,
-        );
+        set(setResHeader$, HOSTED_SITE_VIEWER_HEADER, "session");
       }
     }
+    const body = await set(
+      checkHostedSitePolicyAccess$,
+      policy,
+      userId,
+      signal,
+    );
     if (body.allowed && args.presentation === "banner") {
       const presentation = await set(
         hostedSitePresentation$,

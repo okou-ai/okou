@@ -98,7 +98,6 @@ describe("GitHub OAuth account mutation selection", () => {
 
   it("redirects state-less GitHub App updates to the configured Okou app", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
 
     const actor = bdd.user();

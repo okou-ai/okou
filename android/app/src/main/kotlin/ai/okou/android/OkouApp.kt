@@ -431,6 +431,11 @@ internal fun OkouApp(
                 resourcesId == null &&
                 (listWidth != null || !searchActive)
         }
+    val showChatArtifactPane =
+        !showingConnectors && (inlineArtifactLink != null || resourcesId != null)
+    if (chatArtifacts != null && !showChatArtifactPane) {
+        LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
+    }
     val conversationSnackbar = remember(chats) { SnackbarHostState() }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
@@ -2342,6 +2347,12 @@ internal fun OkouApp(
                                                         },
                                                 ),
                                         )
+                                val forYouUnreadCount by
+                                    remember(forYouState) {
+                                        derivedStateOf(structuralEqualityPolicy()) {
+                                            forYouState?.value?.unreadCount
+                                        }
+                                    }
                                 ChatListScreen(
                                     list,
                                     composerInput,
@@ -2405,9 +2416,9 @@ internal fun OkouApp(
                                         chats?.dismissProjectRenameRejection(it)
                                     },
                                     forYou =
-                                        forYouState?.value?.let { feed ->
+                                        forYouUnreadCount?.let { unreadCount ->
                                             ForYouEntry(
-                                                feed.unreadCount,
+                                                unreadCount,
                                                 listWidth != null && forYouVisible,
                                             ) {
                                                 leaveWorkflowChat()
@@ -2591,7 +2602,7 @@ internal fun OkouApp(
                                         )
                                             ForYouScreen(
                                                 forYou,
-                                                forYouState.value,
+                                                forYouState,
                                                 composer,
                                                 attachmentPicker,
                                                 forYouPositions,

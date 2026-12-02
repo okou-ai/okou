@@ -165,6 +165,8 @@ internal constructor(
     private var workflowReferences: Pair<String, Set<String>>? = null
     private val previewJobs = mutableMapOf<String, Job>()
     private var previewPageJob: Job? = null
+    // A picker and its write can outlive the preview that opened them.
+    private var saveConfirmationId: String? = null
     private var missingThread: String? = null
 
     init {
@@ -302,6 +304,7 @@ internal constructor(
 
     internal fun select(id: String?, item: ArtifactItem? = null) {
         if (mutable.value.preview?.id == id) return
+        clearSaveConfirmation()
         documentImages = null
         if (id == null || previewVisit == null) cancelPreviewReads()
         val current = mutable.value
@@ -329,6 +332,7 @@ internal constructor(
 
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
         if (previewVisit === visit) return
+        clearSaveConfirmation()
         cancelPreviewReads()
         revokedPreviews.clear()
         documentImages = null
@@ -472,6 +476,17 @@ internal constructor(
         }
     }
 
+    internal fun expectSaveConfirmation(id: String) {
+        saveConfirmationId = id.takeIf { mutable.value.preview?.id == id }
+    }
+
+    internal fun clearSaveConfirmation() {
+        saveConfirmationId = null
+        mutable.value.saveResult
+            ?.takeIf { it.second == ArtifactSaveResult.Saved }
+            ?.let(::dismissSaveSuccess)
+    }
+
     internal fun save(id: String, destination: () -> OutputStream) {
         val current = mutable.value
         if (current.saving) return
@@ -502,6 +517,7 @@ internal constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: ChatAttachmentAccessLost) {
+                    clearSaveConfirmation()
                     withdrawExport(id, saveDenied = true, lostAccess = artifactProblem(error))
                     return@launch
                 } catch (error: Exception) {
@@ -510,15 +526,16 @@ internal constructor(
                         ArtifactSaveResult.Denied
                     } else ArtifactSaveResult.Failed
                 }
+            val confirm = saveConfirmationId == id
+            saveConfirmationId = null
             if (result == ArtifactSaveResult.Denied) {
                 withdrawExport(id, saveDenied = true)
             } else {
                 mutable.update { state ->
-                    val receipt =
-                        (id to result).takeUnless {
-                            result == ArtifactSaveResult.Saved && state.preview?.id != id
-                        }
-                    state.copy(saveResult = receipt)
+                    val feedback = result.takeUnless {
+                        it == ArtifactSaveResult.Saved && (!confirm || state.preview?.id != id)
+                    }
+                    state.copy(saveResult = feedback?.let { id to it })
                 }
             }
         }

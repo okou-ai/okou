@@ -213,14 +213,16 @@ const setupForegroundPresence$ = command(
       { signal },
     );
 
-    let entered = false;
+    // A failed write is reported once and not repeated. The next visibility
+    // change requests presence again.
+    let requested = false;
     setLoop(
       async (loopSignal) => {
         const visible = desiredVisible;
-        if (visible !== entered) {
+        if (visible !== requested) {
+          requested = visible;
           await set(setForegroundPresence$, visible, loopSignal);
           loopSignal.throwIfAborted();
-          entered = visible;
         }
         if (desiredVisible === visible) {
           waitForChange = createDeferredPromise<void>(loopSignal);

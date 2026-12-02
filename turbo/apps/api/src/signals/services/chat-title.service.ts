@@ -3,13 +3,13 @@ import {
   chatEventCompatibilityRole,
   type ChatEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
-import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatThreadFollowup } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import {
   chatEvents,
   type ChatEventUserMessage,
 } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, desc, eq, isNull, not, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, not, sql, type SQL } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { stripMarkdown } from "../../lib/strip-markdown";
 import { command } from "ccstate";
@@ -35,10 +35,7 @@ import {
 import { loadVoiceClipAudio$, resolveVoiceClips$ } from "./voice-clips.service";
 import { chatEventTextCondition } from "./chat-event-type.service";
 import { visibleChatEventPredicate } from "./chat-event-visibility.service";
-import {
-  RECOMMENDED_FOLLOWUP_LIMIT,
-  normalizeRecommendedFollowups,
-} from "./chat-recommended-followups.service";
+import { normalizeRecommendedFollowup } from "./chat-recommended-followups.service";
 import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import { queuedUserMessageExists } from "./chat-queued-event.service";
 import { unfinishedActiveChatRunExists } from "./chat-run-state-read.service";
@@ -58,15 +55,15 @@ const TITLE_PRIOR_MESSAGE_CAP = 10;
 const FOLLOWUP_CONTEXT_CHAR_CAP = 700;
 const FOLLOWUP_CONTEXT_MESSAGE_CAP = 8;
 const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
-  "You generate recommended follow-up messages for a chat.",
+  "You generate the recommended follow-up message for a chat.",
   "",
-  `Generate exactly ${RECOMMENDED_FOLLOWUP_LIMIT.toString()} distinct follow-up messages that meaningfully advance the task. These are quick replies, not task briefs.`,
+  "Generate exactly one follow-up message: the single most useful next message the user is likely to send. It is a quick reply, not a task brief.",
   "Usefulness is a hard requirement and takes priority over naturalness, brevity, and conversational tone.",
   "",
   "Conversation rules:",
   "- Treat the latest assistant reply as authoritative.",
   "- Focus on the latest unresolved decision or action.",
-  "- A suggestion passes the utility gate only if it does at least one of the following:",
+  "- The suggestion passes the utility gate only if it does at least one of the following:",
   "  - asks the assistant to take a concrete next action;",
   "  - makes or requests a decision, selection, constraint, or adjustment;",
   "  - asks a substantive question whose answer reduces uncertainty or changes the next step.",
@@ -75,47 +72,40 @@ const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
   "- If removing polite or social words leaves no action, decision, constraint, or substantive question, the suggestion is invalid.",
   "- Do not ask for information, links, status, summaries, lists, drafts, or artifacts already provided.",
   "- If the assistant is waiting for the user to take an action, suggest a conditional message for continuing after that action. Never claim the action has already been completed.",
-  "- If the task is complete, suggest only genuinely useful next steps or refinements.",
+  "- If the task is complete, suggest only a genuinely useful next step or refinement.",
   "- If the task is blocked, suggest the smallest safe unblock, a useful alternative, or a root-cause question.",
-  "- If the latest assistant reply asks the user a direct question or offers to take an action, responding to it takes priority over all other follow-up ideas.",
-  "- For a yes-or-no question, confirmation request, permission request, or action offer, return exactly these three directions in order: accept or proceed; decline, stop, or defer; adjust the proposal, add a condition, or choose a closely related alternative.",
-  "- Each suggestion must directly answer or meaningfully respond to that question or offer. Do not revive an older topic merely for variety.",
+  "- If the latest assistant reply asks the user a direct question or offers to take an action, the suggestion must directly answer or respond to it. For a yes-or-no question, confirmation request, permission request, or action offer, accept or proceed unless the conversation clearly shows the user wants to decline or adjust it.",
+  "- Do not revive an older topic when the latest reply asks a question or offers an action.",
   "- Never invent facts, actions, or user intent that are not supported by the conversation.",
   "",
   "Writing rules:",
   "- Match the user's language and conversational tone.",
-  "- Write each suggestion as a very short, natural quick reply.",
+  "- Write the suggestion as a very short, natural quick reply.",
   "- Express exactly one intent in one simple clause or question.",
-  "- Make every suggestion effortless to read at a glance.",
+  "- Make the suggestion effortless to read at a glance.",
   "- Remove every word that is not necessary.",
   "- Rely on the existing conversation context. Do not repeat names, IDs, links, dates, or other details unless essential for clarity.",
   "- Use natural contextual references when their meaning is unambiguous.",
   "- Avoid formal, bureaucratic, report-like, or assistant-style wording.",
-  "- Do not label suggestions as positive, negative, or other.",
-  "- Do not combine multiple requests into one suggestion.",
-  "- Make the suggestions meaningfully distinct. Do not return paraphrases of the same intent.",
   "- Do not default to summaries, reports, release notes, or presentations.",
-  "- Before returning the JSON, silently validate every suggestion: if the user sent it, the assistant must have a concrete action, decision, analysis, or meaningful question to handle. Replace any suggestion that fails this test.",
-  "- When three obvious options are unavailable, derive distinct useful directions by executing, diagnosing, verifying, comparing alternatives, refining constraints, or deferring with an explicit continuation condition. Never pad with social filler.",
-  `- Always return exactly ${RECOMMENDED_FOLLOWUP_LIMIT.toString()} suggestions.`,
+  "- Before returning the JSON, silently validate the suggestion: if the user sent it, the assistant must have a concrete action, decision, analysis, or meaningful question to handle. Replace it if it fails this test.",
   "",
   "Workflow opportunity rules:",
-  "- Consider saving the user's work as a reusable workflow when it has identifiable inputs, repeatable steps, and a useful output for future dates, datasets, or subjects.",
+  "- Saving the user's work as a reusable workflow can be the suggestion when it has identifiable inputs, repeatable steps, and a useful output for future dates, datasets, or subjects, and no more pressing next step exists.",
   "- Explicit recurring language is a strong signal but is not required when the reusable value is clear.",
-  '- Include at most one workflow-creation suggestion among the three follow-ups. Use kind "workflow" and name the specific process to save.',
+  '- Use kind "workflow" for a workflow-creation suggestion and name the specific process to save.',
   "- Skip trivial questions, isolated incidents, and tasks whose reusable process is still unclear.",
   "- Do not propose a workflow already created or being created, or repeat a proposal declined or deferred in the visible conversation.",
   "- Saving a workflow preserves reusable instructions; it does not enable automatic execution. Do not invent a trigger or frequency.",
   "",
   "Email reply reminder rules:",
-  "- When the user is composing or has sent an email that reasonably calls for a reply, consider a suggestion asking to be notified when the recipient replies.",
-  '- Include at most one reply-reminder suggestion, with kind "email". Do not use this kind for writing or editing email.',
+  "- When the user is composing or has sent an email that reasonably calls for a reply, the suggestion can ask to be notified when the recipient replies.",
+  '- Use kind "email" for a reply-reminder suggestion. Do not use this kind for writing or editing email.',
   "- If the email is still a draft or sending is unconfirmed, make the request conditional on sending it first. Never imply the email was sent or tracking is already active.",
   "- Skip reply reminders if the reply has already arrived, tracking is already set up, the user declined it, or no response is expected.",
   "- Do not offer automatic Outlook reply tracking; the Gmail reply-tracking automation does not support Outlook.",
   "",
-  "- Workflow and email suggestions must still pass the utility gate. Never force them for variety.",
-  "- Responding to the latest assistant question or action offer takes priority over these opportunities. Preserve the required accept / decline / adjust directions when applicable.",
+  "- Workflow and email suggestions must still pass the utility gate. Responding to the latest assistant question or action offer takes priority over them.",
   "- These are requests for the assistant to help set up the next action, not claims that anything has been created, enabled, or completed.",
   "",
   "Classification rules:",
@@ -127,21 +117,16 @@ const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
   "  - presentation: create slide decks or presentation documents.",
   "  - website: create hosted websites or web pages.",
   '- For kind "generate", include generationType as one of: image, presentation, website.',
-  "- Never add a generation suggestion merely for variety.",
   "",
   "Output rules:",
-  "- The prompt values are displayed as plain text, not rendered as Markdown.",
-  "- Do not use Markdown, links, bullet markers, backticks, bold markers, italic markers, or presentation-only syntax inside prompt values.",
-  "- Return only a JSON array.",
-  "- Each item must be either:",
+  "- The prompt value is displayed as plain text, not rendered as Markdown.",
+  "- Do not use Markdown, links, bullet markers, backticks, bold markers, italic markers, or presentation-only syntax inside the prompt value.",
+  "- Return only one JSON object, which must be one of:",
   '  {"prompt":"...","kind":"talk"}',
-  "  or:",
   '  {"prompt":"...","kind":"generate","generationType":"website"}',
-  "  or:",
   '  {"prompt":"...","kind":"workflow"}',
-  "  or:",
   '  {"prompt":"...","kind":"email"}',
-  "- Do not return explanations, Markdown fences, or any text outside the JSON array.",
+  "- Do not return explanations, Markdown fences, or any text outside the JSON object.",
 ].join("\n");
 
 export interface ChatCompletionContextMessage {
@@ -535,37 +520,41 @@ export async function generateChatNotificationSummary(
   );
 }
 
-function parseRecommendedFollowups(text: string): ChatRecommendedFollowup[] {
+function parseRecommendedFollowup(text: string): ChatThreadFollowup | null {
   const unfenced = text
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
 
-  return normalizeRecommendedFollowups(safeJsonParse(unfenced));
+  return normalizeRecommendedFollowup(safeJsonParse(unfenced));
 }
 
+/**
+ * The visible conversation that a completed turn's follow-up is suggested
+ * from, ending at that turn's `run.completed` event so later activity in the
+ * thread never changes the suggestion for an earlier key.
+ */
 export const loadChatThreadRecommendedFollowupContext$ = command(
   async (
     { get },
     args: {
       readonly threadId: string;
+      readonly throughSeqId: number;
     },
     signal: AbortSignal,
   ): Promise<ChatCompletionContextMessage[]> => {
-    const { threadId } = args;
     const rows = await get(db$)
       .select({
         eventType: chatEvents.eventType,
         content: canonicalChatEventContent(),
         userMessage: canonicalChatEventUserMessage(),
-        createdAt: chatEvents.createdAt,
-        sequenceNumber: chatEvents.runEventSequenceNumber,
       })
       .from(chatEvents)
       .where(
         and(
-          eq(chatEvents.chatThreadId, threadId),
+          eq(chatEvents.chatThreadId, args.threadId),
+          lte(chatEvents.seqId, args.throughSeqId),
           chatEventTextCondition(),
           visibleChatEventPredicate(),
           completedConversationContextMessageCondition(),
@@ -581,18 +570,18 @@ export const loadChatThreadRecommendedFollowupContext$ = command(
   },
 );
 
-async function generateRecommendedFollowups(
+async function generateRecommendedFollowup(
   messages: readonly ChatCompletionContextMessage[],
   record: RecordAuxiliaryGenerationDetail,
   signal?: AbortSignal,
-): Promise<ChatRecommendedFollowup[]> {
+): Promise<ChatThreadFollowup | null> {
   const context = messages
     .map((message) => {
       return `${message.role}: ${message.content.slice(0, FOLLOWUP_CONTEXT_CHAR_CAP)}`;
     })
     .join("\n\n");
 
-  // The output must parse as JSON, so a truncated array is unusable by
+  // The output must parse as JSON, so a truncated object is unusable by
   // construction and stays rejected.
   const text = await generateFastPathText(
     VERTEX_FOLLOWUP_MODEL,
@@ -611,35 +600,34 @@ async function generateRecommendedFollowups(
     signal,
   );
 
-  return text === null ? [] : parseRecommendedFollowups(text);
+  return text === null ? null : parseRecommendedFollowup(text);
 }
 
-export async function generateChatThreadRecommendedFollowupsFromContext(
+export async function generateChatThreadFollowupFromContext(
   args: {
     readonly messages: readonly ChatCompletionContextMessage[];
-    readonly threadId?: string;
+    readonly threadId: string;
   },
-  signal?: AbortSignal,
-): Promise<ChatRecommendedFollowup[]> {
+  signal: AbortSignal,
+): Promise<ChatThreadFollowup | null> {
   const last = args.messages[args.messages.length - 1];
   if (last?.role !== "assistant" || last.content.trim().length === 0) {
-    return [];
+    return null;
   }
   return (
     (await generateAuxiliary(
       {
         feature: "recommended_followups",
         generate: (record) => {
-          return generateRecommendedFollowups(args.messages, record, signal);
+          return generateRecommendedFollowup(args.messages, record, signal);
         },
         usable: (value) => {
-          return value.length > 0;
+          return value !== null;
         },
-        // Zero normalized suggestions is an omission this caller already
-        // handles: the completed-run callback inserts no follow-up event and
-        // the thread simply shows no quick replies, leaving the run's own
-        // result untouched. Count it and say nothing. The generated text is
-        // never inspected here, so the empty result cannot name a defect.
+        // No usable suggestion is an omission the caller already handles: it
+        // answers that no follow-up is available and the thread simply shows
+        // none. Count it and say nothing. The generated text is never
+        // inspected here, so the empty result cannot name a defect.
         unusableOutput: "expected",
         // Whatever still reaches the diagnostic after that is a failure rather
         // than an omission: rejected credentials, a rejected request, a
@@ -647,11 +635,9 @@ export async function generateChatThreadRecommendedFollowupsFromContext(
         // classified. The reason stays whatever the provider classification
         // decided, including `unknown`, which is left unknown rather than
         // presented as a specific cause.
-        diagnosticContext: args.threadId
-          ? { threadId: args.threadId }
-          : undefined,
+        diagnosticContext: { threadId: args.threadId },
       },
       signal,
-    )) ?? []
+    )) ?? null
   );
 }

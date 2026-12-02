@@ -4,7 +4,6 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.historyEventWire
 import androidx.compose.ui.text.TextRange
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -118,49 +117,31 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun lateSuggestionsUpdateOnlyTheLatestCompletedTurn() {
+    fun theFollowupKeyIsTheLatestUserInputOnceItsRunCompleted() {
         val input = row(1, "input.prompt", time = "10:00:00")
         val reply = row(2, time = "10:00:25")
         val completed = row(3, "run.completed", time = "10:00:46")
-        val before = checkNotNull(content(input, reply, completed).completion)
-        assertEquals(completed.id, before.eventId)
-        assertEquals(reply.id, before.anchorKey)
-        assertTrue(before.followups.isEmpty())
+        assertNull(transcript(input, reply).followupKey)
+        val finished = checkNotNull(content(input, reply, completed).completion)
+        assertEquals(completed.id, finished.eventId)
+        assertEquals(reply.id, finished.anchorKey)
+        assertEquals(input.id, finished.followupKey)
         assertEquals(
             46_000L,
             content(input, reply, completed).messages.last().summary?.elapsedMillis(0),
         )
 
-        val suggestions =
-            row(
-                4,
-                "output.followups",
-                payload =
-                    """{"content":${JsonPrimitive(
-                """{"version":1,"followups":[
-                    {"kind":"talk","prompt":"Make a checklist"},
-                    {"kind":"generate","generationType":"video","prompt":"Make a video"},
-                    {"kind":"generate","generationType":"presentation","prompt":"Write a brief"},
-                    {"kind":"workflow","prompt":"Create a workflow"},
-                    {"kind":"email","prompt":"Draft an email"}]}""",
-            )}}""",
-            )
-        val after = checkNotNull(content(input, reply, completed, suggestions).completion)
-        assertEquals(before.finishedAtMillis, after.finishedAtMillis)
-        assertEquals(
-            listOf("Make a checklist", "Write a brief", "Create a workflow"),
-            after.followups.map { it.prompt },
-        )
-
         val newRun = row(4, "input.prompt", run = "second-run", time = "10:01:00")
-        val late = row(5, "output.followups", payload = """{"content":"invalid"}""")
-        assertNull(content(input, reply, completed, newRun, late).completion)
+        assertNull(transcript(input, reply, completed, newRun).followupKey)
+        assertNull(content(input, reply, completed, newRun).completion)
+        val newRunCompleted = row(5, "run.completed", run = "second-run")
         assertEquals(
             newRun.id,
-            content(input, reply, completed, newRun, late).messages.last().message.id,
+            content(input, reply, completed, newRun, newRunCompleted).completion?.followupKey,
         )
+
         val pending = row(4, "input.prompt", run = null)
-        assertNull(content(input, reply, completed, pending).completion)
+        assertNull(transcript(input, reply, completed, pending).followupKey)
         val rejected =
             row(
                 4,
@@ -169,8 +150,14 @@ class ConversationTurnsTest {
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Rejected"}]}}""",
             )
-        val olderCompletion = content(input, reply, completed, rejected).completion
-        assertEquals(reply.id, olderCompletion?.anchorKey)
+        val olderCompletion = checkNotNull(content(input, reply, completed, rejected).completion)
+        assertEquals(reply.id, olderCompletion.anchorKey)
+        assertNull(olderCompletion.followupKey)
+
+        val local = ComposerMessagePreview("local", CHAT_PERSONAL, "Next", TextDisposition.Rejected)
+        val localCompletion =
+            checkNotNull(content(input, reply, completed, previews = listOf(local)).completion)
+        assertNull(localCompletion.followupKey)
     }
 
     @Test
@@ -308,19 +295,17 @@ class ConversationTurnsTest {
             ),
         )
 
+    private fun transcript(vararg rows: HistoryEvent): HistoryTranscript {
+        val last = rows.last()
+        return projectHistory(
+            HistoryCheckpoint(CHAT_PERSONAL, rows.toList(), HistoryCursor(last.id, last.seqId)),
+        )
+    }
+
     private fun content(
         vararg rows: HistoryEvent,
         output: RunOutputState = RunOutputState(),
-    ): ConversationContent {
-        val last = rows.last()
-        val checkpoint =
-            HistoryCheckpoint(CHAT_PERSONAL, rows.toList(), HistoryCursor(last.id, last.seqId))
-        return conversationContent(
-            projectHistory(checkpoint),
-            output,
-            CHAT_PERSONAL,
-            emptyList(),
-            emptySet(),
-        )
-    }
+        previews: List<ComposerMessagePreview> = emptyList(),
+    ): ConversationContent =
+        conversationContent(transcript(*rows), output, CHAT_PERSONAL, previews, emptySet())
 }

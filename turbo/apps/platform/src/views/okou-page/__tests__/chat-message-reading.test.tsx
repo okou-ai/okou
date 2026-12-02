@@ -4,10 +4,8 @@ import {
   findComposer,
   findFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import type {
-  ChatRecommendedFollowup,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatThreadFollowup } from "@okouai/api-contracts/contracts/chat-thread-followup";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -16,7 +14,6 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { createChatEvent } from "../../../mocks/mock-helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   getNamedButton,
@@ -35,21 +32,24 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import { installCorrespondence } from "./correspondence-test-fixtures.ts";
-import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { mockChatLifecycle, mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
 const launchRun = "bad04caa-dbc6-43d7-a589-83a55e6723c0";
 const checklistRun = "9c530ace-b8f9-448f-9bab-cde99b900f45";
+const launchRequest = "1d6f4b2a-7c3e-4f8a-b9d0-5e2a6c8f1b34";
+const checklistRequest = "8e3b5d71-2a9c-4e6f-a0b8-7c1d4f9e2a56";
 const time = "2026-09-18T14:30:00.000Z";
 
 function answered(
   reply: string,
-  followups: ChatRecommendedFollowup[],
   runId = launchRun,
+  userEventId = launchRequest,
 ): MockChatEventInput[] {
   return [
     {
+      id: userEventId,
       role: "user",
       content: "Prepare the launch outline",
       runId,
@@ -61,31 +61,36 @@ function answered(
       runId,
       createdAt: time,
       runLifecycleEvent: "completed",
-      followups,
     },
   ];
 }
 
-test("chat-message-followups-002 offers the late suggestion in the chat the reader switched to", async () => {
-  const destination = answered(
-    "The rollout checklist is ready",
-    [],
-    checklistRun,
-  );
+test("chat-message-followups-002 offers the delayed suggestion in the chat the reader switched to", async () => {
   mockSplitAttachmentChats(
     context,
     {
       threadId: ATTACHMENT_THREAD_ID,
       title: "Launch outline",
-      events: answered("Outline approved", [
-        { kind: "talk", prompt: "Review the outline" },
-      ]),
+      events: answered("Outline approved"),
     },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Rollout checklist",
-      events: destination,
+      events: answered(
+        "The rollout checklist is ready",
+        checklistRun,
+        checklistRequest,
+      ),
     },
+  );
+  const destinationFollowup = context.mocks.deferred<void>();
+  mockThreadFollowups(
+    context,
+    {
+      [launchRequest]: { kind: "talk", prompt: "Review the outline" },
+      [checklistRequest]: { kind: "talk", prompt: "Check the rollout dates" },
+    },
+    { gates: { [checklistRequest]: destinationFollowup.promise } },
   );
   await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
   const original = await screen.findByRole("group", { name: "Keep going" });
@@ -97,14 +102,7 @@ test("chat-message-followups-002 offers the late suggestion in the chat the read
   expect(
     current.queryByRole("group", { name: "Keep going" }),
   ).not.toBeInTheDocument();
-  destination.push({
-    role: "assistant",
-    content: null,
-    runId: checklistRun,
-    createdAt: time,
-    followups: [{ kind: "talk", prompt: "Check the rollout dates" }],
-  });
-  createChatEvent(SECOND_ATTACHMENT_THREAD_ID);
+  destinationFollowup.resolve();
   const arrived = await current.findByRole("group", { name: "Keep going" });
   expect(
     within(arrived).getByText("Check the rollout dates"),
@@ -114,10 +112,11 @@ test("chat-message-followups-002 offers the late suggestion in the chat the read
   ).not.toBeInTheDocument();
 });
 
-async function showRecommendations(choices: ChatRecommendedFollowup[]) {
+async function showRecommendation(followup: ChatThreadFollowup) {
   mockAttachmentChat(context, {
-    chatEvents: answered("The launch outline is ready", choices),
+    chatEvents: answered("The launch outline is ready"),
   });
+  mockThreadFollowups(context, { [launchRequest]: followup });
   await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
   const choicesGroup = await screen.findByRole("group", { name: "Keep going" });
   return {
@@ -137,21 +136,11 @@ function expectUnsentDraft(editor: HTMLElement, lines: string[]) {
 test("chat-message-followups-004 selects the appended slide prompt on its second press", async () => {
   const prompt = "Present the launch plan";
   const initial = "Keep the current launch context";
-  const { editor, choices } = await showRecommendations([
-    { kind: "generate", generationType: "presentation", prompt },
-    {
-      kind: "generate",
-      generationType: "image",
-      prompt: "Illustrate the launch",
-    },
-    {
-      kind: "generate",
-      generationType: "website",
-      prompt: "Build the launch page",
-    },
-    { kind: "generate", prompt: "Prepare a deliverable" },
-    { kind: "talk", prompt: "Discuss the timeline" },
-  ]);
+  const { editor, choices } = await showRecommendation({
+    kind: "generate",
+    generationType: "presentation",
+    prompt,
+  });
   await fill(editor, initial);
   click(getNamedButton(prompt, choices));
   await waitFor(() => {
@@ -167,85 +156,79 @@ test("chat-message-followups-004 selects the appended slide prompt on its second
 });
 
 test.each([
-  { id: "chat-message-followups-006", coarse: false },
-  { id: "chat-message-followups-007", coarse: true },
-])(
-  "$id keeps workflow and email suggestions editable with their own icons",
-  async ({ coarse }) => {
+  {
+    id: "chat-message-followups-006",
+    coarse: false,
+    kind: "workflow",
+    prompt: "Schedule a weekly review",
+    icon: "route",
+  },
+  {
+    id: "chat-message-followups-007",
+    coarse: true,
+    kind: "email",
+    prompt: "Draft the launch announcement",
+    icon: "mail",
+  },
+] as const)(
+  "$id keeps a $kind suggestion editable with its own icon",
+  async ({ coarse, kind, prompt, icon }) => {
     context.mocks.browser.matchMedia((query) => {
       return query === (coarse ? "(pointer: coarse)" : "(any-pointer: fine)");
     });
-    const workflow = "Schedule a weekly review";
-    const email = "Draft the launch announcement";
-    const { editor, choices } = await showRecommendations([
-      { kind: "workflow", prompt: workflow },
-      { kind: "email", prompt: email },
-    ]);
-    click(getNamedButton(workflow, choices));
+    const { editor, choices } = await showRecommendation({ kind, prompt });
+    click(getNamedButton(prompt, choices));
     await waitFor(() => {
-      return expectUnsentDraft(editor, [workflow]);
+      return expectUnsentDraft(editor, [prompt]);
     });
-    click(getNamedButton(email, choices));
-    await waitFor(() => {
-      return expectUnsentDraft(editor, [workflow, email]);
-    });
-    for (const [prompt, icon] of [
-      [workflow, "route"],
-      [email, "mail"],
-    ] as const) {
-      expect(
-        getNamedButton(prompt, choices).querySelector(`svg.lucide-${icon}`),
-      ).toBeInTheDocument();
-    }
+    expect(
+      getNamedButton(prompt, choices).querySelector(`svg.lucide-${icon}`),
+    ).toBeInTheDocument();
   },
 );
 
 const PRESENTATION_PROMPT = "Create a presentation outline";
 const HANDOFF_PROMPT = "Summarize the handoff";
 
-function installPlaceholderChats(currentFollowupInitiallyPresent: boolean) {
-  const current = answered(
-    "The outline is ready",
-    currentFollowupInitiallyPresent
-      ? [{ kind: "talk", prompt: PRESENTATION_PROMPT }]
-      : [],
-  );
+function installPlaceholderChats(delayCurrentFollowup: boolean) {
   mockSplitAttachmentChats(
     context,
-    { threadId: ATTACHMENT_THREAD_ID, title: "Outline", events: current },
+    {
+      threadId: ATTACHMENT_THREAD_ID,
+      title: "Outline",
+      events: answered("The outline is ready"),
+    },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Handoff response",
-      events: answered(
-        "The handoff is ready",
-        [{ kind: "talk", prompt: HANDOFF_PROMPT }],
-        checklistRun,
-      ),
+      events: answered("The handoff is ready", checklistRun, checklistRequest),
     },
   );
+  const current = context.mocks.deferred<void>();
+  mockThreadFollowups(
+    context,
+    {
+      [launchRequest]: { kind: "talk", prompt: PRESENTATION_PROMPT },
+      [checklistRequest]: { kind: "talk", prompt: HANDOFF_PROMPT },
+    },
+    delayCurrentFollowup ? { gates: { [launchRequest]: current.promise } } : {},
+  );
   return () => {
-    current.push({
-      role: "assistant",
-      content: null,
-      runId: launchRun,
-      createdAt: time,
-      followups: [{ kind: "talk", prompt: PRESENTATION_PROMPT }],
-    });
-    createChatEvent(ATTACHMENT_THREAD_ID);
+    current.resolve();
   };
 }
 
 test.each([false, true])(
-  "The placeholder button and Tab both accept the first follow-up (touch: %s)",
+  "The placeholder button and Tab both accept the follow-up (touch: %s)",
   async (touch) => {
     context.mocks.browser.matchMedia((query) => {
       return touch && query === "(pointer: coarse)";
     });
     mockAttachmentChat(context, {
-      chatEvents: answered("The outline is ready", [
-        { kind: "talk", prompt: PRESENTATION_PROMPT },
-        { kind: "talk", prompt: "Review the next step" },
-      ]),
+      chatEvents: answered("The outline is ready"),
+    });
+    const requests = mockThreadFollowups(context, {
+      [launchRequest]: { kind: "talk", prompt: PRESENTATION_PROMPT },
     });
     await setupPage({
       context,
@@ -256,6 +239,10 @@ test.each([false, true])(
     const editor = await findComposer();
     await waitFor(() => {
       expect(editor).toHaveAttribute("aria-placeholder", PRESENTATION_PROMPT);
+    });
+    expect(requests).toContainEqual({
+      threadId: ATTACHMENT_THREAD_ID,
+      userEventId: launchRequest,
     });
     expect(screen.getByText(PRESENTATION_PROMPT)).toBeVisible();
     expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
@@ -317,7 +304,7 @@ test("An empty new chat has no fallback placeholder with follow-up placeholders 
 });
 
 test("A late follow-up preserves the current draft and appears when cleared", async () => {
-  const deliverCurrentFollowup = installPlaceholderChats(false);
+  const deliverCurrentFollowup = installPlaceholderChats(true);
   await setupPage({
     context,
     path: `/chats/${ATTACHMENT_THREAD_ID}`,
@@ -335,8 +322,8 @@ test("A late follow-up preserves the current draft and appears when cleared", as
   await expect(screen.findByText(PRESENTATION_PROMPT)).resolves.toBeVisible();
 });
 
-test("Switching threads uses the destination's first follow-up for Tab", async () => {
-  installPlaceholderChats(true);
+test("Switching threads uses the destination's follow-up for Tab", async () => {
+  installPlaceholderChats(false);
   await setupPage({
     context,
     path: `/chats/${ATTACHMENT_THREAD_ID}`,

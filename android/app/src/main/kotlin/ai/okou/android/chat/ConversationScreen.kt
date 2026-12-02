@@ -216,6 +216,11 @@ internal fun ConversationRoute(
             it.runId == summarizeRun
         }
     val completion = presentation.completion.takeIf { !missing && activity == null }
+    // Request a follow-up only where it can be inserted, and show it only for the current key.
+    val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
+    SideEffect { visit?.showFollowup(followupKey) }
+    val followupResult =
+        visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
     val incomingTimeline =
         remember(content, activity, activeMessage, completion, activeRun) {
             val messages = content.asReversed()
@@ -777,8 +782,11 @@ internal fun ConversationRoute(
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
                                     entry,
+                                    followupResult
+                                        ?.takeIf { it.key == entry.followupKey }
+                                        ?.followup,
                                     trackSize.padding(top = 20.dp),
-                                    onFollowup.takeIf { entry.eventId == completion?.eventId },
+                                    onFollowup,
                                 )
                             is ConversationActivityRow ->
                                 Column(

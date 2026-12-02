@@ -73,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -155,13 +156,15 @@ private fun Modifier.guardAcknowledgementTap(state: ForYouState): Modifier {
 @Composable
 internal fun ForYouScreen(
     model: ForYouModel,
-    state: ForYouState,
+    stateInput: State<ForYouState>,
     composer: ChatComposerModel,
     attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
     wide: Boolean,
     compactEditor: Boolean,
 ) {
+    // Reading here keeps detail updates in this screen's recomposition scope.
+    val state = stateInput.value
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
     val inset = if (wide) 32.dp else 20.dp

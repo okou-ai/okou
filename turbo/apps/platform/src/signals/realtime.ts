@@ -749,6 +749,15 @@ export const setupRealtime$ = command(
   },
 );
 
+/**
+ * A client in these states never reconnects, so its presence ends with the
+ * connection: Ably removes the members on close, including the SDK's default
+ * close on `beforeunload`, and after a failed connection times out.
+ */
+const PRESENCE_ENDED_CONNECTION_STATES: ReadonlySet<
+  AblyRealtime["connection"]["state"]
+> = new Set(["closing", "closed", "failed"]);
+
 export const setForegroundPresence$ = command(
   async ({ get }, visible: boolean, signal: AbortSignal): Promise<void> => {
     const initialization = get(realtimeInitialization$);
@@ -759,6 +768,9 @@ export const setForegroundPresence$ = command(
     signal.throwIfAborted();
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
+    if (PRESENCE_ENDED_CONNECTION_STATES.has(session.ably.connection.state)) {
+      return;
+    }
     const channel = session.ably.channels.get(
       foregroundChannelName(identity.userId, identity.orgId),
     );

@@ -17,6 +17,7 @@ import { chatEventsContract } from "../contracts/chat-event-send";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatRemoteAccessContract } from "../contracts/chat-remote-access";
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
+import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import {
   chatThreadArchiveContract,
   chatThreadArtifactFileSchema,
@@ -232,6 +233,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatThreadActivitySummaryContract.summarize",
     route: chatThreadActivitySummaryContract.summarize,
+  },
+  {
+    id: "ios.chatThreadFollowupContract.suggest",
+    route: chatThreadFollowupContract.suggest,
   },
   {
     id: "ios.chatThreadArchiveContract.archive",
