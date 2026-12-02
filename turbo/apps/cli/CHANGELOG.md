@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.49.2](https://github.com/okou-ai/okou/compare/cli-v10.49.1...cli-v10.49.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** resolve pnpm audit findings ([#52751](https://github.com/okou-ai/okou/issues/52751)) ([51edf51](https://github.com/okou-ai/okou/commit/51edf5196f21256b856032db4103212f399e6356))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.154.1
+    * @okouai/core bumped to 8.897.1
+    * @okouai/pi-agent-runtime bumped to 1.52.138
+
 ## [10.49.1](https://github.com/okou-ai/okou/compare/cli-v10.49.0...cli-v10.49.1) (2026-12-02)
 
 

@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.159.1](https://github.com/okou-ai/okou/compare/api-v2.159.0...api-v2.159.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** resolve pnpm audit findings ([#52751](https://github.com/okou-ai/okou/issues/52751)) ([51edf51](https://github.com/okou-ai/okou/commit/51edf5196f21256b856032db4103212f399e6356))
+
+
+### Refactoring
+
+* **api:** retire incremental storage prepare ([#52808](https://github.com/okou-ai/okou/issues/52808)) ([5832726](https://github.com/okou-ai/okou/commit/5832726c386c948b2dac9f7efecc1bead8c085f5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.1
+    * @okouai/core bumped to 8.897.1
+    * @okouai/db bumped to 2.78.1
+    * @okouai/pi-agent-runtime bumped to 1.52.138
+
 ## [2.159.0](https://github.com/okou-ai/okou/compare/api-v2.158.0...api-v2.159.0) (2026-12-02)
 
 

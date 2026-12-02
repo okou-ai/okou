@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.81.2](https://github.com/okou-ai/okou/compare/android-v0.81.1...android-v0.81.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** remove for you first-read retry button ([#52753](https://github.com/okou-ai/okou/issues/52753)) ([32ff561](https://github.com/okou-ai/okou/commit/32ff56101cb7973caae77b146cc404b98df3e665))
+
 ## [0.81.1](https://github.com/okou-ai/okou/compare/android-v0.81.0...android-v0.81.1) (2026-12-02)
 
 
