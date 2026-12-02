@@ -850,8 +850,6 @@ export const integrationHeartbeatConfigSchema = object({
  * Complete API-owned runtime preparation, assembled before direct dispatch.
  */
 const preparedExecutionContextObjectSchema = object({
-  // Exact Official content is frozen at admission.
-  officialWorkflowBundles: array(storedSkillBundleSchema),
   // Current authorized Seed references selected during execution preparation.
   seedSkillBundles: array(storedSkillBundleSchema),
   // Current explicitly selected template guidance.
