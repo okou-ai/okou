@@ -1,4 +1,5 @@
 import type { UIEvent as ReactUIEvent } from "react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -7,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { formatLocalizedNumber } from "../../i18n/format.ts";
 
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   closeThreadMailDraft$,
@@ -27,6 +29,9 @@ import {
 import { BrowserSessionSidebar } from "./browser-session-sidebar.tsx";
 import { BrowserPresence } from "./browser-presence.tsx";
 import { MailDraftPanel } from "./mail-draft-panel.tsx";
+import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
+import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
+import type { MailDraftBatchDescriptor } from "../../signals/chat-page/mail-draft-batch-url.ts";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
 import {
@@ -40,7 +45,7 @@ import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox
 // Thread-owned utility sidebar content.
 //
 // The outer ChatThreadSidebarShell owns width, resize, and the responsive
-// split. This module chooses among the five mutually exclusive bodies and
+// split. This module chooses among the mutually exclusive bodies and
 // routes Close/Back/fullscreen into the owning thread's `sidebar` signals.
 // ---------------------------------------------------------------------------
 
@@ -452,10 +457,12 @@ function ThreadMailDraftPanel({
   thread,
   signals,
   fromMailList,
+  fromMailBatch,
 }: {
   readonly thread: ChatPanelSignals;
   readonly signals: MailDraftSignals;
   readonly fromMailList?: true;
+  readonly fromMailBatch?: MailDraftBatchDescriptor;
 }) {
   const closeDraft = useSet(closeThreadMailDraft$);
   const close = () => {
@@ -463,7 +470,7 @@ function ThreadMailDraftPanel({
   };
   const backLinkRef = useSet(thread.mail.backLinkRef$);
   const { t } = useTranslation();
-  if (!fromMailList) {
+  if (!fromMailList && !fromMailBatch) {
     return <MailDraftPanel signals={signals} onClose={close} />;
   }
   return (
@@ -472,7 +479,11 @@ function ThreadMailDraftPanel({
         <ThreadMailLink
           ref={backLinkRef}
           thread={thread}
-          destination={{ view: "list" }}
+          destination={
+            fromMailBatch
+              ? { view: "batch", batch: fromMailBatch }
+              : { view: "list" }
+          }
           className={buttonVariants({ variant: "quiet", size: "sm" })}
         >
           <ArrowLeft size={16} />
@@ -502,6 +513,39 @@ function ThreadMailDraftPanel({
       </div>
     </div>
   );
+}
+
+function ThreadMailBatchPanel({
+  thread,
+  signals,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly signals: MailDraftBatchSignals;
+}) {
+  const features = useLastLoadable(featureSwitches$);
+  const close = useSet(thread.sidebar.close$);
+  const cancel = useSet(signals.cancel$);
+  const { t } = useTranslation();
+  const onClose = () => {
+    cancel();
+    close();
+  };
+  if (
+    features.state !== "hasData" ||
+    !features.data[FeatureSwitchKey.MailBatchSend]
+  ) {
+    return (
+      <aside className="flex h-full w-full min-h-0 flex-col bg-background">
+        <ThreadSidebarHeader title={signals.title} onClose={onClose} />
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
+          {t(($) => {
+            return $.chat.mail.unavailable;
+          })}
+        </div>
+      </aside>
+    );
+  }
+  return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
 function ThreadBrowserSessionPanel({
@@ -550,8 +594,12 @@ export function ThreadSidebarSlot({
           thread={thread}
           signals={target.signals}
           fromMailList={target.fromMailList}
+          fromMailBatch={target.fromMailBatch}
         />
       );
+    }
+    case "email-batch": {
+      return <ThreadMailBatchPanel thread={thread} signals={target.signals} />;
     }
     case "browser": {
       return <ThreadBrowserSessionPanel thread={thread} />;

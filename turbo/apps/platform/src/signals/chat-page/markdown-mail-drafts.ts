@@ -1,20 +1,71 @@
 import { command } from "ccstate";
-import type { Root } from "hast";
+import type { Element, Root, RootContent } from "hast";
 import { SKIP, visit } from "unist-util-visit";
-
+import { markdownCardKey } from "../../lib/markdown/pipeline.ts";
+import type { MailDraftBatchCardSignalsRegistry } from "./mail-draft-batch.ts";
+import type { MarkdownMailDraftBatchLink } from "./parse-body-blocks.ts";
+import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import {
   parseMailDraftUrl,
   type MailDraftCardSignalsRegistry,
 } from "./mail-draft.ts";
 
+interface MarkdownMailDraftBatchOptions {
+  readonly registry: MailDraftBatchCardSignalsRegistry;
+  readonly enabled: boolean;
+  readonly sourceLinks: readonly MarkdownMailDraftBatchLink[];
+}
+
 /** Keep inline mail links in place while sharing the cards' draft resources. */
 export const embedMarkdownMailDrafts$ = command(
-  ({ set }, tree: Root, registry: MailDraftCardSignalsRegistry) => {
-    visit(tree, "element", (node) => {
+  (
+    { set },
+    tree: Root,
+    registry: MailDraftCardSignalsRegistry,
+    {
+      registry: batchRegistry,
+      enabled: batchEnabled,
+      sourceLinks: sourceBatchLinks,
+    }: MarkdownMailDraftBatchOptions,
+  ) => {
+    const batches = new Map<string, MarkdownMailDraftBatchLink[]>();
+    for (const link of sourceBatchLinks) {
+      const key = markdownCardKey(link.href);
+      const occurrences = batches.get(key) ?? [];
+      occurrences.push(link);
+      batches.set(key, occurrences);
+    }
+    const standalone = new Map<
+      Element,
+      Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>
+    >();
+    visit(tree, "element", (node, _index, parent) => {
       if (node.data?.card) {
         return SKIP;
       }
       if (node.tagName !== "a" || typeof node.properties.href !== "string") {
+        return undefined;
+      }
+      const batch = batches.get(node.properties.href)?.shift();
+      if (batch) {
+        if (batchEnabled && batch.descriptor) {
+          const card = {
+            kind: "mail-draft-batch" as const,
+            signals: set(batchRegistry.register$, batch.descriptor),
+          };
+          // Marked may trim a URL's punctuation or normalize Unicode. Keep the
+          // source descriptor and destination, not an accepted prefix of it.
+          node.properties.href = batch.descriptor.originalUrl;
+          node.data = { ...node.data, card };
+          if (
+            batch.standalone &&
+            parent?.type === "element" &&
+            parent.tagName === "p" &&
+            tree.children.includes(parent)
+          ) {
+            standalone.set(parent, card);
+          }
+        }
         return undefined;
       }
       const descriptor = parseMailDraftUrl(node.properties.href);
@@ -28,6 +79,20 @@ export const embedMarkdownMailDrafts$ = command(
         };
       }
       return undefined;
+    });
+
+    // Nested list, table and prose anchors retain their Markdown position.
+    tree.children = tree.children.map((node): RootContent => {
+      const card = node.type === "element" ? standalone.get(node) : undefined;
+      return card
+        ? {
+            type: "element",
+            tagName: "div",
+            properties: {},
+            data: { card },
+            children: [],
+          }
+        : node;
     });
   },
 );

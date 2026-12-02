@@ -80,7 +80,7 @@ export function ThreadMailLink({
           // Only plain activation updates this page; modified links retain
           // their native destination and browsing context.
           event.preventDefault();
-          navigate(thread, destination, signal);
+          detach(navigate(thread, destination, signal), Reason.DomCallback);
         }
       }}
     />

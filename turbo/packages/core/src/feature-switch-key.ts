@@ -10,6 +10,7 @@ export enum FeatureSwitchKey {
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
   EmailIntegration = "emailIntegration",
+  MailBatchSend = "mailBatchSend",
   PresentationDeliveryActions = "presentationDeliveryActions",
   PresentationOutputFormat = "presentationOutputFormat",
   ChatThreadFork = "chatThreadFork",

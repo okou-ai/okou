@@ -2356,6 +2356,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Recolher tudo",
+        "collapseEmail": "Recolher {{subject}}",
+        "discard": "Descartar",
+        "discarded": "Descartado",
+        "discarding": "Descartando…",
+        "discardTitle": "Descartar {{quantity}} rascunhos?",
+        "expandAll": "Expandir tudo",
+        "expandEmail": "Expandir {{subject}}",
+        "failed": "Falhou",
+        "review": "Revisar lote de e-mails",
+        "selectEmail": "Selecionar {{subject}}",
+        "selectReady": "Selecionar todos os e-mails prontos",
+        "sendAllReady": "Enviar todos os {{quantity}}",
+        "sendSelected": "Enviar {{quantity}} selecionados",
+        "sendTitle": "Enviar {{quantity}} e-mails?",
+        "summary": "{{quantity}} e-mails · {{drafts}} rascunhos · {{sent}} enviados",
+        "unknown": "Resultado desconhecido",
+        "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
+      },
       "bcc": "cco",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",

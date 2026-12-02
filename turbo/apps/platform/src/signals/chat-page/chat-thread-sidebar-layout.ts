@@ -40,6 +40,7 @@ const CHAT_THREAD_SIDEBAR_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
   artifacts: 480,
   automations: 480,
   "email-draft": 600,
+  "email-batch": 600,
 };
 // The frame margin the sheet gains when the chat list folds away.
 const WORKSPACE_FRAME_GAP = 8;

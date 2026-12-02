@@ -140,17 +140,23 @@
       let status = Self.states.withLock { map -> String in
         if request.httpMethod == "POST", isSend {
           map[host, default: [:]][id] = "sent"
+        } else if request.httpMethod == "DELETE" {
+          map[host, default: [:]][id] = "deleted"
         }
         return map[host]?[id] ?? "draft"
       }
+      let outlook = id == "75000000-0000-4000-8000-000000000042"
+      let provider = outlook ? "outlook" : "gmail"
+      let sender = outlook ? "review@example.invalid" : "ethan@okou.ai"
+      let link = outlook ? "\"https://outlook.office.com/mail/deeplink/compose/preview\"" : "null"
       return """
-        {"mailDraft":{"provider":"gmail","from":"ethan@okou.ai","fromName":"Ethan Zhang",
+        {"mailDraft":{"provider":"\(provider)","from":"\(sender)","fromName":"Ethan Zhang",
         "to":["design@okou.ai","ios@okou.ai"],"cc":["pm@okou.ai"],"bcc":[],
         "subject":"iOS Chat Cards & Scheme A Approval Sheet Review",
         "body":"Hi team,\\n\\nAll iOS chat approval drawers now use Scheme A with inset grouped rows and a pinned concentric capsule CTA.\\n\\nBest,\\nEthan",
         "status":"\(status)","detailAvailable":true,"accessStatus":null,
         "attachments":[{"filename":"scheme-a-spec.pdf","size":245760}],
-        "outlookWebLink":null,"gmailThreadId":null}}
+        "outlookWebLink":\(link),"gmailThreadId":null}}
         """
     }
 

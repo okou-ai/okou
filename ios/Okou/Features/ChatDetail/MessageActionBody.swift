@@ -12,6 +12,7 @@ enum MessageActionBody {
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission(String)
     case mailDraft(String)
+    case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
     case sshAuthorization(ChatSSHAuthorizationAction)
     case vncAuthorization(ChatVNCAuthorizationAction)
@@ -26,6 +27,9 @@ enum MessageActionBody {
 
   /// Mail draft references on the configured web origin.
   static func approvalBlock(_ value: String, webURL: URL) -> Block? {
+    if let batch = ChatMailDraftBatchAction(value: value, webURL: webURL) {
+      return .mailDraftBatch(batch)
+    }
     let url = URL(string: value, relativeTo: webURL)?.absoluteURL
     guard let url, url.host() == webURL.host(), url.scheme == webURL.scheme else { return nil }
     let parts = url.pathComponents.filter { $0 != "/" }
@@ -38,7 +42,7 @@ enum MessageActionBody {
   }
   static func blocks(
     _ content: AttributedString, webURL: URL, threadID: String,
-    permissionMember: WorkspaceMemberID?
+    permissionMember: WorkspaceMemberID?, allowsMailBatch: Bool = true
   )
     -> [Block]
   {
@@ -58,7 +62,8 @@ enum MessageActionBody {
         candidates = [(run.range, link.absoluteString)]
       } else {
         let text = String(content[run.range].characters)
-        let matches = text.ranges(of: #/https?://[^\s<>"`]+|/connectors/[^\s<>"`]+/#)
+        let matches = text.ranges(
+          of: #/https?://[^\s<>"`]+|/connectors/[^\s<>"`]+|/mail/drafts/batch\?[^\s<>"`]+/#)
         candidates = matches.map { range in
           let value = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
           let start = content.characters.index(
@@ -72,6 +77,15 @@ enum MessageActionBody {
         guard range.lowerBound >= cursor else { continue }
         let block: Block
         if let action = otherAction(value, webURL: webURL, threadID: threadID) {
+          if case .mailDraftBatch = action {
+            guard allowsMailBatch else { continue }
+            if run.link == nil {
+              let prefix = String(content[..<range.lowerBound].characters)
+              guard !permissionURLIsInMarkup(prefix),
+                prefix.last.map({ $0.isWhitespace || permissionURLDelimiter($0) }) != false
+              else { continue }
+            }
+          }
           block = action
         } else if let permissionMember,
           let url = ChatPermissionAction.trustedURL(value, webURL: webURL)

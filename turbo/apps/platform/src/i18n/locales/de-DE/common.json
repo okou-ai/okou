@@ -2320,6 +2320,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Alle einklappen",
+        "collapseEmail": "{{subject}} einklappen",
+        "discard": "Verwerfen",
+        "discarded": "Verworfen",
+        "discarding": "Wird verworfen…",
+        "discardTitle": "{{quantity}} Entwürfe verwerfen?",
+        "expandAll": "Alle ausklappen",
+        "expandEmail": "{{subject}} ausklappen",
+        "failed": "Fehlgeschlagen",
+        "review": "E-Mail-Stapel prüfen",
+        "selectEmail": "{{subject}} auswählen",
+        "selectReady": "Alle sendebereiten E-Mails auswählen",
+        "sendAllReady": "Alle {{quantity}} senden",
+        "sendSelected": "{{quantity}} ausgewählte senden",
+        "sendTitle": "{{quantity}} E-Mails senden?",
+        "summary": "{{quantity}} E-Mails · {{drafts}} Entwürfe · {{sent}} gesendet",
+        "unknown": "Ergebnis unbekannt",
+        "unknownDescription": "Prüfe vor einem erneuten Versuch den Status beim E-Mail-Anbieter. Diese E-Mail wird nicht automatisch erneut gesendet."
+      },
       "bcc": "BCC",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",

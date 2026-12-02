@@ -6,6 +6,12 @@ import Textual
 struct MessageActionContext: Hashable, Sendable {
 
   let threadID: String
+  let isStreaming: Bool
+
+  init(threadID: String, isStreaming: Bool = false) {
+    self.threadID = threadID
+    self.isStreaming = isStreaming
+  }
 }
 
 struct MessageBodyView: View, Equatable {
@@ -184,6 +190,13 @@ private struct MessageRenderUnitView: View {
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(store: approvals.mailDraft(id), loadsState: message.loadsActions)
+      }
+    case .mailDraftBatch(let action):
+      if let approvals = message.approvals {
+        MailDraftBatchEntry(
+          action: action, approvals: approvals, loadsState: message.loadsActions)
+      } else {
+        Link(action.title, destination: action.url)
       }
     case .computerAuthorization(let action):
       if let approvals = message.approvals {

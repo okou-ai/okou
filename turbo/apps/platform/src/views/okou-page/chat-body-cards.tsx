@@ -79,6 +79,7 @@ import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx"
 import { RemoteDeviceApprovalCard } from "./remote-device-approval-card.tsx";
 import { SubscriptionResetCard } from "./subscription-reset-card.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
+import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
 import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 
 type ChatImagePreviewLinkProps = {
@@ -297,6 +298,40 @@ export function ChatVideoPreviewButton({
   );
 }
 
+type MarkdownAuthorizationCardRef = Extract<
+  MarkdownCardRef,
+  {
+    kind:
+      | "computer-use-authorization"
+      | "browser-authorization"
+      | "vnc-authorization"
+      | "ssh-authorization"
+      | "desktop-shell-authorization";
+  }
+>;
+
+function MarkdownAuthorizationCardView({
+  card,
+}: {
+  card: MarkdownAuthorizationCardRef;
+}) {
+  switch (card.kind) {
+    case "computer-use-authorization": {
+      return <ComputerUseAuthorizationCard signals={card.signals} />;
+    }
+    case "browser-authorization": {
+      return <BrowserAuthorizationCard signals={card.signals} />;
+    }
+    case "vnc-authorization":
+    case "ssh-authorization": {
+      return <HostAuthorizationCard signals={card.signals} />;
+    }
+    case "desktop-shell-authorization": {
+      return <DesktopShellAuthorizationCard signals={card.signals} />;
+    }
+  }
+}
+
 /**
  * Renders action slots and explicit artifact preview cards. Artifact links and
  * image tiles keep their own Markdown renderers while sharing these signals.
@@ -356,21 +391,11 @@ export function MarkdownCardView({
     case "unavailable-action": {
       return <UnavailableActionCard />;
     }
-    case "computer-use-authorization": {
-      return <ComputerUseAuthorizationCard signals={card.signals} />;
-    }
-    case "browser-authorization": {
-      return <BrowserAuthorizationCard signals={card.signals} />;
-    }
-    case "vnc-authorization":
-    case "ssh-authorization": {
-      return <HostAuthorizationCard signals={card.signals} />;
-    }
-    case "desktop-shell-authorization": {
-      return <DesktopShellAuthorizationCard signals={card.signals} />;
-    }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
+    }
+    case "mail-draft-batch": {
+      return <MailDraftBatchCard signals={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;
@@ -380,6 +405,9 @@ export function MarkdownCardView({
     }
     case "browser-user-action": {
       return <BrowserUserActionCard signals={card.signals} />;
+    }
+    default: {
+      return <MarkdownAuthorizationCardView card={card} />;
     }
   }
 }

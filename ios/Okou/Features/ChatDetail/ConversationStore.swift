@@ -169,6 +169,7 @@ final class ConversationStore {
 
   lazy var approvals = ApprovalCardRegistry(
     thread: thread, commands: commands, sync: sync, graph: graph,
+    featureSwitches: modelSelection?.models.featureSwitches,
     remoteDevices: modelSelection?.connectors.remoteDevices, didFail: didFail,
     didContinue: { [weak self] in
       guard let self, !closed else { return }
@@ -273,7 +274,7 @@ final class ConversationStore {
       && pending.isEmpty
       && modelSelection?.isBusy != true
       && !isLoading && !isSending && stopTask == nil && !isLoadingEarlier
-      && !isRecoveringFailure && !permissionActions.isBusy
+      && !isRecoveringFailure && !permissionActions.isBusy && !approvals.isBusy
       && history?.executionState.isActive != true
   }
 

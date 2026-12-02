@@ -222,6 +222,10 @@ import {
   createMailDraftCardSignalsRegistry,
   type MailDraftCardSignalsRegistry,
 } from "./mail-draft.ts";
+import {
+  createMailDraftBatchCardSignalsRegistry,
+  type MailDraftBatchCardSignalsRegistry,
+} from "./mail-draft-batch.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
@@ -229,6 +233,7 @@ import { runOptionsFromModelProviderSelection } from "./model-selection-request.
 import {
   cardSlotUrl,
   classifyChatAttachment,
+  markdownMailDraftBatchLinks,
   type CardDescriptorBlock,
 } from "./parse-body-blocks.ts";
 import { createPermissionCardSignalsRegistry } from "./permission-card-signals.ts";
@@ -1496,6 +1501,7 @@ interface EventTreeRegistries {
     typeof createPlanUpgradeCardSignalsRegistry
   >;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
+  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly browserSessionSignals: ReturnType<
     typeof createBrowserSessionSignals
   >;
@@ -1579,12 +1585,38 @@ function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
   );
 }
 
+type MailDraftCardDescriptorBlock = Extract<
+  CardDescriptorBlock,
+  { type: "mail-draft" | "mail-draft-batch" }
+>;
+
+function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
+  return command(
+    ({ set }, descriptor: MailDraftCardDescriptorBlock): MarkdownCardRef => {
+      if (descriptor.type === "mail-draft-batch") {
+        return {
+          kind: descriptor.type,
+          signals: set(cards.mailDraftBatch.register$, descriptor.descriptor),
+        };
+      }
+      return {
+        kind: descriptor.type,
+        signals: set(
+          cards.mailDraftCardSignals.register$,
+          descriptor.descriptor,
+        ),
+      };
+    },
+  );
+}
+
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
   const registerPermissionCardRef$ = createPermissionCardRefRegistrar(cards);
   const registerHostAuthorizationCardRef$ =
     createHostAuthorizationCardRefRegistrar(cards);
+  const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
   return command(
     ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
       switch (descriptor.type) {
@@ -1686,14 +1718,9 @@ function createCardRefRegistrar(
             ),
           };
         }
+        case "mail-draft-batch":
         case "mail-draft": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.mailDraftCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
+          return set(registerMailDraftCardRef$, descriptor);
         }
         case "browser-session": {
           return {
@@ -1712,6 +1739,7 @@ interface EventTree {
   readonly content: string;
   /** The same text and ID can switch from a streaming URL tail to final. */
   readonly requireUrlTerminator: boolean;
+  readonly mailDraftBatchEnabled: boolean;
   readonly tree: Root | undefined;
   /** Diagram sources this event shows, prepared when it becomes visible. */
   readonly diagramCodes?: readonly string[];
@@ -1723,6 +1751,7 @@ interface RichEventTreePlan {
   readonly treeSource: string;
   readonly descriptors: readonly CardDescriptorBlock[];
   readonly requireUrlTerminator: boolean;
+  readonly mailDraftBatchEnabled: boolean;
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
@@ -1731,6 +1760,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     mermaidDiagrams,
     artifactCardSignals,
     mailDraftCardSignals,
+    mailDraftBatch,
     imageLoads,
   } = registries;
   const registerCardRef$ = createCardRefRegistrar(registries);
@@ -1741,6 +1771,11 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     ): { tree: Root; diagramCodes: string[] } => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
+        // Batch anchors are resolved per occurrence below: a URL-keyed slot
+        // must not also promote an identical, still-streaming bare tail.
+        if (descriptor.type === "mail-draft-batch") {
+          continue;
+        }
         cards.set(
           markdownCardKey(cardSlotUrl(descriptor)),
           set(registerCardRef$, descriptor),
@@ -1764,7 +1799,16 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         chatActionContext.threadId,
         plan.eventId,
       );
-      set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals);
+      set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
+        registry: mailDraftBatch,
+        enabled: plan.mailDraftBatchEnabled,
+        sourceLinks: plan.mailDraftBatchEnabled
+          ? markdownMailDraftBatchLinks(
+              plan.treeSource,
+              plan.requireUrlTerminator && !/\s$/u.test(plan.content),
+            )
+          : [],
+      });
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
@@ -1777,6 +1821,7 @@ function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
+  mailDraftBatchEnabled: boolean,
 ): {
   readonly next: Map<string, EventTree> | undefined;
   readonly richPlans: RichEventTreePlan[];
@@ -1789,14 +1834,17 @@ function planEventTreeUpdates(
       continue;
     }
     const requireUrlTerminator = isTransientOutputMessage(event);
+    const eventBatchEnabled =
+      mailDraftBatchEnabled && content.includes("/mail/drafts/batch");
     const cached = current.get(event.id);
     if (
       cached?.content === content &&
-      cached.requireUrlTerminator === requireUrlTerminator
+      cached.requireUrlTerminator === requireUrlTerminator &&
+      cached.mailDraftBatchEnabled === eventBatchEnabled
     ) {
       continue;
     }
-    const plan = chatEventTreePlan(event, chatActionContext);
+    const plan = chatEventTreePlan(event, chatActionContext, eventBatchEnabled);
     if (plan === null) {
       continue;
     }
@@ -1808,6 +1856,7 @@ function planEventTreeUpdates(
       next.set(event.id, {
         content: plan.content,
         requireUrlTerminator: plan.requireUrlTerminator,
+        mailDraftBatchEnabled: eventBatchEnabled,
         tree: plainTree,
       });
       continue;
@@ -1817,9 +1866,14 @@ function planEventTreeUpdates(
     next.set(event.id, {
       content: plan.content,
       requireUrlTerminator: plan.requireUrlTerminator,
+      mailDraftBatchEnabled: eventBatchEnabled,
       tree: undefined,
     });
-    richPlans.push({ eventId: event.id, ...plan });
+    richPlans.push({
+      eventId: event.id,
+      ...plan,
+      mailDraftBatchEnabled: eventBatchEnabled,
+    });
   }
   return { next, richPlans };
 }
@@ -1873,6 +1927,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
         if (
           pendingEntry?.content !== plan.content ||
           pendingEntry.requireUrlTerminator !== plan.requireUrlTerminator ||
+          pendingEntry.mailDraftBatchEnabled !== plan.mailDraftBatchEnabled ||
           pendingEntry.tree !== undefined
         ) {
           continue;
@@ -1882,6 +1937,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
         parsed.set(plan.eventId, {
           content: plan.content,
           requireUrlTerminator: plan.requireUrlTerminator,
+          mailDraftBatchEnabled: plan.mailDraftBatchEnabled,
           tree,
           diagramCodes,
         });
@@ -1907,11 +1963,19 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
+      const hasBatchLinks = events.some((event) => {
+        return chatEventTreeContent(event)?.includes("/mail/drafts/batch");
+      });
+      const mailDraftBatchEnabled =
+        hasBatchLinks &&
+        (await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend];
+      signal.throwIfAborted();
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
         events,
         current,
         chatActionContext,
+        mailDraftBatchEnabled,
       );
       if (next) {
         set(internalEventTrees$, next);
@@ -1930,6 +1994,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
       set(registries.walletCardSignals.subscribe$, signal);
+      set(registries.mailDraftBatch.subscribe$, signal);
       set(registries.mailDraftCardSignals.subscribe$, signal);
     },
   );
@@ -1950,6 +2015,42 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
   };
 }
 
+function createUserMessageRenderDocumentSignals(
+  artifactCardSignals: ArtifactCardSignalsRegistry,
+) {
+  const internalUserMessageDocuments$ = state<
+    ReadonlyMap<string, UserMessageRenderDocument>
+  >(new Map());
+  // The window owns first registration. Keep prepared documents and their
+  // shared card identities when an event leaves the window.
+  const ensureUserMessageDocuments$ = command(
+    ({ get, set }, events: readonly ChatEvent[]): void => {
+      const current = get(internalUserMessageDocuments$);
+      let next: Map<string, UserMessageRenderDocument> | undefined;
+      for (const event of events) {
+        const document = chatEventUserMessage(event);
+        if (!document || current.get(event.id)?.document === document) {
+          continue;
+        }
+        next ??= new Map(current);
+        next.set(
+          event.id,
+          set(
+            registerUserMessageRenderDocument$,
+            document,
+            { artifactCardSignals },
+            event.contextType,
+          ),
+        );
+      }
+      if (next) {
+        set(internalUserMessageDocuments$, next);
+      }
+    },
+  );
+  return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
+}
+
 function createPagedEventResources({
   chatActionContext,
   connector,
@@ -1967,6 +2068,10 @@ function createPagedEventResources({
     driveAccountRevision$,
   );
   const mailDraftCardSignals = createMailDraftCardSignalsRegistry(threadId);
+  const mailDraftBatch = createMailDraftBatchCardSignalsRegistry(
+    threadId,
+    mailDraftCardSignals,
+  );
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
     computed((get) => {
@@ -2021,41 +2126,14 @@ function createPagedEventResources({
       vncAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,
+      mailDraftBatch,
       browserSessionSignals,
       mermaidDiagrams,
       imageLoads,
     });
 
-  const internalUserMessageDocuments$ = state<
-    ReadonlyMap<string, UserMessageRenderDocument>
-  >(new Map());
-  // The window owns first registration. Keep prepared documents and their
-  // shared card identities when an event leaves the window.
-  const ensureUserMessageDocuments$ = command(
-    ({ get, set }, events: readonly ChatEvent[]): void => {
-      const current = get(internalUserMessageDocuments$);
-      let next: Map<string, UserMessageRenderDocument> | undefined;
-      for (const event of events) {
-        const document = chatEventUserMessage(event);
-        if (!document || current.get(event.id)?.document === document) {
-          continue;
-        }
-        next ??= new Map(current);
-        next.set(
-          event.id,
-          set(
-            registerUserMessageRenderDocument$,
-            document,
-            { artifactCardSignals },
-            event.contextType,
-          ),
-        );
-      }
-      if (next) {
-        set(internalUserMessageDocuments$, next);
-      }
-    },
-  );
+  const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
+    createUserMessageRenderDocumentSignals(artifactCardSignals);
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
       trees: get(eventTrees$),
@@ -2072,6 +2150,7 @@ function createPagedEventResources({
     mermaidDiagrams,
     publicSignals: {
       mailDraftCardSignals,
+      mailDraftBatch,
       browserSessionSignals,
       subscribeBrowserSessions$: browserSessionSignals.subscribe$,
     },
@@ -2203,6 +2282,7 @@ function createEventChangeEffects({
   driveAccountRevision$,
   artifactDetails,
   mailDraftCardSignals,
+  mailDraftBatch,
   chatEvents,
   projections,
   scroll,
@@ -2212,6 +2292,7 @@ function createEventChangeEffects({
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly driveAccountRevision$: Computed<string>;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
+  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly chatEvents: ChatEventSignals;
   readonly projections: Pick<
     ReturnType<typeof createPagedEventProjections>,
@@ -2232,6 +2313,7 @@ function createEventChangeEffects({
     mailDraftCardSignals,
     catalogs.gallery,
     artifactDetails,
+    mailDraftBatch,
   );
   const locallyMarkedReadAt$ = state<string | undefined>(undefined);
   const markThreadReadIfNeeded$ = createMarkThreadReadIfNeeded({
@@ -2452,6 +2534,7 @@ function createChatThreadMessagePipeline({
     threadId,
     driveAccountRevision$,
     mailDraftCardSignals: resources.publicSignals.mailDraftCardSignals,
+    mailDraftBatch: resources.publicSignals.mailDraftBatch,
     chatEvents,
     projections,
     scroll,
@@ -3940,6 +4023,28 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
+function createChatPanelMailSignals(
+  threadId: string,
+  mailDraftCardSignals: MailDraftCardSignalsRegistry,
+  latestRunFinishCreatedAt$: MessageListSignals["latestRunFinishCreatedAt$"],
+  sidebar: ThreadSidebarSignals,
+): ChatPanelSignals["mail"] {
+  const mail = createThreadMailSignals(
+    threadId,
+    mailDraftCardSignals,
+    latestRunFinishCreatedAt$,
+  );
+  const prepareLocation$ = command(
+    async ({ set }, signal: AbortSignal): Promise<void> => {
+      signal.throwIfAborted();
+      await set(mail.prepareLocation$, signal);
+      signal.throwIfAborted();
+      await set(sidebar.prepareMailBatchLocation$, signal);
+    },
+  );
+  return { ...mail, prepareLocation$ };
+}
+
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,
@@ -4026,6 +4131,12 @@ export function createChatPanelSignals(
     reloadConnectorAccountPreference$: composer.connector.chatAccess.reload$,
   });
   const relations = createChatRelationSignals(threadId, messagePipeline);
+  const mail = createChatPanelMailSignals(
+    threadId,
+    messagePipeline.mailDraftCardSignals,
+    messagePipeline.latestRunFinishCreatedAt$,
+    messages.sidebar,
+  );
   return {
     threadId,
     threadDraft$,
@@ -4044,11 +4155,8 @@ export function createChatPanelSignals(
     sharing,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,
-    mail: createThreadMailSignals(
-      threadId,
-      messagePipeline.mailDraftCardSignals,
-      messagePipeline.latestRunFinishCreatedAt$,
-    ),
+    mail,
+    mailDraftBatch: messagePipeline.mailDraftBatch,
     resources: createChatResourceSignals(
       messagePipeline.resourceCatalog,
       messagePipeline.initialEventsReady$,

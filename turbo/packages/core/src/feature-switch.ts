@@ -93,6 +93,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       fnv1a("qa-signup-20261112-21e53024@okou.io"),
     ],
   },
+  [FeatureSwitchKey.MailBatchSend]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Review and send multiple email drafts in one card.",
+    enabled: false,
+    staffOptInOnly: true,
+  },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
     maintainer: "bingjie@okou.ai",
     description:

@@ -34,8 +34,10 @@ describe("isFeatureEnabled", () => {
     expect(isFeatureSwitchAvailable(key, customer)).toBe(false);
     expect(isFeatureEnabled(key, customer)).toBe(false);
   });
-  it("keeps native connector authorization opt-in for staff until provider registration is verified", () => {
-    const key = FeatureSwitchKey.IosConnectorAppAuthorization;
+  it.each([
+    FeatureSwitchKey.IosConnectorAppAuthorization,
+    FeatureSwitchKey.MailBatchSend,
+  ])("keeps %s opt-in for staff", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     expect(isFeatureEnabled(key, staff)).toBe(false);
     expect(

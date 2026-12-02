@@ -234,6 +234,7 @@ final class WorkspaceSynchronization {
     async let historyRefresh: Void = refreshConversations(batch, generation: generation)
     // Model catch-up must stay fresh, but it does not gate the chat list or messages.
     async let accessRefresh: Void = refreshComputerAuthorizations(batch)
+    async let mailRefresh: Void = refreshMailDrafts(batch)
     if batch.contains(.forYou)
       || !batch.isDisjoint(with: [.foregroundResume, .realtimeGap, .reconnected])
     {
@@ -260,6 +261,7 @@ final class WorkspaceSynchronization {
     }
     guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else { return }
     await accessRefresh
+    await mailRefresh
     await modelRefresh
     await projectRefresh
     guard !closed, !needsUpgrade, !Task.isCancelled, refreshGeneration == generation else { return }
@@ -286,11 +288,27 @@ final class WorkspaceSynchronization {
 
   private func refreshComputerAuthorizations(_ batch: Set<ChatInvalidation>) async {
     guard let conversation = selectedConversation else { return }
-    if batch.contains(.computerAccess) || batch.contains(where: \.requiresFullRefresh)
+    if batch.contains(.computerAccess) || batch.contains(.connectorAccounts)
+      || batch.contains(where: \.requiresFullRefresh)
       || batch.contains(.detail(threadID: conversation.thread.id))
       || batch.contains(.history(threadID: conversation.thread.id))
     {
       await conversation.approvals.refreshComputers()
+    }
+  }
+
+  private func refreshMailDrafts(_ batch: Set<ChatInvalidation>) async {
+    guard let conversation = selectedConversation else { return }
+    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.realtimeResume)
+      || batch.contains(.connectorAccounts)
+    {
+      await conversation.approvals.refreshMailDrafts()
+    } else {
+      let ids = Set(batch.compactMap { invalidation -> String? in
+        if case .mailDraft(let id) = invalidation { return id }
+        return nil
+      })
+      if !ids.isEmpty { await conversation.approvals.refreshMailDrafts(ids: ids) }
     }
   }
 

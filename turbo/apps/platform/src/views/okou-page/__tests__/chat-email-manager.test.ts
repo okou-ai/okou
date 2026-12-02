@@ -275,8 +275,8 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
       await gate.promise;
     }
     if (target === id(2) && !retry) {
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Mail unavailable" },
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Provider rejected proposal" },
       });
     }
     if (sent.has(target)) {

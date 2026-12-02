@@ -92,7 +92,7 @@
       self.graph = graph
       let featureSwitches = try JSONDecoder().decode(
         SidebarFeatureSwitches.self,
-        from: Data("{\"effectiveSwitches\":{\"remoteDevices\":true}}".utf8))
+        from: Data("{\"effectiveSwitches\":{\"remoteDevices\":true,\"mailBatchSend\":true}}".utf8))
       let confirmedSwitches = CCState.State(
         WorkspaceFeatureSwitches.Confirmed(switches: featureSwitches, revision: 1))
       let switchesComputed = Computed { try $0(confirmedSwitches) }
@@ -101,7 +101,7 @@
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
-        remoteDevices: remoteDevices, didFail: { _ in }, didContinue: {})
+        featureSwitches: switchesComputed, remoteDevices: remoteDevices, didFail: { _ in }, didContinue: {})
       connectors = ConnectorActionStore(
         service: commands.connectorActions, graph: graph, commands: commands, thread: thread,
         didContinue: {}, didFail: { _ in })
@@ -126,6 +126,7 @@
         "%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22pull_request%3Awrite%22%7D%2C%7B%22connectorSlug%22%3A%22slack%22%2C%22permission%22%3A%22message%3Awrite%22%7D%5D"
       return [
         "\(base)/mail/drafts/75000000-0000-4000-8000-000000000041",
+        "\(base)/mail/drafts/batch?ids=75000000-0000-4000-8000-000000000041,75000000-0000-4000-8000-000000000042&title=Batch+email",
         "\(base)/connectors/permissions?orgId=org_preview&userId=user_preview&connectorSlug=github&permission=pull_request%3Awrite&action=allow&expiresIn=24h&method=POST&path=%2Frepos%2Fokou-ai%2Fokou%2Fpulls&reason=Create+PR+for+iOS+chat+card+updates&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+GitHub",
         "\(base)/connectors/permissions/batch?orgId=org_preview&userId=user_preview&action=allow&expiresIn=24h&items=\(batchItems)&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+batch",
         "\(base)/chats/\(threadID)?remoteDeviceApproval=75000000-0000-4000-8000-000000000051&actionId=75000000-0000-4000-8000-000000000052&reason=Run+iOS+build+verification+and+inspect+simulator+logs+on+your+MacBook+Pro&threadId=\(threadID)&callbackPrompt=Continue+after+device+approval",

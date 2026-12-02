@@ -266,11 +266,17 @@ struct ChatDetailView: View {
     .task(id: thread.id) { await conversation.refresh() }
   }
 
+  private func messageActionContext(_ message: ChatMessage) -> MessageActionContext {
+    MessageActionContext(
+      threadID: thread.id,
+      isStreaming: conversation.streamedOutputs.contains { $0.eventID == message.id })
+  }
+
   private func renderContext(_ message: ChatMessage) -> MessageRenderPlan.Context {
     let assistant = message.role == .assistant
     return .init(
       webURL: conversation.webURL,
-      action: assistant ? .init(threadID: thread.id) : nil,
+      action: assistant ? messageActionContext(message) : nil,
       permissionMember: conversation.permissionActions.member,
       artifacts: assistant ? conversation.artifacts : nil)
   }
@@ -445,7 +451,7 @@ struct ChatDetailView: View {
         MessageBodyView(
           text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
           actionContext: message.role == .assistant
-            ? MessageActionContext(threadID: thread.id) : nil,
+            ? messageActionContext(message) : nil,
           connectorActions: conversation.connectorActions,
           permissionActions: conversation.permissionActions,
           approvals: message.role == .assistant ? conversation.approvals : nil,

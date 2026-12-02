@@ -1,0 +1,246 @@
+import {
+  mailContract,
+  type MailDraft,
+} from "@okouai/api-contracts/contracts/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { waitFor, within } from "@testing-library/react";
+import { expect } from "vitest";
+
+import { queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
+
+export const MAIL_BATCH_TIMESTAMP = "2026-12-02T08:00:00.000Z";
+export const MAIL_BATCH_STAFF_ORG_ID = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+
+export function batchMailPageFixture(enabled = true) {
+  return {
+    auth: {
+      user: { id: "test-user-123", fullName: "Test User" },
+      organization: {
+        activeOrg: { id: MAIL_BATCH_STAFF_ORG_ID, name: "Staff workspace" },
+        memberships: [{ id: MAIL_BATCH_STAFF_ORG_ID }],
+      },
+    },
+    featureSwitches: { [FeatureSwitchKey.MailBatchSend]: enabled },
+  };
+}
+
+export function batchMailId(number: number): string {
+  return `a0000000-0000-4000-a000-${String(number).padStart(12, "0")}`;
+}
+
+export function singleMailUrl(id: string): string {
+  return `https://app.okou.ai/mail/drafts/${id}`;
+}
+
+export function batchMailPath(ids: readonly string[], title?: string): string {
+  const query = new URLSearchParams({ ids: ids.join(",") });
+  if (title !== undefined) {
+    query.set("title", title);
+  }
+  return `/mail/drafts/batch?${query.toString()}`;
+}
+
+export function batchMailUrl(ids: readonly string[], title?: string): string {
+  return `https://app.okou.ai${batchMailPath(ids, title)}`;
+}
+
+export function batchGmailDraft(
+  number: number,
+  overrides: Partial<MailDraft> = {},
+): MailDraft {
+  return {
+    provider: "gmail",
+    version: 3,
+    gmailDraftId: `gmail-draft-${String(number)}`,
+    gmailThreadId: `gmail-thread-${String(number)}`,
+    gmailMessageId: `gmail-message-${String(number)}`,
+    status: "draft",
+    detailAvailable: true,
+    from: "studio@example.com",
+    to: ["reviewer@example.com"],
+    cc: [],
+    bcc: [],
+    references: [],
+    attachments: [],
+    subject: `Proposal ${String(number)}`,
+    body: `Message contents ${String(number)}`,
+    createdAt: MAIL_BATCH_TIMESTAMP,
+    updatedAt: MAIL_BATCH_TIMESTAMP,
+    ...overrides,
+  } as MailDraft;
+}
+
+export function batchOutlookDraft(
+  number: number,
+  overrides: Partial<MailDraft> = {},
+): MailDraft {
+  return {
+    provider: "outlook",
+    version: 3,
+    outlookMessageId: `outlook-message-${String(number)}`,
+    outlookConversationId: `outlook-conversation-${String(number)}`,
+    outlookWebLink: `https://outlook.office.com/mail/deeplink/read/${String(number)}`,
+    status: "draft",
+    detailAvailable: true,
+    from: "sales@example.com",
+    to: ["partner@example.com"],
+    cc: [],
+    bcc: [],
+    references: [],
+    attachments: [],
+    subject: `Proposal ${String(number)}`,
+    body: `Message contents ${String(number)}`,
+    createdAt: MAIL_BATCH_TIMESTAMP,
+    updatedAt: MAIL_BATCH_TIMESTAMP,
+    ...overrides,
+  } as MailDraft;
+}
+
+export function mailResponse(id: string, draft: MailDraft) {
+  return {
+    mailDraftId: id,
+    mailDraftUrl: singleMailUrl(id),
+    mailDraft: draft,
+  };
+}
+
+/** API-owned mail state; every write recorded here is an actual HTTP action. */
+export function installBatchMailApi(
+  context: TestContext,
+  initial: Iterable<readonly [string, MailDraft]>,
+) {
+  const drafts = new Map(initial);
+  const sends: string[] = [];
+  const discards: string[] = [];
+
+  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
+    const id = params.mailDraftId.toLowerCase();
+    const draft = drafts.get(id);
+    if (!draft) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Mail draft not found" },
+      });
+    }
+    return respond(200, mailResponse(id, draft));
+  });
+  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
+    const id = params.mailDraftId;
+    sends.push(id);
+    const draft = drafts.get(id);
+    if (!draft) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Mail draft not found" },
+      });
+    }
+    const sent: MailDraft = {
+      ...draft,
+      status: "sent",
+      sentAt: MAIL_BATCH_TIMESTAMP,
+    };
+    drafts.set(id, sent);
+    return respond(200, mailResponse(id, sent));
+  });
+  context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
+    discards.push(params.mailDraftId);
+    drafts.delete(params.mailDraftId);
+    return respond(204);
+  });
+
+  return { drafts, sends, discards };
+}
+
+export function mailButton(
+  name: string | RegExp,
+  container: ParentNode = document.body,
+): HTMLElement | null {
+  return (
+    queryAllByRoleFast("button", container).find((candidate) => {
+      const label = candidate.getAttribute("aria-label");
+      const text = candidate.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+      return typeof name === "string"
+        ? label === name || text === name
+        : name.test(label ?? text);
+    }) ?? null
+  );
+}
+
+export async function findMailButton(
+  name: string | RegExp,
+  container: ParentNode = document.body,
+): Promise<HTMLElement> {
+  return await waitFor(() => {
+    const button = mailButton(name, container);
+    if (!button) {
+      throw new Error(`Expected mail button ${String(name)}`);
+    }
+    return button;
+  });
+}
+
+/** The batch footer exposes exactly one selection-driven send action. */
+export async function findBatchSendButton(
+  panel: HTMLElement,
+  name: string,
+): Promise<HTMLElement> {
+  return await waitFor(() => {
+    const footer = panel.querySelector("footer");
+    expect(footer).not.toBeNull();
+    expect(queryAllByRoleFast("button", footer!)).toHaveLength(1);
+    const button = mailButton(name, footer!);
+    if (!button) {
+      throw new Error(`Expected batch send button ${name}`);
+    }
+    return button;
+  });
+}
+
+export function batchRow(panel: HTMLElement, id: string): HTMLElement {
+  const row = within(panel)
+    .getAllByTestId("mail-draft-batch-row")
+    .find((candidate) => {
+      return candidate.dataset.mailDraftId === id;
+    });
+  if (!row) {
+    throw new Error(`Expected batch row ${id}`);
+  }
+  return row;
+}
+
+export async function findBatchStatus(
+  panel: HTMLElement,
+  id: string,
+  status: string,
+): Promise<HTMLElement> {
+  return await waitFor(() => {
+    // The confirmation dialog makes the panel inert while per-row progress still renders.
+    const badge = within(batchRow(panel, id)).getByRole("status", {
+      hidden: true,
+    });
+    expect(badge.textContent?.trim()).toBe(status);
+    return badge;
+  });
+}
+
+export function expectMailActionBlocked(
+  name: string,
+  container: ParentNode,
+): void {
+  const button = mailButton(name, container);
+  if (button) {
+    expect(button).toBeDisabled();
+  }
+}
+
+export function expectSelectionBlocked(
+  row: HTMLElement,
+  subject: string,
+): void {
+  const selection = within(row).queryByRole("checkbox", {
+    name: `Select ${subject}`,
+  });
+  if (selection) {
+    expect(selection).toHaveAttribute("aria-disabled", "true");
+    expect(selection).not.toBeChecked();
+  }
+}

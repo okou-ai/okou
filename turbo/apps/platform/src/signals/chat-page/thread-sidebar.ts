@@ -1,4 +1,6 @@
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   attachmentPreviewSignalsFor,
   createAttachmentPreviewSignals,
@@ -49,6 +51,11 @@ import type {
   MailDraftCardSignalsRegistry,
   MailDraftSignals,
 } from "./mail-draft.ts";
+import type {
+  MailDraftBatchCardSignalsRegistry,
+  MailDraftBatchSignals,
+} from "./mail-draft-batch.ts";
+import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
@@ -71,7 +78,7 @@ import {
 // ---------------------------------------------------------------------------
 // Thread-owned utility sidebar.
 //
-// One thread holds at most one open sidebar target; the five target types are
+// One thread holds at most one open sidebar target; all target types are
 // mutually exclusive by construction because they share a single state. The
 // page-level coordinator (`thread-sidebar-coordinator.ts`) additionally keeps
 // at most one utility sidebar open across the left and right thread panes.
@@ -256,18 +263,20 @@ export type ThreadSidebarTarget =
       readonly type: "email-draft";
       readonly signals: MailDraftSignals;
       readonly fromMailList?: true;
+      readonly fromMailBatch?: MailDraftBatchDescriptor;
     }
+  | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
 
 export type ThreadSidebarOpenTarget = Exclude<
   ThreadSidebarTarget,
-  { readonly type: "artifact" | "email-draft" }
+  { readonly type: "artifact" | "email-draft" | "email-batch" }
 >;
 
 type NonMailThreadSidebarTarget = Exclude<
   ThreadSidebarTarget,
-  { readonly type: "email-draft" }
+  { readonly type: "email-draft" | "email-batch" }
 >;
 
 interface ThreadAutomationEditor {
@@ -278,6 +287,7 @@ export interface ThreadSidebarSignals {
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly target$: Computed<ThreadSidebarTarget | null>;
+  readonly prepareMailBatchLocation$: Command<Promise<void>, [AbortSignal]>;
   readonly open$: Command<void, [ThreadSidebarOpenTarget, AbortSignal]>;
   readonly openCatalogArtifact$: Command<Promise<void>, [string, AbortSignal]>;
   readonly openAttachment$: Command<void, [ArtifactRefInput, AbortSignal]>;
@@ -439,9 +449,25 @@ function createThreadSidebarTargetSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
   internalTarget$: State<NonMailThreadSidebarTarget | null>,
+  mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ) {
   const target$ = computed((get): ThreadSidebarTarget | null => {
     const location = get(threadMailLocation$);
+    if (location?.threadId === threadId && location.view === "batch") {
+      const batch = location.batch;
+      const signals = mailBatchRegistry
+        ? get(mailBatchRegistry.values$).find((candidate) => {
+            return (
+              candidate.title === batch.title &&
+              candidate.mailDraftIds.length === batch.mailDraftIds.length &&
+              candidate.mailDraftIds.every((id, index) => {
+                return id === batch.mailDraftIds[index];
+              })
+            );
+          })
+        : undefined;
+      return signals ? { type: "email-batch", signals } : null;
+    }
     if (location?.threadId === threadId && location.view === "detail") {
       const signals = get(mailRegistry.values$).find((candidate) => {
         return candidate.mailDraftId === location.mailDraftId;
@@ -451,6 +477,9 @@ function createThreadSidebarTargetSignals(
             type: "email-draft",
             signals,
             ...(location.fromList ? { fromMailList: true } : {}),
+            ...(location.fromBatch
+              ? { fromMailBatch: location.fromBatch }
+              : {}),
           }
         : null;
     }
@@ -464,6 +493,35 @@ function createThreadSidebarTargetSignals(
         : undefined;
     }),
     target$,
+    prepareMailBatchLocation$: command(
+      async ({ get, set }, signal: AbortSignal): Promise<void> => {
+        signal.throwIfAborted();
+        const location = get(threadMailLocation$);
+        if (!mailBatchRegistry || location?.threadId !== threadId) {
+          return;
+        }
+        const batch =
+          location.view === "batch"
+            ? location.batch
+            : location.view === "detail"
+              ? location.fromBatch
+              : undefined;
+        if (!batch) {
+          return;
+        }
+        const features = await get(featureSwitches$);
+        signal.throwIfAborted();
+        if (!features[FeatureSwitchKey.MailBatchSend]) {
+          return;
+        }
+        const signals = set(mailBatchRegistry.register$, batch);
+        set(mailBatchRegistry.subscribe$, signal);
+        if (location.view === "batch") {
+          await set(signals.initializeSelection$, signal);
+          signal.throwIfAborted();
+        }
+      },
+    ),
   };
 }
 
@@ -513,18 +571,32 @@ function createThreadSidebarPreviewSignals(
   };
 }
 
+function createCancelSidebarMailBatch(
+  target$: Computed<ThreadSidebarTarget | null>,
+) {
+  return command(({ get, set }) => {
+    const target = get(target$);
+    if (target?.type === "email-batch") {
+      set(target.signals.cancel$);
+    }
+  });
+}
+
 export function createThreadSidebarSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
   artifactCatalog: ArtifactCatalogViewSignals,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
+  mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ): ThreadSidebarSignals {
   const internalTarget$ = state<NonMailThreadSidebarTarget | null>(null);
   const targets = createThreadSidebarTargetSignals(
     threadId,
     mailRegistry,
     internalTarget$,
+    mailBatchRegistry,
   );
+  const cancelMailBatch$ = createCancelSidebarMailBatch(targets.target$);
   const readCatalogOwner$ = command(({ get }) => {
     const target = get(internalTarget$);
     return target?.type === "artifact" && target.source.kind === "catalog"
@@ -547,6 +619,7 @@ export function createThreadSidebarSignals(
 
   const publishTarget$ = command(
     ({ get, set }, target: NonMailThreadSidebarTarget): void => {
+      set(cancelMailBatch$);
       set(prepareNarrowSidebarScroll$);
       if (get(internalTarget$) === null) {
         set(internalAnimateEntry$, get(internalEntryAnimationsEnabled$));
@@ -590,6 +663,7 @@ export function createThreadSidebarSignals(
   );
 
   const dismiss$ = command(({ get, set }) => {
+    set(cancelMailBatch$);
     set(resetSidebarSessionSignal$);
     set(internalTarget$, null);
     set(internalAnimateEntry$, false);
@@ -613,7 +687,8 @@ export function createThreadSidebarSignals(
     dismiss$,
     animateEntry$: computed((get) => {
       const location = get(threadMailLocation$);
-      return location?.threadId === threadId && location.view === "detail"
+      return location?.threadId === threadId &&
+        (location.view === "detail" || location.view === "batch")
         ? false
         : get(internalAnimateEntry$);
     }),

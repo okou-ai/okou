@@ -10,6 +10,7 @@ import type { ComputerUseAuthorizationSignals } from "./computer-use-authorizati
 import type { HostAuthorizationSignals } from "./host-authorization-block.ts";
 import type { DesktopShellAuthorizationSignals } from "./desktop-shell-authorization-block.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
+import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
 import type { PermissionSignals } from "./permission-card-signals.ts";
 import type { PermissionBatchSignals } from "./permission-batch-signals.ts";
 import type { PlanUpgradeSignals } from "./plan-upgrade-block.ts";
@@ -73,6 +74,10 @@ export type MarkdownCardRef =
       readonly signals: DesktopShellAuthorizationSignals;
     }
   | { readonly kind: "plan-upgrade"; readonly signals: PlanUpgradeSignals }
+  | {
+      readonly kind: "mail-draft-batch";
+      readonly signals: MailDraftBatchSignals;
+    }
   | { readonly kind: "mail-draft"; readonly signals: MailDraftSignals }
   | {
       readonly kind: "browser-session";
