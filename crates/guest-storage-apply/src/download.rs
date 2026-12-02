@@ -21,6 +21,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod direct;
+#[cfg(target_os = "linux")]
+mod targets;
 
 const LOCAL_CONCURRENT: usize = 4;
 const LARGE_LOCAL_ARTIFACT_BYTES: u64 = 256 * 1024;
@@ -509,6 +511,11 @@ fn paired_inflater(pending: &VecDeque<PendingDownload<'_>>) -> Option<usize> {
 pub(crate) fn prepare_download_tasks(
     tasks: Vec<DownloadTask<'_>>,
 ) -> Result<Vec<PreparedDownloadTask<'_>>, DownloadError> {
+    #[cfg(target_os = "linux")]
+    {
+        targets::prepare(tasks)
+    }
+    #[cfg(not(target_os = "linux"))]
     tasks.into_iter().map(DownloadTask::prepare).collect()
 }
 
