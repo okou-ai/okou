@@ -69,8 +69,7 @@ import {
   ChartLine,
   Video,
   Sparkles,
-  NotebookPen,
-  Presentation,
+  StickyNote,
   File,
   Copy,
   Check,
@@ -312,11 +311,8 @@ import {
   STRUCTURED_INLINE_REFERENCE_CLASS,
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
-import type {
-  PresentationDeliverySource,
-  RecommendedFollowupSource,
-} from "../../signals/chat-page/chat-event-projection-signals.ts";
-import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
+import type { RecommendedFollowupSource } from "../../signals/chat-page/chat-event-projection-signals.ts";
+import { hasPptxArtifact } from "../../signals/chat-page/markdown-artifacts.ts";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
@@ -3921,42 +3917,18 @@ function RecommendedFollowupList({
   );
 }
 
-function RunPresentationDeliveryActions({
+function PresentationSuggestions({
   thread,
-  runId,
+  eventId,
 }: {
   readonly thread: ChatPanelSignals;
-  readonly runId?: string;
-}) {
-  const deliveriesByRun = useGet(thread.presentationDeliveriesByRun$);
-  const sharingPhase = useGet(thread.sharing.phase$);
-  if (!runId || sharingPhase !== "idle") {
-    return null;
-  }
-  const deliveries = deliveriesByRun.get(runId);
-  return deliveries?.map((delivery) => {
-    return (
-      <PresentationDeliveryActions
-        key={delivery.eventId}
-        thread={thread}
-        delivery={delivery}
-      />
-    );
-  });
-}
-
-function PresentationDeliveryActions({
-  thread,
-  delivery,
-}: {
-  readonly thread: ChatPanelSignals;
-  readonly delivery: PresentationDeliverySource;
+  readonly eventId: string;
 }) {
   const { t } = useTranslation();
   const selectOrAppendComposerText = useSet(
     thread.composer.editor.selectOrAppendText$,
   );
-  const icons = { animation: Sparkles, notes: NotebookPen, video: Video };
+  const icons = { animation: Sparkles, notes: StickyNote, video: Play };
   const labels = {
     animation: t(($) => {
       return $.chat.presentationActions.animation;
@@ -3968,30 +3940,17 @@ function PresentationDeliveryActions({
       return $.chat.presentationActions.video;
     }),
   };
-  const instructions = {
-    animation:
-      "Add slide transitions and native object animations. Keep each numbered item's number and text synchronized, preserve editability and existing speaker notes, and verify the modified PowerPoint.",
-    notes:
-      "Add a speaker script in the notes of each slide. Preserve the slide design and existing animation and verify that notes are attached to the correct slides.",
-    video:
-      "Export this deck to a playable MP4 with timed slide changes. Preserve its existing transitions and object animations using an actual presentation playback or export. Verify playback before publishing.",
-  };
-  const { eventId, presentation } = delivery;
-  const actions = (["notes", "animation", "video"] as const).filter(
-    (action) => {
-      return !presentation.completedActions.includes(action);
-    },
-  );
-  if (actions.length === 0) {
-    return null;
-  }
+  const actions = ["notes", "animation", "video"] as const;
   const followups = actions.map((action): ChatRecommendedFollowup => {
     return { kind: "talk", prompt: labels[action] };
   });
   return (
     <div
-      data-presentation-delivery-actions={presentation.fileId}
-      className="w-fit max-w-full rounded-2xl border border-border/70 bg-muted/30 p-3"
+      role="group"
+      aria-label={t(($) => {
+        return $.chat.run.keepGoing;
+      })}
+      className="flex flex-wrap gap-1.5"
       ref={(element) => {
         reportRecommendedFollowupsShown(
           element,
@@ -4001,66 +3960,32 @@ function PresentationDeliveryActions({
         );
       }}
     >
-      <div className="flex min-w-0 items-center gap-3 px-1 pb-3 pt-1">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300">
-          <Presentation size={20} aria-hidden />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div
-            className="truncate text-sm font-semibold"
-            title={presentation.filename}
+      {actions.map((action, index) => {
+        const Icon = icons[action];
+        return (
+          <Button
+            key={action}
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="rounded-full"
+            onClick={() => {
+              captureRecommendedFollowupSelected({
+                threadId: thread.threadId,
+                messageId: eventId,
+                layout: "presentation-actions",
+                followupIndex: index,
+                followupCount: actions.length,
+                followup: { kind: "talk" },
+              });
+              selectOrAppendComposerText(labels[action]);
+            }}
           >
-            {presentation.filename.replace(/\.pptx$/iu, "")}
-          </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">
-            {presentation.filename.split(".").at(-1)?.toUpperCase()}
-          </div>
-        </div>
-        <ArtifactDownloadMenu
-          filename={presentation.filename}
-          url={presentation.url}
-          showGoogleDriveAction={false}
-        />
-      </div>
-      <div
-        role="group"
-        aria-label={presentation.filename}
-        className="flex flex-wrap gap-1.5"
-      >
-        {actions.map((action, index) => {
-          const Icon = icons[action];
-          const extension = action === "video" ? "mp4" : "pptx";
-          return (
-            <Button
-              key={action}
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="rounded-full"
-              onClick={() => {
-                captureRecommendedFollowupSelected({
-                  threadId: thread.threadId,
-                  messageId: eventId,
-                  layout: "presentation-actions",
-                  followupIndex: index,
-                  followupCount: actions.length,
-                  followup: { kind: "talk" },
-                });
-                selectOrAppendComposerText(
-                  [
-                    `${labels[action]} · ${presentation.url}`,
-                    instructions[action],
-                    `After verifying the result, deliver it with \`okou web upload-file -f <result.${extension}> --presentation-action ${action} --presentation-source ${eventId}\`.`,
-                  ].join("\n\n"),
-                );
-              }}
-            >
-              <Icon aria-hidden />
-              {labels[action]}
-            </Button>
-          );
-        })}
-      </div>
+            <Icon aria-hidden />
+            {labels[action]}
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -4294,12 +4219,14 @@ function InlineThinkingRow({
 function RunStatusRowContent({
   thread,
   statusRow,
+  finalEvent,
 }: {
   thread: ChatPanelSignals;
   statusRow: RunStatusRow;
+  finalEvent: EnrichedChatEvent | undefined;
 }) {
   return statusRow === "finished" ? (
-    <FinishedStatusRow thread={thread} />
+    <FinishedStatusRow thread={thread} finalEvent={finalEvent} />
   ) : (
     <ThinkingIndicatorRow thread={thread} />
   );
@@ -4331,12 +4258,20 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
   );
 }
 
-function FinishedStatusRow({ thread }: { thread: ChatPanelSignals }) {
+function FinishedStatusRow({
+  thread,
+  finalEvent,
+}: {
+  thread: ChatPanelSignals;
+  finalEvent: EnrichedChatEvent | undefined;
+}) {
   const switches = useLastResolved(featureSwitches$);
   const source = useGet(thread.composer.recommendedFollowupSource$);
+  const sharingPhase = useGet(thread.sharing.phase$);
   const showPresentationActions =
-    source?.hasPresentationActions &&
-    switches?.[FeatureSwitchKey.PresentationDeliveryActions];
+    switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
+    sharingPhase === "idle" &&
+    hasPptxArtifact(finalEvent?.tree);
   return (
     // Completed content also mounts when reopening a historical thread. Keep it
     // opaque so the PWA page-transition snapshot and the live page agree.
@@ -4349,6 +4284,9 @@ function FinishedStatusRow({ thread }: { thread: ChatPanelSignals }) {
             ? source
             : null
         }
+        presentationEventId={
+          showPresentationActions ? finalEvent?.id : undefined
+        }
       />
     </div>
   );
@@ -4357,9 +4295,11 @@ function FinishedStatusRow({ thread }: { thread: ChatPanelSignals }) {
 function FinishedRunRow({
   thread,
   source,
+  presentationEventId,
 }: {
   thread: ChatPanelSignals;
   source: RecommendedFollowupSource | null;
+  presentationEventId: string | undefined;
 }) {
   const { t } = useTranslation();
   const donePhrase =
@@ -4368,8 +4308,9 @@ function FinishedRunRow({
       return $.chat.run.done.default;
     });
   const runFinishedAt = useLastResolved(thread.latestRunFinishCreatedAt$);
+  const hasSuggestions = Boolean(source || presentationEventId);
   const label =
-    source && runFinishedAt
+    hasSuggestions && runFinishedAt
       ? t(
           ($) => {
             return $.chat.run.keepGoingAt;
@@ -4378,7 +4319,7 @@ function FinishedRunRow({
             timestamp: formatChatTimestamp(runFinishedAt),
           },
         )
-      : source
+      : hasSuggestions
         ? t(($) => {
             return $.chat.run.keepGoing;
           })
@@ -4390,7 +4331,12 @@ function FinishedRunRow({
         label={label}
         className={CHAT_THREAD_RESPONSE_FLUSH_CLASS}
       />
-      {source ? (
+      {presentationEventId ? (
+        <PresentationSuggestions
+          thread={thread}
+          eventId={presentationEventId}
+        />
+      ) : source ? (
         <RecommendedFollowupList thread={thread} source={source} />
       ) : null}
     </div>
@@ -7917,6 +7863,13 @@ function PagedRunWorkAssistantContent({
         return event.id === runWorkSection.anchorEventId;
       })
     : undefined;
+  const finalEvent =
+    mainEvent ??
+    group.events
+      .filter((event) => {
+        return event.eventType === "output.message";
+      })
+      .at(-1);
   const mainActions =
     mainEvent !== undefined ? (
       <PagedGroupActions
@@ -7952,7 +7905,11 @@ function PagedRunWorkAssistantContent({
               );
             })
           ) : statusRow !== undefined ? (
-            <RunStatusRowContent thread={thread} statusRow={statusRow} />
+            <RunStatusRowContent
+              thread={thread}
+              statusRow={statusRow}
+              finalEvent={finalEvent}
+            />
           ) : null}
         </div>
       ) : null}
@@ -7983,10 +7940,7 @@ function PagedAssistantGroup({
   const runId = firstRunIdForEvents(group.events);
   const fullContent = group.events
     .filter((event) => {
-      return (
-        event.eventType !== "output.followups" ||
-        !parsePresentationDelivery(event.content)
-      );
+      return isChatEventContentTextType(event.eventType);
     })
     .map((m) => {
       return m.content;
@@ -8055,9 +8009,6 @@ function PagedAssistantGroup({
               })}
               thread={thread}
             />
-          )}
-          {switches?.[FeatureSwitchKey.PresentationDeliveryActions] && (
-            <RunPresentationDeliveryActions thread={thread} runId={runId} />
           )}
         </div>
       </div>
