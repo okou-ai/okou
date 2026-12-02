@@ -240,7 +240,7 @@ func waitForVisibleMentionCandidate(
   ) { _, _ in
     MainActor.assumeIsolated { timing.observeRunLoopTurn() }
   }
-  CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes)
+  CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
   defer { CFRunLoopObserverInvalidate(observer) }
 
   try await eventually(
