@@ -1659,6 +1659,75 @@ describe("runner-ssh authority, invalidation and observations", () => {
   );
 
   it(
+    "runner-ssh-015 rejects unauthenticated, session, sandbox and wrong-secret resolves and a CLI pin before decryption",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const kmsProbe = prepareRunMocks();
+      const tracker = createRunTracker();
+      const owner = bdd.user({ orgRole: "org:admin" });
+      const outsider = bdd.user({ orgRole: "org:admin" });
+      const cli = await runs.createCliToken(outsider);
+      const [runnerGroup, , host] = await Promise.all([
+        runs.configureRunnerGroup({ maxConcurrent: 4 }),
+        deliverOrganizationCreated(context, owner),
+        createSshHost(owner, {
+          displayName: "Guarded Host",
+          host: "guarded.example.com",
+        }),
+      ]);
+      const activeRun = await launchChatRun(
+        tracker,
+        owner,
+        runnerGroup,
+        "Run guarding SSH authority",
+      );
+      const params = { runId: activeRun.runId };
+      const body = {
+        connectionId: host.id,
+        runnerIdentity: activeRun.runnerIdentity,
+      };
+
+      const resolves = await Promise.all(
+        [
+          {},
+          { authorization: "Bearer vm0_official_wrong-official-secret" },
+          sessionHeadersFor(context, owner),
+          { authorization: `Bearer ${activeRun.sandboxToken}` },
+        ].map((headers) => {
+          return accept(runnerSshApi.resolve({ headers, params, body }), [401]);
+        }),
+      );
+      const pinned = await accept(
+        runnerSshApi.pin({
+          headers: { authorization: `Bearer ${cli.token}` },
+          params,
+          body: {
+            ...body,
+            expectedGeneration: 1,
+            observedHostKey: OBSERVED_HOST_KEY,
+          },
+        }),
+        [403],
+      );
+      const hosts = await accept(
+        sshConnectionsApi.list({ headers: sessionHeadersFor(context, owner) }),
+        [200],
+      );
+
+      expect(
+        resolves.map(({ status }) => {
+          return status;
+        }),
+      ).toStrictEqual([401, 401, 401, 401]);
+      expect(pinned.status).toBe(403);
+      expect(kmsProbe.decryptCalls).toBe(0);
+      expect(hosts.body.connections).toContainEqual(
+        expect.objectContaining({ id: host.id, learnedHostKey: null }),
+      );
+    },
+  );
+
+  it(
     "runner-ssh-004 enforces current per-host defaults, thread overrides and live remote device policy for a dispatched chat Run",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
