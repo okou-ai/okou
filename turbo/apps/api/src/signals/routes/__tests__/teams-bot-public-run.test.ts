@@ -411,18 +411,28 @@ function teamsInbox() {
     revokeMembership() {
       isMember = false;
     },
-    async entitled(confirm = true, tier: "pro" | "team" = "pro") {
+    async entitled(
+      confirm = true,
+      tier: "pro" | "team" = "pro",
+      setupIndependently = false,
+    ) {
       mockProvider();
-      const owner = await publicChatActor(context, {
+      const preparing = publicChatActor(context, {
         actor,
         tier,
         optionalEnvironmentNames,
         restoreEnvironment: mockProvider,
         beforeWorkspaceCleanup: remove,
       });
-      await owner.run(() => {
-        return connect(confirm);
-      });
+      const [owner] = await Promise.all([
+        preparing,
+        setupIndependently ? connect(confirm) : undefined,
+      ]);
+      if (!setupIndependently) {
+        await owner.run(() => {
+          return connect(confirm);
+        });
+      }
       async function next() {
         const execution = await runs.nextReceivedExecution(owner.runnerGroup);
         owner.rememberExecution(execution.runId, execution.sandboxToken);
@@ -1669,5 +1679,143 @@ test(
       generationRunId: null,
     });
     await complete(followup);
+  },
+);
+
+test(
+  "internal-callbacks-teams-016 clears the Teams reaction and links billing after a credit failure",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled(false, "pro", true);
+    const { installation } = inbox;
+    const first = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        text: "<at>Nova</at> Check the release readiness",
+      }),
+    );
+    const completed = await callbacks.requestAgentComplete(
+      {
+        runId: first.runId,
+        exitCode: 1,
+        failureReason: "insufficient_credits",
+      },
+      { authorization: `Bearer ${first.sandboxToken}` },
+      [200],
+    );
+    expect(completed.body).toMatchObject({ status: "failed" });
+    await flushWaitUntilForTest();
+    const notices = inbox.userNotices().filter((notice) => {
+      return notice?.includes("?settings=billing");
+    });
+    expect(notices).toMatchObject([
+      expect.stringMatching(/insufficient credits|add credits/iu),
+    ]);
+    expect(
+      inbox.reactions.filter(({ action }) => {
+        return action === "remove";
+      }),
+    ).toStrictEqual([{ id: installation.teamsActivityId, action: "remove" }]);
+
+    const prompt = "Review the rollback checks";
+    const second = await fixture.receive(
+      teamsMessageActivityForTest(installation, {
+        id: "continue-after-billing-notice",
+        text: `<at>Nova</at> ${prompt}`,
+      }),
+    );
+    expect(second.runId).not.toBe(first.runId);
+    expect(threadOf(second)).toBe(threadOf(first));
+    expect(second.prompt).toContain(prompt);
+    expect(second.nativeContinuation).toMatchObject({
+      sessionId: null,
+      generationRunId: null,
+    });
+    await complete(second);
+  },
+);
+
+test(
+  "test-teams-state-001 dispatches a personal Teams message with its Runner context and Chat source",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled(false, "pro", true);
+    const tenantId = inbox.installation.teamsTenantId;
+    const conversation = "19:e2e-dm@thread.v2";
+    const activityId = "activity-e2e";
+    const prompt = "hello from teams diagnostics";
+    await expect(inbox.ready()).resolves.toMatchObject({
+      isInstalled: true,
+      isConnected: true,
+      tenantId,
+    });
+    server.use(
+      http.get(
+        `${graph}/users/${inbox.installation.teamsAadObjectId}/teamwork/installedApps`,
+        () => {
+          return HttpResponse.json({ value: [] });
+        },
+      ),
+    );
+    const execution = await fixture.receive(
+      inbox.personal(prompt, activityId, conversation),
+    );
+    const [logs, detail, events] = await Promise.all([
+      active(inbox.actor),
+      reads.requestReadLogById(inbox.actor, execution.runId, [200]),
+      canonical(execution, inbox.actor),
+    ]);
+    expect(logs).toMatchObject([
+      {
+        id: execution.runId,
+        status: "running",
+        triggerSource: "teams",
+        prompt,
+      },
+    ]);
+    expect(detail.body).toMatchObject({
+      status: "running",
+      triggerSource: "teams",
+      prompt,
+    });
+    expect(execution.prompt).toBe(prompt);
+    for (const field of [
+      `Tenant ID: ${tenantId}`,
+      `Conversation ID: ${conversation}`,
+      "Conversation type: personal",
+      `Thread ID: ${activityId}`,
+      `Activity ID: ${activityId}`,
+    ]) {
+      expect(execution.appendSystemPrompt).toContain(field);
+    }
+    const input = events.find((event) => {
+      return (
+        event.eventType === "input.prompt" && event.runId === execution.runId
+      );
+    });
+    if (input?.eventType !== "input.prompt") {
+      throw new Error("Expected the personal Teams input in Chat history");
+    }
+    expect(input.userMessage.parts).toContainEqual({
+      type: "text",
+      text: prompt,
+    });
+    const source = input.userMessage.parts.find((part) => {
+      return part.type === "source" && part.kind === "teams";
+    });
+    if (source?.type !== "source" || source.kind !== "teams" || !source.href) {
+      throw new Error("Expected a Teams source link");
+    }
+    const link = new URL(source.href);
+    expect(link.origin).toBe("https://teams.microsoft.com");
+    expect(link.searchParams.get("tenantId")).toBe(tenantId);
+    expect(decodeURIComponent(link.pathname)).toBe(
+      `/l/message/${conversation}/${activityId}`,
+    );
+    expect(
+      JSON.parse(link.searchParams.get("context") ?? "null"),
+    ).toStrictEqual({ contextType: "chat" });
+    await complete(execution);
   },
 );
