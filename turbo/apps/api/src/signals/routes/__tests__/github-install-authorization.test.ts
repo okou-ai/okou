@@ -50,7 +50,6 @@ function error(location: string | null) {
 describe("GitHub installation authorization", () => {
   beforeEach(() => {
     mockEnv("OKOU_API_BACKEND_URL", ORIGIN);
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
   });
   it("requires sign-in before accepting a named administrator", async () => {

@@ -28,7 +28,6 @@ async function admittedConfiguredMcp(
 ) {
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   const catalog = automaticMcpCatalogFixture("static-headers");
   const provider = mockAutomaticMcpOAuthProvider(context, {
     registration: "cimd",

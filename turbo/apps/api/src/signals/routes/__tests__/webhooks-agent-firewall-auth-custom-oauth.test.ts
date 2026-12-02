@@ -51,7 +51,6 @@ async function setupCustomOAuthFirewall(
   } = {},
 ) {
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   const endpoint = `https://${randomUUID()}.example.test/mcp/`;
   const provider =
     mode === "automatic"

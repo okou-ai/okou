@@ -38,7 +38,6 @@ afterAll(() => {
 describe("test-oauth provider URLs", () => {
   beforeEach(() => {
     vi.stubEnv("OKOU_API_BACKEND_URL", undefined);
-    vi.stubEnv("OKOU_WEB_URL", undefined);
     vi.stubEnv("APP_URL", undefined);
     vi.stubEnv("VERCEL_URL", undefined);
   });
@@ -89,24 +88,7 @@ describe("test-oauth provider URLs", () => {
 
   it("uses the current deployment URL when the API URL is a PR placeholder", () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://{pr}.vm6.ai");
-    vi.stubEnv("OKOU_WEB_URL", "https://pr-12962-www.vm6.ai");
     vi.stubEnv("VERCEL_URL", "pr-12962-api.vm6.ai");
-
-    const authorizationUrl = new URL(
-      buildTestOAuthAuthorizationUrl(
-        authCodeGrant(),
-        "test-client",
-        "https://app.okou.ai/callback",
-        "state-123",
-      ),
-    );
-
-    expect(authorizationUrl.origin).toBe("https://pr-12962-api.vm6.ai");
-  });
-
-  it("uses the canonical Web URL before the APP_URL fallback", () => {
-    vi.stubEnv("OKOU_WEB_URL", "https://pr-12962-www.vm6.ai/");
-    vi.stubEnv("APP_URL", "https://app-fallback.example.test");
 
     const authorizationUrl = new URL(
       buildTestOAuthAuthorizationUrl(

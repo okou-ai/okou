@@ -14,7 +14,6 @@ import { teamsOauthRoutes } from "../teams-oauth";
 const context = testContext();
 const REQUEST_ORIGIN = "http://api.test";
 const APP_ORIGIN = "https://app.okou.test";
-const WEB_ORIGIN = "https://www.okou.test";
 // Generated rather than written as a literal so this file does not add another
 // hardcoded HMAC key, which the diff-aware Semgrep scan rejects outright.
 const SLACK_SIGNING_SECRET = randomBytes(32).toString("hex");
@@ -72,7 +71,6 @@ async function slackIngressRequest(args: {
 describe("provider console paths", () => {
   beforeEach(() => {
     mockEnv("APP_URL", APP_ORIGIN);
-    mockEnv("OKOU_WEB_URL", WEB_ORIGIN);
     mockEnv("SLACK_OAUTH_CLIENT_ID", "slack-client-id");
     mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", "slack-client-secret");
     mockOptionalEnv("SLACK_SIGNING_SECRET", SLACK_SIGNING_SECRET);

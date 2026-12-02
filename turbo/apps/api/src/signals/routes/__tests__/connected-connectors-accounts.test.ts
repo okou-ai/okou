@@ -42,7 +42,6 @@ test.each(["builtin", "custom"] as const)(
     );
     mockEnv("APP_URL", "https://app.okou.ai");
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const mocks = createRouteMocks(context);
     const userId = `user_${randomUUID()}`;
     const orgId = `org_${randomUUID()}`;

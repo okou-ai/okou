@@ -309,7 +309,7 @@ async function responseFixture() {
 
 describe("WeChat reply presentation and processing status", () => {
   it("links a model failure to the original Web conversation", async () => {
-    mockEnv("OKOU_WEB_URL", "https://app.okou.ai");
+    mockEnv("APP_URL", "https://app.okou.ai");
     const fixture = await responseFixture();
     await updateFeatureSwitchesForUser(context, fixture.actor, {
       [FeatureSwitchKey.WechatIntegration]: true,

@@ -238,7 +238,7 @@ beforeEach(() => {
 
 describe("email model recovery", () => {
   it("links a model failure to the original Web conversation", async () => {
-    mockEnv("OKOU_WEB_URL", "https://app.okou.ai");
+    mockEnv("APP_URL", "https://app.okou.ai");
     const { actor, execution, runId, group } = await startEmailFileExecution();
     await webhooks.requestAgentComplete(
       {

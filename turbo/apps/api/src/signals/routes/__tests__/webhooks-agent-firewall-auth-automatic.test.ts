@@ -52,7 +52,6 @@ describe("builtin Automatic firewall credential destinations", () => {
     const { status: expectedStatus, rejectionStatus } = expected;
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const catalog = automaticMcpCatalogFixture();
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -223,7 +222,6 @@ describe("builtin Automatic firewall credential destinations", () => {
   it("rejects a DCR retired through public reconnect while refresh discovery is pending", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const catalog = automaticMcpCatalogFixture();
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "dcr",
@@ -445,7 +443,6 @@ describe("builtin Automatic firewall credential destinations", () => {
     async (registration) => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       const catalog = automaticMcpCatalogFixture();
       const startedAt = now();
       mockNow(startedAt);
@@ -711,7 +708,6 @@ describe("builtin Automatic firewall credential destinations", () => {
   ] as const)("classifies Automatic refresh %s", async (outcomeKind) => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const catalog = automaticMcpCatalogFixture();
     const dcr = outcomeKind === "DCR rejection" || outcomeKind === "DCR expiry";
     const authorityDrift =

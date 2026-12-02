@@ -816,7 +816,6 @@ describe("connector catalog valid lifecycle", () => {
   it("makes a verified Steam OpenID identity available to its Run", async () => {
     clearMockNow();
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockOptionalEnv("STEAM_WEB_API_KEY", "catalog-steam-api-key");
     const actor = bdd.user();
     onTestFinished(createConnectorCleanup(actor, "steam"));
@@ -1138,7 +1137,6 @@ describe("connector catalog valid lifecycle", () => {
 
 describe("connector catalog executable compatibility", () => {
   it("applies test OAuth rollout before connecting its confidential client", async () => {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const provider = mockTestOAuthAuthCodeProvider({
       refreshToken: "catalog-test-oauth-refresh",
     });

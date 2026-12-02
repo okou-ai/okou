@@ -884,7 +884,7 @@ describe("WhatsApp through the shared AgentPhone number", () => {
       if (connectionState !== "connected") {
         expect(setup.sends).toHaveLength(0);
       } else if (scenario === "window-closed") {
-        const resultUrl = `http://localhost:3001/chats/${run.platformEnvironment.OKOU_CHAT_THREAD_ID}`;
+        const resultUrl = `http://localhost:3002/chats/${run.platformEnvironment.OKOU_CHAT_THREAD_ID}`;
         expect(setup.sends).toHaveLength(2);
         expect(setup.sends[1]).toStrictEqual({
           agent_id: AGENTPHONE_BDD_AGENT_ID,
@@ -1089,7 +1089,7 @@ describe("WhatsApp through the shared AgentPhone number", () => {
           messages: [{ id: "task-template" }],
           template: "okou_task_completed",
         });
-        const resultUrl = `http://localhost:3001/chats/${task.threadId}`;
+        const resultUrl = `http://localhost:3002/chats/${task.threadId}`;
         expect(requests).toHaveLength(2);
         expect(requests[1]).toStrictEqual({
           agent_id: AGENTPHONE_BDD_AGENT_ID,

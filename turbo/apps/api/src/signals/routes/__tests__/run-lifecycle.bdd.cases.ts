@@ -138,7 +138,6 @@ async function connectAutomaticRuntime(args: {
   readonly connectionId?: string;
 }): Promise<string> {
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("APP_URL", "https://app.okou.ai");
   createRouteMocks(context).clerk.session(
     args.actor.userId,
@@ -625,7 +624,6 @@ interface OrdinaryRunOAuthToken {
 /** Only external provider responses are mocked; acquisition uses the real OAuth callback. */
 function mockOrdinaryRunOAuthProvider(token: OrdinaryRunOAuthToken): void {
   const slug = token.connectorSlug;
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   if (slug === "test-oauth") {
     mockTestOAuthAuthCodeProvider({
       accessToken: token.accessToken,
@@ -3666,7 +3664,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         const { actor, runnerGroup } = await entitledRunActor();
         const rand = randomUUID().replaceAll("-", "").slice(0, 8);
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-        mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
         mockEnv("APP_URL", "https://app.okou.ai");
         mockAutomaticMcpOAuthProvider(context, {
           registration: "cimd",
@@ -3988,7 +3985,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
             "R2_USER_STORAGES_BUCKET_NAME",
             "SECRETS_KMS_KEY_ID",
             "OKOU_API_BACKEND_URL",
-            "OKOU_WEB_URL",
           ] as const;
           const values = names.map((name) => {
             return [name, env(name)] as const;
@@ -6347,7 +6343,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
 
       it("synthesizes OAuth bearer auth and clears credentials after normal Automatic MCP no-auth reconnect", async () => {
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-        mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
         mockEnv("APP_URL", "https://app.okou.ai");
         const provider = mockAutomaticMcpOAuthProvider(context, {
           registration: "cimd",

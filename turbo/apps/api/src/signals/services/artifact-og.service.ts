@@ -329,11 +329,7 @@ export const artifactOgMetadata$ = command(
           ).toString("utf8"),
         )
       : null;
-    const origin = apiBackendUrl();
-    if (!origin) {
-      throw new Error("API origin is not configured");
-    }
-    const imageUrl = new URL("/api/artifact-og/image", origin);
+    const imageUrl = new URL("/api/artifact-og/image", apiBackendUrl());
     imageUrl.search = new URLSearchParams({
       ...target,
       version: source.version,

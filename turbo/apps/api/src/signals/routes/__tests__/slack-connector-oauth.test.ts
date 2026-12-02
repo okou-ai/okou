@@ -274,7 +274,6 @@ async function disconnectChat(): Promise<void> {
 }
 
 beforeEach(() => {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
   mockEnv("APP_URL", "https://app.okou.ai");
   mockEnv("SLACK_OAUTH_CLIENT_ID", "test-slack-client-id");
@@ -949,7 +948,9 @@ test("a combined grant cannot bypass identity checks through the standalone conn
     }),
     [307],
   );
-  expect(location(wrongCallback).pathname).toBe("/connector/error");
+  expect(location(wrongCallback).pathname).toBe(
+    "/connectors/slack/callback/error",
+  );
   expect(location(wrongCallback).searchParams.get("message")).toContain(
     "Invalid state",
   );

@@ -29,9 +29,8 @@ const mocks = createRouteMocks(context);
 
 const BASE_URL = "https://app.okou.test";
 const API_ORIGIN = "https://api.okou.ai";
-const WEB_ORIGIN = "https://www.okou.ai";
 const LOCAL_ORIGIN = "http://localhost:3000";
-const LOCAL_WEB_ORIGIN = "https://www.okou.ai:8443";
+const LOCAL_APP_ORIGIN = "https://app.vm7.ai:8443";
 const ASANA_OAUTH_TOKEN_URL = "https://app.asana.com/-/oauth_token";
 const BOX_OAUTH_TOKEN_URL = "https://api.box.com/oauth2/token";
 const BOX_CURRENT_USER_URL = "https://api.box.com/2.0/users/me";
@@ -868,7 +867,6 @@ async function completeAppOauthCallback(
         ...callbackQuery,
       },
     )}`,
-    { headers: { "x-okou-web-origin": "https://okou.ai" } },
   );
 
   expect(callback.status).toBe(307);
@@ -905,7 +903,6 @@ async function rejectProviderAuthorization(
 describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   beforeEach(() => {
     mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
-    mockEnv("OKOU_WEB_URL", WEB_ORIGIN);
     mockOAuthEnv();
   });
 
@@ -938,7 +935,8 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     await rejectProviderAuthorization(authorizationUrl);
   });
 
-  it("keeps an omitted callback target on the existing Web callback", async () => {
+  it("uses the App callback when a client omits the callback target", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
     mockAuthenticatedSession();
 
     const response = await requestOauthStart("youtube", {
@@ -955,7 +953,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       "google-test-client-id",
     );
     expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-      `${WEB_ORIGIN}/api/connectors/youtube/callback`,
+      "https://app.okou.ai/connectors/youtube/callback",
     );
     expect(
       authorizationUrl.searchParams.get("scope")?.split(" "),
@@ -967,11 +965,12 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   });
 
   it("returns the provider authorization URL without an API redirect", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
     mockAuthenticatedSession();
 
     const response = await requestOauthStart("github", {
       headers: authHeaders(),
-      origin: WEB_ORIGIN,
+      origin: API_ORIGIN,
     });
 
     expect(response.status).toBe(200);
@@ -983,14 +982,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       "test-client-id",
     );
     expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-      `${WEB_ORIGIN}/api/connectors/github/callback`,
+      "https://app.okou.ai/connectors/github/callback",
     );
     expectOauthState(authorizationUrl);
     await rejectProviderAuthorization(authorizationUrl);
   });
 
-  it("uses the configured web origin for local OAuth callback URLs", async () => {
-    mockEnv("OKOU_WEB_URL", LOCAL_WEB_ORIGIN);
+  it("uses the configured App URL for local OAuth callback URLs", async () => {
+    mockEnv("APP_URL", LOCAL_APP_ORIGIN);
     mockAuthenticatedSession();
 
     const response = await requestOauthStart("github", {
@@ -1001,7 +1000,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     expect(response.status).toBe(200);
     const authorizationUrl = await authorizationUrlFromResponse(response);
     expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-      `${LOCAL_WEB_ORIGIN}/api/connectors/github/callback`,
+      `${LOCAL_APP_ORIGIN}/connectors/github/callback`,
     );
     expectOauthState(authorizationUrl);
     await rejectProviderAuthorization(authorizationUrl);
@@ -1054,12 +1053,13 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
             state,
           },
         )}`,
-        { headers: { "x-okou-web-origin": "https://okou.ai" } },
       );
       expect(callback.status).toBe(307);
       const location = new URL(callback.headers.get("location") ?? "");
       expect(location.origin).toBe("https://app.okou.ai");
-      expect(location.pathname).toBe("/connector/error");
+      expect(location.pathname).toBe(
+        `/connectors/${connectorSlug}/callback/error`,
+      );
     },
   );
 
@@ -1111,13 +1111,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         code: "github-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe(
+      "/connectors/github/callback/success",
+    );
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
   });
@@ -1147,12 +1148,13 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
             state,
           },
         )}`,
-        { headers: { "x-okou-web-origin": "https://okou.ai" } },
       );
       expect(callback.status).toBe(307);
       const location = new URL(callback.headers.get("location") ?? "");
       expect(location.origin).toBe("https://app.okou.ai");
-      expect(location.pathname).toBe("/connector/error");
+      expect(location.pathname).toBe(
+        `/connectors/${connectorSlug}/callback/error`,
+      );
     },
   );
 
@@ -1214,7 +1216,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         code: "airtable-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
@@ -1241,57 +1242,70 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
   });
 
-  it("reuses the direct Okou redirect URI for a Google token exchange", async () => {
-    const tokenBodies: URLSearchParams[] = [];
-    server.use(
-      http.post(GOOGLE_OAUTH_TOKEN_URL, async ({ request }) => {
-        tokenBodies.push(new URLSearchParams(await request.text()));
-        return HttpResponse.json({
-          access_token: "gmail-test-token",
-          refresh_token: "gmail-refresh-token",
-          expires_in: 3600,
-          scope: "https://www.googleapis.com/auth/gmail.modify",
-        });
-      }),
-      http.get(GOOGLE_OPENID_USERINFO_URL, () => {
-        return HttpResponse.json({
-          sub: "gmail-user-123",
-          email: "gmail@example.test",
-          name: "Gmail Test User",
-        });
-      }),
-    );
-    mockEnv("APP_URL", "https://app.okou.ai");
-    mockAuthenticatedSession();
+  it.each([
+    {
+      label: "an explicit App target",
+      targetOptions: { callbackTarget: "app" as const },
+    },
+    { label: "an omitted target", targetOptions: {} },
+  ])(
+    "reuses the direct Okou redirect URI for a Google token exchange with $label",
+    async ({ targetOptions }) => {
+      const tokenBodies: URLSearchParams[] = [];
+      server.use(
+        http.post(GOOGLE_OAUTH_TOKEN_URL, async ({ request }) => {
+          tokenBodies.push(new URLSearchParams(await request.text()));
+          return HttpResponse.json({
+            access_token: "gmail-test-token",
+            refresh_token: "gmail-refresh-token",
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/gmail.modify",
+          });
+        }),
+        http.get(GOOGLE_OPENID_USERINFO_URL, () => {
+          return HttpResponse.json({
+            sub: "gmail-user-123",
+            email: "gmail@example.test",
+            name: "Gmail Test User",
+          });
+        }),
+      );
+      mockEnv("APP_URL", "https://app.okou.ai");
+      mockAuthenticatedSession();
 
-    const response = await requestOauthStart("gmail", {
-      callbackTarget: "app",
-      headers: authHeaders(),
-      origin: API_ORIGIN,
-    });
+      const response = await requestOauthStart("gmail", {
+        ...targetOptions,
+        headers: authHeaders(),
+        origin: API_ORIGIN,
+      });
 
-    expect(response.status).toBe(200);
-    const authorizationUrl = await authorizationUrlFromResponse(response);
-    const redirectUri = authorizationUrl.searchParams.get("redirect_uri");
-    expect(redirectUri).toBe("https://app.okou.ai/connectors/gmail/callback");
-    const state = expectOauthState(authorizationUrl);
+      expect(response.status).toBe(200);
+      const authorizationUrl = await authorizationUrlFromResponse(response);
+      const redirectUri = authorizationUrl.searchParams.get("redirect_uri");
+      expect(redirectUri).toBe("https://app.okou.ai/connectors/gmail/callback");
+      const state = expectOauthState(authorizationUrl);
 
-    const app = createApp({ signal: context.signal, routes: TEST_APP_ROUTES });
-    const callback = await app.request(
-      `${API_ORIGIN}/api/connectors/gmail/callback?${new URLSearchParams({
-        code: "gmail-authorization-code",
-        state,
-      })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
-    );
+      const app = createApp({
+        signal: context.signal,
+        routes: TEST_APP_ROUTES,
+      });
+      const callback = await app.request(
+        `${API_ORIGIN}/api/connectors/gmail/callback?${new URLSearchParams({
+          code: "gmail-authorization-code",
+          state,
+        })}`,
+      );
 
-    expect(callback.status).toBe(307);
-    const callbackLocation = new URL(callback.headers.get("location") ?? "");
-    expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
-    expect(tokenBodies).toHaveLength(1);
-    expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
-  });
+      expect(callback.status).toBe(307);
+      const callbackLocation = new URL(callback.headers.get("location") ?? "");
+      expect(callbackLocation.origin).toBe("https://app.okou.ai");
+      expect(callbackLocation.pathname).toBe(
+        "/connectors/gmail/callback/success",
+      );
+      expect(tokenBodies).toHaveLength(1);
+      expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
+    },
+  );
 
   it("uses the direct Okou App callback for Box and reuses its exact redirect URI", async () => {
     const tokenBodies: URLSearchParams[] = [];
@@ -1340,13 +1354,12 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         code: "box-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe("/connectors/box/callback/success");
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
   });
@@ -1397,13 +1410,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         code: "hubspot-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe(
+      "/connectors/hubspot/callback/success",
+    );
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
   });
@@ -1463,13 +1477,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         code: "meta-ads-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe(
+      "/connectors/meta-ads/callback/success",
+    );
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
   });
@@ -1516,13 +1531,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         auth_code: "tiktok-ads-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe(
+      "/connectors/tiktok-ads/callback/success",
+    );
     expect(tokenBodies).toStrictEqual([
       {
         app_id: "tiktok-ads-test-client-id",
@@ -1533,8 +1549,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   });
 
   it.each(["box", "hubspot", "meta-ads", "tiktok-ads"] as const)(
-    "keeps an omitted %s callback target on the existing Web callback",
+    "uses the App callback for an omitted %s callback target",
     async (connectorSlug) => {
+      mockEnv("APP_URL", "https://app.okou.ai");
       mockAuthenticatedSession();
 
       const response = await requestOauthStart(connectorSlug, {
@@ -1545,7 +1562,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(response.status).toBe(200);
       const authorizationUrl = await authorizationUrlFromResponse(response);
       expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-        `${WEB_ORIGIN}/api/connectors/${connectorSlug}/callback`,
+        `https://app.okou.ai/connectors/${connectorSlug}/callback`,
       );
       expectOauthState(authorizationUrl);
       await rejectProviderAuthorization(authorizationUrl);
@@ -1593,7 +1610,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       );
 
       expect(location.origin).toBe("https://app.okou.ai");
-      expect(location.pathname).toBe("/connector/success");
+      expect(location.pathname).toBe(
+        `/connectors/${providerCase.connectorSlug}/callback/success`,
+      );
       expect(tokenBodies).toHaveLength(1);
       expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
     },
@@ -1645,7 +1664,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     const location = await completeAppOauthCallback("stripe", state);
 
     expect(location.origin).toBe("https://app.okou.ai");
-    expect(location.pathname).toBe("/connector/success");
+    expect(location.pathname).toBe("/connectors/stripe/callback/success");
     expect(tokenBodies).toHaveLength(1);
     expect(Object.fromEntries(tokenBodies[0]!)).toStrictEqual({
       code: "stripe-authorization-code",
@@ -1705,7 +1724,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     const location = await completeAppOauthCallback("x", state);
 
     expect(location.origin).toBe("https://app.okou.ai");
-    expect(location.pathname).toBe("/connector/success");
+    expect(location.pathname).toBe("/connectors/x/callback/success");
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
     expect(tokenBodies[0]?.get("code_verifier")).toMatch(/^[A-Za-z0-9_-]+$/u);
@@ -1747,7 +1766,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     const location = await completeAppOauthCallback("intervals-icu", state);
 
     expect(location.origin).toBe("https://app.okou.ai");
-    expect(location.pathname).toBe("/connector/success");
+    expect(location.pathname).toBe(
+      "/connectors/intervals-icu/callback/success",
+    );
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBeNull();
     expect(tokenBodies[0]?.get("code")).toBe(
@@ -1801,7 +1822,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     const location = await completeAppOauthCallback("strava", state);
 
     expect(location.origin).toBe("https://app.okou.ai");
-    expect(location.pathname).toBe("/connector/success");
+    expect(location.pathname).toBe("/connectors/strava/callback/success");
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBeNull();
     expect(tokenBodies[0]?.get("code")).toBe("strava-authorization-code");
@@ -1812,21 +1833,21 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   // observable through the persisted URI replayed at token exchange.
   it.each([
     {
-      target: "the direct Okou App callback",
+      target: "an explicit App target",
       origin: API_ORIGIN,
       callbackTarget: "app" as const,
       expectedRedirectUri: "https://app.okou.ai/connectors/vercel/callback",
       expectedLocationOrigin: "https://app.okou.ai",
     },
     {
-      target: "the existing Web callback",
+      target: "an omitted target",
       origin: API_ORIGIN,
       callbackTarget: undefined,
-      expectedRedirectUri: `${WEB_ORIGIN}/api/connectors/vercel/callback`,
+      expectedRedirectUri: "https://app.okou.ai/connectors/vercel/callback",
       expectedLocationOrigin: "https://app.okou.ai",
     },
   ])(
-    "propagates $target through the Vercel token exchange",
+    "propagates the App callback for $target through the Vercel token exchange",
     async (routingCase) => {
       const tokenBodies: URLSearchParams[] = [];
       server.use(
@@ -1872,7 +1893,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       const location = await completeAppOauthCallback("vercel", state);
 
       expect(location.origin).toBe(routingCase.expectedLocationOrigin);
-      expect(location.pathname).toBe("/connector/success");
+      expect(location.pathname).toBe("/connectors/vercel/callback/success");
       expect(tokenBodies).toHaveLength(1);
       expect(tokenBodies[0]?.get("redirect_uri")).toBe(
         routingCase.expectedRedirectUri,
@@ -1881,8 +1902,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   );
 
   it.each(REDIRECTING_DIRECT_OKOU_CONNECTOR_SLUGS)(
-    "keeps an omitted %s callback target on the existing Web callback",
+    "uses the App callback for an omitted %s callback target",
     async (connectorSlug) => {
+      mockEnv("APP_URL", "https://app.okou.ai");
       mockAuthenticatedSession();
 
       const response = await requestOauthStart(connectorSlug, {
@@ -1893,7 +1915,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(response.status).toBe(200);
       const authorizationUrl = await authorizationUrlFromResponse(response);
       expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-        `${WEB_ORIGIN}/api/connectors/${connectorSlug}/callback`,
+        `https://app.okou.ai/connectors/${connectorSlug}/callback`,
       );
       expectOauthState(authorizationUrl);
       await rejectProviderAuthorization(authorizationUrl);
@@ -1952,7 +1974,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
 
       const callbackLocation = await completeAppOauthCallback("notion", state);
       expect(callbackLocation.origin).toBe("https://app.okou.ai");
-      expect(callbackLocation.pathname).toBe("/connector/success");
+      expect(callbackLocation.pathname).toBe(
+        "/connectors/notion/callback/success",
+      );
       expect(tokenBodies).toStrictEqual([
         {
           grant_type: "authorization_code",
@@ -2021,7 +2045,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       );
 
       expect(location.origin).toBe("https://app.okou.ai");
-      expect(location.pathname).toBe("/connector/success");
+      expect(location.pathname).toBe(
+        `/connectors/${providerCase.connectorSlug}/callback/success`,
+      );
       const expectedCodeVerifier =
         providerCase.pkce === true ? pkceValue : null;
       expect(tokenBodies).toHaveLength(1);
@@ -2047,8 +2073,9 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   );
 
   it.each(LAUNCH_GATED_DIRECT_OKOU_CASES)(
-    "keeps an omitted $label callback target on the existing Web callback",
+    "uses the App callback for an omitted $label callback target",
     async ({ connectorSlug }) => {
+      mockEnv("APP_URL", "https://app.okou.ai");
       mockAuthenticatedSession();
 
       const response = await requestOauthStart(connectorSlug, {
@@ -2059,7 +2086,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(response.status).toBe(200);
       const authorizationUrl = await authorizationUrlFromResponse(response);
       expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(
-        `${WEB_ORIGIN}/api/connectors/${connectorSlug}/callback`,
+        `https://app.okou.ai/connectors/${connectorSlug}/callback`,
       );
       expectOauthState(authorizationUrl);
       await rejectProviderAuthorization(authorizationUrl);
@@ -2135,13 +2162,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         code: "cloudflare-authorization-code",
         state,
       })}`,
-      { headers: { "x-okou-web-origin": "https://okou.ai" } },
     );
 
     expect(callback.status).toBe(307);
     const callbackLocation = new URL(callback.headers.get("location") ?? "");
     expect(callbackLocation.origin).toBe("https://app.okou.ai");
-    expect(callbackLocation.pathname).toBe("/connector/success");
+    expect(callbackLocation.pathname).toBe(
+      "/connectors/cloudflare/callback/success",
+    );
     expect(tokenBodies).toHaveLength(1);
     expect(tokenBodies[0]?.get("redirect_uri")).toBe(redirectUri);
   });
@@ -2183,10 +2211,10 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     await rejectProviderAuthorization(authorizationUrl);
   });
 
-  it("keeps API-origin OAuth callbacks on the PR API when WWW uses Omby staging", async () => {
+  it("keeps API-origin OAuth callbacks on the configured PR API", async () => {
     mockAuthenticatedSession();
     mockEnv("OKOU_API_BACKEND_URL", "https://pr-19337-api.vm6.ai");
-    mockEnv("OKOU_WEB_URL", "https://staging-www.omby.ai");
+    mockEnv("APP_URL", "https://staging-app.vm6.ai");
 
     const response = await requestOauthStart("cloudflare", {
       headers: authHeaders(),
@@ -2203,10 +2231,10 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     await rejectProviderAuthorization(authorizationUrl);
   });
 
-  it("uses the canonical API origin when OKOU_API_BACKEND_URL is localhost", async () => {
+  it("uses the App's API sibling when OKOU_API_BACKEND_URL is localhost", async () => {
     mockAuthenticatedSession();
     mockEnv("OKOU_API_BACKEND_URL", LOCAL_ORIGIN);
-    mockEnv("OKOU_WEB_URL", WEB_ORIGIN);
+    mockEnv("APP_URL", "https://app.okou.ai");
 
     const response = await requestOauthStart("cloudflare", {
       headers: authHeaders(),
@@ -2223,14 +2251,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     await rejectProviderAuthorization(authorizationUrl);
   });
 
-  it("keeps Cloudflare OAuth callbacks on the canonical API origin when OKOU_API_BACKEND_URL is a tunnel", async () => {
+  it("keeps Cloudflare OAuth callbacks on the App's API sibling when OKOU_API_BACKEND_URL is a tunnel", async () => {
     mockAuthenticatedSession();
     mockEnv("OKOU_API_BACKEND_URL", "https://tunnel-liangyou-vm2-www.vm7.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.vm7.ai:8443");
+    mockEnv("APP_URL", LOCAL_APP_ORIGIN);
 
     const response = await requestOauthStart("cloudflare", {
       headers: authHeaders(),
-      origin: "https://www.vm7.ai:8443",
+      origin: "https://tunnel-liangyou-vm2-www.vm7.ai",
     });
 
     expect(response.status).toBe(200);

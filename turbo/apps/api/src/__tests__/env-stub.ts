@@ -17,10 +17,6 @@ export function stubTestTimezone(
   vi.stubEnv("TZ", timezone);
 }
 
-export function stubTestWebUrlEnvironment(webUrl: string | undefined): void {
-  vi.stubEnv("OKOU_WEB_URL", webUrl);
-}
-
 /** Raw startup inputs for the env library's replacement-instance tests. */
 export function stubTestEnvSnapshotInputs(inputs: {
   readonly debug?: string;
