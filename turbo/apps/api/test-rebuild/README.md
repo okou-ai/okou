@@ -1226,3 +1226,42 @@ The same file appends the 13 `billing-checkout` IDs that #52858 changed during t
 None of the 69 retired or non-reproducible skips recorded earlier has remaining test code. None of the 54 IDs appears in a test file. The inventory now records 3,229 rewritten, 134 revisit and 188 skipped IDs.
 
 Main is synchronized at `a1ca481f`. #52850 and #52859 changed the Drive Picker and chat search suites; the rebuilt files pass and the new upstream cases are queued as `pf-345` and `pf-346`. #52858 also raised the web client floor to 0.1211.0, which the rebuilt floor and override cases now send. Earlier in this sync, main was at `e14c019c`. #52858 retired the legacy Plan checkout, so the 13 rebuilt `billing-checkout` cases left with main's file. The checkout completion Given now starts the Pro plan through the usage-pack checkout. #52840 replaced the dual Shell grant with live Remote Device access, so `pf-077` was removed and the new upstream case is queued as `pf-342`. #52822's reconnect-card inspection is queued as `pf-343`, and its prompt copy (`pf-344`) is not selected. #52870's inherited cleanup test is kept unchanged and screened as `pf-341`, which is not selected because it needs `isolatePg`. The first synchronization commit, `6dd47edc`, recorded main's changes without a merge parent. Merge `e7b57030` adds that parent and keeps the same API test resolution.
+
+### Cold re-tier and contract-gap rewrites (2026-12-02)
+
+Main was merged at `ad4d5879` in the two-parent commit `04fcc6e4`. #52894 mirrors saved chat response feedback to PostHog in production only. The rebuilt feedback suite passes unchanged. The deleted `validate-env.test.ts` stays deleted. The two new upstream telemetry cases are screened as `pf-347` and `pf-348` and are not selected.
+
+**Re-tiering: 旧暖跑选档、按冷跑规则重新选档.** These tiers came from warm medians in R26, R30 and R47. Each case below was re-measured in fresh single-case Vitest processes with `measure-cold.mjs` and set to the lowest tier above its cold peak. The samples are in `cold-retier-2026-12-02.tsv`.
+
+| Case | Before (ms) | Cold peak (ms) | After (ms) |
+|---|---:|---:|---:|
+| `desktop-shell-004` | 400 | 491.4 | 600 |
+| `desktop-shell-006 (1/2)` | 600 | 665.7 | 800 |
+| `desktop-shell-006 (2/2)` | 600 | 638.7 | 800 |
+| `desktop-shell-007 (1/2)` | 600 | 673.6 | 800 |
+| `desktop-shell-007 (2/2)` | 800 | 849.2 | 1000 |
+| `desktop-shell-008` | 600 | 696.0 | 800 |
+| `desktop-shell-009` | 600 | 729.8 | 800 |
+| `integrations-telegram-post-015` | 400 | 637.4 | 800 |
+| `integrations-telegram-post-022` | 400 | 626.0 | 800 |
+| `integrations-telegram-post-010` | 600 | 832.9 | 1000 |
+| `integrations-telegram-post-014` | 400 | 685.9 | 800 |
+| `integrations-telegram-post-023` | 400 | 614.8 | 800 |
+| `integrations-telegram-post-024` | 400 | 638.5 | 800 |
+| `integrations-telegram-post-026` | 400 | 761.7 | 800 |
+| `integrations-telegram-post-018` | 1000 | over 1000 | held (revisit) |
+| `integrations-telegram-post-019` | 1000 | over 1000 | held (revisit) |
+
+The handoff named the seven desktop-shell cases and `integrations-telegram-post-015`. The acceptance shuffle of the Telegram file then timed out `-022` at 400 ms, and its gate run timed out `-019` at 1000 ms. All Run cases in that file were therefore measured cold. Two cases exceed 1000 ms cold. They left the file and returned to `revisit`, with their code kept outside the repository.
+
+**Run cases never cold-checked.** `pre-cold-tier-inventory.tsv` lists every Run case that had a Run tier when the cold rule began (`afb7b2ae`, 2026-11-30) and has no cold sample since. It has 734 cases in 111 files: 391 at 400 ms, 238 at 600 ms, 83 at 800 ms and 22 at 1000 ms. Before this round it had 750 cases in 113 files. These tiers were left unchanged; they are the likely source of intermittent CI timeouts.
+
+**Contract-gap rewrites (Plan A).** Eight `present` rows were rewritten against current public behavior, each recording the frozen Then, the current behavior and its evidence in `rewrite.tsv`:
+
+- `billing-status-005` now reads 100,000 credits through the Run's agent token, not the frozen 120,000. Onboarding no longer adds 20,000.
+- Seven `billing-checkout` rows now go through `POST /api/billing/usage-pack-checkout` in `billing-usage-pack-checkout.test.ts`:
+  - `-003`, `-004`, `-015` and `-022` keep the frozen outcome.
+  - `-017` and `-018` now receive the migration refusal instead of the tier-conflict message.
+  - `-013` refuses the stale preview with 409, and a new request returns a fresh preview.
+
+There are 51 `present` and 6 `partially-present` rows left. The inventory now records 3,235 rewritten, 128 revisit and 188 skipped.

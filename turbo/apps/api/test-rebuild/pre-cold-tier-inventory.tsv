@@ -1,0 +1,735 @@
+test_file	case	local_tier_ms
+src/signals/auth/__tests__/tokens.test.ts	tokens-030	600
+src/signals/auth/__tests__/tokens.test.ts	tokens-012	600
+src/signals/auth/__tests__/tokens.test.ts	tokens-029	600
+src/signals/auth/__tests__/tokens.test.ts	tokens-001	400
+src/signals/auth/__tests__/tokens.test.ts	tokens-004	400
+src/signals/external/__tests__/axiom.test.ts	axiom-001	400
+src/signals/external/__tests__/axiom.test.ts	axiom-008	400
+src/signals/external/__tests__/axiom.test.ts	axiom-014	400
+src/signals/external/__tests__/axiom.test.ts	axiom-023	400
+src/signals/external/__tests__/axiom.test.ts	log-axiom-transport-026	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-031	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-048	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-058	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-067	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-074	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-080	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-088	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-097	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-075	800
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-077	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-078	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-081	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-089	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-092	800
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-093	800
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-101	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-003	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-004	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-131	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-132	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-135	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-127	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-130	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-018	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-079	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (1/4)	800
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (2/4)	1000
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (3/4)	1000
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (4/4)	800
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-108	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-137	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-102	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-082	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-139	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-141	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (1/5)	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (2/5)	600
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (3/5)	400
+src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (4/5)	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-003	600
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-005	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-007	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-008	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-009	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-010	600
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-014	600
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-015	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-022	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-024	400
+src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-026	600
+src/signals/routes/__tests__/automation-disabled-feed-events.test.ts	automation-disabled-feed-events-001	1000
+src/signals/routes/__tests__/automation-disabled-feed-events.test.ts	automation-disabled-feed-events-002	1000
+src/signals/routes/__tests__/automation-disabled-feed-events.test.ts	automation-disabled-feed-events-003	1000
+src/signals/routes/__tests__/automation-disabled-feed-events.test.ts	automation-disabled-feed-events-004	1000
+src/signals/routes/__tests__/auxiliary-generation.test.ts	auxiliary-generation-002	600
+src/signals/routes/__tests__/auxiliary-generation.test.ts	auxiliary-generation-003	400
+src/signals/routes/__tests__/auxiliary-generation.test.ts	auxiliary-generation-004	400
+src/signals/routes/__tests__/auxiliary-generation.test.ts	auxiliary-generation-008	400
+src/signals/routes/__tests__/auxiliary-generation.test.ts	auxiliary-generation-009	400
+src/signals/routes/__tests__/auxiliary-generation.test.ts	auxiliary-generation-001	600
+src/signals/routes/__tests__/auxiliary-generation.test.ts	pf-059	400
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-profile-cleanup-001	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-reclaim-012	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-reclaim-003	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-004	400
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-007	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-031	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-native-extension-004	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-native-extension-007	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-profile-cleanup-003	400
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-recovery-003	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-input-003	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-input-004	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-input-006	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-input-013	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-input-014	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-032	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-012	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-013	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-026	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-008	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-009	600
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-023	400
+src/signals/routes/__tests__/browser-lifecycle.test.ts	browser-lifecycle-005	600
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reuse-004	600
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reclaim-011	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reuse-005	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reuse-006	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reuse-007	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reuse-008	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-reuse-010	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-expiry-006	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-expiry-008	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-viewer-acquisition-002	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-viewer-acquisition-003	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-viewer-acquisition-005	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-viewer-acquisition-006	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-viewer-connection-002	400
+src/signals/routes/__tests__/browser-reuse.test.ts	browser-viewer-connection-005	400
+src/signals/routes/__tests__/browser.test.ts	browser-002	600
+src/signals/routes/__tests__/browser.test.ts	browser-003	400
+src/signals/routes/__tests__/browser.test.ts	browser-009	400
+src/signals/routes/__tests__/browser.test.ts	browser-010	400
+src/signals/routes/__tests__/browser.test.ts	browser-011	400
+src/signals/routes/__tests__/browser.test.ts	browser-016	400
+src/signals/routes/__tests__/browser.test.ts	browser-017	400
+src/signals/routes/__tests__/browser.test.ts	browser-020	400
+src/signals/routes/__tests__/browser.test.ts	browser-021	400
+src/signals/routes/__tests__/browser.test.ts	browser-064	400
+src/signals/routes/__tests__/browser.test.ts	browser-065	400
+src/signals/routes/__tests__/browser.test.ts	browser-066	400
+src/signals/routes/__tests__/browser.test.ts	browser-067	400
+src/signals/routes/__tests__/browser.test.ts	browser-068	400
+src/signals/routes/__tests__/browser.test.ts	browser-069	400
+src/signals/routes/__tests__/browser.test.ts	browser-070	400
+src/signals/routes/__tests__/browser.test.ts	browser-071	400
+src/signals/routes/__tests__/browser.test.ts	browser-072	400
+src/signals/routes/__tests__/browser.test.ts	browser-075	400
+src/signals/routes/__tests__/browser.test.ts	browser-076	400
+src/signals/routes/__tests__/browser.test.ts	browser-077	400
+src/signals/routes/__tests__/browser.test.ts	browser-078	400
+src/signals/routes/__tests__/browser.test.ts	browser-079	400
+src/signals/routes/__tests__/browser.test.ts	browser-080	400
+src/signals/routes/__tests__/builtin-mcp-run.test.ts	builtin-mcp-run-001	1000
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-005 (2/2)	800
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-005 (1/2)	400
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-004	400
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-007	400
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-events-connector-selection-001 (1/2)	600
+src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-events-connector-selection-001 (2/2)	600
+src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-001	600
+src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-004	400
+src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-007	800
+src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-011	600
+src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-012	400
+src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-049	800
+src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-169	800
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-automations-002 (1/2)	800
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-automations-002 (2/2)	600
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-automations-001	1000
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-automations-004	400
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-attachment-lookups-002	400
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-attachment-lookups-003	400
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-attachment-lookups-004	400
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	connector-run-failure-isolation-002	600
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	connector-runtime-placeholders-001	400
+src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	connector-runtime-wakeups-002	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-021	800
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-041	600
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-042	600
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-001	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-002	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-003	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-004	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-008	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-009	600
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-011	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-012	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-014	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-016	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-018	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-022	800
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-024	1000
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-028	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-037	400
+src/signals/routes/__tests__/chat-events-attachments.test.ts	chat-events-attachments-039	400
+src/signals/routes/__tests__/chat-events-auto-route.test.ts	chat-events-auto-route-001	1000
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	chat-events-bootstrap-prefetch-001	800
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	chat-events-bootstrap-prefetch-002	600
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	chat-events-bootstrap-prefetch-010	600
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	chat-events-bootstrap-prefetch-008	400
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	chat-events-bootstrap-prefetch-009	400
+src/signals/routes/__tests__/chat-events-bootstrap-prefetch.test.ts	chat-events-bootstrap-prefetch-011	400
+src/signals/routes/__tests__/chat-events-connector-snapshot.test.ts	chat-events-connector-snapshot-001	800
+src/signals/routes/__tests__/chat-events-connector-snapshot.test.ts	chat-events-connector-snapshot-002	400
+src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-007	600
+src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-005	600
+src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-002	400
+src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-004	400
+src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-009	400
+src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-011	400
+src/signals/routes/__tests__/chat-events-custom-domains-prompt.test.ts	chat-events-custom-domains-prompt-002	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-007 (1/2)	800
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-007 (2/2)	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-002	400
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-005	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-006	400
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-member-defaults-002 (1/2)	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-member-defaults-001	400
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-member-defaults-002 (2/2)	400
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-001	400
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-002 (1/2)	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-002 (2/2)	400
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-003	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-005	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-native-routes-001	600
+src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-native-routes-002	600
+src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-002	600
+src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-005	400
+src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-007	400
+src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-012	600
+src/signals/routes/__tests__/chat-events-model-snapshot.test.ts	chat-events-model-snapshot-001	800
+src/signals/routes/__tests__/chat-events-model-source-context.test.ts	chat-events-model-source-context-004	400
+src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (3/5)	800
+src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (1/5)	600
+src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (2/5)	600
+src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (4/5)	600
+src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (5/5)	600
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-batched-preload-002	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-handoff-005	400
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-handoff-001	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-handoff-004	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-media-001	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-delegation-001	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-failed-history-002	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	pi-memory-recall-001 (1/3)	1000
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	pi-memory-recall-001 (2/3)	1000
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	pi-memory-recall-001 (3/3)	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-history-001	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-history-002 (1/2)	800
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-history-002 (2/2)	600
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-failures-002	600
+src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-preparation-001	600
+src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (1/2)	1000
+src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (2/2)	600
+src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-002	400
+src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-004	400
+src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-005	400
+src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-006	400
+src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-009	400
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-002	800
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (1/4)	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (2/4)	400
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (3/4)	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (4/4)	400
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-004	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-005	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-009	400
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-002	800
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-budget-steer-001	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-budget-steer-003	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-budget-steer-004	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-message-queue-002	400
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-message-queue-003	600
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-message-queue-005	400
+src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	pf-148	800
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-013	1000
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-002	600
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-001	800
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-003	800
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-009	600
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-014	800
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-016	600
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-017	600
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-019	600
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-020	1000
+src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-021	400
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-014	600
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-001	400
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-005 (1/2)	600
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-005 (2/2)	800
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-007	600
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-010	600
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-012	600
+src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-004	600
+src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-010	600
+src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-001	400
+src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-005	400
+src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-007	400
+src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-008	400
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-007 (1/2)	800
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-005	800
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-001	600
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-004	400
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-006 (1/2)	600
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-006 (2/2)	400
+src/signals/routes/__tests__/chat-events-subscription-authority.test.ts	chat-events-subscription-authority-007 (2/2)	600
+src/signals/routes/__tests__/chat-input-status.test.ts	chat-input-status-003	800
+src/signals/routes/__tests__/chat-input-status.test.ts	chat-input-status-004	400
+src/signals/routes/__tests__/chat-input-status.test.ts	chat-input-status-007	400
+src/signals/routes/__tests__/chat-input-status.test.ts	chat-input-status-010	400
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	chat-relations-002 (1/2)	800
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	chat-relations-002 (2/2)	600
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	chat-relations-005	600
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	chat-relations-001	800
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	notifications-013	400
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	notifications-014 (1/3)	400
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	notifications-014 (2/3)	400
+src/signals/routes/__tests__/chat-relations-and-notifications.test.ts	notifications-014 (3/3)	400
+src/signals/routes/__tests__/chat-run-finished-automations.bdd.test.ts	chat-run-finished-automations.bdd-011	800
+src/signals/routes/__tests__/chat-run-finished-automations.bdd.test.ts	chat-run-finished-automations.bdd-004	800
+src/signals/routes/__tests__/chat-run-finished-automations.bdd.test.ts	chat-run-finished-automations.bdd-005 (1/2)	600
+src/signals/routes/__tests__/chat-run-finished-automations.bdd.test.ts	chat-run-finished-automations.bdd-005 (2/2)	400
+src/signals/routes/__tests__/chat-run-finished-automations.bdd.test.ts	chat-run-finished-automations.bdd-006	600
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	chat-thread-queue-pick-005	600
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	chat-thread-queue-pick-003	600
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	chat-thread-queue-pick-001	800
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	chat-thread-queue-pick-007	600
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	chat-thread-queue-pick-009	600
+src/signals/routes/__tests__/chat-thread-queue-pick.test.ts	chat-thread-queue-pick-010	600
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-020	600
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-001	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-004	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-005	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (1/4)	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (2/4)	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (3/4)	600
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (4/4)	600
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-013	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-016	400
+src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-017	400
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-003	600
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-002 (1/2)	600
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-002 (2/2)	600
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-001	600
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-threads-rename-001	400
+src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-threads-rename-004	400
+src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	conversation-history-deletion-001	600
+src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-thread-stored-selection-001	600
+src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-indicators-realtime-001	400
+src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-threads-model-selection-009	400
+src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-threads-pin-order-001	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-014	800
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-015	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-016	600
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-017	600
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-018	800
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-020	800
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-033	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-024	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-026	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-027	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-028	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-034	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-037	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-110	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-038	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-040	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-043	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-044	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-056	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-064	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-087	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-094	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-102	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-023	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-045	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-046	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-047	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-049	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-073	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-075	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-076	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-105	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-107	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-057	800
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-062	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-051	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-068	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-002	400
+src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-007	400
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-025	600
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-026	600
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-027	600
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-029	400
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-030	400
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-031	400
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-032	400
+src/signals/routes/__tests__/cloudflare-access-concurrency.test.ts	cloudflare-access-concurrency-033	400
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-005	600
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-007	600
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-014	400
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-015	400
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-016	400
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-017	600
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-018	600
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-019	400
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-024	400
+src/signals/routes/__tests__/cloudflare-access.test.ts	cloudflare-access-028	400
+src/signals/routes/__tests__/computer-use-audit-events.test.ts	computer-use-audit-events-001	400
+src/signals/routes/__tests__/computer-use-audit-events.test.ts	computer-use-audit-events-002	400
+src/signals/routes/__tests__/computer-use-command-create.test.ts	computer-use-command-create-001 (3/3)	600
+src/signals/routes/__tests__/computer-use-command-create.test.ts	pf-060	600
+src/signals/routes/__tests__/computer-use-command-get.test.ts	computer-use-command-get-001	800
+src/signals/routes/__tests__/computer-use-command-get.test.ts	computer-use-content-get-001	800
+src/signals/routes/__tests__/computer-use-host-directory.test.ts	computer-use-host-directory-003	400
+src/signals/routes/__tests__/computer-use-result-notifications.test.ts	computer-use-result-notifications-008	600
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-001	400
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-002	400
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-003	400
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-004	400
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-006	400
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-010	400
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-018	600
+src/signals/routes/__tests__/computer-use.bdd.test.ts	computer-use.bdd-021	800
+src/signals/routes/__tests__/connector-check.test.ts	connector-check-026	400
+src/signals/routes/__tests__/connectors-manual-grant-connect.test.ts	connectors-manual-grant-connect-008	600
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-029	600
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-065	400
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-066	600
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-067	600
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-069	400
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-087	1000
+src/signals/routes/__tests__/connectors.bdd.test.ts	connectors.bdd-098	600
+src/signals/routes/__tests__/connectors.bdd.test.ts	custom-connector-network-execution-001	800
+src/signals/routes/__tests__/cron-connector-catalog-v4.test.ts	cron-connector-catalog-v4-007	600
+src/signals/routes/__tests__/cron-connector-catalog.test.ts	cron-connector-catalog-004	600
+src/signals/routes/__tests__/cron-connector-catalog.test.ts	cron-connector-catalog-006	1000
+src/signals/routes/__tests__/cron-connector-catalog.test.ts	cron-connector-catalog-007	400
+src/signals/routes/__tests__/cron-connector-catalog.test.ts	cron-connector-catalog-008	600
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-006	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-051	600
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-037	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-040	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-011	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-017	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-043	600
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-010	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-005	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-020	600
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-018	400
+src/signals/routes/__tests__/discord-ingress.test.ts	discord-ingress-044	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-021	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-003	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-005	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-009	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-011	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-013	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-014	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-015	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-019	400
+src/signals/routes/__tests__/discord-ingress.test.ts	internal-callbacks-discord-042	400
+src/signals/routes/__tests__/image-io-generate.test.ts	image-io-generate-006	400
+src/signals/routes/__tests__/integrations-discord.test.ts	integrations-discord-017	400
+src/signals/routes/__tests__/mail.test.ts	mail-036	600
+src/signals/routes/__tests__/mail.test.ts	pf-092	400
+src/signals/routes/__tests__/marketing-reward-settlement.test.ts	marketing-reward-settlement-002	600
+src/signals/routes/__tests__/mcp-connectors.test.ts	mcp-connectors-001	800
+src/signals/routes/__tests__/mcp-connectors.test.ts	mcp-connectors-003	400
+src/signals/routes/__tests__/mcp-connectors.test.ts	builtin-mcp-discovery-001	600
+src/signals/routes/__tests__/mcp-connectors.test.ts	mcp-connectors-005	800
+src/signals/routes/__tests__/mcp-connectors.test.ts	mcp-connectors-010	400
+src/signals/routes/__tests__/mcp-server-reads.test.ts	mcp-server-reads-008	400
+src/signals/routes/__tests__/mcp-server-reads.test.ts	mcp-server-reads-019	400
+src/signals/routes/__tests__/model-catalog.test.ts	model-catalog-002	400
+src/signals/routes/__tests__/model-catalog.test.ts	model-catalog-005	400
+src/signals/routes/__tests__/paid-tools.test.ts	paid-tools-011	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-002	600
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-004	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-005	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-006	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-007	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-009	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-010	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-026	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-027	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-029	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-030	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-034	400
+src/signals/routes/__tests__/personal-subscription-run-identity.test.ts	personal-subscription-run-identity-041	600
+src/signals/routes/__tests__/phone-use.test.ts	pf-112	600
+src/signals/routes/__tests__/proactive-preferences.test.ts	pf-114	800
+src/signals/routes/__tests__/project-reference-validation.test.ts	project-reference-validation-005	600
+src/signals/routes/__tests__/project-reference-validation.test.ts	project-reference-validation-001	400
+src/signals/routes/__tests__/project-reference-validation.test.ts	project-reference-validation-002	400
+src/signals/routes/__tests__/remote-control-cli-management.test.ts	remote-control-cli-management-001	600
+src/signals/routes/__tests__/run-execution.connector-permissions.test.ts	run-execution.connector-permissions-004	800
+src/signals/routes/__tests__/run-execution.connector-permissions.test.ts	run-execution.connector-permissions-002	600
+src/signals/routes/__tests__/run-execution.connector-permissions.test.ts	run-execution.connector-permissions-003	600
+src/signals/routes/__tests__/run-execution.connector-permissions.test.ts	run-execution.connector-permissions-005	600
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-bootstrap.catalog-generation-001	600
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-lifecycle-billing.bdd-001	600
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-lifecycle-automatic.bdd-001	400
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-lifecycle-automatic.bdd-002	600
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-uploaded-files-publication-001	400
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-uploaded-files-publication-002	400
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-context-diagnostics-001	400
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-context-diagnostics-004	400
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-context-diagnostics-005	400
+src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	project-run-context-001	600
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-024	800
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-009	800
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-002	400
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-006	400
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-007	600
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-013	600
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-014	400
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-015	400
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-017	600
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-018	600
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-022	600
+src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-023	600
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-004 (1/2)	600
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-004 (2/2)	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-006	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-002	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-003	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-001	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-002	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-006	400
+src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-008	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-006	800
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (1/3)	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (2/3)	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (3/3)	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-032	600
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-033	600
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-038	600
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-039	600
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-001	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-008	600
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-030	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-040	400
+src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-042	400
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-004	600
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-001	400
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-002	400
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-005	400
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-007	400
+src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-012	400
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-006	800
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-001	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-003	400
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-005	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-007	400
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-008	800
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-012	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-014	800
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-015	400
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-017	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-020	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-023	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-027	400
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-029	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-031	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-032	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-033	600
+src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-034	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-001	600
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-006 (1/2)	600
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-006 (2/2)	600
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-009	600
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-004	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-008	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-010	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-012	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-013	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-018	400
+src/signals/routes/__tests__/run-lifecycle-runner-context.bdd.test.ts	run-lifecycle-runner-context.bdd-020	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-003	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-004	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	pf-116	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-007	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-008	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-001	400
+src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-002	400
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-027	800
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-005 (1/2)	800
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-003	600
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-005 (2/2)	800
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-012	800
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-025	800
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-026	800
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-028 (1/2)	400
+src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-028 (2/2)	400
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-001	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-004	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-005	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-006	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-007	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-008	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-009	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-012	600
+src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-016	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-001 (1/2)	800
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-001 (2/2)	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-017 (1/2)	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-017 (2/2)	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-011	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-016	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-018	600
+src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-004	400
+src/signals/routes/__tests__/runner-vnc.test.ts	pf-121	600
+src/signals/routes/__tests__/runner-vnc.test.ts	pf-118	600
+src/signals/routes/__tests__/runner-vnc.test.ts	runner-vnc-038 (1/4)	400
+src/signals/routes/__tests__/runner-vnc.test.ts	runner-vnc-038 (2/4)	400
+src/signals/routes/__tests__/runner-vnc.test.ts	runner-vnc-038 (3/4)	400
+src/signals/routes/__tests__/runner-vnc.test.ts	runner-vnc-038 (4/4)	400
+src/signals/routes/__tests__/runners-built-in-execution.test.ts	runners-built-in-execution-001	800
+src/signals/routes/__tests__/runners-built-in-execution.test.ts	runners-built-in-execution-003	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-007	600
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-021	600
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-001	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-005	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-006	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-008	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-015	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-018	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-020	400
+src/signals/routes/__tests__/runners-direct-dispatch.test.ts	runners-direct-dispatch-023	400
+src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	runners-thread-binding-005	800
+src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	runners-thread-binding-001	800
+src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	runners-thread-binding-002	800
+src/signals/routes/__tests__/runners-execution-defaults.test.ts	runners-execution-defaults-001	1000
+src/signals/routes/__tests__/runners-member-instructions.test.ts	runners-member-instructions-001	1000
+src/signals/routes/__tests__/runners-member-instructions.test.ts	runners-member-instructions-003	400
+src/signals/routes/__tests__/runners-personal-instructions.test.ts	runners-personal-instructions-001	600
+src/signals/routes/__tests__/runners-personal-instructions.test.ts	runners-personal-instructions-003 (1/2)	400
+src/signals/routes/__tests__/runners-personal-instructions.test.ts	runners-personal-instructions-003 (2/2)	600
+src/signals/routes/__tests__/runners-run-lookups.test.ts	runners-run-lookups-001	800
+src/signals/routes/__tests__/runners-runtime-operations.test.ts	remote-runtime-invalidation-001 (1/2)	800
+src/signals/routes/__tests__/runners-runtime-operations.test.ts	remote-runtime-invalidation-001 (2/2)	600
+src/signals/routes/__tests__/runners-runtime-operations.test.ts	runner-app-state-002	600
+src/signals/routes/__tests__/runners-runtime-operations.test.ts	runner-environment-ownership-001	400
+src/signals/routes/__tests__/runners-unavailable-execution.test.ts	runners-unavailable-execution-001	800
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-004	600
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-005	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-012	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-013	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-014	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-015	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-017	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-024	400
+src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-025	400
+src/signals/routes/__tests__/shared-threads-runs.test.ts	shared-threads-006	600
+src/signals/routes/__tests__/shared-threads-runs.test.ts	shared-threads-001	400
+src/signals/routes/__tests__/shared-threads-runs.test.ts	shared-threads-012	400
+src/signals/routes/__tests__/shared-threads-runs.test.ts	shared-thread-attachments-005	400
+src/signals/routes/__tests__/shared-threads-runs.test.ts	shared-thread-attachments-008	400
+src/signals/routes/__tests__/shared-threads-runs.test.ts	shared-thread-attachments-010	400
+src/signals/routes/__tests__/ssh-access.test.ts	pf-135	600
+src/signals/routes/__tests__/ssh-credential-rotation-race.test.ts	ssh-credential-rotation-race-002	600
+src/signals/routes/__tests__/ssh-credential-rotation-race.test.ts	ssh-credential-rotation-race-003	600
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-012	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-002	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-003	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-005	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-006	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-013	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-014	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-015	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-016	400
+src/signals/routes/__tests__/suggestions.test.ts	suggestions-028	400
+src/signals/routes/__tests__/tailscale-metadata-concurrency.test.ts	tailscale-metadata-concurrency-008	600
+src/signals/routes/__tests__/tailscale-parity.test.ts	tailscale-parity-001	600
+src/signals/routes/__tests__/tailscale-parity.test.ts	tailscale-parity-002	400
+src/signals/routes/__tests__/tailscale-parity.test.ts	tailscale-parity-004	400
+src/signals/routes/__tests__/tailscale-parity.test.ts	tailscale-parity-010	800
+src/signals/routes/__tests__/tailscale.test.ts	tailscale-002	600
+src/signals/routes/__tests__/tailscale.test.ts	tailscale-026	400
+src/signals/routes/__tests__/tailscale.test.ts	tailscale-029	400
+src/signals/routes/__tests__/tailscale.test.ts	tailscale-030	400
+src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-011	800
+src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-016	800
+src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-022	400
+src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-023	400
+src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-007	400
+src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-011	400
+src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-012	400
+src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-014	400
+src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-017	400
+src/signals/routes/__tests__/vnc-access.test.ts	vnc-access-011	800
+src/signals/routes/__tests__/vnc-access.test.ts	vnc-access-014	600
+src/signals/routes/__tests__/wallet.test.ts	wallet-066	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-002	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-003	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-004	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-005	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-007	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-009	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-010	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-011	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-012	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-015	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-019	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-021	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-025	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-027	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-028	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-030	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-033	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-034	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-040	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-051	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-053	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-075	400
+src/signals/routes/__tests__/wallet.test.ts	wallet-006	600
+src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-004	400
+src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-005	400
+src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-002	800
+src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-004	600
+src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-008	600
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-006	600
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-007	600
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-008	600
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-013	600
+src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-014	600
+src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-009	600
+src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-014	800
+src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-019	600
+src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-021	1000
+src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-022	600
+src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-001	800
+src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-005	1000
+src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-008	800
+src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-012	1000
+src/signals/routes/__tests__/workflow-automations.test.ts	workflow-automations-057	400
+src/signals/routes/__tests__/workflow-automations.test.ts	workflow-automations-063	600
+src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-006	600
+src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-007	600
+src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-009	400
+src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-010	600
+src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-011	600
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-007	600
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-008	600
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-010	600
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-014	600
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-015	800
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-016	600
+src/signals/routes/__tests__/workflow-queue.test.ts	workflow-queue-017	800
+src/signals/routes/__tests__/workflows.test.ts	workflows-004	400
+src/signals/routes/__tests__/workflows.test.ts	workflows-030	600
+src/signals/routes/__tests__/workflows.test.ts	workflows-050	600
+src/signals/routes/__tests__/workflows.test.ts	cron-project-chat-event-search-002	400
