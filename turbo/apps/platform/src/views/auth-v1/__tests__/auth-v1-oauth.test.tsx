@@ -55,31 +55,27 @@ test.each([
           .clerkAllowedRedirectOrigins ?? "[]",
       ),
     ).toContain("https://" + host);
-    const signup = new URL(form.dataset.clerkSignUpUrl ?? "", location.href);
-    expect(signup.pathname).toBe("/sign-up");
-    expect(signup.searchParams.get("redirect_url")).toBe(to);
+    expect(form).toHaveAttribute("data-clerk-sign-up-force-redirect-url", to);
   },
 );
-test.each([
-  ["003", "sign-in", "sign-up"],
-  ["004", "sign-up", "sign-in"],
-] as const)(
-  "auth-v1-oauth-%s A hash continuation on %s is offered on the opposite form",
-  async (_id, mode, opposite) => {
-    const to = destination(dev);
-    await visit("/" + mode + "#/?" + returning(to));
-    const form = await screen.findByTestId("clerk-" + mode);
-    expect(form).toHaveAttribute("data-clerk-force-redirect-url", to);
-    const link = new URL(
-      form.getAttribute("data-clerk-" + opposite + "-url") ?? "",
-      location.href,
-    );
-    expect(link.pathname).toBe("/" + opposite);
-    expect(
-      new URLSearchParams(link.hash.split("?")[1]).get("redirect_url"),
-    ).toBe(to);
-  },
-);
+test("auth-v1-oauth-003 A hash continuation survives registration from sign-in", async () => {
+  const to = destination(dev);
+  await visit("/sign-in#/?" + returning(to));
+  const form = await screen.findByTestId("clerk-sign-in");
+  expect(form).toHaveAttribute("data-clerk-force-redirect-url", to);
+  expect(form).toHaveAttribute("data-clerk-sign-up-force-redirect-url", to);
+});
+test("auth-v1-oauth-004 A hash continuation on sign-up is offered on the sign-in form", async () => {
+  const to = destination(dev);
+  await visit("/sign-up#/?" + returning(to));
+  const form = await screen.findByTestId("clerk-sign-up");
+  expect(form).toHaveAttribute("data-clerk-force-redirect-url", to);
+  const link = new URL(form.dataset.clerkSignInUrl ?? "", location.href);
+  expect(link.pathname).toBe("/sign-in");
+  expect(new URLSearchParams(link.hash.split("?")[1]).get("redirect_url")).toBe(
+    to,
+  );
+});
 test("auth-v1-oauth-015 A sibling path under consent stays a regular form return", async () => {
   const to = "https://app.vm7.ai/oauth-consent/other";
   await visit("/sign-in?" + returning(to));
