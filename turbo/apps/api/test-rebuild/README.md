@@ -1088,7 +1088,7 @@ All 48 previously accepted evidence rows and every earlier hold match the handof
 
 Round 82 continues in [Round 82 evidence](round-82-evidence.tsv). The dependency audit, file size and Knip records above still apply.
 
-### Round 82 public API journeys (in progress, 3 of 50 verified)
+### Round 82 public API journeys (in progress, 11 of 50 verified)
 
 Round 82 started after the Round 81 seal at `600db2b0`. This segment accepted and pushed 3 distinct IDs, with 47 to go. The frozen inventory gained 3 rewrites and records 3,226. [Round 82 evidence](round-82-evidence.tsv)
 
@@ -1105,3 +1105,30 @@ Main is synchronized at `62aa4e60`. The API production source diff is empty, and
 `webhooks-gmail-017` is held at a 229.0 ms ordinary non-first median. Setting the default and deleting the account with its watch handoff each cost about 50 ms after an 86 ms parallel setup.
 
 The next candidates are Run-backed cases that the frozen inventory classified as ordinary. `feishu-message-delivery-001` and `integration-model-recovery-telegram-001` are two-Run model recovery journeys. `chat-events-context-batches-002` sends two Runs with connector context. The file size, Knip and dependency audit records above remain for the final cleanup.
+
+#### Round 82 continuation from 1995a6c1
+
+This continuation accepted and pushed 8 distinct IDs. Round 82 has 11 of 50, with 39 to go. The frozen inventory gained 8 rewrites and records 3,234. The broader first sweep remains open. [Round 82 evidence](round-82-evidence.tsv)
+
+The 3 previously accepted rows and the `webhooks-gmail-017` hold match the handoff. Main is synchronized at `e9767d9b`, which adds only Android changes. The API production source diff is empty. The inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
+
+| Newly accepted ID                               | Local tier | Verification               |
+| ----------------------------------------------- | ---------: | -------------------------- |
+| `integration-model-recovery-telegram-001`       |    1000 ms | 832.8 ms passing cold peak |
+| `webhooks-agent-firewall-auth-custom-oauth-021` |    1000 ms | 986.5 ms passing cold peak |
+| `webhooks-agent-firewall-auth-custom-oauth-027` |    1000 ms | 976.5 ms passing cold peak |
+| `ops-logs.bdd-002`                              |     200 ms | 158.7 ms non-first median  |
+| `integrations-slack-message-003`                |    1000 ms | 979.0 ms passing cold peak |
+| `integrations-slack-message-002`                |    1000 ms | 987.8 ms passing cold peak |
+| `storage-presigned-url-cache-014`               |    1000 ms | 931.6 ms passing cold peak |
+| `runner-ssh-015`                                |     600 ms | 417.9 ms passing cold peak |
+
+The Access-protected refresh helper now lists accounts concurrently with the independent non-forced request. The presigned URL scene separates queuing a Run from claiming it. `runner-ssh-015` allowlists the deliberate wrong-secret RunnerAuth warning, as `runner-ssh-011` does.
+
+This continuation recorded the following holds.
+
+- `feishu-message-delivery-001`. Latest local samples: 1018.3/1031.0/1033.8 ms. The native card recovery passed every assertion, but the public Feishu inbox setup alone takes about 470 ms.
+- `webhooks-agent-firewall-auth-custom-oauth-013`. Latest local samples: 1066.8/949.3/970.6 ms. The CIMD variant passed functionally, but one sample in each of two batches exceeded 1000 ms.
+- `hosted-site-access-007`. Latest local samples: 221.3/265.9/296.6/157.1 ms. Owner and anonymous session mocks must run sequentially, which keeps the ordinary non-first median at 243.6 ms.
+
+`chat-events-context-batches-002` was not attempted. It needs Slack, custom connector, Workflow and Codex setup across two Runs, and the earlier lower bound already reached 371 ms before the first dispatch. Other near-budget Run candidates need fixture work first. `internal-callbacks-teams-006` needs a public plan cancellation for the Teams chat actor's subscription. `discord-ingress-050` needs two Discord-linked workspaces.
