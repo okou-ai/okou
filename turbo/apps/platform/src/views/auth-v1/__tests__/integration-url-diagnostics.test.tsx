@@ -68,11 +68,11 @@ test.each([
         value,
       ): value is {
         currentUrl: string;
-        signInUrl: string;
+        authUrl: string;
         redirectUrl: string;
       } => {
         return (
-          typeof value === "object" && value !== null && "signInUrl" in value
+          typeof value === "object" && value !== null && "authUrl" in value
         );
       },
     );
@@ -81,7 +81,7 @@ test.each([
       publicContext(record.currentUrl, path);
       publicContext(record.redirectUrl, path);
       publicContext(
-        new URL(record.signInUrl).searchParams.get("redirect_url"),
+        new URL(record.authUrl).searchParams.get("redirect_url"),
         path,
       );
     }

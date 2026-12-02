@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.1...runner-supervisor-v0.31.2) (2026-12-02)
+
+
+### Refactoring
+
+* **rust:** retire obsolete event-delivery carry counters ([#52536](https://github.com/okou-ai/okou/issues/52536)) ([dd495c5](https://github.com/okou-ai/okou/commit/dd495c5f37c780e02288a2713ac7b71eaa97d3f4))
+
 ## [0.31.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.0...runner-supervisor-v0.31.1) (2026-12-01)
 
 

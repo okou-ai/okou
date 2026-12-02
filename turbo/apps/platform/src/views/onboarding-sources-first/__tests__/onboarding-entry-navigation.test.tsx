@@ -25,7 +25,7 @@ function newcomer() {
     onboardingComplete: false,
   });
 }
-test("onboarding-entry-skip-001 sign-in keeps literal flags in the task separate from URL parameters", async () => {
+test("onboarding-entry-skip-001 redeem entry opens sign-up and keeps literal flags in the task separate from URL parameters", async () => {
   const prompt = "Review skipOnboarding=true&redeemCode=TEXT as literal text.";
   const query = new URLSearchParams({
     prompt,
@@ -34,7 +34,7 @@ test("onboarding-entry-skip-001 sign-in keeps literal flags in the task separate
   });
   await startPage({ context, path: "/onboarding?" + query, auth: null });
   await waitFor(() => {
-    return expect(location.pathname).toBe("/sign-in");
+    return expect(location.pathname).toBe("/sign-up");
   });
   const target = new URL(
     new URL(location.href).searchParams.get("redirect_url")!,

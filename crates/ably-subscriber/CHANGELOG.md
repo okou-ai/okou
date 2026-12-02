@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.25](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.24...ably-subscriber-v2.0.25) (2026-12-02)
+
+
+### Refactoring
+
+* **ably-subscriber:** share pending handshake frame reception ([#52606](https://github.com/okou-ai/okou/issues/52606)) ([bbc73a6](https://github.com/okou-ai/okou/commit/bbc73a69c5703bb64521560bd31964fefe1e9beb))
+
 ## [2.0.24](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.23...ably-subscriber-v2.0.24) (2026-12-01)
 
 
