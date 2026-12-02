@@ -1,7 +1,13 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { command, computed } from "ccstate";
-import { billingRedeemCodeContract } from "@okouai/api-contracts/contracts/billing";
+import {
+  billingRedeemCodeContract,
+  giftReceiptSchema,
+} from "@okouai/api-contracts/contracts/billing";
 
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { optionalEnv } from "../../lib/env";
 import { badRequestMessage, providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -35,6 +41,7 @@ const ATOM_REDEEM_CODE_ERROR_MESSAGES: Readonly<Record<string, string>> =
     code_already_used: "This redeem code has already been used",
     code_expired: "This redeem code has expired",
     code_invalid: "Invalid redeem code",
+    code_inactive: "This redeem code is no longer active",
     code_not_found: "Invalid redeem code",
     expired: "This redeem code has expired",
     invalid: "Invalid redeem code",
@@ -161,6 +168,16 @@ const redeemCodeOrgId$ = computed((get) => {
   return get(organizationAuthContext$).orgId;
 });
 
+const giftFeatureContext$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+const giftPageEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.GiftRedemptionPage,
+    await get(giftFeatureContext$),
+  );
+});
+
 const redeemCodePlan$ = orgPlanCapabilities(redeemCodeOrgId$);
 
 const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
@@ -174,6 +191,34 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!bodyResult.ok) {
     return bodyResult.response;
+  }
+
+  const expectedOrgId = bodyResult.data.expectedOrgId;
+  if (expectedOrgId !== undefined && expectedOrgId !== auth.orgId) {
+    return {
+      status: 403 as const,
+      body: {
+        error: {
+          code: "FORBIDDEN",
+          message: "Selected workspace does not match your session",
+        },
+      },
+    };
+  }
+
+  if (expectedOrgId !== undefined) {
+    const enabled = await get(giftPageEnabled$);
+    signal.throwIfAborted();
+    if (!enabled)
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "FORBIDDEN",
+            message: "Gift redemption page unavailable for this workspace",
+          },
+        },
+      };
   }
 
   const plan = await get(redeemCodePlan$);
@@ -251,6 +296,24 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
       );
     }
     return providerUnavailable("Redeem service unavailable");
+  }
+
+  if (expectedOrgId !== undefined) {
+    // A successful consumption must never become a retryable failure because
+    // an older provider response lacks receipt fields.
+    const received = await settle(result.value.text(), signal);
+    signal.throwIfAborted();
+    const payload = received.ok ? safeJsonParse(received.value) : undefined;
+    const grant = isRecord(payload) ? payload.redemption : undefined;
+    if (isRecord(grant) && grant.org_id === auth.orgId) {
+      const gift = giftReceiptSchema.safeParse(grant);
+      if (gift.success) {
+        return {
+          status: 200 as const,
+          body: { redeemed: true as const, gift: gift.data },
+        };
+      }
+    }
   }
 
   return {
