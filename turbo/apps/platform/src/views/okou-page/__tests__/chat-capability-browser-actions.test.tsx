@@ -728,3 +728,34 @@ test.each(["explained", "historical"] as const)(
     });
   },
 );
+
+test("bare browser action URL ending in threadId preserves trailing prompt punctuation without stray text", async () => {
+  const promptWithPeriod = "Continue verification for ming@getokou.ai.";
+  const actionUrl = new URL(path, "https://app.okou.ai");
+  actionUrl.searchParams.delete("threadId");
+  actionUrl.searchParams.delete("callbackPrompt");
+  actionUrl.searchParams.set("callbackPrompt", promptWithPeriod);
+  actionUrl.searchParams.set("threadId", threadId);
+
+  const codeField: Field = {
+    key: "code",
+    label: "Verification code",
+    fieldKind: "one_time_code",
+    required: true,
+    control: { tagName: "INPUT", inputType: "text" },
+  };
+  const request = await openConversation(
+    [codeField],
+    [`Enter the code below:\n\n${actionUrl.toString()}`],
+  );
+  click(await findButton("Enter information"));
+  expect(screen.queryByText(".")).toBeNull();
+  const dialog = await screen.findByRole("dialog");
+  await fill(within(dialog).getByLabelText("Verification code"), "123456");
+  click(await findEnabledButton("Add to browser", dialog));
+  await screen.findByText("Agent notified");
+  await expect(request.callback.promise).resolves.toMatchObject({
+    threadId,
+    prompt: promptWithPeriod,
+  });
+});
