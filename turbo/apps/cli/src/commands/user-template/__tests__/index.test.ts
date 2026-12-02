@@ -10,11 +10,10 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "../../../mocks/server";
@@ -117,24 +116,14 @@ function installUploadRoutes(): {
  * the packaged directory observable: a command that tarred the wrong directory
  * still uploads something called `package.tar.gz`.
  */
-function archivePaths(archive: Buffer): Promise<readonly string[]> {
+function archivePaths(archive: Buffer): readonly string[] {
   const paths: string[] = [];
-  return new Promise((resolve, reject) => {
-    const parser = new Parser({
-      onReadEntry: (entry) => {
-        if (entry.type === "File") {
-          paths.push(entry.path);
-        }
-        entry.resume();
-      },
-    });
-    parser.on("end", () => {
-      resolve([...paths].sort());
-    });
-    parser.on("error", reject);
-    parser.write(gunzipSync(archive));
-    parser.end();
-  });
+  for (const entry of entriesSync(archive, { strict: true })) {
+    if (entry.type === "File") {
+      paths.push(entry.path);
+    }
+  }
+  return paths.sort();
 }
 
 describe("okou user-template publish", () => {
@@ -657,9 +646,9 @@ describe("okou user-template repackage", () => {
     expect(uploads.uploadCount()).toBe(1);
     const packageFileId = sent?.packageFileId ?? "";
     expect(uploads.contentTypeOf(packageFileId)).toBe("application/gzip");
-    await expect(
+    expect(
       archivePaths(uploads.bytesOf(packageFileId) ?? Buffer.alloc(0)),
-    ).resolves.toStrictEqual(["SKILL.md", "design-system.md"]);
+    ).toStrictEqual(["SKILL.md", "design-system.md"]);
     expect(mockConsoleLog).toHaveBeenCalledWith(
       `Updated the package for Brand system (${TEMPLATE_ID})`,
     );

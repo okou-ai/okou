@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import { prepareCanonicalBundleArchive } from "./content-bundle-archive";
 import {
   contentBundleSchema,
@@ -91,44 +91,27 @@ export function readContentBundle(
     maxOutputLength: MAX_CONTENT_BYTES + 2 * 1024 * 1024,
   });
   const files: ContentBundleFile[] = [];
-  let failure: unknown;
   let expanded = 0;
-  const parser = new Parser({
-    strict: true,
-    onReadEntry(entry) {
-      if (
-        !["File", "OldFile"].includes(entry.type) ||
-        entry.size > MAX_CONTENT_BYTES ||
-        files.length >= MAX_FILES
-      ) {
-        failure = new Error("Invalid content bundle entry");
-        entry.resume();
-        return;
-      }
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        expanded += chunk.length;
-        if (expanded > MAX_CONTENT_BYTES)
-          failure = new Error("Content bundle exceeds byte limit");
-        else chunks.push(chunk);
-      });
-      entry.on("end", () => {
-        return files.push({
-          path: entry.path,
-          content: Buffer.concat(chunks),
-          // The canonical writer defaults to 0600. Preserve explicit public or
-          // executable modes when a shared package is republished by a copy.
-          ...(entry.mode === 0o644 || entry.mode === 0o755
-            ? { mode: entry.mode }
-            : {}),
-        });
-      });
-    },
-  });
-  parser.on("error", (error) => {
-    failure = error;
-  });
-  parser.end(bytes);
-  if (failure) throw failure;
+  for (const entry of entriesSync(bytes, { strict: true })) {
+    if (
+      !["File", "OldFile"].includes(entry.type) ||
+      entry.size > MAX_CONTENT_BYTES ||
+      files.length >= MAX_FILES
+    ) {
+      throw new Error("Invalid content bundle entry");
+    }
+    expanded += entry.size;
+    if (expanded > MAX_CONTENT_BYTES)
+      throw new Error("Content bundle exceeds byte limit");
+    files.push({
+      path: entry.path,
+      content: Buffer.from(entry.bytes()),
+      // The canonical writer defaults to 0600. Preserve explicit public or
+      // executable modes when a shared package is republished by a copy.
+      ...(entry.mode === 0o644 || entry.mode === 0o755
+        ? { mode: entry.mode }
+        : {}),
+    });
+  }
   return validateFiles(files);
 }
