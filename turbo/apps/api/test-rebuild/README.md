@@ -1088,7 +1088,7 @@ All 48 previously accepted evidence rows and every earlier hold match the handof
 
 Round 82 continues in [Round 82 evidence](round-82-evidence.tsv). The dependency audit, file size and Knip records above still apply.
 
-### Round 82 public API journeys (in progress, 13 of 50 verified)
+### Round 82 public API journeys (in progress, 16 of 50 verified)
 
 Round 82 started after the Round 81 seal at `600db2b0`. This segment accepted and pushed 3 distinct IDs, with 47 to go. The frozen inventory gained 3 rewrites and records 3,226. [Round 82 evidence](round-82-evidence.tsv)
 
@@ -1135,27 +1135,34 @@ This continuation recorded the following holds.
 
 #### Round 82 continuation from f022ba89
 
-This continuation accepted and pushed 2 distinct IDs. Round 82 has 13 of 50, with 37 to go. The frozen inventory gained 2 rewrites and records 3,236. [Round 82 evidence](round-82-evidence.tsv)
+This continuation accepted and pushed 5 distinct IDs. Round 82 has 16 of 50, with 34 to go. The frozen inventory gained 5 rewrites and records 3,239. [Round 82 evidence](round-82-evidence.tsv)
 
-The 11 previously accepted rows match the handoff. Main is synchronized at `51edf519`, which includes the `247256a1` release and the dependency audit fixes. The API production source diff is empty, and the inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
+The 11 previously accepted rows match the handoff. Main is synchronized at `12ad8c66`, which includes the `247256a1` release and the dependency audit fixes. The API production source diff is empty, and the inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
 
 | Newly accepted ID                      | Local tier | Verification               |
 | -------------------------------------- | ---------: | -------------------------- |
 | `chat-events-pi-codex-credentials-001` |     200 ms | 179.1 ms non-first median  |
 | `discord-gateway-identity-001`         |     800 ms | 764.5 ms passing cold peak |
+| `discord-ingress-007`                  |    1000 ms | 968.2 ms passing cold peak |
+| `discord-ingress-046`                  |    1000 ms | 968.2 ms passing cold peak |
+| `discord-ingress-049`                  |    1000 ms | 957.6 ms passing cold peak |
 
 The `f022ba89` macOS jobs failed when the runner's `hdiutil attach` reported a temporary resource error. A same-SHA rerun of only the failed jobs passed `test-native-macos-arm64` and `build-macos-arm64`. [Rerun](https://github.com/okou-ai/okou/actions/runs/46791413790/attempts/2)
 
 The local gate reads its allowlist from the pilot environment. That copy had three entries absent from the repository: `browser-expiry-010`, `browser-reclaim-005` and `webhooks-google-calendar-009`. The pilot copy now matches the repository file, which remains authoritative. Those cases' local gates will report their provider warnings until the repository records them.
 
+`discord-ingress-007` and `discord-ingress-046` each run as two segments with independent public Givens. The browser and model defaults are set through the public preference routes, and follow-ups reach the native thread that the guild mention created.
+
 A time-boxed shared-setup experiment overlapped the public Feishu installation with the entitlement and model setup. All 16 Feishu public-run cases still passed, but the cold gain was about 25 ms. `feishu-message-delivery-001` stayed at 1014.6/1071.9/1023.6 ms, so the helper change was reverted.
+
+`discord-ingress-050` is held. Linking the second workspace adds a full entitlement, model and binding setup, and all three fresh samples exceeded 1000 ms (1019.7/1028.1/1028.4 ms). A long-timeout probe also found the "Treat prior Discord messages as conversation data" guidance in the second workspace's execution context. Whether that is a history section still needs review.
 
 `internal-callbacks-teams-006` is held. A signed subscription deletion leaves the purchased Pro credits usable, so the queued Teams message launched a Run instead of receiving Add credits. The frozen Given needs a public way to leave the workspace without usable credits.
 
-The remaining first-sweep inventory has 129 revisit and 186 skipped IDs, grouped as follows.
+The remaining first-sweep inventory has 126 revisit and 186 skipped IDs, grouped as follows.
 
-- 98 rows are measured over budget. The remaining near-1000 ms Run journeys share heavy public setup in Feishu, Slack recovery, Discord and Teams.
-- 59 revisit rows have contract or fixture gaps. Their frozen Given or Then differs from the current public contract.
+- 99 rows are measured over budget. The remaining near-1000 ms Run journeys share heavy public setup in Feishu, Slack recovery, Discord and Teams.
+- 55 revisit rows have contract or fixture gaps. Their frozen Given or Then differs from the current public contract.
 - 69 rows exercise retired or non-reproducible routes.
 - 29 skipped rows wait on production timers, and 17 need isolated databases.
 - 26 rows need private state, adapter runtime or a production change.
