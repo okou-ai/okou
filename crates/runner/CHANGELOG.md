@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.255.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.2...runner-rs-v0.255.3) (2026-12-02)
+
+
+### Refactoring
+
+* **python:** own metadata loop control collector scopes ([#52735](https://github.com/okou-ai/okou/issues/52735)) ([751bb37](https://github.com/okou-ai/okou/commit/751bb3786dd92948957f3c56c8d16105513d0e6e))
+
 ## [0.255.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.1...runner-rs-v0.255.2) (2026-12-02)
 
 
