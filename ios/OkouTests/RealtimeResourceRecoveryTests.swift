@@ -19,7 +19,14 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
       waiting.fulfill()
       await deadline.wait()
     }
-    let fixture = try await makeFixture(modelBootstrap: bootstrap)
+    let switchResponse = ModelResponseGate()
+    defer { switchResponse.open() }
+    let switchRequested = expectation(description: "The continuity gap requests fresh switches")
+    let fixture = try await makeFixture(modelBootstrap: bootstrap) { count in
+      guard count == 2 else { return }
+      switchRequested.fulfill()
+      await switchResponse.wait()
+    }
     let startup = fixture.beginRefresh([.startup])
     await fulfillment(of: [waiting], timeout: 3)
     let changedWhileWaiting = fixture.beginRefresh([.modelPreference])
@@ -35,9 +42,11 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     let published = expectation(description: "A later continuity gap still revalidates models")
     fixture.publication = ("codex-model", published)
     try fixture.server.attached(fixture.workspaceChannel)
-    await fulfillment(of: [published], timeout: 3)
-    await fixture.drain()
+    await fulfillment(of: [published, switchRequested], timeout: 3)
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "codex-model")
+    // Release the response before draining, including when publication timed out.
+    switchResponse.open()
+    await fixture.drain()
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 2))
   }
 
@@ -167,9 +176,11 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
   }
 
   private func makeFixture(
-    modelBootstrap: WorkspaceReadBootstrap? = nil
+    modelBootstrap: WorkspaceReadBootstrap? = nil,
+    onFeatureSwitchRequest: (@Sendable (Int) async -> Void)? = nil
   ) async throws -> RealtimeResourceHarness {
-    let fixture = try RealtimeResourceHarness(owner: self, modelBootstrap: modelBootstrap)
+    let fixture = try RealtimeResourceHarness(
+      owner: self, modelBootstrap: modelBootstrap, onFeatureSwitchRequest: onFeatureSwitchRequest)
     addTeardownBlock { @MainActor in
       await fixture.close()
       XCTAssertEqual(fixture.server.errors, [])
@@ -263,7 +274,10 @@ private final class RealtimeResourceHarness {
       return realtime
     })
 
-  init(owner: XCTestCase, modelBootstrap: WorkspaceReadBootstrap?) throws {
+  init(
+    owner: XCTestCase, modelBootstrap: WorkspaceReadBootstrap?,
+    onFeatureSwitchRequest: (@Sendable (Int) async -> Void)?
+  ) throws {
     self.modelBootstrap = modelBootstrap
     let userID = "realtime-user-\(UUID().uuidString)"
     self.userID = userID
@@ -275,9 +289,14 @@ private final class RealtimeResourceHarness {
       handler: { request in
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url!.path
-        metadata.requests.withLock { $0[path, default: 0] += 1 }
+        let count = metadata.requests.withLock { counts in
+          counts[path, default: 0] += 1
+          return counts[path, default: 0]
+        }
         guard var result = ModelHTTPFixtures.response(path) else { throw URLError(.unsupportedURL) }
-        if path == "/api/user-model-preference" {
+        if path == "/api/feature-switches" {
+          await onFeatureSwitchRequest?(count)
+        } else if path == "/api/user-model-preference" {
           result.body = result.body.replacingOccurrences(
             of: "\"selectedModel\":\"codex-model\"",
             with: "\"selectedModel\":\"\(metadata.remoteModel.withLock { $0 })\"")
