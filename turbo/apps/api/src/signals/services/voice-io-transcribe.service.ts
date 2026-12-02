@@ -11,7 +11,7 @@ import { isSpanContextValid, trace } from "@opentelemetry/api";
 import { env } from "../../lib/env";
 import { notConfigured } from "../../lib/error";
 import { logger } from "../../lib/log";
-import { request$, setResHeader$ } from "../context/hono";
+import { request$ } from "../context/hono";
 import { VOICE_NO_SPEECH, transcribeVoice } from "../external/voice-completion";
 import { settle } from "../utils";
 import { GcpLlmAuthError, gcpLlmConfiguration } from "../external/gcp-llm-auth";
@@ -34,7 +34,6 @@ const VOICE_TRANSCRIPT_MINIMUM_SUSPICIOUS_CHARACTERS = 100;
 export type VoiceDraftTranscriptionInput = VoiceIoTranscribeContext &
   VoiceIoTranscribeSegmentOptions & {
     readonly files: readonly File[];
-    readonly debug: boolean;
     readonly audioDurationSeconds: number;
   };
 
@@ -213,21 +212,11 @@ async function transcribeIncrementalVoice(
 }
 
 export const transcribeVoiceSegment$ = command(
-  async (
-    { get, set },
-    input: VoiceDraftTranscriptionInput,
-    signal: AbortSignal,
-  ) => {
+  async ({ get }, input: VoiceDraftTranscriptionInput, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (gcpLlmConfiguration() === undefined) {
       return notConfigured("Voice transcription is not configured");
     }
-    if (input.debug) {
-      set(setResHeader$, "Access-Control-Expose-Headers", "Server-Timing", {
-        append: true,
-      });
-    }
-    const startedAt = performance.now();
     const attempt: VoiceTranscriptionAttempt = {
       stage: "audio_read",
       modelCall: false,
@@ -267,14 +256,6 @@ export const transcribeVoiceSegment$ = command(
     }
     if (rejected) {
       return rejected;
-    }
-    if (input.debug) {
-      set(
-        setResHeader$,
-        "Server-Timing",
-        `voice_segment;dur=${(performance.now() - startedAt).toFixed(2)}`,
-        { append: true },
-      );
     }
     if (!generated.value.transcript) {
       return { status: 204 as const, body: undefined };

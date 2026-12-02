@@ -6,15 +6,12 @@ import {
   type VoiceIoEditorContext,
   type VoiceIoTranscribeSegmentOptions,
 } from "@okouai/api-contracts/contracts/voice-io-transcribe";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
-import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { audioInputLifetimeQuota } from "../services/voice-io.service";
 import {
   badRequest,
@@ -33,11 +30,6 @@ const ALLOWED_VOICE_DRAFT_MIME_TYPES = [
 ] as const;
 
 const lifetimeQuota$ = audioInputLifetimeQuota(organizationAuthContext$);
-
-const voiceIoFeatureContext$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  return await get(userFeatureSwitchContext(auth.orgId, auth.userId));
-});
 
 function isAllowedVoiceDraftMimeType(value: string): boolean {
   const baseMimeType = value.split(";")[0]?.toLowerCase() ?? value;
@@ -157,9 +149,6 @@ async function validateVoiceDraftDuration(
 
 const voiceIoTranscribeHandler$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const featureContext = await get(voiceIoFeatureContext$);
-    signal.throwIfAborted();
-
     const auth = get(organizationAuthContext$);
     const quota = await get(lifetimeQuota$);
     signal.throwIfAborted();
@@ -205,7 +194,6 @@ const voiceIoTranscribeHandler$ = command(
     const input = {
       files,
       audioDurationSeconds,
-      debug: isFeatureEnabled(FeatureSwitchKey.OkouDebug, featureContext),
       ...(editorContext === undefined ? {} : { editorContext }),
     };
     const result = await set(
