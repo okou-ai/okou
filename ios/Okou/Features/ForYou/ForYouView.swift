@@ -62,6 +62,9 @@ struct ForYouView: View {
   private static let cardPadding = ForYouCardInset.top + ForYouCardInset.bottom
   /// However low the ground lies, a card may always take this much of the page.
   private static let minimumRoomShare: CGFloat = 0.6
+  /// A panel shorter than the room rests a little above the room's middle instead of sinking to
+  /// its foot: with no dock below it, the middle itself would read low under the header.
+  private static let panelAlignment = UnitPoint(x: 0.5, y: 0.4)
   /// How long a confirmation stays while left alone, as the chat's finished-action feedback.
   private static let confirmationLife: Duration = .seconds(6)
 
@@ -209,7 +212,7 @@ struct ForYouView: View {
       }
       .transition(panelTransition)
     } else if visit.loaded {
-      standalone {
+      standalone(onCard: false) {
         ForYouCaughtUp(done: goBack).disabled(visit.busy)
       }
       .transition(panelTransition)
@@ -291,25 +294,26 @@ struct ForYouView: View {
   private static let exitScale: CGFloat = 0.94
   private static let exitDuration: Double = 0.14
 
-  /// A standalone panel: the caught-up card, or loading and its failure.
+  /// A standalone panel: loading and its failure on the card, or the caught-up rest, which stands
+  /// on the ground itself because no card is left to handle.
   private func standalone<Content: View>(
-    foot: CGFloat = OkouSpace.sm, @ViewBuilder _ content: () -> Content
+    foot: CGFloat = OkouSpace.sm, onCard: Bool = true, @ViewBuilder _ content: () -> Content
   ) -> some View {
     ScrollView {
-      surface(content)
+      surface(onCard: onCard, content)
         .padding(.top, OkouSpace.xxl)
         .padding(.bottom, foot)
     }
     .defaultScrollAnchor(.bottom, for: .initialOffset)
-    .defaultScrollAnchor(.bottom, for: .alignment)
+    .defaultScrollAnchor(Self.panelAlignment, for: .alignment)
     .scrollIndicators(.hidden)
     .refreshable { await store.load() }
   }
 
   /// The one surface of the page. The card in front reports where it sits, so a tap around it
-  /// can put the input away.
+  /// can put the input away. Off the card, the content keeps the card's insets on the bare ground.
   private func surface<Content: View>(
-    reportsPlacement: Bool = false, asContext: Bool = false,
+    reportsPlacement: Bool = false, asContext: Bool = false, onCard: Bool = true,
     @ViewBuilder _ content: () -> Content
   ) -> some View {
     // The card's large corner takes room from its content, so the text keeps well clear of the
@@ -320,11 +324,13 @@ struct ForYouView: View {
       .padding(.bottom, asContext ? ForYouCardInset.textBottom : ForYouCardInset.bottom)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background {
-        RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous).fill(Self.ground)
-          .overlay {
-            RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous)
-              .strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline)
-          }
+        if onCard {
+          RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous).fill(Self.ground)
+            .overlay {
+              RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous)
+                .strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline)
+            }
+        }
       }
       .onGeometryChange(for: ForYouCardPlacement.self) { proxy in
         ForYouCardPlacement(proxy.frame(in: .global))
