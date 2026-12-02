@@ -11,7 +11,8 @@ use std::process::Output;
 use std::time::Duration;
 
 use guest_contracts::home_cache_history::{
-    HomeCacheHistoryVerifyReport, HomeCacheHistoryVerifyRequest, TerminalHomeCachePreparationReport,
+    HOME_CACHE_HISTORY_VERIFY_COMMAND, HomeCacheHistoryVerifyReport, HomeCacheHistoryVerifyRequest,
+    TerminalHomeCachePreparationReport,
 };
 use guest_contracts::process_containment::{
     AGENT_MEMORY_MIN_BYTES, WORKLOAD_MEMORY_RESERVE_BYTES, WorkloadResourcePolicy,
@@ -1021,6 +1022,22 @@ async fn terminal_history_proof_uses_retained_identity_without_current_finalizat
     Ok(())
 }
 
+#[tokio::test]
+async fn home_history_verifier_returns_invalid_request_status_for_malformed_stdin() -> TestResult {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    command.env_clear().arg(HOME_CACHE_HISTORY_VERIFY_COMMAND);
+    let output = common::command_output_with_stdin_timeout(
+        &mut command,
+        b"not JSON",
+        REUSE_PREPARATION_HELPER_TIMEOUT,
+        "home proof verifier exceeded test budget",
+    )
+    .await?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    Ok(())
+}
+
 enum TerminalHistorySource {
     Current,
     RetainedWithCurrentRuntime,
@@ -1132,6 +1149,13 @@ async fn assert_terminal_history_proof_survives_cleanup(
     std::fs::write(&history_path, b"changed history")?;
     assert!(!verify_home_cache_history(&request, &proof_path).await?);
     std::fs::write(&history_path, b"actual history")?;
+    assert!(verify_home_cache_history(&request, &proof_path).await?);
+    let alternate_history = home.path().join("alternate-history");
+    std::fs::rename(&history_path, &alternate_history)?;
+    symlink(&alternate_history, &history_path)?;
+    assert!(!verify_home_cache_history(&request, &proof_path).await?);
+    std::fs::remove_file(&history_path)?;
+    std::fs::rename(&alternate_history, &history_path)?;
     assert!(verify_home_cache_history(&request, &proof_path).await?);
     std::fs::write(&proof_path, b"corrupt")?;
     assert!(!verify_home_cache_history(&request, &proof_path).await?);
@@ -1282,7 +1306,7 @@ async fn verify_home_cache_history(
     command
         .env_clear()
         .env("OKOU_TEST_HOME_CACHE_HISTORY_PROOF_PATH", proof_path)
-        .arg("verify-home-cache-history");
+        .arg(HOME_CACHE_HISTORY_VERIFY_COMMAND);
     let output = common::command_output_with_stdin_timeout(
         &mut command,
         &serde_json::to_vec(request)?,

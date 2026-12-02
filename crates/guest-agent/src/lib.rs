@@ -23,76 +23,14 @@
 //! JSON shapes, stable argument spellings, and exit-code constants linked from
 //! this section.
 //!
-//! ## Shared runtime-path rules
-//!
-//! Helpers that use runtime paths resolve the canonical
-//! [`OKOU_GUEST_RUNTIME_DIR`](guest_contracts::runtime_paths::CANONICAL_GUEST_RUNTIME_DIR_ENV)
-//! override through one shared contract. An empty value is absent and a
-//! non-empty absolute value is selected. Without an override,
-//! [`run_dir_from_env`](guest_contracts::runtime_paths::run_dir_from_env) derives
-//! `$HOME/.vm0/guest-agent/runs/<run-id>` from
-//! [`RUN_ID_ENV`](guest_contracts::env::RUN_ID_ENV) (`OKOU_RUN_ID`) and `HOME`.
-//! A relative override is invalid.
-//!
-//! ## `verify-session-history-identity`
-//!
-//! ### Invocation
-//!
-//! ```text
-//! guest-agent verify-session-history-identity
-//! guest-agent verify-session-history-identity <metadata-path>
-//! guest-agent verify-session-history-identity <metadata-path> <framework> <session-id-hash> <history-ref-kind> <history-hash> <history-size-bytes>
-//! ```
-//!
-//! With no arguments, the helper reads the final identity metadata file from
-//! the runtime path resolved from the process environment. With arguments, the
-//! first argument is always the metadata path. The optional remaining group is
-//! either absent or exactly five values. The framework and history-reference
-//! kind use the stable spellings accepted by
-//! [`SessionHistoryFramework::parse_cli_arg`](guest_contracts::session_history_identity::SessionHistoryFramework::parse_cli_arg)
-//! and
-//! [`SessionHistoryRefKind::parse_cli_arg`](guest_contracts::session_history_identity::SessionHistoryRefKind::parse_cli_arg).
-//! Supplying any other argument count returns
-//! [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_ARGS`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_ARGS).
-//!
-//! The helper consumes no protocol stdin and emits no protocol payload on
-//! stdout or stderr. A zero exit status,
-//! [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_SUCCESS`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_SUCCESS),
-//! means that the metadata and the current framework-owned session history
-//! match. Verification failures are represented by
-//! [`crate::session_history_identity::SessionHistoryIdentityVerifyError`] and
-//! the corresponding stable exit codes:
-//!
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FAILURE`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FAILURE)
-//!   is the uncategorized fallback.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_METADATA_READ`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_METADATA_READ)
-//!   means the metadata file could not be read.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_METADATA`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_METADATA)
-//!   means the metadata failed shared-contract validation.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FRAMEWORK_MISMATCH`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FRAMEWORK_MISMATCH)
-//!   means the declared framework and history source disagree.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_EXPECTED_MISMATCH`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_EXPECTED_MISMATCH)
-//!   means the metadata does not match the five expected identity fields.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_READ`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_READ)
-//!   means the framework-owned history could not be resolved or read.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_MISMATCH`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_MISMATCH)
-//!   means the history size or hash differs from the metadata.
-//! - [`SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_TOO_LARGE`](guest_contracts::session_history_identity::SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_TOO_LARGE)
-//!   means the history exceeds the guest verification budget.
-//!
-//! The runner caller is `verify_restored_session_identity_for_reuse` in
-//! `crates/runner-executor/src/executor/agent_run.rs`. It builds the typed fixed-helper
-//! request executed by `verify_final_identity_metadata`, and
-//! `session_history_identity_reason_from_helper_result` maps its exit status
-//! to runner reasons. Keep those source references in sync with the linked
-//! shared constants when changing this protocol.
-//!
 //! ## `verify-home-cache-history`
 //!
 //! A fixed typed helper consumes bounded JSON stdin and returns a hit/miss report.
 //! It verifies a generation/digest-bound surviving proof, the current request,
 //! current launch source, and no-follow live raw/zstd bytes. No body is exported.
-//! Missing/corrupt/stale evidence is a miss; cancellation is not a miss.
+//! Missing, corrupt, or stale evidence produces a miss. Cancellation aborts the
+//! verification. Unexpected arguments or invalid stdin return
+//! [status 2](guest_contracts::home_cache_history::HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST).
 //!
 //! ## `prepare-for-reuse`
 //!
@@ -221,7 +159,7 @@ mod provider_failure;
 pub mod reuse_preparation;
 pub mod run_context;
 pub mod session_history;
-pub mod session_history_identity;
+mod session_history_identity;
 pub mod session_metadata;
 mod steered_inputs;
 pub mod telemetry;
