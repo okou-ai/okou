@@ -25,7 +25,7 @@ const mocks = createRouteMocks(context);
 const ATOM_URL = "https://atom.example.test";
 const ATOM_MACHINE_SECRET_KEY = "msk_test_atom";
 const ATOM_M2M_TOKEN = "mt_test_atom";
-// The existing staff workspace fixture, used only in the disposable test database.
+// Tests using the rollout's staff workspace need their own case-isolated database.
 const GIFT_PILOT_ORG = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 
 interface SessionFixture {
@@ -544,6 +544,11 @@ describe("POST /api/billing/redeem-code", () => {
   });
 
   it("returns only the intended workspace's public gift details", async () => {
+    const app = await setupApp({
+      context,
+      routes: billingRedeemCodeRoutes,
+      isolatePg: true,
+    });
     const fixture = await setAdminSession(GIFT_PILOT_ORG);
     const gift = {
       planId: "pro",
@@ -561,9 +566,7 @@ describe("POST /api/billing/redeem-code", () => {
         });
       }),
     );
-    const client = setupApp({ context, routes: billingRedeemCodeRoutes })(
-      billingRedeemCodeContract,
-    );
+    const client = app(billingRedeemCodeContract);
     const response = await accept(
       client.create({
         body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
@@ -586,6 +589,11 @@ describe("POST /api/billing/redeem-code", () => {
   ])(
     "never exposes another workspace’s grant or retries a completed redemption without a receipt",
     async (atomBody) => {
+      const app = await setupApp({
+        context,
+        routes: billingRedeemCodeRoutes,
+        isolatePg: true,
+      });
       const fixture = await setAdminSession(GIFT_PILOT_ORG);
       let consumed = 0;
       server.use(
@@ -595,9 +603,7 @@ describe("POST /api/billing/redeem-code", () => {
         }),
       );
       const response = await accept(
-        setupApp({ context, routes: billingRedeemCodeRoutes })(
-          billingRedeemCodeContract,
-        ).create({
+        app(billingRedeemCodeContract).create({
           body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
           headers: { authorization: "Bearer clerk-session" },
         }),
