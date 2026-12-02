@@ -93,7 +93,8 @@ function trustedOrigin(origin: string | undefined): boolean {
     return true;
   }
   if (env("ENV") === "production") {
-    return origin === "https://www.okou.ai";
+    // Existing tabs on the previous Marketing origin can still hold a handoff.
+    return origin === "https://www.okou.ai" || origin === "https://www.vm0.ai";
   }
   if (!URL.canParse(origin)) {
     return false;

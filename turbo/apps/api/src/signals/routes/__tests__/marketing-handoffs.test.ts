@@ -258,12 +258,14 @@ describe("Marketing content handoff", () => {
     const args = { headers: auth, body: { id: taskId } };
     mockEnv("ENV", "production");
     expect((await client.resolve(args)).status).toBe(404);
-    const legacy = await api().create({
-      body: manifest(),
-      headers: auth,
-      extraHeaders: { origin: "https://www.okou.ai" },
-    });
-    expect(legacy.status).toBe(200);
+    for (const site of ["https://www.okou.ai", "https://www.vm0.ai"]) {
+      const legacy = await api().create({
+        body: manifest(),
+        headers: auth,
+        extraHeaders: { origin: site },
+      });
+      expect(legacy.status).toBe(200);
+    }
     mockEnv("ENV", "preview");
     expect(
       (await client.resolve({ body: { id: taskId }, headers: {} })).status,
