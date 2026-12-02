@@ -86,9 +86,7 @@ class ScreenshotScenario {
             destination(outside, enabled = true).click()
             find(By.pkg(app.packageName).text(LongProject)).click()
             destination(LongProject, enabled = true)
-            find(editor(R.string.composer_message, LongProject)).click()
-            awaitIme()
-            destination(LongProject, enabled = true)
+            find(editor(R.string.composer_message, LongProject))
             ScreenshotCapture.capture("new-chat-long-dark-short.png")
         }
 
@@ -105,7 +103,11 @@ class ScreenshotScenario {
             compact = true,
             newDirection = true,
         ) {
-            captureDirection(app.getString(R.string.composer_new), "for-you-new-dark-short.png")
+            captureDirection(
+                app.getString(R.string.composer_new),
+                "for-you-new-dark-short.png",
+                keepKeyboard = false,
+            )
         }
 
     private class Workspace(
@@ -141,34 +143,36 @@ class ScreenshotScenario {
         fun editor(prompt: Int, name: String) =
             By.pkg(app.packageName)
                 .clazz("android.widget.EditText")
-                .desc(
-                    app.getString(
-                        R.string.composer_project_destination,
-                        app.getString(prompt),
-                        name,
+                .hasChild(
+                    By.desc(
+                        app.getString(
+                            R.string.composer_project_destination,
+                            app.getString(prompt),
+                            name,
+                        ),
                     ),
                 )
 
         fun openNewChat() = find(text(R.string.composer_new).enabled(true)).click()
 
-        fun awaitIme() {
+        fun awaitIme(visible: Boolean) {
             val condition =
                 object : Condition<UiDevice, Boolean> {
                     override fun apply(device: UiDevice): Boolean {
-                        var visible = false
+                        var matches = false
                         scenario.onActivity {
-                            visible =
+                            matches =
                                 it.window.decorView.rootWindowInsets?.isVisible(
                                     WindowInsets.Type.ime(),
-                                ) == true
+                                ) == visible
                         }
-                        return visible
+                        return matches
                     }
                 }
-            assertTrue("The keyboard is visible", device.wait(condition, 10_000))
+            assertTrue("Expected keyboard visibility $visible", device.wait(condition, 10_000))
         }
 
-        fun captureDirection(name: String, image: String) {
+        fun captureDirection(name: String, image: String, keepKeyboard: Boolean = true) {
             find(text(R.string.for_you)).click()
             find(By.pkg(app.packageName).text(FIRST_SUGGESTION_TITLE))
             val direction = text(R.string.for_you_write)
@@ -177,8 +181,12 @@ class ScreenshotScenario {
                     find(By.pkg(app.packageName).scrollable(true)).scroll(Direction.DOWN, 0.75f)
             }
             find(direction).click()
-            find(editor(R.string.for_you_note, name)).click()
-            awaitIme()
+            awaitIme(visible = true)
+            if (!keepKeyboard) {
+                device.pressBack()
+                awaitIme(visible = false)
+            }
+            find(editor(R.string.for_you_note, name))
             val close = find(description(R.string.for_you_hide_editor).enabled(true))
             assertFalse(device.hasObject(By.pkg(app.packageName).desc(sendTo(name))))
             ScreenshotCapture.capture(image)
