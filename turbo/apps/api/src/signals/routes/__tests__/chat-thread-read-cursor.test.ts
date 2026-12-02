@@ -254,4 +254,112 @@ describe("chat thread read cursor", () => {
       expect(unreadAfterConfirmation).toBeUndefined();
     },
   );
+
+  it(
+    "pf-337 keeps a later reply unread when an earlier displayed reply is confirmed after it finishes",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const chat = createChatFilesBddApi(context);
+      const callbacks = createWebhookCallbackApi(context);
+      async function start(prompt: string, threadId?: string) {
+        const sent = await owner.sendChatRun(actor, {
+          prompt,
+          ...(threadId === undefined ? {} : { threadId }),
+        });
+        return { sent, execution: await owner.executionInput(sent.runId) };
+      }
+      async function finish(started: Awaited<ReturnType<typeof start>>) {
+        const { sent, execution } = started;
+        await owner.run(async () => {
+          await callbacks.requestAgentComplete(
+            {
+              runId: sent.runId,
+              exitCode: 0,
+              completion: {
+                cliAgentType: execution.cliAgentType ?? "claude-code",
+                cliAgentSessionId:
+                  execution.cliAgentType === "pi"
+                    ? sent.threadId
+                    : `read-cursor-${sent.runId}`,
+                cliAgentSessionHistoryDisposition: "native_only",
+              },
+            },
+            { authorization: `Bearer ${execution.sandboxToken}` },
+            [200],
+          );
+          await flushWaitUntilForTest();
+        });
+        const terminal = (
+          await chat.listThreadEventRows(actor, sent.threadId)
+        ).find(({ eventType, runId }) => {
+          return eventType === "run.completed" && runId === sent.runId;
+        });
+        if (!terminal) {
+          throw new Error("Expected the completed reply terminal");
+        }
+        return terminal;
+      }
+      function confirm(threadId: string, throughEventId: string) {
+        createRouteMocks(context).clerk.session(
+          actor.userId,
+          actor.orgId,
+          actor.orgRole,
+        );
+        return setupApp({ context, routes: chatThreadMarkReadRoutes })(
+          chatThreadMarkReadContract,
+        ).markRead({
+          headers: sessionHeaders,
+          params: { id: threadId },
+          query: { throughEventId },
+        });
+      }
+      const replyA = await start("Draft reply A");
+      const threadId = replyA.sent.threadId;
+      const displayedA = await finish(replyA);
+      const replyB = await start("Draft reply B", threadId);
+      const completedB = await finish(replyB);
+      context.mocks.ably.publish.mockClear();
+
+      const confirmedA = await accept(confirm(threadId, displayedA.id), [200]);
+      const publishedForA = channelsPublishedTo(
+        context.mocks,
+        "chatThreadReadCursorUpdated",
+      ).length;
+      const [afterA, unreadAfterA] = await Promise.all([
+        chat.readThread(actor, threadId),
+        chat.listThreadUnreads(actor),
+      ]);
+      context.mocks.ably.publish.mockClear();
+      const repeated = await accept(confirm(threadId, displayedA.id), [200]);
+      const publishedForRepeat = channelsPublishedTo(
+        context.mocks,
+        "chatThreadReadCursorUpdated",
+      ).length;
+      const confirmedB = await accept(confirm(threadId, completedB.id), [200]);
+      const unreadAfterB = await chat.listThreadUnreads(actor);
+
+      expect(completedB.seqId).toBeGreaterThan(displayedA.seqId);
+      expect(confirmedA.body).toStrictEqual({
+        lastReadAt: displayedA.createdAt,
+      });
+      expect(publishedForA).toBe(1);
+      expect(afterA.lastReadAt).toBe(displayedA.createdAt);
+      expect(unreadAfterA).toContainEqual({
+        threadId,
+        unreadAt: completedB.createdAt,
+      });
+      expect(repeated.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
+      expect(publishedForRepeat).toBe(0);
+      expect(confirmedB.body).toStrictEqual({
+        lastReadAt: completedB.createdAt,
+      });
+      expect(
+        unreadAfterB.some((entry) => {
+          return entry.threadId === threadId;
+        }),
+      ).toBeFalsy();
+    },
+  );
 });
