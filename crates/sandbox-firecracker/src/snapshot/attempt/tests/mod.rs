@@ -150,6 +150,7 @@ async fn snapshot_home_image_cleanup_preserves_nonempty_attempt_dir() {
         attempt
             .cleanup_resources
             .cleanup_home_image("failed to cleanup home image in test")
+            .await
     );
 
     assert!(
