@@ -11,7 +11,6 @@ export async function validateConnectorDefaultPromotion(
   const previous = randomUUID();
   const oldest = randomUUID();
   try {
-    await client.query("BEGIN");
     await client.query(
       `INSERT INTO connectors
         (id, connector_slug, org_id, user_id, auth_method, storage_version,
@@ -47,8 +46,14 @@ export async function validateConnectorDefaultPromotion(
       },
     ]);
   } finally {
-    await client.query("ROLLBACK");
-    await client.end();
+    try {
+      await client.query(
+        "DELETE FROM connectors WHERE org_id=$1 AND user_id=$1 AND connector_slug='schema-default-promotion'",
+        [owner],
+      );
+    } finally {
+      await client.end();
+    }
   }
 }
 
