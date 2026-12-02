@@ -1,7 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 
 import {
   CONNECTOR_ACCOUNT_INSPECTION_MAX_SELECTIONS,
@@ -389,31 +386,20 @@ describe("connector account lifecycle routes", () => {
         [200],
       );
     };
-    const gated = await inspect(true);
-    expect(gated.body.results[0]).toMatchObject({
-      connectionId: sibling.id,
-      connectionStatus: "reconnect-required",
-    });
-    expect(gated.body.results[0]).not.toHaveProperty("supportsReconnectCard");
-    const features = setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    );
-    await accept(
-      features.update({
-        headers: authHeaders(),
-        body: {
-          switches: { [FeatureSwitchKey.CustomConnectorReconnectCards]: true },
-        },
-      }),
-      [200],
-    );
     const legacy = await inspect(false);
-    expect(legacy.body).toStrictEqual(gated.body);
-    const enabled = await inspect(true);
-    expect(enabled.body.results).toMatchObject([
-      { connectionId: sibling.id, supportsReconnectCard: true },
-      { connectionId: accountId, supportsReconnectCard: true },
+    expect(legacy.body.results).toMatchObject([
+      { connectionId: sibling.id, connectionStatus: "reconnect-required" },
+      { connectionId: accountId, connectionStatus: "reconnect-required" },
     ]);
+    for (const account of legacy.body.results) {
+      expect(account).not.toHaveProperty("supportsReconnectCard");
+    }
+    const withReconnectAction = await inspect(true);
+    expect(withReconnectAction.body.results).toStrictEqual(
+      legacy.body.results.map((account) => {
+        return { ...account, supportsReconnectCard: true };
+      }),
+    );
     mockCustomConnectorOAuth2Provider(context, { initialScope: "read write" });
     await authorize({ intent: "reconnect", connectionId: sibling.id });
     const reconnected = await inspect(true);
