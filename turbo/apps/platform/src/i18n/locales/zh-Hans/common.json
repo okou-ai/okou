@@ -1651,11 +1651,8 @@
         "action": "Google Drive（演示）",
         "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。",
         "description": "体验 Google 官方文件选择器。本演示仅显示所选文件，不会将文件导入聊天。",
-        "open": "打开 Google Drive 文件选择器",
-        "retry": "重试",
         "selected": "已选文件",
-        "setupError": "Google Picker 尚未配置或加载失败。请检查 Google Cloud 客户端、API 密钥、项目编号和允许的来源。",
-        "title": "Google Drive 文件选择器演示"
+        "setupError": "Google Picker 尚未配置或加载失败。请检查 Google Cloud 客户端、API 密钥、项目编号和允许的来源。"
       },
       "imageUnavailable": "[图片不可用：{{filename}}]",
       "loadingFile": "正在加载 {{filename}}",
