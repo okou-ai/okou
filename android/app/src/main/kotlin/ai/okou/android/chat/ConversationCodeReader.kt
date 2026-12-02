@@ -3,11 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.copyPlainText
+import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updates.updateFocusOutline
-import android.content.ClipData
-import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
@@ -60,7 +60,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -109,7 +108,7 @@ internal class ConversationCodeReading(
     var returning by mutableStateOf<ConversationCodeVisit?>(null)
         private set
 
-    var previewFeedback by mutableStateOf<List<FeedbackReceipt<Int>>>(emptyList())
+    var copyFeedback by mutableStateOf<List<FeedbackReceipt<Int>>>(emptyList())
         private set
 
     private var feedbackThreadId: String? = null
@@ -117,20 +116,19 @@ internal class ConversationCodeReading(
     fun showFeedbackFor(threadId: String?) {
         if (feedbackThreadId == threadId) return
         feedbackThreadId = threadId
-        previewFeedback = emptyList()
+        copyFeedback = emptyList()
     }
 
     fun reportFeedback(threadId: String, message: Int) {
         if (feedbackThreadId != threadId) return
         val pending =
-            if (message == R.string.conversation_code_copied)
-                previewFeedback.filterNot { it.value == message }
-            else previewFeedback
-        previewFeedback = pending + FeedbackReceipt(message)
+            if (message == R.string.conversation_code_copy_failed) copyFeedback
+            else copyFeedback.filter { it.value == R.string.conversation_code_copy_failed }
+        copyFeedback = pending + FeedbackReceipt(message)
     }
 
     fun dismissFeedback(receipt: FeedbackReceipt<Int>) {
-        previewFeedback = previewFeedback - receipt
+        copyFeedback = copyFeedback - receipt
     }
 
     fun open(
@@ -669,8 +667,8 @@ private fun copyConversationCode(source: String, feedback: (Int) -> Unit): () ->
         scope.launch {
             val message =
                 try {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, source)))
-                    R.string.conversation_code_copied.takeIf { Build.VERSION.SDK_INT < 33 }
+                    clipboard.copyPlainText(source)
+                    R.string.conversation_code_copied.takeUnless { hasSystemClipboardFeedback }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: RuntimeException) {

@@ -90,15 +90,12 @@
     <string name="chat_project_delete_description">「%1$s」内のチャットはプロジェクト外に移動します。実行中のタスクは続行されます。</string>
     <string name="chat_project_delete_pending">プロジェクトを削除しています…</string>
     <string name="chat_delete_pending">削除中…</string>
-    <string name="chat_project_deleted">プロジェクトを削除し、チャットをプロジェクト外に移動しました。</string>
     <string name="chat_project_delete_rejected">プロジェクトを削除できませんでした。</string>
     <string name="chat_row_action_rejected_named">「%1$s」を完了できませんでした。</string>
     <string name="chat_row_action_offline_named">「%1$s」を完了できませんでした。接続を確認してから、もう一度お試しください。</string>
     <string name="chat_rename_save_failed">保存できませんでした。変更内容は保持されています。</string>
     <string name="chat_rename_check_result">結果を確認</string>
     <string name="chat_rename_required">名前を入力してください。</string>
-    <string name="chat_title_saved">チャット名を保存しました</string>
-    <string name="chat_project_name_saved">プロジェクト名を保存しました</string>
     <string name="inline_image_loading">画像を読み込み中…</string>
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_unavailable">画像を表示できません</string>

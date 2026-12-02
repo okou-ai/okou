@@ -12,7 +12,6 @@ import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationRunControls
 import ai.okou.android.chat.DeleteProjectDialog
 import ai.okou.android.chat.ProjectDeleteFeedback
-import ai.okou.android.chat.ProjectDeleteStatus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.RenameListItemSheet
 import ai.okou.android.chat.RenameStatus
@@ -57,13 +56,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -202,8 +199,8 @@ internal fun WorkspaceChatFeedback(
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
     runControls: ConversationRunControls?,
-    codeFeedback: List<FeedbackReceipt<Int>>,
-    dismissCodeFeedback: (FeedbackReceipt<Int>) -> Unit,
+    copyFeedback: List<FeedbackReceipt<Int>>,
+    dismissCopyFeedback: (FeedbackReceipt<Int>) -> Unit,
     visibleWorkflowId: String?,
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
@@ -211,15 +208,11 @@ internal fun WorkspaceChatFeedback(
     dismissRename: (ChatRenameEditor) -> Unit,
 ) {
     val list = listState.value
-    var savedRename by remember(chats) { mutableStateOf<WorkspaceRenameTarget?>(null) }
     if (renameEditor != null)
         key(renameEditor) {
-            WorkspaceRenameForm(chats, list, renameEditor, { dismissRename(renameEditor) }) {
-                dismissRename(renameEditor)
-                savedRename = renameEditor.target
-            }
+            WorkspaceRenameForm(chats, list, renameEditor) { dismissRename(renameEditor) }
         }
-    val deleteFeedback = if (showChatList) list.projectDeleteFeedback else emptyList()
+    val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
     val deleteProject = list.projects.firstOrNull { it.id == confirmingProjectDelete }
     if (deleteProject != null && showChatList) {
         val feedback = deleteFeedback.lastOrNull { it.projectId == deleteProject.id }
@@ -230,7 +223,7 @@ internal fun WorkspaceChatFeedback(
             enabled = list.canDeleteProject,
             dismiss = {
                 dismissProjectDelete()
-                if (feedback?.rejected == true) chats.dismissProjectDeleteFeedback(feedback)
+                feedback?.let(chats::dismissProjectDeleteFeedback)
             },
             confirm = { chats.deleteProject(deleteProject.id) },
         )
@@ -239,9 +232,7 @@ internal fun WorkspaceChatFeedback(
             dismissProjectDelete()
             if (deleteProject == null) {
                 deleteFeedback
-                    .firstOrNull {
-                        it.projectId == confirmingProjectDelete && it.rejected
-                    }
+                    .firstOrNull { it.projectId == confirmingProjectDelete }
                     ?.let(chats::dismissProjectDeleteFeedback)
             }
         }
@@ -304,16 +295,8 @@ internal fun WorkspaceChatFeedback(
             edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
         }
     }
-    val codeError = codeFeedback.firstOrNull { it.value == R.string.conversation_code_copy_failed }
-    val codeResult = codeFeedback.firstOrNull { it.value == R.string.conversation_code_copied }
-    val renameTarget = savedRename
-    val renameOrigin =
-        (renameTarget as? WorkspaceRenameTarget.Chat)?.takeIf { it.fromConversation }?.id
-    val renameVisible =
-        if (renameOrigin == null) showChatList else renameOrigin == visibleConversationId
-    LaunchedEffect(renameTarget, renameVisible) {
-        if (!renameVisible && savedRename == renameTarget) savedRename = null
-    }
+    val copyError = copyFeedback.firstOrNull { it.value == R.string.conversation_code_copy_failed }
+    val copyResult = copyFeedback.firstOrNull { it.value != R.string.conversation_code_copy_failed }
     PaneFeedback(
         errors =
             listOf(
@@ -352,14 +335,14 @@ internal fun WorkspaceChatFeedback(
                         }
                     }
                 },
-                codeError?.let { error ->
+                copyError?.let { error ->
                     PaneFeedbackError(error.order) {
                         PaneFeedbackFailure(
                             conversationSnackbar,
                             error,
                             stringResource(error.value),
                         ) {
-                            dismissCodeFeedback(error)
+                            dismissCopyFeedback(error)
                         }
                     }
                 },
@@ -376,17 +359,13 @@ internal fun WorkspaceChatFeedback(
             when {
                 conversationNotice != null ->
                     ChatRowFailureFeedback(chats, list, conversationNotice, conversationSnackbar)
-                codeResult != null ->
+                copyResult != null ->
                     PaneFeedbackResult(
                         conversationSnackbar,
-                        codeResult,
-                        stringResource(codeResult.value),
+                        copyResult,
+                        stringResource(copyResult.value),
                     ) {
-                        dismissCodeFeedback(codeResult)
-                    }
-                renameTarget != null && renameOrigin != null && renameVisible ->
-                    RenameSavedSnackbar(renameTarget, conversationSnackbar) {
-                        if (savedRename == renameTarget) savedRename = null
+                        dismissCopyFeedback(copyResult)
                     }
             }
         },
@@ -403,12 +382,7 @@ internal fun WorkspaceChatFeedback(
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
     val rowError = listFailures.firstOrNull { it.rejected }
-    val projectError = deleteFeedback.firstOrNull {
-        it.rejected && it.projectId != confirmingProjectDelete
-    }
-    val projectNotice = deleteFeedback.lastOrNull {
-        !it.rejected && it.projectId != deleteProject?.id
-    }
+    val projectError = deleteFeedback.firstOrNull { it.projectId != confirmingProjectDelete }
     val batchError = batchFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =
         if (showChatList) {
@@ -490,32 +464,9 @@ internal fun WorkspaceChatFeedback(
                 onFocusedUndo = onFocusedListUndo,
             ),
         result = {
-            when {
-                rowNotice != null -> ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
-                projectNotice != null -> ProjectDeleteSnackbar(chats, projectNotice, listSnackbar)
-                renameTarget != null && renameOrigin == null && renameVisible ->
-                    RenameSavedSnackbar(renameTarget, listSnackbar) {
-                        if (savedRename == renameTarget) savedRename = null
-                    }
-            }
+            if (rowNotice != null) ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
         },
     )
-}
-
-@Composable
-private fun RenameSavedSnackbar(
-    target: WorkspaceRenameTarget,
-    snackbar: SnackbarHostState,
-    onDismissed: () -> Unit,
-) {
-    val message =
-        stringResource(
-            when (target) {
-                is WorkspaceRenameTarget.Chat -> R.string.chat_title_saved
-                is WorkspaceRenameTarget.Project -> R.string.chat_project_name_saved
-            },
-        )
-    PaneFeedbackResult(snackbar, target, message, onDismissed)
 }
 
 @Composable
@@ -524,22 +475,13 @@ private fun ProjectDeleteSnackbar(
     feedback: ProjectDeleteFeedback,
     snackbar: SnackbarHostState,
 ) {
-    val message =
-        stringResource(
-            when (feedback.status) {
-                ProjectDeleteStatus.Confirmed -> R.string.chat_project_deleted
-                ProjectDeleteStatus.Rejected -> R.string.chat_project_delete_rejected
-                ProjectDeleteStatus.ConnectionFailed -> R.string.chat_action_connection_failed
-            },
-        )
+    val message = stringResource(feedback.status.label)
     LaunchedEffect(chats, snackbar, feedback, message) {
         try {
-            if (feedback.rejected) snackbar.showFeedbackFailure(message)
-            else snackbar.showFeedbackResult(message)
+            snackbar.showFeedbackFailure(message)
         } finally {
-            if (feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
+            chats.dismissProjectDeleteFeedback(feedback)
         }
-        if (!feedback.rejected) chats.dismissProjectDeleteFeedback(feedback)
     }
 }
 
@@ -569,7 +511,6 @@ private fun WorkspaceRenameForm(
     list: ChatListUiState,
     editor: ChatRenameEditor,
     dismiss: () -> Unit,
-    saved: () -> Unit,
 ) {
     val target = editor.target
     val id = target.id
@@ -602,7 +543,7 @@ private fun WorkspaceRenameForm(
                     if (failure?.rejected == true) chats.dismissRowActionFailure(failure)
                     dismiss()
                 },
-                saved = saved,
+                saved = dismiss,
                 save = { chats.renameThread(id, it, target.fromConversation) },
             )
         }
@@ -632,7 +573,7 @@ private fun WorkspaceRenameForm(
                     rejection?.let(chats::dismissProjectRenameRejection)
                     dismiss()
                 },
-                saved = saved,
+                saved = dismiss,
                 save = { chats.renameProject(id, it) },
             )
         }

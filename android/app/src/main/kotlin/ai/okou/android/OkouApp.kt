@@ -1514,9 +1514,9 @@ internal fun OkouApp(
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
             runControls = runActions,
-            codeFeedback =
-                codeReading.previewFeedback.takeIf { visibleConversationId != null }.orEmpty(),
-            dismissCodeFeedback = codeReading::dismissFeedback,
+            copyFeedback =
+                codeReading.copyFeedback.takeIf { visibleConversationId != null }.orEmpty(),
+            dismissCopyFeedback = codeReading::dismissFeedback,
             visibleWorkflowId = workflowRoute.id.takeIf { showWorkflows },
             confirmingProjectDelete = confirmingProjectDelete,
             dismissProjectDelete = { confirmingProjectDelete = null },
