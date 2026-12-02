@@ -548,7 +548,10 @@ class ForYouRootTest {
         awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         fixture.composer.disconnectSend = false
-        compose.onNodeWithText(label(R.string.retry)).performClick()
+        val retry = compose.onNodeWithText(label(R.string.retry))
+        val destination = compose.onNodeWithTag("composer_destination").getUnclippedBoundsInRoot()
+        assertTrue(retry.getUnclippedBoundsInRoot().bottom <= destination.top)
+        retry.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val send = fixture.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)

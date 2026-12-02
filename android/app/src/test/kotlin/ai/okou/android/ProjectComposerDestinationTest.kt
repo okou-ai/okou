@@ -180,7 +180,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val selection = TextRange(1, 5)
         input.performTextInputSelection(selection)
         val editorId = input.fetchSemanticsNode().id
-        hint.assertTouchHeightIsEqualTo(48.dp, 0.5.dp).performClick()
+        hint
+            .assertTouchHeightIsEqualTo(48.dp, 0.5.dp)
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntilExactlyOneExists(hasText("Research"), 10_000)
         compose.onNodeWithText("Research").performClick()
         assertDestination("Research")

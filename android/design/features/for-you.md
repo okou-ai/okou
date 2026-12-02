@@ -95,7 +95,8 @@ appearance throughout editing and submission. The input announces the
 full destination. A separate trailing Close icon button collapses the
 editor. Keep the chip and Close control clear of each other when the
 overlay follows IME insets. In compact height keep the body scrollable
-and the input above the IME.
+and the input above the IME. When an inline retry is needed, place it
+above the destination and Close row so it stays visible and reachable.
 
 Use the specified accessible chat if it still exists. Use a new chat at
 send when no source is specified or the old source is confirmed removed.

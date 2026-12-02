@@ -653,6 +653,14 @@ private fun ForYouDirectionEditor(
         if (compact) maxOf(32.dp, composerDestinationHeadroom() - ChatComposerTopInset)
         else closeSize
     Column(modifier) {
+        if (pending && !state.busy && state.notice?.value?.retry !is ForYouAction.SendDirection) {
+            TextButton(
+                onClick = { model.act(direction.cardId, ForYouAction.SendDirection(null)) },
+                modifier = Modifier.padding(horizontal = 20.dp),
+            ) {
+                Text(stringResource(R.string.retry))
+            }
+        }
         Row(
             Modifier.fillMaxWidth()
                 .padding(horizontal = composerHorizontalInset(currentWindowSizeDp())),
@@ -668,14 +676,6 @@ private fun ForYouDirectionEditor(
                     painterResource(R.drawable.ic_close),
                     stringResource(R.string.for_you_hide_editor),
                 )
-            }
-        }
-        if (pending && !state.busy && state.notice?.value?.retry !is ForYouAction.SendDirection) {
-            TextButton(
-                onClick = { model.act(direction.cardId, ForYouAction.SendDirection(null)) },
-                modifier = Modifier.padding(horizontal = 20.dp),
-            ) {
-                Text(stringResource(R.string.retry))
             }
         }
         ChatComposerField(
