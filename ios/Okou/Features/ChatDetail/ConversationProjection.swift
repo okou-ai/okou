@@ -29,9 +29,10 @@ final class ConversationProjection {
     let items: [ConversationItem]
     let streamed: [ConversationStore.StreamedOutput]
 
-    /// Sending a new message retires the previous run's completion and recommendations together.
+    /// Sending a new message retires the previous run's completion and follow-up key together.
     var completion: ChatRunCompletion? { pending.isEmpty ? history?.completion : nil }
-    var recommendedFollowups: ChatRecommendedFollowupSource? { completion?.recommendedFollowups }
+    /// The completed user input whose recommended follow-up may be shown.
+    var followupKey: String? { pending.isEmpty ? history?.latestCompletedUserEventID : nil }
   }
 
   /// The workspace session's Store, which keeps this projection's values.

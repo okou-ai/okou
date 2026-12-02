@@ -5,7 +5,7 @@ import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { RUN_PATH, RUN_THREAD_ID } from "./chat-run-test-fixtures.ts";
-import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { mockChatLifecycle, mockThreadFollowups } from "./chat-test-helpers.ts";
 
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 
@@ -55,22 +55,20 @@ test("chat-engagement-telemetry-002 expanding the completed twenty-second histor
       }),
   ).toStrictEqual([expect.objectContaining({ work_status: "completed" })]);
 });
-test("chat-engagement-telemetry-003 row impressions and selections retain each recommendation's kind and position", async () => {
+test("chat-engagement-telemetry-003 row impressions and selections retain the recommendation's kind and position", async () => {
   const analytics = context.mocks.posthog();
   const runId = "d0000000-0000-4000-a000-000000076901";
-  const followups = [
-    {
-      kind: "generate" as const,
-      prompt: "Draft the presentation",
-      generationType: "presentation" as const,
-    },
-    { kind: "workflow" as const, prompt: "Automate the report" },
-    { kind: "email" as const, prompt: "Mail the summary" },
-  ];
+  const userEventId = "d0000000-0000-4000-a000-000000076902";
+  const followup = {
+    kind: "generate" as const,
+    prompt: "Draft the presentation",
+    generationType: "presentation" as const,
+  };
   mockChatLifecycle(context, {
     threadId: RUN_THREAD_ID,
     chatEvents: [
       {
+        id: userEventId,
         role: "user",
         runId,
         content: "Review options",
@@ -79,18 +77,16 @@ test("chat-engagement-telemetry-003 row impressions and selections retain each r
       {
         role: "assistant",
         runId,
-        content: "Three next steps",
-        followups,
+        content: "One next step",
         runLifecycleEvent: "completed",
         createdAt: "2026-10-01T10:00:20Z",
       },
     ],
   });
+  mockThreadFollowups(context, { [userEventId]: followup });
   await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
-  const order = [0, 1, 2, 1];
-  for (const i of order) {
-    click(await findFastControl("button", followups[i]!.prompt));
-  }
+  click(await findFastControl("button", followup.prompt));
+  click(await findFastControl("button", followup.prompt));
   const shown = analytics.events
     .filter((e) => {
       return e.name === "chat_recommended_followups_shown";
@@ -100,11 +96,12 @@ test("chat-engagement-telemetry-003 row impressions and selections retain each r
     });
   expect(shown).toStrictEqual([
     expect.objectContaining({
+      assistant_message_id: userEventId,
       followup_layout: "rows",
-      followup_count: 3,
-      workflow_followup_count: 1,
-      email_followup_count: 1,
-      followup_kinds: ["generate", "workflow", "email"],
+      followup_count: 1,
+      workflow_followup_count: 0,
+      email_followup_count: 0,
+      followup_kinds: ["generate"],
       generation_types: ["presentation"],
     }),
   ]);
@@ -120,9 +117,8 @@ test("chat-engagement-telemetry-003 row impressions and selections retain each r
           e.properties?.generation_type,
         ];
       }),
-  ).toStrictEqual(
-    order.map((i) => {
-      return [i, followups[i]!.kind, i === 0 ? "presentation" : undefined];
-    }),
-  );
+  ).toStrictEqual([
+    [0, "generate", "presentation"],
+    [0, "generate", "presentation"],
+  ]);
 });

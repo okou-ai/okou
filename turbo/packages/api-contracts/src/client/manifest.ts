@@ -130,6 +130,10 @@ export const clientDescriptorManifest = [
     contracts: ["chatThreadActivitySummaryContract"],
   },
   {
+    module: "chat-thread-followup",
+    contracts: ["chatThreadFollowupContract"],
+  },
+  {
     module: "chat-thread-pdf-filename",
     contracts: ["chatThreadPdfFilenameContract"],
   },

@@ -53,6 +53,7 @@ public enum ChatEventProjection {
       }
     }
     let work = ChatWorkProjection.build(rows: rows, messages: messages)
+    let turns = ChatCompletionProjection.semanticTurns(rows: rows)
     var usageEventIDs: [String: String] = [:]
     for row in rows where row.eventType == .usageRecorded {
       if let runID = row.runId { usageEventIDs[runID] = row.id }
@@ -68,8 +69,9 @@ public enum ChatEventProjection {
         rows: rows, messages: messages, revoked: revoked,
         hasQueuedInput: !queuedInputs.isEmpty),
       retiredFailureIDs: work.retiredFailureIDs,
-      completion: try ChatCompletionProjection.completion(
-        rows: rows, active: state.isActive),
+      completion: try ChatCompletionProjection.completion(ordered: turns, active: state.isActive),
+      latestCompletedUserEventID: ChatCompletionProjection.latestCompletedUserEventID(
+        ordered: turns),
       usageEventIDs: usageEventIDs, runUsageAnchors: work.usageAnchors)
   }
 

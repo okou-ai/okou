@@ -23,8 +23,14 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { RUN_PATH, RUN_THREAD_ID } from "./chat-run-test-fixtures.ts";
-import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import {
+  assistantEvent,
+  completedEvent,
+  promptEvent,
+  RUN_PATH,
+  RUN_THREAD_ID,
+} from "./chat-run-test-fixtures.ts";
+import { mockChatLifecycle, mockThreadFollowups } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
@@ -235,4 +241,89 @@ test("chat-continuity-history-006 acknowledging a steer replaces the main pendin
   });
   expect(within(other).queryByText(text)).toBeNull();
   expect(within(other).getByText("Side answer")).toBeInTheDocument();
+});
+
+test("chat-continuity-history-007 a thread opened in the side pane shows its own follow-up", async () => {
+  const side = SECOND_ATTACHMENT_THREAD_ID;
+  const mainInput = "1ed06126-f705-43b6-8347-2807ee800171";
+  const sideInput = "1ed06126-f705-43b6-8347-2807ee800172";
+  function completedTurn(
+    threadId: string,
+    ids: { input: string; answer: string; done: string; run: string },
+    answer: string,
+  ) {
+    return mockChatEventRows(
+      normalizeMockChatEvents(
+        [
+          promptEvent({
+            id: ids.input,
+            runId: ids.run,
+            seqId: 1,
+            text: "Draft a plan",
+          }),
+          assistantEvent({
+            id: ids.answer,
+            runId: ids.run,
+            seqId: 2,
+            text: answer,
+          }),
+          completedEvent({ id: ids.done, runId: ids.run, seqId: 3 }),
+        ],
+        threadId,
+      ),
+    );
+  }
+  const view = installContinuityWorkspace(context, {
+    caseId: 797,
+    threads: [
+      { ...continuityThread(797, 1, "Main plan"), id: RUN_THREAD_ID },
+      { ...continuityThread(797, 2, "Side plan"), id: side },
+    ],
+    chatEventRows: [
+      ...completedTurn(
+        RUN_THREAD_ID,
+        {
+          input: mainInput,
+          answer: "1ed06126-f705-43b6-8347-2807ee800173",
+          done: "1ed06126-f705-43b6-8347-2807ee800174",
+          run: "a9000000-0000-4000-a000-000000000771",
+        },
+        "Main answer",
+      ),
+      ...completedTurn(
+        side,
+        {
+          input: sideInput,
+          answer: "1ed06126-f705-43b6-8347-2807ee800175",
+          done: "1ed06126-f705-43b6-8347-2807ee800176",
+          run: "a9000000-0000-4000-a000-000000000772",
+        },
+        "Side answer",
+      ),
+    ],
+  });
+  mockThreadFollowups(context, {
+    [mainInput]: { kind: "talk", prompt: "Expand the main plan" },
+    [sideInput]: { kind: "talk", prompt: "Expand the side plan" },
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH + "?sidebar=" + side,
+    ...view.pageOptions,
+  });
+  const sidePane = (
+    await screen.findByText("Side answer")
+  ).closest<HTMLElement>("[data-chat-thread-container-id]")!;
+  const mainPane = (
+    await screen.findByText("Main answer")
+  ).closest<HTMLElement>("[data-chat-thread-container-id]")!;
+  expect(sidePane).toHaveAttribute("data-chat-thread-container-id", side);
+  const sideFollowup = await within(sidePane).findByRole("group", {
+    name: "Keep going",
+  });
+  expect(within(sideFollowup).getByText("Expand the side plan")).toBeVisible();
+  const mainFollowup = await within(mainPane).findByRole("group", {
+    name: "Keep going",
+  });
+  expect(within(mainFollowup).getByText("Expand the main plan")).toBeVisible();
 });
