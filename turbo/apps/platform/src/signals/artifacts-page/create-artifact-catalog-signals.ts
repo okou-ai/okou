@@ -132,7 +132,8 @@ interface CatalogQuerySnapshot {
   readonly collection: ArtifactLibraryCollection;
 }
 
-interface CatalogIdentity {
+/** One catalog query; a new identity means the list is refetched. */
+export interface CatalogIdentity {
   readonly revision: number;
   readonly reloadVersion: number;
   readonly query: Promise<CatalogQuerySnapshot>;
@@ -262,6 +263,10 @@ export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
   readonly content$: Computed<Promise<ArtifactCatalogContent>>;
   /** The collection the loaded list was fetched for. */
   readonly contentCollection$: Computed<Promise<ArtifactLibraryCollection>>;
+  /** The query the loaded list answers. */
+  readonly contentIdentity$: Computed<Promise<CatalogIdentity>>;
+  /** The current query; it differs from `contentIdentity$` while refetching. */
+  readonly queryIdentity$: Computed<CatalogIdentity>;
   /** One signal per loaded artifact, in server order. */
   readonly artifacts$: Computed<Promise<readonly CatalogArtifactSignal[]>>;
   readonly pagingState$: Computed<"idle" | "loading" | "error">;
@@ -677,6 +682,9 @@ function createCatalogListSignals(
         return (await list.identity.query).collection;
       },
     ),
+    contentIdentity$: computed(async (get): Promise<CatalogIdentity> => {
+      return (await get(list$)).identity;
+    }),
   };
 }
 
@@ -697,8 +705,10 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
   const resetPages$ = command(({ set }) => {
     set(internalLoaded$, null);
   });
-  const { list$, artifacts$, catalog$, content$, contentCollection$ } =
-    createCatalogListSignals(firstPage$, internalLoaded$);
+  const { list$, ...listSignals } = createCatalogListSignals(
+    firstPage$,
+    internalLoaded$,
+  );
 
   const loadPage$ = command(
     async (
@@ -796,10 +806,7 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
   );
 
   return {
-    catalog$,
-    content$,
-    contentCollection$,
-    artifacts$,
+    ...listSignals,
     pagingState$,
     loadMore$,
     resetPages$,
@@ -911,6 +918,7 @@ function createCatalogView(source: CatalogSource) {
     catalog$,
     content$,
     contentCollection$,
+    contentIdentity$,
     artifacts$,
     pagingState$,
     loadMore$,
@@ -957,6 +965,8 @@ function createCatalogView(source: CatalogSource) {
     catalog$,
     content$,
     contentCollection$,
+    contentIdentity$,
+    queryIdentity$: source.identity$,
     artifacts$,
     pagingState$,
     loadMore$,

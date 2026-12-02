@@ -1554,7 +1554,7 @@ test("Arrow keys follow the grid's rows and columns, stay vertical in the list, 
   expect(row("East.txt")).toHaveFocus();
 });
 
-test("Escape closes the preview from the results and returns focus, while the search field and composition keep their own Escape", async () => {
+test("Escape closes the preview from the results pane and returns focus to its card, while the search field keeps its own Escape", async () => {
   const first = textDetail(FIRST_ID, "launch-plan.txt");
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [first], nextCursor: null });
@@ -1587,13 +1587,13 @@ test("Escape closes the preview from the results and returns focus, while the se
   expect(search).toHaveFocus();
   expect(screen.getByTestId("artifact-sidebar")).toBeInTheDocument();
 
-  card.focus();
-  fireEvent.keyDown(card, { key: "Escape", isComposing: true });
-  expect(screen.getByTestId("artifact-sidebar")).toBeInTheDocument();
-
+  // From another control in the pane, Escape closes the preview and hands
+  // focus back to the card that opened it.
+  getRadioByName("List view", getCatalogMain()).focus();
   await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
     expect(card).toHaveFocus();
   });
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

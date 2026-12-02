@@ -54,7 +54,9 @@ import {
   artifactCatalogArtifacts$,
   artifactCatalogContent$,
   artifactCatalogContentCollection$,
+  artifactCatalogContentIdentity$,
   artifactCatalogPagingState$,
+  artifactCatalogQueryIdentity$,
   artifactCatalogSearch$,
   artifactCatalogDirection$,
   artifactLibraryCollection$,
@@ -1266,6 +1268,18 @@ function useCollectionSwitching(): boolean {
  * The content arrives as children, so a request state change renders this
  * gate alone.
  */
+/**
+ * The results on screen answer an older query that is still refetching. A
+ * favorite change refreshes card statuses under the same query, so starring a
+ * card is not a reload.
+ */
+function useQueryReloading(): boolean {
+  const loading = useLoadableState(artifactCatalogContent$) === "loading";
+  const shown = useLastResolved(artifactCatalogContentIdentity$);
+  const current = useGet(artifactCatalogQueryIdentity$);
+  return loading && shown !== undefined && shown !== current;
+}
+
 function ArtifactLibraryCollectionGate({
   view,
   children,
@@ -1408,13 +1422,11 @@ function ArtifactLibraryScrollArea({
 }) {
   const viewportRef = useSet(artifactCatalogViewportRef$);
   const busy = useLoadableState(artifactCatalog$) === "loading";
-  const reloading = useLoadableState(artifactCatalogContent$) === "loading";
   const loaded = useLastLoadable(artifactCatalogContent$).state === "hasData";
+  const reloading = useQueryReloading();
   const switching = useCollectionSwitching();
-  // A list refetch keeps the last results on screen; dim them if it is slow,
-  // so a new tab or search reads as pending instead of silently stale.
-  // Favorite-status refreshes reload the catalog but not the list, so starring
-  // a card never dims the grid.
+  // A refetch keeps the last results on screen; dim them if it is slow, so a
+  // new tab or search reads as pending instead of silently stale.
   const refreshing = reloading && loaded && !switching;
   const loadMoreNearEnd = useSet(loadMoreArtifactCatalogNearEnd$);
   const signal = useGet(pageSignal$);
@@ -1502,13 +1514,12 @@ export function ArtifactLibraryPage({
         onKeyDown={(event) => {
           // Portalled menus and dialogs bubble here through React; they own
           // their own Escape.
-          // Text fields keep Escape for themselves (clearing, cancelling an
-          // input method), and composition must never close a routed preview.
+          // Text fields keep Escape for themselves: clearing a search or
+          // cancelling an input method must not close a routed preview.
           if (
             event.key !== "Escape" ||
             !open ||
             event.defaultPrevented ||
-            event.nativeEvent.isComposing ||
             isEditableTarget(event.target) ||
             !(event.target instanceof Node) ||
             !event.currentTarget.contains(event.target)
