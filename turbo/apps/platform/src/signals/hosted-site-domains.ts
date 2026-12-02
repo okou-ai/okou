@@ -205,7 +205,7 @@ function createDomainNavigation(scope: DomainState) {
     const settings = await get(settings$);
     signal.throwIfAborted();
     if (!settings?.allowed) {
-      await set(openSettingsBillingPlansDialog$, signal);
+      await set(openSettingsBillingPlansDialog$, "hosted_site_domain", signal);
       signal.throwIfAborted();
       return;
     }
@@ -407,7 +407,7 @@ const handleDomainFailure$ = command(
       }
     }
     if (response.status === 402) {
-      await set(openSettingsBillingPlansDialog$, signal);
+      await set(openSettingsBillingPlansDialog$, "hosted_site_domain", signal);
       signal.throwIfAborted();
     } else {
       set(notice$, response.body.error.message);
@@ -425,7 +425,11 @@ function createDomainMutations(scope: DomainState) {
         return;
       }
       if (action !== "remove" && !settings.allowed) {
-        await set(openSettingsBillingPlansDialog$, signal);
+        await set(
+          openSettingsBillingPlansDialog$,
+          "hosted_site_domain",
+          signal,
+        );
         signal.throwIfAborted();
         return;
       }
@@ -504,7 +508,11 @@ function createDomainSelection(scope: DomainState, site$: SiteSignal) {
       signal.throwIfAborted();
       if (response.status !== 200) {
         if (response.status === 402) {
-          await set(openSettingsBillingPlansDialog$, signal);
+          await set(
+            openSettingsBillingPlansDialog$,
+            "hosted_site_domain",
+            signal,
+          );
           signal.throwIfAborted();
         } else {
           set(notice$, response.body.error.message);

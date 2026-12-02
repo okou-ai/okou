@@ -1463,7 +1463,12 @@ function ConcurrencyPurchaseReviewDialogContent({
           disabled={loading}
           onClick={() => {
             detach(
-              checkout(dialog.quantity, dialog.newTab, pageSignal),
+              checkout(
+                dialog.quantity,
+                dialog.newTab,
+                dialog.origin,
+                pageSignal,
+              ),
               Reason.DomCallback,
             );
           }}
@@ -1622,7 +1627,12 @@ function ConcurrencyPurchaseDialog({
                       "billing",
                       pageSignal,
                     )
-                  : checkout(quantity, e.metaKey || e.ctrlKey, pageSignal),
+                  : checkout(
+                      quantity,
+                      e.metaKey || e.ctrlKey,
+                      "billing",
+                      pageSignal,
+                    ),
                 Reason.DomCallback,
               );
             }}
@@ -2020,10 +2030,10 @@ export function OrgBillingTab({
     return setBillingSubPage(false);
   };
   const closeMigrationSubPage = () => {
-    return setBillingSubPage(true);
+    return setBillingSubPage(true, "billing_settings");
   };
   const openPricingPage = () => {
-    return setBillingSubPage(true);
+    return setBillingSubPage(true, "billing_settings");
   };
   const pageSignal = useGet(pageSignal$);
   const openDowngrade = useSet(openDowngradeDialog$);
@@ -2085,7 +2095,10 @@ export function OrgBillingTab({
       openPricingPage();
       return;
     }
-    detach(openUsagePackUpgrade(pageSignal), Reason.DomCallback);
+    detach(
+      openUsagePackUpgrade("billing_settings", pageSignal),
+      Reason.DomCallback,
+    );
   };
   const scheduledPlanActions = scheduledMigrationPlanActions(
     migration,

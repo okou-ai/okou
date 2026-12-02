@@ -277,7 +277,7 @@ export const openAudioInputQuotaRecovery$ = command(
     if (!isAdmin || waitsForReset) {
       return;
     }
-    set(setBillingSubPage$, true);
+    set(setBillingSubPage$, true, "voice_quota");
     await set(openSettingsDialogAt$, "billing", get(pageSignal$));
   },
 );
