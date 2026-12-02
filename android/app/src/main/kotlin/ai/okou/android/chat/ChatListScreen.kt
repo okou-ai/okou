@@ -249,10 +249,7 @@ internal fun ChatListScreen(
         setOfNotNull(
             renameRejection?.projectId,
             state.projectList.deletingId?.takeUnless { it == confirmingProjectDelete },
-        ) +
-            state.projectList.deleteFeedback.mapNotNull {
-                it.projectId.takeIf { id -> !it.rejected && id != confirmingProjectDelete }
-            }
+        ) + state.projectList.confirmedDeleteIds.filterNot { it == confirmingProjectDelete }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
     val expandedProjectIds =
@@ -1140,15 +1137,7 @@ internal fun DeleteProjectDialog(
     dismiss: () -> Unit,
     confirm: () -> Unit,
 ) {
-    val noticeRes =
-        if (pending) null
-        else
-            when (status) {
-                ProjectDeleteStatus.Rejected -> R.string.chat_project_delete_rejected
-                ProjectDeleteStatus.ConnectionFailed -> R.string.chat_action_connection_failed
-                ProjectDeleteStatus.Confirmed,
-                null -> null
-            }
+    val noticeRes = status?.label?.takeUnless { pending }
     OkouConfirmationDialog(
         title = stringResource(R.string.chat_project_delete_title),
         confirm = stringResource(R.string.chat_project_delete),

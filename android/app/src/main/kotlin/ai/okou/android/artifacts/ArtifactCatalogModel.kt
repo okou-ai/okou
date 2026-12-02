@@ -513,9 +513,19 @@ internal constructor(
             if (result == ArtifactSaveResult.Denied) {
                 withdrawExport(id, saveDenied = true)
             } else {
-                mutable.update { it.copy(saveResult = id to result) }
+                mutable.update { state ->
+                    val receipt =
+                        (id to result).takeUnless {
+                            result == ArtifactSaveResult.Saved && state.preview?.id != id
+                        }
+                    state.copy(saveResult = receipt)
+                }
             }
         }
+    }
+
+    internal fun dismissSaveSuccess(receipt: Pair<String, ArtifactSaveResult>) {
+        mutable.update { if (it.saveResult === receipt) it.copy(saveResult = null) else it }
     }
 
     internal suspend fun prepareOriginalShare(

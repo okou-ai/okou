@@ -544,10 +544,19 @@ internal fun rememberArtifactExportControls(
         val snackbar = remember { SnackbarHostState() }
         var sharing by remember { mutableStateOf(false) }
         var pickerFailed by remember { mutableStateOf(false) }
-        fun canStart() = !sharing && page.pickerArtifactId == null && !model.state.value.saving
+        val saveResult = state.saveResult?.takeIf { it.first == id }
+        ArtifactSavedFeedback(snackbar, saveResult, model::dismissSaveSuccess)
+        fun beginExport(): Boolean {
+            val current = model.state.value
+            if (sharing || page.pickerArtifactId != null || current.saving) return false
+            current.saveResult
+                ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
+                ?.let(model::dismissSaveSuccess)
+            return true
+        }
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
-                if (canStart()) {
+                if (beginExport()) {
                     sharing = true
                     scope.launch {
                         val result =
@@ -577,11 +586,9 @@ internal fun rememberArtifactExportControls(
             enabled = !state.saving && page.pickerArtifactId == null && !sharing,
             sharing = sharing,
             snackbar = snackbar,
-            result =
-                if (pickerFailed) ArtifactSaveResult.Failed
-                else state.saveResult?.takeIf { it.first == id }?.second,
+            result = if (pickerFailed) ArtifactSaveResult.Failed else saveResult?.second,
             save = { file ->
-                if (canStart()) {
+                if (beginExport()) {
                     page.pickerArtifactId = id
                     pickerFailed = false
                     try {

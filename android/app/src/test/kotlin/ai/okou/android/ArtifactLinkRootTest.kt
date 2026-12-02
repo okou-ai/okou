@@ -2,6 +2,7 @@ package ai.okou.android
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -38,7 +39,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(sdk = [32, 35])
     fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
+        if (Build.VERSION.SDK_INT == 32) {
+            // Robolectric does not grant Core's manifest-declared receiver permission on API 32.
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
         val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = false)
         fixture.install()
         val previous = app.fixture.commandResponse
@@ -70,26 +77,34 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 androidx.compose.ui.test.hasContentDescription("Image actions"),
                 10_000,
             )
-            // Copy feedback can arrive before the preview image is ready to show this notice.
             awaitText("Preview only")
             compose.onNodeWithContentDescription("Image actions").performClick()
             awaitText("Copy link")
             compose.onNodeWithText("Save image").assertDoesNotExist()
             compose.onNodeWithText("Share link").assertDoesNotExist()
             compose.onNodeWithText("Copy link").performClick()
-            awaitText("Link copied. Only you and invited people can open it.")
-            val notice = compose.onNodeWithText("Preview only").getUnclippedBoundsInRoot()
-            val feedback =
-                compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
-            assertTrue("Image status must remain above the Snackbar", notice.bottom < feedback.top)
+            val clipboard =
+                checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+            compose.waitUntil(5_000) { clipboard.primaryClip != null }
+            assertEquals(ownerLink, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+            val confirmation = "Link copied. Only you and invited people can open it."
+            if (Build.VERSION.SDK_INT == 32) {
+                compose.waitUntilExactlyOneExists(hasText(confirmation), 5_000)
+                val notice = compose.onNodeWithText("Preview only").getUnclippedBoundsInRoot()
+                val feedback =
+                    compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
+                assertTrue(
+                    "Image status must remain above the Snackbar",
+                    notice.bottom < feedback.top,
+                )
+            } else {
+                compose.onNodeWithText(confirmation).assertDoesNotExist()
+            }
         } finally {
             releaseChecklist.countDown()
         }
 
-        val clipboard =
-            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
-        compose.waitUntil(5_000) { clipboard.primaryClip != null }
-        assertEquals(ownerLink, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(
             listOf(fixture.checklist.id, fixture.image.id),
             reads,

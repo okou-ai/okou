@@ -4,10 +4,9 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.copyPlainText
+import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
-import android.content.ClipData
-import android.os.Build
-import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -62,9 +61,7 @@ import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -140,6 +137,7 @@ internal fun ConversationMessageRow(
                     artifactActions,
                     animateAvatarIn,
                     phase = entry.summary?.phase,
+                    onCopyFeedback = code?.feedback,
                 )
                 if (entry.summary != null) {
                     var expanded by rememberEarlierRepliesExpanded()
@@ -319,6 +317,7 @@ internal fun ConversationReplyHeader(
     artifacts: ChatArtifactActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     phase: ReplyPhase? = null,
+    onCopyFeedback: ((Int) -> Unit)? = null,
 ) {
     var menuMessage by remember { mutableStateOf<HistoryMessage?>(null) }
     val focus = remember { FocusRequester() }
@@ -326,7 +325,6 @@ internal fun ConversationReplyHeader(
     var restoreFocus by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    val context = LocalContext.current
     val label = stringResource(R.string.conversation_reply_actions)
     val imageLabel = stringResource(R.string.artifact_image)
     val copyableReply = message?.takeIf {
@@ -385,16 +383,11 @@ internal fun ConversationReplyHeader(
                                         menuMessage = null
                                         scope.launch {
                                             val copy = selected.copyText(imageLabel, artifacts)
-                                            clipboard.setClipEntry(
-                                                ClipEntry(ClipData.newPlainText(null, copy)),
-                                            )
-                                            if (Build.VERSION.SDK_INT < 33)
-                                                Toast.makeText(
-                                                        context,
-                                                        R.string.conversation_reply_copied,
-                                                        Toast.LENGTH_SHORT,
-                                                    )
-                                                    .show()
+                                            clipboard.copyPlainText(copy)
+                                            if (!hasSystemClipboardFeedback)
+                                                onCopyFeedback?.invoke(
+                                                    R.string.conversation_reply_copied,
+                                                )
                                         }
                                     },
                                 ),
