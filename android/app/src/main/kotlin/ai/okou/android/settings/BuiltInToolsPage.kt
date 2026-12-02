@@ -7,6 +7,7 @@ import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
@@ -30,10 +31,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -117,6 +121,7 @@ internal fun BuiltInToolsPage(
     }
     SettingsSection(stringResource(R.string.settings_tool_image_generation)) {
         SettingsGroup {
+            val generationFocus = remember { FocusRequester() }
             ToolSwitch(
                 imageGenerationTool,
                 stringResource(R.string.settings_tool_image_generation),
@@ -124,9 +129,17 @@ internal fun BuiltInToolsPage(
                 state,
                 model,
                 actionsEnabled,
+                modifier = Modifier.focusRequester(generationFocus),
             )
             HorizontalDivider()
-            ImageModelPicker(state, model, snackbar, onFeedbackInOverlay, actionsEnabled)
+            ImageModelPicker(
+                state,
+                model,
+                snackbar,
+                onFeedbackInOverlay,
+                actionsEnabled,
+                generationFocus,
+            )
         }
     }
     if ((startupReadFailed || state.preferencesUnavailable) && state.disabled == null)
@@ -151,11 +164,13 @@ private fun ToolSwitch(
     state: BuiltInToolsState,
     model: BuiltInToolsSettings?,
     actionsEnabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     SettingsSwitchRow(
         title,
         leading = { SettingsIcon(icon) },
         checked = state.enabled(id),
+        modifier = modifier,
         onCheckedChange =
             if (actionsEnabled && state.enabled(id) != null) ({ model?.toggle(id, it) }) else null,
     )
@@ -169,10 +184,12 @@ private fun ImageModelPicker(
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
     actionsEnabled: Boolean,
+    generationFocus: FocusRequester,
 ) {
     val title = stringResource(R.string.settings_tool_image_model)
     val selectedModel = state.displayedImage
     val selected = imageToolOptions.firstOrNull { it.id == selectedModel }
+    val value = selected?.title ?: selectedModel
     val imageEnabled = state.enabled(imageGenerationTool) == true
     val enabled =
         actionsEnabled &&
@@ -180,53 +197,59 @@ private fun ImageModelPicker(
             imageEnabled &&
             imageGenerationTool !in state.savingTools
     Box {
-        // Turning off the tool ends the picker. The next enable starts from the row.
-        key(imageEnabled) {
-            SettingsPickerRow(
+        if (!enabled) {
+            SettingsRow(
                 title,
-                value = selected?.title ?: selectedModel,
                 leading = { SettingsIcon(R.drawable.ic_memory) },
-                enabled = enabled,
-                modifier = if (enabled) Modifier else Modifier.alpha(0.38f),
-            ) { dismiss ->
-                val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
-                DisposableEffect(Unit) {
-                    routeFeedback(true)
-                    onDispose { routeFeedback(false) }
-                }
-                // Keep an older saved model available until its replacement is confirmed.
-                val legacy = imageToolOptions.firstOrNull {
-                    (it.id == state.confirmedImage || it.id == selectedModel) &&
-                        it !in publicImageToolOptions
-                }
-                val options =
-                    if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
-                SettingsChoiceSheet(
-                    title,
-                    dismiss,
-                    options,
-                    options.indexOf(selected),
-                    { it.id },
-                    snackbar = snackbar,
-                ) { option, position ->
-                    SettingsChoiceRow(
-                        option.title,
-                        selected = option.id == selected?.id,
-                        enabled = true,
-                        onClick = {
-                            dismiss()
-                            model?.chooseImage(option.id)
-                        },
-                        modifier = position,
-                        trailing = { foreground ->
-                            Text(
-                                option.price,
-                                color = foreground,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        },
-                    )
-                }
+                modifier = Modifier.alpha(0.38f).semantics(mergeDescendants = true) { disabled() },
+                value = value,
+                showChevron = true,
+            )
+        }
+        SettingsPickerRow(
+            title,
+            value = value,
+            leading = { SettingsIcon(R.drawable.ic_memory) },
+            visible = enabled,
+            fallbackFocus = generationFocus,
+        ) { dismiss ->
+            val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
+            DisposableEffect(Unit) {
+                routeFeedback(true)
+                onDispose { routeFeedback(false) }
+            }
+            // Keep an older saved model available until its replacement is confirmed.
+            val legacy = imageToolOptions.firstOrNull {
+                (it.id == state.confirmedImage || it.id == selectedModel) &&
+                    it !in publicImageToolOptions
+            }
+            val options =
+                if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
+            SettingsChoiceSheet(
+                title,
+                dismiss,
+                options,
+                options.indexOf(selected),
+                { it.id },
+                snackbar = snackbar,
+            ) { option, position ->
+                SettingsChoiceRow(
+                    option.title,
+                    selected = option.id == selected?.id,
+                    enabled = true,
+                    onClick = {
+                        dismiss()
+                        model?.chooseImage(option.id)
+                    },
+                    modifier = position,
+                    trailing = { foreground ->
+                        Text(
+                            option.price,
+                            color = foreground,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                )
             }
         }
         if (state.pendingImage != null) {
