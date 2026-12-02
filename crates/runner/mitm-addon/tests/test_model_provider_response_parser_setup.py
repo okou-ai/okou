@@ -49,10 +49,6 @@ class TestResponseHeadersModelJsonParser:
 
         mitm_addon.responseheaders(flow)
 
-        assert response_streaming.uses_model_json_fallback(
-            flow,
-            websocket_header_work_limit=8 * 1024,
-        )
         assert "model_json_usage_finish" in flow.metadata
         assert "model_sse_usage_finish" not in flow.metadata
         body = b'{"model":"gpt-5.5","usage":{"input_tokens":12,"output_tokens":7}}'
@@ -159,6 +155,7 @@ class TestBodylessModelResponseParserAdmission:
             pytest.param("CONNECT", 200, "application/json", "", id="successful-connect"),
             pytest.param("GET", 204, "application/json", "gzip", id="gzip"),
             pytest.param("GET", 204, "application/json", "deflate", id="deflate"),
+            pytest.param("GET", 204, "application/json", "zstd", id="zstd"),
             pytest.param("GET", 204, "text/event-stream", "", id="sse"),
         ],
     )

@@ -141,27 +141,6 @@ def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol:
     return "anthropic_messages"
 
 
-def uses_model_json_fallback(
-    flow: http.HTTPFlow,
-    *,
-    websocket_header_work_limit: int,
-) -> bool:
-    """Return whether terminal model usage may parse a buffered JSON body."""
-    response = flow.response
-    if (
-        response is None
-        or not http_response_classification.can_have_body(flow, response)
-        or not flow_metadata.is_model_provider_firewall(flow_metadata.firewall_name(flow.metadata))
-    ):
-        return False
-    if http_response_classification.has_event_stream_media_type(response):
-        return False
-    return not websocket_handshake.is_confirmed_websocket_upgrade_response(
-        flow,
-        websocket_header_work_limit=websocket_header_work_limit,
-    )
-
-
 def _make_response_decode_session(
     feed: _ResponseChunkParser,
     headers: http.Headers,
@@ -375,8 +354,8 @@ def _configure_model_json_inspection(
     *,
     model_protocol: usage.ModelUsageProtocol,
     reject_uninspectable: bool,
-    websocket_header_work_limit: int,
 ) -> _ResponseStreamSetup:
+    """Select a decoder for a response already dispatched to model JSON."""
     extractor = usage.create_model_json_response_inspector(model_protocol)
     routing = openrouter_routing_log.observation(flow)
 
@@ -395,21 +374,13 @@ def _configure_model_json_inspection(
         response.headers,
         should_continue=accepts_more_input if routing is not None else extractor.accepts_more_input,
     )
-    needs_buffered_fallback = False
-    if decode_session is None:
-        needs_buffered_fallback = body_decoding.can_decode_json_usage_body(
-            response.headers
-        ) and uses_model_json_fallback(
-            flow,
-            websocket_header_work_limit=websocket_header_work_limit,
+    if decode_session is None and not body_decoding.can_decode_json_usage_body(response.headers):
+        run_usage.mark(flow, "parse_error")
+        return _ResponseStreamSetup(
+            None,
+            False,
+            reject_uninspectable=reject_uninspectable,
         )
-        if not needs_buffered_fallback:
-            run_usage.mark(flow, "parse_error")
-            return _ResponseStreamSetup(
-                None,
-                False,
-                reject_uninspectable=reject_uninspectable,
-            )
 
     inspection: usage.ModelJsonResponseInspection | None = None
     decode_error: str | None = None
@@ -484,7 +455,7 @@ def _configure_model_json_inspection(
     flow.metadata[_MODEL_JSON_USAGE_FINISH] = finish_json_usage
     return _ResponseStreamSetup(
         json_inspection.feed if decode_session is not None else None,
-        needs_buffered_fallback,
+        needs_buffered_fallback=decode_session is None,
     )
 
 
@@ -602,7 +573,6 @@ def _configure_response_inspection_stream(
             response,
             model_protocol=model_protocol,
             reject_uninspectable=reject_uninspectable,
-            websocket_header_work_limit=websocket_header_work_limit,
         )
     return _configure_connector_response_inspection(
         flow,

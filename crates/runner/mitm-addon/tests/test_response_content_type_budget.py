@@ -48,10 +48,6 @@ def _assert_stream_classification(flow: http.HTTPFlow, *, is_sse: bool) -> None:
 
     with patch.object(http, "_native", reject_oversized_conversion):
         mitm_addon.responseheaders(flow)
-        assert (
-            response_streaming.uses_model_json_fallback(flow, websocket_header_work_limit=8 * 1024)
-            is not is_sse
-        )
 
     assert ("model_sse_usage_finish" in flow.metadata) is is_sse
     assert ("model_json_usage_finish" in flow.metadata) is not is_sse
