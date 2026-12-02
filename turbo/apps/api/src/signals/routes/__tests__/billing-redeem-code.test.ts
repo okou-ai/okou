@@ -281,4 +281,39 @@ describe("POST /api/billing/redeem-code", () => {
     const status = await accept(billingStatusApi().get({ headers }), [200]);
     expect(status.body).toMatchObject({ tier: "pro", hasSubscription: true });
   });
+
+  it("pf-355 rejects workspace-bound gift redemption for a different workspace or outside the gift-page pilot before contacting Atom", async () => {
+    const admin = await freeWorkspaceAdmin();
+    clerkIssuesM2mToken();
+    const receipts = atomConsume(() => {
+      return HttpResponse.json({ ok: true });
+    });
+
+    const wrongWorkspace = await accept(
+      redeemCodeApi().create({
+        headers,
+        body: { code: "GIFT-123", expectedOrgId: `org_other_${randomUUID()}` },
+      }),
+      [403],
+    );
+    expect(wrongWorkspace.body.error).toStrictEqual({
+      code: "FORBIDDEN",
+      message: "Selected workspace does not match your session",
+    });
+
+    const outsidePilot = await accept(
+      redeemCodeApi().create({
+        headers,
+        body: { code: "GIFT-123", expectedOrgId: admin.orgId },
+      }),
+      [403],
+    );
+    expect(outsidePilot.body.error).toStrictEqual({
+      code: "FORBIDDEN",
+      message: "Gift redemption page unavailable for this workspace",
+    });
+
+    expect(receipts).toStrictEqual([]);
+    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
+  });
 });
