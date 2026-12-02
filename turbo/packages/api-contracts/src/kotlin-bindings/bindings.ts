@@ -199,17 +199,6 @@ const connectorBindings = [
     route: chatConnectorAccessContract.getThread,
   },
   {
-    name: "chatConnectorOverride",
-    response: "ChatConnectorAccess",
-    request: "ChatConnectorOverrideRequest",
-    route: chatConnectorAccessContract.setThreadOverride,
-  },
-  {
-    name: "connectorAccountDefaults",
-    response: "ConnectorAccountDefaults",
-    route: chatConnectorAccessContract.accountDefaults,
-  },
-  {
     name: "connectorAccountPolicies",
     response: "ConnectorAccountPolicies",
     route: chatConnectorAccessContract.accountPolicies,
@@ -219,12 +208,6 @@ const connectorBindings = [
     response: "ConnectorAccountPolicy",
     request: "ConnectorAccountPolicyRequest",
     route: chatConnectorAccessContract.updateAccountPolicy,
-  },
-  {
-    name: "connectorAccountDefaultUpdate",
-    response: "ConnectorAccountDefault",
-    request: "ConnectorAccountDefaultRequest",
-    route: chatConnectorAccessContract.updateAccountDefault,
   },
   {
     name: "connectorAccounts",

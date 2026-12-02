@@ -52,20 +52,6 @@ internal interface CanonicalApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<ChatConnectorAccess>
 
-    @PUT("/api/chat-threads/{threadId}/connector-access/{connectionId}")
-    suspend fun `chatConnectorOverride`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ChatConnectorOverrideRequest,
-    ): Response<ChatConnectorAccess>
-
-    @GET("/api/connector-account-access/defaults")
-    suspend fun `connectorAccountDefaultsWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorAccountDefaults>
-
     @GET("/api/connector-account-access/policies")
     suspend fun `connectorAccountPoliciesWire`(
         @Header("Authorization") token: String,
@@ -78,13 +64,6 @@ internal interface CanonicalApi {
         @Path("connectionId") `pathConnectionId`: String,
         @Body body: ConnectorAccountPolicyRequest,
     ): Response<ConnectorAccountPolicy>
-
-    @PUT("/api/connector-account-access/{connectionId}/default-enabled")
-    suspend fun `connectorAccountDefaultUpdate`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ConnectorAccountDefaultRequest,
-    ): Response<ConnectorAccountDefault>
 
     @GET("/api/connector-accounts/connections")
     suspend fun `connectorAccountsWire`(
@@ -834,48 +813,6 @@ internal fun ChatConnectorAccessQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ChatConnectorAccessQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
-}
-
-internal suspend fun CanonicalApi.`connectorAccountDefaults`(
-    token: String,
-    query: ConnectorAccountDefaultsQuery,
-): Response<ConnectorAccountDefaults> =
-    `connectorAccountDefaultsWire`(token, query.toQueryParameters())
-
-internal fun ConnectorAccountDefaultsQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ConnectorAccountDefaultsQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    }),
-                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorAccountDefaultsQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

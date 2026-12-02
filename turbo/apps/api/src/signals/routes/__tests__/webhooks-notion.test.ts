@@ -1739,9 +1739,9 @@ describe("POST /api/webhooks/notion", () => {
         [200],
       );
       await accept(
-        access.setThreadCurrent({
+        chatThreadConnectorSelectionsClient().update({
           headers: authHeaders(),
-          params: { threadId },
+          params: { id: threadId },
           body: { target, connectionId: selected.id },
         }),
         [200],
@@ -1826,14 +1826,14 @@ describe("POST /api/webhooks/notion", () => {
       routes: runConnectorAccountRoutes,
     })(runConnectorAccountsContract);
     const switched = await accept(
-      access.setThreadCurrent({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
-        params: { threadId },
+        params: { id: threadId },
         body: { target, connectionId: secondAccount.id },
       }),
       [200],
     );
-    expect(switched.body.currentConnectionId).toBe(secondAccount.id);
+    expect(switched.body.connectionId).toBe(secondAccount.id);
     await expectAutomationConnector(secondAccount.id);
 
     const run = await runsApi.createThreadRun(actor, {
@@ -1880,9 +1880,9 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
     await accept(
-      access.setThreadCurrent({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
-        params: { threadId },
+        params: { id: threadId },
         body: { target, connectionId: secondAccount.id },
       }),
       [400],

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import type {
@@ -15,6 +16,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -45,6 +47,11 @@ const client = () => {
 const access = () => {
   return setupApp({ context, routes: chatConnectorAccessRoutes })(
     chatConnectorAccessContract,
+  );
+};
+const selections = () => {
+  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+    chatThreadConnectorSelectionContract,
   );
 };
 const permissions = () => {
@@ -142,9 +149,9 @@ describe("Chat connector execution", () => {
     const thread = { threadId: value.threadId };
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      selections().update({
         headers: sessionHeaders,
-        params: thread,
+        params: { id: thread.threadId },
         body: { target: builtin, connectionId: selected.id },
       }),
       [200],
@@ -192,9 +199,9 @@ describe("Chat connector execution", () => {
       expiresAt: new Date(expiry).toISOString(),
     });
     await accept(
-      access().setThreadCurrent({
+      selections().update({
         headers: sessionHeaders,
-        params: thread,
+        params: { id: thread.threadId },
         body: { target: builtin, connectionId: selected.id },
       }),
       [400],
@@ -276,9 +283,9 @@ describe("Chat connector execution", () => {
     };
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      selections().update({
         headers: sessionHeaders,
-        params: { threadId: sibling.id },
+        params: { id: sibling.id },
         body: { target: builtin, connectionId: fallback.id },
       }),
       [200],
@@ -436,9 +443,9 @@ describe("Chat connector execution", () => {
     ] as const) {
       session(value.actor);
       await accept(
-        access().setThreadCurrent({
+        selections().update({
           headers: sessionHeaders,
-          params: { threadId: value.threadId },
+          params: { id: value.threadId },
           body: { target, connectionId },
         }),
         [200],
@@ -483,9 +490,9 @@ describe("Chat connector execution", () => {
     const b = await addAccount(value.actor, "B");
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      selections().update({
         headers: sessionHeaders,
-        params: { threadId: value.threadId },
+        params: { id: value.threadId },
         body: { target: builtin, connectionId: b.id },
       }),
       [200],
@@ -884,9 +891,9 @@ describe("Chat connector execution", () => {
     } as const;
     session(value.actor);
     await accept(
-      access().setThreadCurrent({
+      selections().update({
         headers: sessionHeaders,
-        params: { threadId: value.threadId },
+        params: { id: value.threadId },
         body: { target, connectionId: b.connectionId },
       }),
       [200],
