@@ -76,14 +76,17 @@ scroll and keyboard across resize, Back and returns from other surfaces.
 
 ## Project target
 
-On the new-chat screen, align a single-line `Send to` overlay to the input
-start, 6dp above the frame. Use `SurfaceContainerLow`, 12dp corners,
-8dp horizontal and 3dp vertical padding and a 6dp item gap. Use a
-supporting-color prefix and 16dp icon, and `OnSurface` `labelLarge` target.
-With an actionable target selector, show a trailing down chevron, use
-the default pressed and focus treatment, and keep a 48dp minimum target.
-Ellipsize long names and announce the full destination and role.
-Position it as an overlay that follows the input and IME.
+On the new-chat screen, show the current `Send to` destination in a
+selected Material 3 `InputChip`. Use the component defaults for color,
+including `SecondaryContainer` when enabled, shape, border, label,
+padding and interaction feedback. Use the leading icon slot for Project
+icons and the trailing slot for the down chevron. Keep the platform minimum
+touch target. Expose the chip as a button with the full `Send to` label.
+Keep the visible label on one line and ellipsize long names.
+
+Align the chip's visible start with the input start, 6dp above the frame.
+The overlay follows the input and IME without resizing the input or
+moving surrounding content when the chip appears or leaves.
 
 | Destination      | Label and selector                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
@@ -103,9 +106,9 @@ Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, references and cursor or selection
 on every change. Restore focus and the previous keyboard state.
 
-Freeze the target on Send. Keep the overlay and its target visible and
-disabled while confirming the attempt. Existing Project or outside
-uses normal first send. The pending-Project operation covers Project, chat
+Freeze the target on Send. Keep the chip visible with its default disabled
+selected appearance while confirming the attempt. Existing Project or
+outside uses normal first send. The pending-Project operation covers Project, chat
 and first message as one submission. Publish the new Project and its
 chat together after confirming receipt. From that point the chat bar
 shows its Project. Fade out the overlay in place for 150ms with exit
@@ -418,6 +421,9 @@ and gesture context and return once.
   late receipt and verify one result per submission, including one Project,
   one chat and one first message for a new Project. Keep newer edits.
   Verify rejection preserves the pending name, attachments and newer edits.
+- Check the selected destination chip in light and dark, including a long
+  name at large text size in a short window. Verify the full accessible name
+  and default disabled appearance during send.
 - Hold an existing-chat write and each first-send destination through a slow
   response, unknown result, status check and backoff. Verify one original
   bubble and one `Sending…` indicator with the same geometry and semantics
