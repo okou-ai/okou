@@ -1,5 +1,4 @@
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
-import type { ArtifactLibraryPreview } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import {
   createAttachmentPreviewRegistry,
@@ -74,6 +73,13 @@ export interface ArtifactCatalogPage {
   readonly favorites?: readonly CatalogFavorite[];
 }
 
+interface CatalogThumbnailPreview {
+  readonly artifactId: string;
+  readonly url: string | null;
+  readonly expiresAt?: string;
+  readonly contentType?: string;
+}
+
 interface CatalogPageResponse extends ArtifactCatalogListResponse {
   readonly favorites?: readonly ArtifactFavorite[];
   readonly favoriteStatuses?: Readonly<Record<string, boolean>>;
@@ -81,7 +87,7 @@ interface CatalogPageResponse extends ArtifactCatalogListResponse {
     Readonly<Record<string, boolean>>
   >;
   readonly thumbnailPreviews$?: Computed<
-    Promise<readonly ArtifactLibraryPreview[]>
+    Promise<readonly CatalogThumbnailPreview[]>
   >;
 }
 
@@ -100,12 +106,19 @@ type FavoriteDetailRequest = (
 
 type CatalogPreviewRequest = (
   createClient: ApiClientFactory,
+  query: ArtifactCatalogListClientQuery,
   artifactIds: string[],
-) => Promise<readonly ArtifactLibraryPreview[]>;
+) => Promise<readonly CatalogThumbnailPreview[]>;
+
+interface CatalogPreviewRequests {
+  readonly initial$: Computed<CatalogPreviewRequest | null>;
+  readonly current$: Computed<CatalogPreviewRequest | null>;
+}
 
 interface CatalogPageRequestOptions {
   readonly favoritesEnabled: boolean;
   readonly collection: ArtifactLibraryCollection;
+  readonly initialPreviewRequest?: CatalogPreviewRequest | null;
   readonly previewRequest$?: Computed<CatalogPreviewRequest | null>;
 }
 
@@ -121,6 +134,7 @@ interface CatalogQuerySnapshot {
   readonly request: CatalogPageRequest | null;
   readonly favoritesEnabled: boolean;
   readonly collection: ArtifactLibraryCollection;
+  readonly initialPreviewRequest?: CatalogPreviewRequest | null;
   readonly previewRequest$?: Computed<CatalogPreviewRequest | null>;
 }
 
@@ -186,28 +200,33 @@ function withThumbnailLoad(
         }
         const previews =
           page.thumbnailPreviews$ &&
-          parseArtifactReference(
-            publicAttachmentUrl(artifact.thumbnail.url),
-            location.origin,
-          )
+          (page.favorites ||
+            parseArtifactReference(
+              publicAttachmentUrl(artifact.thumbnail.url),
+              location.origin,
+            ))
             ? await get(page.thumbnailPreviews$)
             : [];
         const preview = previews.find(({ artifactId }) => {
           return artifactId === artifact.id;
         });
         if (preview) {
-          const resolved = createAttachmentPreviewSignals(
-            artifact.thumbnail.url,
-            {
-              thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
-              resolvedToken: {
-                token: preview.url,
-                expiresAt: preview.expiresAt,
-                contentType: preview.contentType,
-                publicUrl: null,
-              },
-            },
-          );
+          if (preview.url === null) {
+            return null;
+          }
+          const resolved = createAttachmentPreviewSignals(preview.url, {
+            thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
+            ...(preview.expiresAt
+              ? {
+                  resolvedToken: {
+                    token: preview.url,
+                    expiresAt: preview.expiresAt,
+                    contentType: preview.contentType,
+                    publicUrl: null,
+                  },
+                }
+              : {}),
+          });
           return await get(resolved.thumbnailUrl$);
         }
         // Public covers and share aliases keep their existing resolver.
@@ -319,6 +338,38 @@ async function loadFavoriteStatuses(
   return statuses.body.favorites;
 }
 
+async function loadFavoritesPage(
+  createClient: ApiClientFactory,
+  query: ArtifactCatalogListClientQuery,
+  signal: AbortSignal,
+) {
+  const result = await accept(
+    createClient(artifactFavoritesContract).list({
+      query: {
+        limit: 50,
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+        ...(query.category ? { category: query.category } : {}),
+        ...(query.keyword ? { keyword: query.keyword } : {}),
+      },
+      fetchOptions: { signal },
+    }),
+    [200],
+    signal,
+  );
+  return result.body;
+}
+
+function favoriteThumbnailPreviews(
+  favorites: readonly ArtifactFavorite[],
+): readonly CatalogThumbnailPreview[] {
+  return favorites.map((favorite) => {
+    return {
+      artifactId: favorite.artifactId,
+      url: favorite.artifact?.thumbnail?.url ?? null,
+    };
+  });
+}
+
 function artifactLibraryPageRequest(
   ownerSignal: AbortSignal,
 ): CatalogPageRequest {
@@ -329,27 +380,40 @@ function artifactLibraryPageRequest(
       : ownerSignal;
     requestSignal.throwIfAborted();
     if (favoritesEnabled && collection === "favorites") {
-      const result = await accept(
-        createClient(artifactFavoritesContract).list({
-          query: {
-            limit: 50,
-            ...(query.cursor ? { cursor: query.cursor } : {}),
-            ...(query.category ? { category: query.category } : {}),
-            ...(query.keyword ? { keyword: query.keyword } : {}),
-          },
-          fetchOptions: { signal: requestSignal },
-        }),
-        [200],
+      const result = await loadFavoritesPage(
+        createClient,
+        query,
         requestSignal,
       );
+      const initialPreviews = favoriteThumbnailPreviews(result.favorites);
       return {
-        artifacts: result.body.favorites.flatMap((favorite) => {
+        artifacts: result.favorites.flatMap((favorite) => {
           return favorite.artifact ? [favorite.artifact] : [];
         }),
-        nextCursor: result.body.nextCursor,
-        favorites: result.body.favorites,
+        nextCursor: result.nextCursor,
+        favorites: result.favorites,
+        thumbnailPreviews$: previewRequest$
+          ? computed((get) => {
+              const request = get(previewRequest$);
+              if (!request) {
+                throw new DOMException(
+                  "The artifact tab is inactive",
+                  "AbortError",
+                );
+              }
+              return request === options.initialPreviewRequest
+                ? Promise.resolve(initialPreviews)
+                : request(
+                    createClient,
+                    query,
+                    result.favorites.map((favorite) => {
+                      return favorite.artifactId;
+                    }),
+                  );
+            })
+          : undefined,
         favoriteStatuses: Object.fromEntries(
-          result.body.favorites.map((favorite) => {
+          result.favorites.map((favorite) => {
             return [favorite.artifactId, true];
           }),
         ),
@@ -388,7 +452,11 @@ function artifactLibraryPageRequest(
       .map(({ id }) => {
         return id;
       });
-    const requestPreviews: CatalogPreviewRequest = (createClient, ids) => {
+    const requestPreviews: CatalogPreviewRequest = (
+      createClient,
+      _query,
+      ids,
+    ) => {
       return loadLibraryPreviews(createClient, ids, ownerSignal);
     };
     return {
@@ -403,7 +471,7 @@ function artifactLibraryPageRequest(
         }
         return artifactIds.length === 0
           ? Promise.resolve([])
-          : request(createClient, artifactIds);
+          : request(createClient, query, artifactIds);
       }),
     };
   };
@@ -536,7 +604,7 @@ function createCatalogSource(
   driveAccountRevision$?: Computed<string>,
   library?: ReturnType<typeof createArtifactLibraryQuerySignals>,
   tab?: ArtifactCatalogTab,
-  previewRequest$?: Computed<CatalogPreviewRequest | null>,
+  previews?: CatalogPreviewRequests,
 ) {
   const kind$ = state<ArtifactCatalogKind | null>(tab?.kind ?? null);
   const category$ = state<ArtifactCatalogCategory | null>(
@@ -571,7 +639,8 @@ function createCatalogSource(
       request,
       favoritesEnabled: await favoritesEnabled,
       collection,
-      previewRequest$,
+      initialPreviewRequest: previews ? get(previews.initial$) : undefined,
+      previewRequest$: previews?.current$,
     };
   });
   const identity$ = computed((get): CatalogIdentity => {
@@ -589,8 +658,14 @@ function createCatalogSource(
   const firstPage$ = computed(
     async (get): Promise<LoadedArtifactCatalogPage> => {
       const identity = get(identity$);
-      const { query, request, favoritesEnabled, collection, previewRequest$ } =
-        await identity.query;
+      const {
+        query,
+        request,
+        favoritesEnabled,
+        collection,
+        initialPreviewRequest,
+        previewRequest$,
+      } = await identity.query;
       const createClient = get(apiClient$);
       if (library) {
         // Route setup installs the request owner before mounting this catalog.
@@ -598,6 +673,7 @@ function createCatalogSource(
           ? await request(createClient, query, {
               favoritesEnabled,
               collection,
+              initialPreviewRequest,
               previewRequest$,
             })
           : { artifacts: [], nextCursor: null };
@@ -704,6 +780,9 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
             {
               favoritesEnabled: snapshot.favoritesEnabled,
               collection: snapshot.collection,
+              initialPreviewRequest: snapshot.previewRequest$
+                ? get(snapshot.previewRequest$)
+                : snapshot.initialPreviewRequest,
               previewRequest$: snapshot.previewRequest$,
             },
             signal,
@@ -926,6 +1005,7 @@ function createCatalogView(source: CatalogSource) {
 
 function createCatalogContentRef() {
   const scrollTop$ = state(0);
+  const positionedTarget$ = state<string | null>(null);
   return onRef(
     command(({ get, set }, content: HTMLDivElement, signal: AbortSignal) => {
       const viewport = content.closest<HTMLElement>(
@@ -934,7 +1014,19 @@ function createCatalogContentRef() {
       if (!viewport) {
         throw new Error("Artifact catalog content is missing its viewport");
       }
-      viewport.scrollTop = get(scrollTop$);
+      const targetId = content.dataset.artifactScrollTarget;
+      const target =
+        targetId && targetId !== get(positionedTarget$)
+          ? content.querySelector<HTMLElement>(
+              `[data-artifact-id="${CSS.escape(targetId)}"]`,
+            )
+          : null;
+      if (target && targetId) {
+        target.scrollIntoView({ block: "center" });
+        set(positionedTarget$, targetId);
+      } else {
+        viewport.scrollTop = get(scrollTop$);
+      }
       const rememberScroll = () => {
         set(scrollTop$, viewport.scrollTop);
       };
@@ -957,26 +1049,42 @@ function createCatalogTabSignals(
   tab: ArtifactCatalogTab,
 ) {
   const requests$ = state<CatalogTabRequests | null>(null);
+  const initialPreviewRequest$ = state<CatalogPreviewRequest | null>(null);
   const previewRequest$ = computed((get) => {
     return get(requests$)?.previews ?? null;
   });
   const view = createCatalogPagingView(
-    createCatalogSource(undefined, undefined, library, tab, previewRequest$),
+    createCatalogSource(undefined, undefined, library, tab, {
+      initial$: computed((get) => {
+        return get(initialPreviewRequest$);
+      }),
+      current$: previewRequest$,
+    }),
   );
   const resetActive$ = resetSignal();
   return {
     ...tab,
     view,
-    activate$: command(({ set }, parentSignal: AbortSignal) => {
+    activate$: command(({ get, set }, parentSignal: AbortSignal) => {
       const signal = set(resetActive$, parentSignal);
-      set(requests$, {
-        previews: (createClient, ids) => {
-          return loadLibraryPreviews(createClient, ids, signal);
+      const requests: CatalogTabRequests = {
+        previews: async (createClient, query, ids) => {
+          if (tab.collection === "favorites") {
+            const page = await loadFavoritesPage(createClient, query, signal);
+            return favoriteThumbnailPreviews(page.favorites);
+          }
+          return await loadLibraryPreviews(createClient, ids, signal);
         },
         run: (operation, callerSignal) => {
           return operation(AbortSignal.any([signal, callerSignal]));
         },
-      });
+      };
+      if (!get(initialPreviewRequest$)) {
+        set(initialPreviewRequest$, () => {
+          return requests.previews;
+        });
+      }
+      set(requests$, requests);
     }),
     deactivate$: command(({ set }) => {
       set(resetActive$);

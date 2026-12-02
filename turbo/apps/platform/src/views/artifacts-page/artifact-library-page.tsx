@@ -58,7 +58,6 @@ import {
   openArtifact$,
   reloadArtifactCatalog$,
   rememberArtifactCatalogTrigger$,
-  scrollArtifactCardIntoViewRef$,
   selectedArtifactCatalogCategory$,
   selectedArtifactCatalogKind$,
   setArtifactCatalogCategory$,
@@ -229,16 +228,13 @@ function useArtifactPreview(artifact: CatalogArtifact) {
 function ArtifactLibraryCard({
   artifact,
   selected,
-  scrollIntoView,
   formatters,
 }: {
   readonly artifact: CatalogArtifact;
   readonly selected: boolean;
-  readonly scrollIntoView: boolean;
   readonly formatters: ArtifactDateFormatters;
 }) {
   const preview = useArtifactPreview(artifact);
-  const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
   const displayKind = artifactGalleryKind(artifact);
   const kindLabel = useArtifactKindLabel(displayKind);
   const controlClassName =
@@ -260,7 +256,6 @@ function ArtifactLibraryCard({
   );
   return (
     <article
-      ref={scrollIntoView ? scrollTargetRef : undefined}
       data-artifact-id={artifact.id}
       aria-label={artifact.title}
       data-state={selected ? "selected" : undefined}
@@ -316,16 +311,13 @@ function ArtifactLibraryCard({
 function ArtifactLibraryRow({
   artifact,
   selected,
-  scrollIntoView,
   formatters,
 }: {
   readonly artifact: CatalogArtifact;
   readonly selected: boolean;
-  readonly scrollIntoView: boolean;
   readonly formatters: ArtifactDateFormatters;
 }) {
   const preview = useArtifactPreview(artifact);
-  const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
   const displayKind = artifactGalleryKind(artifact);
   const kindLabel = useArtifactKindLabel(displayKind);
   const content = (
@@ -345,7 +337,6 @@ function ArtifactLibraryRow({
     "flex min-w-0 w-full items-center gap-3 rounded-sm py-2 text-left no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
     <TableRow
-      ref={scrollIntoView ? scrollTargetRef : undefined}
       data-artifact-id={artifact.id}
       data-state={selected ? "selected" : undefined}
       className="group/artifact cursor-default hover:bg-state-hover/60 data-[state=selected]:bg-state-selected"
@@ -693,13 +684,11 @@ function ArtifactLibraryTable({
   artifacts,
   favorites,
   selectedId,
-  scrollTargetId,
   formatters,
 }: {
   readonly artifacts: readonly CatalogArtifact[];
   readonly favorites?: readonly CatalogFavorite[];
   readonly selectedId: string | null;
-  readonly scrollTargetId?: string | null;
   readonly formatters: ArtifactDateFormatters;
 }) {
   const { t } = useTranslation();
@@ -786,7 +775,6 @@ function ArtifactLibraryTable({
               key={artifact.id}
               artifact={artifact}
               selected={selectedId === artifact.id}
-              scrollIntoView={scrollTargetId === artifact.id}
               formatters={formatters}
             />
           );
@@ -921,13 +909,11 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
 function ArtifactLibraryDateGroups({
   artifacts,
   selectedId,
-  scrollTargetId,
   view,
   formatters,
 }: {
   readonly artifacts: readonly CatalogArtifact[];
   readonly selectedId: string | null;
-  readonly scrollTargetId?: string | null;
   readonly view: LibraryView;
   readonly formatters: ArtifactDateFormatters;
 }) {
@@ -964,7 +950,6 @@ function ArtifactLibraryDateGroups({
                         key={artifact.id}
                         artifact={artifact}
                         selected={selectedId === artifact.id}
-                        scrollIntoView={scrollTargetId === artifact.id}
                         formatters={formatters}
                       />
                     );
@@ -974,7 +959,6 @@ function ArtifactLibraryDateGroups({
                 <ArtifactLibraryTable
                   artifacts={group.artifacts}
                   selectedId={selectedId}
-                  scrollTargetId={scrollTargetId}
                   formatters={formatters}
                 />
               )}
@@ -986,13 +970,7 @@ function ArtifactLibraryDateGroups({
   );
 }
 
-function ArtifactLibraryResults({
-  scrollTargetId,
-  view,
-}: {
-  readonly scrollTargetId?: string | null;
-  readonly view: LibraryView;
-}) {
+function ArtifactLibraryResults({ view }: { readonly view: LibraryView }) {
   const { t } = useTranslation();
   const catalog = useLastLoadable(artifactCatalog$);
   const reload = useSet(reloadArtifactCatalog$);
@@ -1056,7 +1034,6 @@ function ArtifactLibraryResults({
                     key={favorite.artifactId}
                     artifact={favorite.artifact}
                     selected={selectedId === favorite.artifactId}
-                    scrollIntoView={scrollTargetId === favorite.artifactId}
                     formatters={formatters}
                   />
                 ) : (
@@ -1073,7 +1050,6 @@ function ArtifactLibraryResults({
               artifacts={catalog.data.artifacts}
               favorites={catalog.data.favorites}
               selectedId={selectedId}
-              scrollTargetId={scrollTargetId}
               formatters={formatters}
             />
           )}
@@ -1085,7 +1061,6 @@ function ArtifactLibraryResults({
     <ArtifactLibraryDateGroups
       artifacts={catalog.data.artifacts}
       selectedId={selectedId}
-      scrollTargetId={scrollTargetId}
       view={view}
       formatters={formatters}
     />
@@ -1129,9 +1104,11 @@ function ArtifactLibraryPaging() {
 
 function ArtifactLibraryScrollArea({
   category,
+  scrollTargetId,
   children,
 }: {
   readonly category: ArtifactCatalogCategory | null;
+  readonly scrollTargetId?: string | null;
   readonly children: ReactNode;
 }) {
   const catalogState = useLoadableState(artifactCatalog$);
@@ -1167,6 +1144,7 @@ function ArtifactLibraryScrollArea({
     >
       <TabsContent
         value={category ?? "all"}
+        data-artifact-scroll-target={scrollTargetId ?? undefined}
         ref={catalogState === "hasData" ? contentRef : undefined}
       >
         {children}
@@ -1208,11 +1186,11 @@ export function ArtifactLibraryPage({
           className="flex min-h-0 flex-1 flex-col"
         >
           <ArtifactLibraryToolbar view={view} />
-          <ArtifactLibraryScrollArea category={category}>
-            <ArtifactLibraryResults
-              scrollTargetId={scrollTargetId}
-              view={view}
-            />
+          <ArtifactLibraryScrollArea
+            category={category}
+            scrollTargetId={scrollTargetId}
+          >
+            <ArtifactLibraryResults view={view} />
             <ArtifactLibraryPaging />
           </ArtifactLibraryScrollArea>
         </Tabs>
