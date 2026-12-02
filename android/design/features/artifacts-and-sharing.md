@@ -1,0 +1,241 @@
+# Artifacts, previews, and sharing
+
+## Artifact catalog
+
+Use the [shared directory](../shared/components.md#tool-directory-and-actions).
+Show authorized artifacts by local generation date, with Today, Yesterday,
+and Earlier groups, most recent first. Today and Yesterday rows show a
+time, older ones a date. Use only nonempty groups. Headers use 13/20sp
+supporting color aligned to content with 8dp above and 4dp before the
+first row. Name search uses one descending result list with date or
+relative time. Clearing search restores date groups for the selected type.
+Show available thumbnails or type symbols in the same slot. Back restores
+query, category, position and source focus.
+
+When Artifact Library is off, Images uses Image-kind directory results
+and Files uses File-kind results. File-kind photos and videos returned
+by All or Files keep the file row type and icon. Open based on detail
+MIME type, using the image viewer or video preview. Continue the same
+directory query with server order. Audio stays reachable in All, search
+and mixed message sequences when it has a preview. Reuse available
+same-query rows and use shared feedback for new reads and paging.
+
+## Artifact previews
+
+Use the same preview and permission rules from catalog, search,
+conversation resources and chat cards. Preserve its source on two-pane
+open. See [sequence scope](#continuous-browsing) for full-screen rules.
+
+| Area                    | Specification                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat card               | Full reply width with `Surface`, 1dp `OutlineVariant`, at least 60dp high and 16dp corners. Use 12dp horizontal and 8dp vertical padding, 12dp from preceding text and 8dp between cards. Use 20dp type icon or 32 × 32dp thumbnail with 8dp corners, 8dp text gap, 14/20sp title and 12/16sp supporting type. Let large text wrap and grow. Whole card opens. |
+| Non-image frame         | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the 20/28sp app bar style. In a sequence use the browsing scope label below.                                 |
+| Item title and metadata | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `仅供预览` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                     |
+| Source chat             | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `查看来源对话` and full chat title. Return from the chat to the same item, scroll and focus.                                                                  |
+| Actions                 | Keep image actions in its app bar. Files, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `在浏览器中打开` 12dp from metadata or source.                                                                                                                                                             |
+| Content                 | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and 16/24sp text, with 16/28sp list leading where needed. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Play audio and video on explicit input.                                                                             |
+| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `暂时无法加载预览`, `此文件暂不支持预览` or `来源不可用` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable.               |
+
+Website detail uses only a static server cover at full content width
+and original aspect ratio. If missing or failed, show type icon, title,
+source and permitted actions directly. Open the actual site with
+the system browser. Returning preserves preview state and action focus.
+Use shared loading, failure and cache access rules for other types.
+Back from preview returns to its original catalog, search or message.
+
+## Continuous browsing
+
+Start at the clicked item and lock source, query, filters and order.
+Include the already loaded confirmed entries with preview, allowing
+limited previews when metadata and system actions are available.
+Newly generated results join on reentry. Keep the sequence stable
+through background refresh.
+
+| Source                                      | Sequence                                                                                                                                                                                        |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace artifacts                         | Current loaded authorized results in directory order. All and Files can mix documents and file-kind photos or videos. Images includes only the directory's Image kind. Continue the same query. |
+| Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
+| Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
+| User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
+| Draft, Markdown reader and shared snapshot  | Use readable draft image addition order, clickable images within one document, or accessible images in the snapshot message. Share review uses static thumbnails.                               |
+
+Use the viewer's 64dp small app bar with Back and appropriate end
+actions. In the center show one identifying scope label only when useful:
+Artifacts or active category, Search Results, or Conversation Resources.
+Leave it blank for message images and attachments. A standalone
+named diagram can use its name. Use `OnSurface` `labelLarge` (14/20sp,
+500), one line, full accessible label. Keep item type and name in
+non-image body header. Omit page and total counters. Change item
+description, state, and permitted actions after the new page settles.
+Use full screen on phone and from workspace search. Wide chat,
+draft and resources use the conversation pane. Wide catalog uses
+the detail pane. A pane preview supports expand to full window and
+collapse back, keeping the source list in place.
+
+Use Compose `HorizontalPager` and an independently scrollable preview.
+Drag within the content while showing the adjacent page continuously.
+Let zoomed images, horizontally scrolling tables and code, and player
+progress handle their own gestures. After returning to fit, the next
+independent drag can turn a page. Keep vertical scroll with its reader.
+Use accessible previous and next actions where available and arrow
+keys from the pager region. Focused editing or horizontal content
+retains its own keys.
+
+### Loading neighboring results
+
+Prioritize the current item. Prepare the immediately adjacent items'
+first-screen preview and metadata. Use ready art or thumbnail in the
+moving page and the type's stable loading frame otherwise. Adjacent
+audio/video stays paused. Upgrade original image after settling and
+reuse ongoing reads. Save reading and playback position on departure.
+A different image starts at fit. Cancel work outside the current or
+adjacent range. Terminal failure or single-item access loss removes
+restricted content and actions but retains page, Back and page
+navigation. Full scope revocation leaves the restricted range.
+
+At a loaded boundary, request a page once per direction when available.
+Use that direction's existing pagination position. Android loads
+later directory pages and uses already acquired results for earlier
+continuation. Keep a natural boundary when group is fixed or
+exhausted. A small edge loader preserves current position and zoom.
+Append or prepend deduplicated results with the current item, toolbar,
+focus and action stable. Merge after an active gesture settles and keep
+an already exposed neighbor visible. Use local page-failure feedback
+and the ordinary loading trigger on recovery.
+
+Bind save, sharing, browser and source operations to their initiating
+item. Closing a system picker or returning from a source restores that
+item and focus. Closing the whole viewer returns to the first clicked
+thumbnail, row or card even after paging. Fall back to the owning
+reply or the nearest remaining row if the entry disappeared.
+
+## Image viewer
+
+### Frame and app bar
+
+Use `Surface` through system bars and in the safe viewport. The small
+app bar has a 64dp baseline, 12dp side insets and 4dp action gaps.
+Use `arrow_back` in `OnSurface`. End actions in order are
+`fullscreen` or `fullscreen_exit`, draft `edit` for markup when
+available, and `more_vert` for image actions. Use `OnSurfaceVariant`
+and standard `IconButton` with 24dp glyph, 40dp circular state layer,
+and 48 × 48dp target. Reserve end slots in a sequence, keeping the
+scope label stable if an action loses eligibility.
+
+Use **0dp fit padding** on phone, in the wide pane, and expanded
+full-screen. Every page has the same safe viewport below its bar.
+Center the full original aspect ratio, fitting the nearest width or
+height boundary. Use `Surface` background between pages, 0dp image
+radius and elevation, and clip zoomed media at viewport edges.
+
+### Loading and availability
+
+| State                         | With accessible thumbnail                                                                                                                                               | Without thumbnail                                                                                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered dynamic skeleton without visible text. Announce `正在加载图片` once. A neighboring static placeholder transitions to animation after settling. |
+| Original ready                | Upgrade in the same viewport, preserving zoom and the same image detail at the same screen position where possible. Respect orientation and clamp to actual boundaries. | Replace the skeleton with the fitted original.                                                                                                                                       |
+| Temporary error               | Use bounded safe retry while retaining the thumbnail.                                                                                                                   | Keep the same skeleton during retry.                                                                                                                                                 |
+| Terminal failure              | Retain thumbnail and overlay `暂时无法加载图片` at the viewport bottom.                                                                                                 | Use the shared failure illustration with `暂时无法加载图片` in the same viewport.                                                                                                    |
+| Original or image unavailable | Keep an authorized thumbnail and overlay `原图不可用`, removing original-dependent controls.                                                                            | For confirmed expiry or full revocation use the shared illustration with `图片不可用`, retaining Back and valid paging.                                                              |
+
+The skeleton uses `SurfaceContainerHigh`, 8dp corners, max width 260dp,
+and known aspect ratio or 4:3. Reduce proportionally for a smaller
+viewport. Use **the same size in light, dark and reduced motion**.
+The current page loops alpha 100% → 60% → 100% over 1.6 seconds
+with standard easing on each half. End it immediately when the image
+arrives or loading terminates. Reduced motion uses a solid placeholder.
+
+The thumbnail status is horizontally centered, 16dp from the bottom and
+at least 16dp from sides, with `SurfaceContainerHigh`, 4dp corners, 8dp
+vertical and 12dp horizontal padding. Use wrapping `bodyMedium`
+`OnSurface`. Status and visuals share the original image viewport.
+Scope original reads, retries and results to the item. On departure
+stop its retry, reuse authorized work within the adjacent range, and
+cancel when it leaves that range or closes. Reentry reads according to
+current permission and cache.
+
+### Gesture and component behavior
+
+Use ZoomImage with Coil 3 as the current native integration and
+`HorizontalPager` for sequence gestures. Use the image library for
+double-tap zoom and fit, continuous pinch and pan, inertial decay and
+edge handling. Touch interrupts motion from the currently visible
+position. When zoomed, the image owns the pan including at its edge.
+Pager owns fit-state single-finger swipe, default fling and snap.
+Neighboring pages move and clip together during drag, including
+reversal and cancellation. Update accessible image and actions at settle.
+
+From initial fit, preserve zoom and image point through expand, collapse,
+rotation and system panel return, constrained to the new viewport.
+The view session owns item and image point. Source provides item
+identity, order, description, authorized thumbnail and original, and
+return position. Fit and original decode belong to the single-image
+component. Save, Share and draft Markup belong to the item. Maintain
+these behaviors if the library changes. Verify long and large images,
+EXIF orientation, region decode and peak memory on a device.
+
+Use TalkBack custom actions Zoom In, Zoom Out, Reset to Fit, available
+pan directions, and available adjacent pages. Keep focus on the
+current image and announce changed zoom or fit and new item status.
+Show only actions allowed by current zoom and bounds. At fit, keyboard
+arrows change page, and at zoom they pan. At reduced motion preserve
+tracking and immediate scale, pan and focus while dropping extra
+transition and release inertia.
+
+## Sharing and access
+
+| Action                     | Contract                                                                                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Copy Link and Share Link   | Use the server-provided address for this resource and version. Link panel shows confirmed scope. Explain that a private link opens only for its owner. A workspace link is authorized by recipient and resource workspace. Public link is for anyone with the address.                       |
+| Manage Access              | Show object, effective scope, and supported choices for users with management permission. Use `仅自己`, `工作区成员` with workspace name, and `任何知道链接的人` where allowed. Keep pending scope in the panel. Save updates effective scope and address only after confirmation.           |
+| Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy. |
+| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `已保存` once if neither visible result nor system feedback is available.                                                                                                       |
+
+File copies and later link access follow their own permissions.
+Changing link scope applies to future link access. Already delivered
+copies are held by their recipients. An image operation applies to
+the current page and source. A website uses its provided current or
+selected-version link. A chat attachment opened in a share snapshot
+uses that snapshot's context. Only saved, shareable content enters a
+[conversation snapshot](conversation.md#copy-quote-select-and-share).
+
+Use standard `IconButton`, `DropdownMenu` and the shared adaptive panels.
+Visibility uses whole-row Material 3 `RadioButton` choices. Current scope
+and workspace use wrapping `bodyMedium` supporting text. Link surface uses
+1dp supporting border, 12dp corners, 8dp vertical and 12dp horizontal
+padding, 14/20sp wrapping text. Use the original button slot and panel
+status area for progress and errors. Keep previous scope effective
+during submit. Ordinary access save has shared failure handling.
+
+On preparation keep one source-bound request and retry safe retrieval
+boundedly. Before Android handoff, leaving or switching item cancels
+preparation for the old item. A late result stays with its attempt.
+Content load has its own state. In an open menu or panel place failure
+near the action. A direct action failure can use one origin Snackbar.
+On downgraded preview-only access, mark `仅供预览` and keep permitted
+preview, source and link actions. Disable original-dependent exports
+by capability. System share handoff confirms Android received the
+payload. The destination app presents its own send result. Closing or
+cancelling system UI restores item, zoom, scroll and focus.
+
+## Acceptance scenarios
+
+- Compare document, slide, website with and without cover, photo,
+  audio and video from chat, results and directory. Verify variant,
+  same card geometry and insets, origin and source navigation,
+  read failure and preservation of permitted actions.
+- Open an Image-kind result in the Images filter and file-kind
+  media from All and Files. Check the loaded order and pagination,
+  selection and toolbar stability and original entry restoration.
+- Open photo, wide image and long EXIF-oriented original from each
+  viewport. Verify 0dp fit padding and identical skeleton size in
+  light and dark. Exercise partial reveal, reverse, cancel, zoom,
+  original upgrade, pane expand, and TalkBack at limits.
+- Compare no thumbnail, thumbnail-only, successful original,
+  terminal original failure, and access loss during preparation.
+  Preserve allowed content and Back. Change pages during a pending
+  save or share and verify it remains bound to the origin.
+- Compare a private original export, workspace link, and preview-only
+  resource. Verify the confirmed permission and selected version, lost
+  snapshot response and same-attempt recovery, and dismissal of the
+  native chooser to the same view.

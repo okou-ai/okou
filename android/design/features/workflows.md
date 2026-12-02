@@ -1,0 +1,131 @@
+# Workflows and automation
+
+## Catalog and detail
+
+Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
+for search by name, purpose, or command. Filter in order by All,
+Private, and Shared with Workspace. Private includes private workflows
+only. A shared workflow the current user manages remains Shared.
+Show purpose, visibility and trigger in the row. Use the generic
+workflow icon for manual or mixed triggers, or the specific icon for
+a single trigger, such as calendar for schedule or envelope for Gmail.
+List mixed trigger types in the supporting line.
+
+Open a full detail page on phones or the right pane on wide. In wide
+layout, filtering the left pane keeps the right detail. Back preserves
+catalog query, filter and scroll. Use the [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for list, detail, automations and runs, and shared read states. Chat
+slash candidates have their own [persistent directory](composer.md#slash-workflow-suggestions).
+
+Detail starts with name, purpose, command and sharing scope. Use a
+command label with `TertiaryContainer` and `OnTertiaryContainer`,
+8dp corners, 12/16sp text,
+4dp vertical and 8dp horizontal padding. Use equal primary tabs for
+`说明`, `自动化`, and `运行记录`, pinned when they reach the top of
+content. Keep each tab's scroll position. Render Instructions as text.
+Pin the filled `在聊天中使用` action to the bottom of the detail.
+It inserts an editable command into the new-chat draft. Run only on
+Send. Returning restores the original tab. The editor uses its own
+fixed primary and secondary actions.
+
+## Workflow editor
+
+Use a top-bar Material 3 `TextButton` for `新建` with native `Primary`.
+Open a chat where the user describes the repeated work and confirms
+the instructions to save a private workflow. Enable metadata editing
+when the user can manage the workflow. Keep display name separate
+from the command. Submit the display name verbatim, with a limit
+of 256 characters. Purpose can be blank and has a 1,024-character
+limit. Instructions are optional and follow the workflow's current
+length limit. Use raw text in a multiline outlined field, including
+Markdown image syntax. Use the shared [edit and discard rules](../shared/state-and-feedback.md#editing-and-saving)
+and confirmed saves and sharing. An affected authorized scope
+updates only after confirmation.
+
+## Automations and runs
+
+Show the member's own Trigger Rules under Automation. A member who can
+use a workflow, including one shared with the workspace, can create a
+rule for themselves. System-managed rules are read-only.
+
+- Each row includes trigger and status. Use 12dp above and below and
+  allow status to wrap below the condition. Event rules have source
+  and matching conditions. Schedule rules have frequency, local time,
+  and zone label, for example `上海（UTC+8）`.
+- Save with the [shared form fields](../shared/components.md#outlined-fields-and-form-actions).
+  New rules start paused. Enable, pause, and action-required status
+  update the same row after server confirmation. Return focus to its
+  applicable action. Enabled schedules show the server-confirmed next
+  run.
+- Gmail and Google Calendar rules require a usable connection before
+  saving. Keep the edit and `查看连接` next to Save while unavailable.
+  Return from Connectors with the same input and restore Save when
+  eligible. An existing rule needing access shows `需连接` and
+  `查看连接`. An already-enabled rule remains pauseable. Return to that
+  rule and its available control.
+- On failure or unknown result, keep confirmed values, input and
+  actionable status. Unknown creation uses `未能确认创建` in the editor.
+  Normal sync updates the rules list.
+- Run history uses shared rows in time order with trigger and result.
+  Use the shared status label and dot and open the conversation where
+  it is accessible.
+
+## Schedule editor
+
+Use the shared Add/Edit Automation page. Selecting Scheduled presents
+frequency, then weekday or month date when applicable, followed by
+time, and time zone. Use `工作日`, `每天`, `每周`, and `每月` for the
+four frequency choices. Only weekly and monthly have the extra field.
+Use a native time picker from the outlined time field and the common
+[time zone picker](settings.md#time-zone). Interpret the wall-clock
+time in the saved rule zone. Changing the zone preserves its numeric
+clock value. Server scheduling determines daylight saving behavior
+and the next run.
+
+| Frequency         | Native selection and layout                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Submission                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Weekly `每周`     | A wrapping group of independently selectable Material 3 `FilterChip` controls, Monday through Sunday, labelled `执行日`. Use native visual height, 8dp shape and `labelLarge`. Set minimum touch target to 48 × 48dp, 8dp horizontal gap and 4dp between rows. Grow for large text. Reserve the selected check's slot so other chips stay in place. Use `SecondaryContainer` / `OnSecondaryContainer` selected and `OnSurfaceVariant` with `OutlineVariant` border unselected. Use default disabled treatment and state layers. | Start empty. Require one or more arbitrary distinct days, contiguous or noncontiguous. Compare and show in Monday–Sunday order, ignoring selection order. Focus stays on a toggled chip. TalkBack announces full weekday and state. |
+| Monthly `每月`    | Read-only outlined single-select `执行日期`. Menu lists numbers 1–31 in order, scrolls within the window and brings a current selection into view. Select applies and restores field focus. Cancel or Back retains the original number and focus. Use fixed supporting copy `只在有该日期的月份运行。`                                                                                                                                                                                                                          | Start empty. Choose one day of the month. Skip months without that day. A rule on day 31 skips shorter months. February 29 occurs in leap years.                                                                                    |
+| Weekdays or daily | Frequency, time and time zone, with their usual controls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | No date selection required.                                                                                                                                                                                                         |
+
+Use 16dp between fields. Keep the common outlined frame and 12/16sp
+`OnSurfaceVariant` supporting area 4dp below selection, expanding to
+fit the text. Focus remains on the frequency field when changing it.
+Animate necessary date-region height changes with the shared size
+transition. Chip changes use default feedback. At reduced motion
+reflow directly. Use identical roles and geometry in light and dark.
+Short windows and 200% text preserve field order, wrap chips and scroll
+the editor and date menu so Save stays reachable.
+
+Retain both frequency-specific edits and the shared time and zone when
+switching frequency. Save requires a valid value for the active
+frequency, valid time, and a zone. For an existing rule compare the
+actual canonical submitted values. Hidden date edits are outside that
+comparison. Returning to the original equivalent selection disables
+Save. On readback restore compatible frequency, weekday set or date,
+time and saved zone. Expressions outside the four presets retain
+their existing summary and time zone. Preserve those rules without
+opening a preset editor that would rewrite them.
+
+Save uses original controls, preserving selections if the request
+fails. After confirmation focus the saved rule. A new rule is paused
+and an existing rule keeps its activation state. After enabling,
+display the next run supplied by the server.
+
+## Acceptance scenarios
+
+- Create a weekly rule with no selection, then one day and several
+  nonconsecutive days. Read back single and multiple days. Switch to
+  monthly and back. Verify the canonical set and disabled Save on an
+  equivalent edit and check selected chip appearance and focus.
+- Open day selection on an existing rule for day 31. Verify range
+  1–31, return focus on cancel, and confirm the server skips shorter
+  months. Exercise leap and nonleap years for February 29 and a
+  fractional-offset rule zone different from the device's.
+- Use compact height and 200% font, in light and dark, with reduced
+  motion and a wide window. Verify weekday wrapping and reach,
+  accessible state, the scrollable date selector, keyboard and save.
+- Read a custom expression, fail a save, and check the preserved
+  expression or edit. Confirm saved creation appears paused and the next
+  run first appears on enablement. Verify connection-required loss and
+  restoration on an event rule.

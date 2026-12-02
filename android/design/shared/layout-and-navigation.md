@@ -1,0 +1,132 @@
+# Layout and navigation
+
+## Window and pane rules
+
+Use Android `WindowSizeClass` with width breakpoints at 600dp and 840dp and
+compact height below 480dp. Choose pane structure from the application window
+before the IME opens. Use one pane in narrow or short windows and two panes at
+840dp wide and 480dp high or above. In two panes, the list is 320dp wide,
+increasing to 344dp at 1100dp. Separate panes with a 1dp divider.
+
+- In one pane, opening a chat replaces the list. In two panes, keep the same
+  list on the start side, highlight the selected chat, and show the current
+  conversation or a new chat on the detail side.
+- At a resize boundary, keep the current conversation, scroll anchor, draft,
+  filter, expanded Projects, and focus. Widening while on the list opens new
+  chat beside it. Narrowing with a conversation open shows that conversation.
+- Extend the page background to the window edges. Apply system bar, cutout,
+  keyboard, and gesture insets to content and actions. Keep the pane count
+  when the keyboard opens or closes. Panes share the bottom baseline after
+  IME avoidance. Compose text, attachments, and adjacent controls move with
+  Android's reported inset animation. See [short conversation windows](../features/composer.md#short-windows-and-keyboard).
+- Phones, tablets, split-screen and continuous foldable windows use the same
+  size rules. Use action and placement rules from the owning feature at
+  compact height and large text sizes.
+
+[Android window size classes](https://developer.android.com/develop/adaptive-apps/guides/use-window-size-classes)
+
+## App bars
+
+Use the small Material 3 `TopAppBar` with a 64dp baseline height, excluding
+system insets. Use 12dp standard horizontal page padding. The home toolbar uses
+8dp below 360dp in a phone window, 10dp in the 320dp list pane, and 16dp in a
+wider single pane. Use 20/28sp at weight 600 for Settings, tool, and preview
+titles. A standalone `IconButton` has a 48 × 48dp minimum target with a
+centered 40dp visible and interactive state layer. Separate adjacent toolbar
+actions by 4dp. See [home search](../features/inbox.md#home-toolbar) and
+[update entry](../features/app-updates.md#entry-and-presentation).
+
+## Full-screen entry screens
+
+Sign-in, verification, workspace preparation and selection, no workspace,
+access recovery, signing out, and required updates share the entry layout.
+Measure from system safe bounds. Use the compact layout below 480dp of
+pre-IME window height.
+
+| Element         | Specification                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Column          | Center the brand, heading, explanation, and main action on a common axis. Cap content at 360dp and leave 18dp on each side when usable width is under 396dp. Brand top offset is 8% of window height clamped to 32–80dp, or 12dp at compact height. Group spacing and bottom padding are 24dp, or 12dp at compact height.                                                                                |
+| Brand           | Transparent `#FFA500` Okou vector, preserving its original frame and silhouette. Standard layout stacks a 64dp mark and `headlineLarge` name (32/40sp), 12dp apart. Compact layout uses a 40dp mark beside a `titleLarge` name (22/28sp), 8dp apart in a row at least 48dp high. The mark is decorative and TalkBack reads the name once.                                                                |
+| Titles and body | Okou title is 28/36sp at weight 650, or 22/28sp at the same weight in compact height. Description and status use `bodyMedium` (14/20sp), 8dp below the title. Wrap at the system font size, scroll the body as needed, and keep the main action reachable. Required update pins the main action at the bottom.                                                                                           |
+| Theme           | `Background` page, `OnBackground` brand text and title, `OnSurfaceVariant` description and temporary state, `Error` with text for semantic errors. Workspace list uses `Surface`, a 1dp theme boundary and dividers, and 16dp corners.                                                                                                                                                                   |
+| Actions         | Use full-width filled Material 3 `Button` with its default pill shape, `Primary` container, and `OnPrimary` label. Use `labelLarge` (14/20sp) and at least 48dp touch height. Secondary checks and sign-out use `TextButton`, 8dp apart, wrapping if necessary. The disabled workspace check uses `TextButton` defaults and disabled access check uses `Button` defaults. Keep progress copy below both. |
+| Waiting         | While preparing the workspace or signing out, show a 20dp indeterminate Material 3 circular indicator after 250ms. Reserve equal space on both sides of the title to preserve centering. Use a static arc at reduced motion. Workspace check status is 8dp below the operation group.                                                                                                                    |
+
+Use SDK defaults for Clerk steps and fields. Use Android's launch, Back, and
+IME transitions. In-window entry steps keep their alignment without additional
+translation. Announce the current step and material status changes.
+
+## Back and restoration
+
+Use system Back and predictive back. The IME, text selection, and topmost
+popover, panel, or system surface take precedence over page navigation. With
+those dismissed, take the user back to the source of the current destination.
+The toolbar Back action has the same page target. Back from the workspace root
+leaves the app. Keep screen edge gestures available to Android.
+
+| Source                         | What Back restores                                                                                                                                          |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat list                      | Workspace, filter, expanded Projects, list position, and available source focus                                                                             |
+| Workspace search               | Query, type, and result position. Direct chat opening in a wide window follows the [workspace search return rule](../features/inbox.md#workspace-search).   |
+| Find in conversation           | Query, result position, and focus after revisiting a hit. Leaving Find restores the chat, draft, and reading anchor.                                        |
+| Tool catalog or details        | Directory query, filter, and scroll. Completing editing or authorization returns to the source detail. Leaving the tool returns to the workspace or search. |
+| Settings                       | Child page returns to Settings. Leaving Settings restores the previous chat, new draft, or list.                                                            |
+| Preview or system confirmation | Restore the source control or a surviving control in the same scope.                                                                                        |
+
+On reopening, restore the conversation, new-chat draft, or Settings page the
+user left. If the previous chat is unavailable, explain the reason and return
+to the list. A notification or chat link opens the target workspace and chat
+and applies its message target. Back on a phone returns to that workspace's
+list. An unavailable target explains the failure and retains Back.
+
+[Predictive back](https://developer.android.com/design/ui/mobile/guides/patterns/predictive-back)
+
+## Stable layout and gestures
+
+- Keep the same scroll container and visible anchor when data refreshes. For
+  prepend pagination use a stable message ID and its current viewport offset.
+  Skeletons, empty and failure states, and resolved content share the same
+  content region. Loading and Snackbar overlays leave the scroll range intact.
+- Measure a variable panel from its normal content, current window and font.
+  Queue and reference-search panels keep the frame measured when opened.
+  Align short and empty results to the body start and scroll excess inside.
+  Reduce an illustration first when the available space shrinks.
+- When the user adds attachments, expands Projects, changes a filter, or
+  resizes, move only the affected region. Preserve reachable controls, focus,
+  and reading anchor. Apply reduced motion as defined in [components](components.md#motion).
+- During a drag or predictive Back, keep moving content continuous and clip it
+  to the same viewport. Keep adjacent items or same-size placeholders present.
+  Reversing follows the same path. Complete or cancel from the current offset.
+  Check tracking, target availability, and commitment separately.
+
+## Foldable research
+
+Continuous-window behavior above is the approved implementation scope. The
+hinge and half-fold layouts below are a research reference for a future native
+implementation and acceptance pass.
+
+Use Android's `FoldingFeature` bounds, orientation, occlusion, and separating
+state to identify available continuous areas. A separating zero-width fold
+still defines a boundary. Keep controls and overlays within their originating
+area and outside the obstruction.
+
+- Book posture or a vertical divider can separate list and detail at the
+  reported divider with at least 320dp for the list, 360dp for details, and
+  480dp of height. Otherwise use one continuous area that fits the current
+  page. Without a current page, prefer the wider area, then the start side.
+- Tabletop or a horizontal divider can place conversation bar, messages, and
+  read jump above and the composer and controls below. The research thresholds
+  after system insets and before IME are 240dp above, 160dp below and 320dp of
+  continuous width on both. If the keyboard leaves less than a complete
+  action row, use the scrollable short-window input in one area.
+- Keep search and its results together. In book posture a chat result can use
+  the detail side. Keep Find, resources and previews within their pane. A
+  search-origin artifact preview is a full page within one area. Tool lists
+  and details can split in book posture. In tabletop, show one tool page at
+  a time. Keep settings, entry screens and required updates within one area.
+- Preserve selection, cursor, focus, draft, attachments, and the reading
+  anchor through folds and rotation. A chat already at the bottom keeps
+  following. For future acceptance exercise asymmetry, zero-width folds,
+  and large text using a device or supported posture simulation.
+
+[Android foldables](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables)

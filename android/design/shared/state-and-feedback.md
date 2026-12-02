@@ -1,0 +1,298 @@
+# State and feedback
+
+## Data patterns
+
+Choose a pattern for each read or write. A feature can use different patterns
+for different operations. Scope requests, results, and timers to the account,
+workspace, and actual object or query. Apply results only while that scope
+remains current and authorized.
+
+| Pattern                                        | Use                                                                                                                                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart. |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions, workflow management, automations, and connectors. Evaluate freshness at reopen per scope. Preserve usable content in an open page while it refreshes.                                  |
+| On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                    |
+| One operation with bounded retry               | Preview, link creation, access changes and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                    |
+| Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                           |
+
+Show usable persisted data as soon as the account and previously confirmed
+scope are identified. Its age affects refresh feedback. Cached confirmed
+emptiness is usable data. Refresh permissions and content in the background
+at the feature's triggers. Confirmed loss of access or deletion clears the
+affected content and cache, stops pending retries, and prevents late results
+from restoring access. A write rejection on a still-readable resource leaves
+its authorized content available. See [workspace entry](../features/workspace.md).
+
+Show predictable local changes immediately. Keep unconfirmed reversible
+projections and message delivery attempts in memory. Persist confirmed
+results. Appearance, drafts and draft attachments intentionally retain their
+local value on failure. Recover confirmed state on process restart and run
+normal sync. For stops, queue withdrawal or skipping a trigger, show the
+specific projection defined in the feature chapter while events continue.
+
+## Catalog memory cache
+
+Scope workflow catalog, detail, automation rules, run history, connector
+catalog and account detail caches independently by account, workspace
+and read range. Time their ten-minute lifetime from successful read or
+confirmed write. On each open or tab entry, reuse a valid entry
+immediately and refresh, coalescing overlapping requests for that range.
+Filter a loaded catalog locally. A cold, expired, or restarted open uses
+first-read feedback. Expiry within an open page leaves its contents in
+place. A terminal refresh failure preserves content, location and edits
+with the originating pane's Snackbar.
+
+Show previous confirmation and form input during writes. Apply confirmed
+scope, account, selection or enablement in place and re-read other
+affected scopes. Invalidated access clears the corresponding cache.
+The [chat connector picker](../features/connectors.md#connectors-in-chat)
+and [chat workflow candidates](../features/composer.md#slash-workflow-suggestions)
+have their own scope and entry rules.
+
+## Automatic retries
+
+Keep one active attempt for the same operation and scope. Use the next
+attempt only while the operation is valid, the failure is recoverable, and
+another attempt is safe.
+
+- The default bounded budget is three attempts total, with 3 seconds before
+  each of the two retries. Terminal errors and exhaustion settle the attempt.
+  The owning business rule defines any override.
+- Ongoing retry waits are 3, 3, 6, 12, 24, and 48 seconds, then 48 seconds
+  between attempts. Use this for recoverable chat-list and conversation
+  history reads and safe resends. Workspace discovery without an active
+  workspace uses the same backoff with its [entry feedback](../features/workspace.md).
+  End the scope on success, loss of access, closure of the reading scope,
+  or process exit.
+- A valid `Retry-After` overrides the wait for the next eligible automatic
+  attempt only. Eligibility and remaining attempts still follow the operation's
+  rule. Each retry belongs to its original scope.
+- When authorization is invalidated, cancel the affected pending attempts
+  and timers. Enter sign-in for an expired session, access recovery for a
+  workspace, chat or resource denial, or reauthorization on an affected account.
+  A later grant triggers the feature's ordinary read path.
+
+Standard reads recover through the existing automatic business triggers.
+Keep Back and the original navigation on terminal read failure. The manual
+retry cases are eligible [attachment uploads](../features/composer.md#attachments)
+and [update check/download](../features/app-updates.md#check-and-download-states).
+Forms reuse Save whenever the current edit can be submitted. Access and
+verification actions continue from their original feature controls.
+
+## Content reads
+
+| State                                     | Presentation                                                                                                                                                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First read, no usable data                | Start reading on entry. At 250ms of the same logical read, show a static skeleton in the content region. Count retry gaps and attempts in that interval. Keep app bar, Back and fixed action slots and gate data-dependent operations. The image viewer owns its loading state.           |
+| Refresh with usable data                  | Display that data immediately. Show the bar on a read when the last confirmation of persisted data is over ten minutes old unless a feature rule applies. Fresh memory-cache reads are silent. A shown bar stays through attempts and retry waits, ending on success or terminal failure. |
+| Success                                   | Replace the result in place, record confirmation time, clear failure count and previous feedback. Keep filter, expansion and the visible item with its viewport offset. Confirm the entire current scope before showing an empty result.                                                  |
+| Terminal failure, no usable data          | Replace the skeleton in the same content region with the shared load failure. Keep title, Back and search or filter. Retain the state until a new read of that scope or departure.                                                                                                        |
+| Terminal refresh failure with usable data | End refresh, keep content, confirmed emptiness, usable partial results and edits. Show one Snackbar in the originating pane or panel. Clear it on scope change or subsequent success.                                                                                                     |
+
+### Refresh priority
+
+- Chat list snapshot uses the ten-minute rule and also shows the bar
+  immediately on the third consecutive failure. With usable rows, Inbox,
+  Archived and Muted refresh row indicators silently. Determine whether
+  Unread has a usable result from its own confirmed unread snapshot.
+- Starting a history page shows the bar immediately. History paging and
+  synchronization share one bar below the conversation app bar. Paging wins
+  the accessible label `正在加载更早的消息`. Other sync uses `正在同步消息`.
+  A third consecutive new-message sync failure shows the bar immediately.
+  Active send, queue, processing, reply, confirmation and recovery feedback
+  can supersede a freshness-only bar before it appears. Once visible the bar
+  completes the same read lifecycle as usual.
+- Workspace search with partial results shows the bar after 250ms of waiting
+  for the remaining scope, with label `正在搜索`. A new query or result type
+  has its own timer.
+- Personal Instructions, workflow and connector screens, resource first
+  pages, balances, model accounts and subscriptions use the shared read
+  rules. A paged resource or artifact list that already has items uses
+  `暂时无法加载更多` at the list end after bounded failure, in 14/20sp
+  supporting text with a 12dp gap. Keep existing items anchored and insert
+  successful results there. Composer candidates, previews and access loss
+  have local feedback. App updates use their own panel.
+
+### Skeleton and progress geometry
+
+Use the region's normal surface, insets, row or card structure and a
+`SurfaceContainerHigh` fill. Keep light and dark geometry identical. Use 14dp-high text bars
+with 8dp corners and the actual row's minimum height and padding. Tool
+catalogs retain their 40dp leading area with 12dp corners and 12dp gap.
+Tool details use 24dp title and 14dp body placeholders with 12dp gaps,
+holding the workflow's 48dp tabs and bottom action slots.
+
+In a conversation use two turns 20dp apart. User bubbles are 52 and 40dp
+high with 16dp corners. Keep the real reply avatar and label row dimensions,
+then 12dp name and 14dp text bars with 8dp text gaps. Keep loading, failure and
+readback at the normal panel body height. Credits, model accounts, resources,
+Instructions, and mail use the same card, field and explanation slots as
+their resolved content.
+
+Use an indeterminate Material 3 `LinearProgressIndicator` at the region
+width with 4dp height and 2dp corners. The default `Primary` active segment
+has at least 3:1 contrast with the `SecondaryContainer` track. Overlay the
+content edge without taking its touches or layout height. Position below
+the practical header, tool shortcuts, or filters. Conversation, resources,
+accounts and balance use the app bar edge. Mail uses the panel title edge.
+Give the bar a read-specific accessibility label.
+
+Use Compose `AnimatedVisibility` for the entire bar, with 150ms decelerating
+fade in and 150ms accelerating fade out. Run the native strip while fading
+out and stop loading semantics as the operation settles. A same-scope revival
+during fade-out reverses from current alpha and retains phase. Take the bar
+away with its scope on navigation. At reduced motion use an immediate,
+static track and active segment with the same semantics.
+
+### Empty and failure presentation
+
+Empty uses the Okou seated illustration and a message for the current scope.
+Full-page empty and load failure use the original region and center the group
+horizontally. Use 16dp above and below the group and divide remaining space
+above and below 2:3. In a panel align an empty group to the body start.
+
+| Element | Empty                                                                                              | Terminal load failure                                                                                             |
+| ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space  | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
+| Text    | 16/24sp, weight 500, `OnSurface`. Add 14/20sp supporting text 6dp below and action 8dp below text. | `暂时无法加载` at 16/24sp, weight 500, `OnSurface`                                                                |
+| Gap     | 16dp between art and text, 12dp in compact height and panels                                       | Same 16/12dp gap                                                                                                  |
+
+Use the same transparent art and frame in both themes. Dark theme draws a
+soft edge beneath the original alpha contour at the rendered size, with
+1dp blur and 38% `OnSurface`. Allow the text to wrap and shrink art when
+needed. For very small empty regions use plain start-aligned text. In a list
+use 24dp top padding and 16/24sp semibold title. Announce status and actions.
+Illustrations are decorative.
+
+Use full empty states for the four chat filters, completed workspace search
+or Find, tool directories, an empty existing conversation, wholly empty
+resources, empty chat connector first level, and both model accounts
+unconnected. Use a local text state for an empty Project, an individual
+resources section, one account, a workflow detail tab, a candidate or
+reference list, a queue, or a single connector's accounts. Use a search
+prompt before a query, welcome presentation for new chat, and branding for
+workspace entry.
+
+## Editing and saving
+
+- Enable Save for valid input that differs from the latest confirmed value
+  in the form actually submitted. For fields normalized at submission,
+  compare the normalized value. Use trim for chat titles, Project and
+  connector account names, preserving internal spacing. Use the [workflow
+  editor rules](../features/workflows.md#workflow-editor) for its exact fields.
+- On readback during editing, compare against the previous confirmed value.
+  Replace the editor with the new value if untouched. With a local edit,
+  preserve the whole input, cursor, selection and scroll. In both cases use
+  the new confirmed value for Save eligibility and Discard. When they match,
+  the edit is clean. Keep this update silent. Continuing after Discard
+  confirmation restores editing focus, selection and scroll.
+- For expensive comparisons, track actual edits and reconcile with the
+  latest value after Undo or readback. Opening, focus, scroll and programmatic
+  fills are presentation changes. Keep repeated full-document comparison
+  and serialization off the input path.
+- Creation can submit valid defaults. Immediate choices apply on a change
+  of value. Repeated selection of the current value leaves it applied.
+  Validate at submission, surface the first invalid field and keep the rest
+  of the edit. Explicit field errors can appear on blur after an actual edit.
+- In flight, retain the form, validation state, cursor or selection and
+  scroll. Freeze the submission and prevent duplicates. Use the original
+  action slot for progress copy and disable unavailable actions using native
+  defaults. Close or show the confirmed result on success. Failure preserves
+  the edit and restores eligibility based on the current value.
+
+Use field supporting text for single-field validation and save failures.
+For multi-field, task, or fieldless actions use a 14/20sp status row 8dp above
+the controls, measured for the longest status. Use supporting color for
+reconciliation and `Error` for confirmed failure. Use the original button
+for progress, or the status row for controls without a label. Keep the
+feedback attached to the triggering scope and restore available focus.
+See [outlined fields](components.md#outlined-fields-and-form-actions).
+
+## Write results and reconciliation
+
+Apply an explicit receipt to its original operation. A normal write with
+an unknown result after timeout or disconnect settles as failed for the
+current UI. Remove only its unconfirmed projection or retain the local
+value as specified. Keep the form and later edits. Continue ordinary
+server synchronization and apply valid receipts and events to the right
+resource. A bounded retry requires a recoverable failure, an authorized
+target, remaining budget, and a known-unexecuted attempt or the specific
+safe-resend guarantee for an exception. Queries and normal sync leave the
+write budget intact.
+
+| Exception                                                                             | Original operation checked                                                                            |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [Send message](../features/composer.md#send-and-queue)                                | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution     |
+| [Create Project](../features/inbox.md#project-management)                             | Same creation, keeping its name if the bounded attempt fails                                          |
+| [Create Project on first send](../features/composer.md#project-target)                | The Project, chat and message as one submission, preserving the unresolved attempt and any newer edit |
+| [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                   |
+| [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                               |
+| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account with one eligible consumption per attempt                         |
+| [Connector authorization](../features/connectors.md#authorization)                    | Original OAuth or device-code attempt and its confirmed account                                       |
+
+Use actionable copy at the affected field, attachment, task card, operation
+group or pane. Express partial completion with confirmed effects and an
+appropriate next action. Explain permission use in the feature that needs it.
+After user cancellation return to the origin and preserve content and
+selection. Announce meaningful change once with Android semantics, preserve
+background focus, and use a field's error semantics when applicable.
+
+## Snackbar and Undo
+
+Use a Snackbar for a confirmed immediate Undo opportunity, an otherwise
+invisible result without system feedback, or transient failure specified by
+the feature. When the updated content, status or navigation already conveys
+success, use that result as feedback. Use the Android system feedback when it
+already supplies the outcome. Leave drafts, Project expansion persistence,
+background auto-read and queue delivery silent under their business rules.
+
+Show one Snackbar per originating pane. Confirmed errors queue in order,
+then the newest still-valid Undo, then ordinary results. An error pauses the
+Undo timer and the remaining time resumes after dismissal. An ordinary
+result can be omitted while an error or Undo is present. Other local
+status and refresh overlays can coexist. Leaving the originating pane's
+view dismisses its hint, while a visible pane in two-pane layout keeps it.
+
+Use a Material 3 inverse Snackbar: `InverseSurface`, `InverseOnSurface`,
+`InversePrimary` action, 4dp corners and 6dp elevation. Inset at least
+12dp per side with 480dp maximum width, 8dp above navigation safe bottom,
+or 8dp above the FAB or composer. Queue failure belongs to the queue
+panel bottom while open and the conversation bottom after close. Place
+reading jump 8dp above the Snackbar. Its space is an overlay even when text wraps.
+
+Use 14/20sp body with 16dp start and 14dp vertical padding, and 8dp end
+padding without Dismiss. Undo is pill-shaped `labelLarge`. Dismiss has
+a 24dp icon and circular state layer. Both use at least 48 × 48dp target.
+Move the complete action group to the next line and align to end when
+the body would have less than 8em of width at its scaled 14sp size. Use 2dp
+inverse focus emphasis and native Snackbar motion. Default duration is
+five seconds, extended by the system accessibility timeout.
+
+Bind Undo to the exact account, workspace, object and operation. Show
+`撤销` and `关闭提示` for the confirmed [eligible list actions](../features/inbox.md#list-writes-and-undo).
+Closing, timing out, replacing the offer, or leaving the pane preserves the
+committed action. Tapping Undo removes its offer and projects the reversal.
+Use the remaining bounded retry allowance when safe. On failure restore the
+latest confirmation and show `未能撤销` once. If already confirmed in the
+intended state, use that result. Preserve newer changes and other settings.
+Return focus to the original visible row or current list only when focus was
+inside the disappearing hint. Restore by normal sorting and stable anchors.
+
+## Acceptance scenarios
+
+- Start a read with no cache. At 250ms see a matching skeleton within the
+  original scroll container. Exhaust retry and see a stable failure with
+  title and Back. Let the next business read succeed and verify replacement
+  of that content region. Repeat with a confirmed empty cache and a stale
+  nonempty cache.
+- Begin a permitted retry with a valid one-second `Retry-After`. Check
+  that the next attempt waits one second and still counts toward its budget.
+  Switch scope or revoke access during the wait and verify it ends there.
+- Begin editing a saved value and receive a newer server value. Compare
+  with the new baseline while preserving the original edit and selection.
+  Test Save becoming disabled on equality, confirmed Discard, and a
+  lost response with the edit retained.
+- Archive a row, receive confirmation, and trigger an error while Undo
+  is showing. Verify the error replaces it temporarily, Undo resumes its
+  remaining accessible duration, and a long message reflows without
+  changing the list range or scroll anchor.

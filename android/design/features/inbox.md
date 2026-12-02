@@ -1,0 +1,316 @@
+# Inbox, Projects, and workspace search
+
+## Home toolbar
+
+The chat list is workspace home on phones and wide windows. Place the
+[workspace avatar](workspace.md#workspace-identity-and-switching) at the
+start, then the [shared search bar](../shared/components.md#search-bars-and-filters)
+using the remaining width, then two separate action slots. Use the [app bar
+insets and icon targets](../shared/layout-and-navigation.md#app-bars).
+
+- The avatar and first action slot are each 8dp from search. Actions are
+  4dp apart. Without an update, show Filter then More. More lists New
+  Project then Settings. With an update, show Update then More, listing
+  Filter first, then New Project and Settings. Keep the search width
+  stable. The update's [visual states](app-updates.md#entry-and-presentation)
+  fit the first action slot.
+- The entire search pill opens workspace search, with its own focus and
+  accessible name `搜索工作区`. Use one line. At less than five base-font
+  units of text space, shorten the prompt to `搜索`. At less than two units,
+  center the search icon. Keep the full accessible name. On search entry,
+  replace the workspace button with an equally sized Back button and
+  preserve the field geometry.
+- Below the bar place Workflows, Connectors, and Artifacts side by side
+  in that order, equal width with 16dp outer margins and 3dp column gaps.
+  Each target is at least 48 × 48dp, with an 8dp radius, 18dp icon and
+  13/20sp single-line text. Use a 5dp gap between icon and label. At a
+  list width up to 19 base-font units, switch all three to icon above
+  label with a 4dp gap. Keep focus, grow height at large text sizes, and
+  announce full labels when ellipsized. These entries follow
+  [cold-start readiness](workspace.md#cold-start-entry-and-readiness).
+- Place [For You](for-you.md#inbox-entry) in the scrolling Inbox before
+  Projects and chat rows. Put New Chat at the list's bottom end as
+  described below. Open a Project's new chat from its row menu or its
+  empty section. See [Project targeting](composer.md#project-target).
+
+## Filters and bulk read
+
+| Filter              | Content                                                                     |
+| ------------------- | --------------------------------------------------------------------------- |
+| `收件箱` / Inbox    | Default. Unarchived chats and applicable Projects.                          |
+| `未读` / Unread     | Unmuted unread chats, including running and individually archived chats.    |
+| `已归档` / Archived | Archived chats and Projects. See [Project management](#project-management). |
+| `已静音` / Muted    | Muted chats, including those independently archived.                        |
+
+Filters affect the list pane only. Keep each filter's own scroll position.
+Inbox leaves the filter header out. For other filters, show a header on the
+list surface in loading, content, and empty states. Start the title at the
+row text edge using a 16dp matching Outlined icon, an 8dp gap, and
+`OnSurfaceVariant` `labelLarge` (14/20sp, weight 500). Use 4dp top spacing
+and at least 12dp to the trailing `回到收件箱` `TextButton` with default
+`Primary` color and a 48dp minimum target. Align the trailing text with
+the row's inner end. Allow both sides to wrap at narrow widths or large
+text. Announce the filter name as a section heading. Returning to Inbox
+restores its previous position and list focus.
+
+Use `DropdownMenu`. Its four filter items use the shared 24dp icons, 12dp
+gap and trailing check for current selection. Put `全部标为已读` at the top,
+with matching alignment. After filter selection return focus to Filter or
+More, whichever opened the menu. System Back in the Filter submenu returns
+to its item in More. Toolbar actions have identical chrome across filters.
+
+Enable Mark all read when this workspace has eligible unread chats.
+Include eligible chats inside collapsed Projects. Project the triggered
+set as read immediately while retaining list interactions, filling
+`没有未读聊天` under the header when the last eligible result disappears.
+Use the [bulk write settlement](#list-writes-and-undo) below.
+
+## Chat and Project rows
+
+Place Projects before chats outside Projects. In each group show pinned
+chats first, then a thin separator and ordinary chats. Unread, running and
+draft changes update their row without reordering. For confirmed state
+and list sync see [reads and local state](#reads-and-local-state).
+
+Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
+and hover shape. Override selected, pressed and focused shape with a full
+row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
+16/24sp text with full accessible title. Weight is 400, rising to 600 only
+where an unread dot is visible. Use the selected theme treatment for the
+current two-pane chat independently of its placement or state.
+
+| Slot or state     | Specification                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Leading           | Project folder and draft `edit_note` are 18dp in supporting color, 8dp from the title. Without a draft, start title at the normal inset. Project expansion chevron is 16dp with 6dp gap to the name.                                                               |
+| Project children  | Indent the start by 24dp with a 1dp decorative `OutlineVariant` line. Use the same end alignment as chats outside a Project.                                                                                                                                       |
+| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid theme dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                                            |
+| Chat state        | At most one symbol, in priority order muted, running, unread. Running plus unread remains eligible for all unread operations and announces both states. A draft icon may coexist with any end state. Queue-only delivery keeps the ordinary muted or unread state. |
+| Muting            | Exclude a muted chat from Unread and bulk read, and omit its read toggle shortcut. Runs continue. Unmute marks the latest message at that time as read, with subsequent messages following the ordinary rule.                                                      |
+| Collapsed Project | Count unmuted unread and running children within the current filter and announce nonzero counts. A child can contribute to both. Show unread first, then running, otherwise an empty slot.                                                                         |
+| Expanded Project  | Use regular Project text and individual child indicators. Keep focus on the toggled header. Animate just the child-list height over 250ms standard easing, or reflow immediately at reduced motion.                                                                |
+
+Keep chat rows at the same measured height for a given font even when the
+draft icon is added or removed. Restore focus by surviving item, and check
+text and state contrast on resting, selected and pressed colors.
+
+### Running pulse
+
+Use a `Primary` center dot and 1dp outline on a 2.4s common clock, offset
+adjacent rows by 200ms and repeat the phase every 12 rows. The center goes
+from about 6 to 8dp and back, with opacity 34–52%. Intensify over 1248ms,
+then fall for 1152ms, using `p²(3−2p)` for both. Fade the ring in from
+1080ms to 1248ms to 34% alpha. Then expand its outer diameter from about
+9dp to 17dp while fading to zero. Use `(0, 0, 0.58, 1)` for the ring fade
+and expansion. Play while the app is in foreground and the mark in view.
+Scrolling and refresh keep the clock and row geometry. Reduced motion uses
+a solid 6dp dot and 12dp static ring at 75% opacity with the same 1dp stroke.
+
+### Row gestures and menu
+
+Tap opens a chat. Tap, Enter or Space on a Project toggles it. Long press
+uses Android timing and haptics. Right-click and the keyboard context
+command open the same anchored `DropdownMenu` immediately. Begin with the
+first action. The row already displays its name. Chat actions include pin,
+pin order, eligible read toggle, rename, move, mute, archive and delete.
+Project actions include new chat inside, rename, archive or restore, order
+and delete as availability allows.
+
+In a left-to-right list, swipe right for read/unread and left for
+archive/restore. Keep screen-edge gestures for Android. Clip the moving
+row and reveal to its full-pill outline. Reveal up to 112dp. Use the
+selected theme pair before the threshold. From either outer edge use
+12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all clipped
+to their visible portions. At 72dp horizontal distance, at least 1.5
+times vertical movement and on an enabled side, change to the accent
+pair and scale the icon to 112% over 150ms standard easing. Threshold
+entry can use `GestureThresholdActivate` haptics. Dragging back restores
+the earlier appearance. Release while eligible to commit and clear the
+reveal. A short or cancelled gesture returns in 200ms standard easing.
+At reduced motion use immediate state changes and return. The menu
+provides the same actions.
+
+## New chat action and list bottom
+
+Use the standard Material 3 `ExtendedFloatingActionButton` with
+`edit_square` and `新聊天`. Its defaults use `PrimaryContainer` /
+`OnPrimaryContainer`, a 56dp height, 80dp minimum width, 16dp corners,
+24dp icon, a 12dp icon gap, 16dp start and 20dp end padding, and
+`labelLarge`. Use the default elevation, Level 3 (6dp) at rest, focus and
+press and Level 4 (8dp) on hover. Keep the native component's motion.
+
+In normal height pin it 16dp from the end and available bottom. The wide
+composer follows that bottom baseline. Extend the list to the navigation
+safe edge and reserve scroll padding based on the persistent control so
+the last item can clear it by 8dp. Put Snackbar 8dp above the button.
+Measure available height from the tool-entry bottom to the navigation
+safe edge. Below the larger of 216dp and nine base-font units, place the
+button at the start of the list, end aligned, with 8dp above and below,
+using the list's side padding. Snackbar uses the available bottom edge
+in that mode. Keep the visible anchor and focus through mode changes, and
+continue following the end when already there.
+
+## Reads and local state
+
+Show usable scoped list and Project cache on open or return to foreground.
+Sync list and indicators independently, each with the shared ongoing
+backoff while the foreground needs that account and workspace. Keep their
+retry counts and next attempt times across all four filters. A successful
+read resets its own counters. End requests and timers with the scope,
+permission or process. Use the list progress conditions in [refresh
+priority](../shared/state-and-feedback.md#refresh-priority).
+
+Persist the last confirmed unread snapshot, including empty, by account
+and workspace. Use it immediately regardless of age. Fetch again on
+subscription recovery and update in place. With no unread snapshot,
+establish the result before presenting empty Unread. Auto-read uses the
+[visible message boundary](conversation.md#automatic-read).
+
+Store Project expansion and list position locally. With no saved state,
+use Inbox with collapsed Projects. Toggle immediately and persist silently.
+Read and write failures preserve current expansion, anchor, and focus.
+Use the latest toggle if recovery finishes after the user has changed it.
+
+## Project management
+
+- Archive or restore the Project from its row menu. Preserve child
+  membership, independent archive and pin states, drafts, running tasks,
+  group order and local expansion. Inbox and Unread omit the archived
+  group and its children. Archived keeps the group even if empty and
+  expands to all children. A nonarchived group there shows only its
+  independently archived chats. Muted groups muted children and shows
+  an archived label on a matching archived Project. Search still covers
+  authorized chats.
+- A new unread terminal task in an unmuted child can restore the Project
+  through server synchronization and return it to its former order.
+  Count only newer unread tasks in the Project's summary and Unread
+  after archival.
+- Inbox's `上移项目` and `下移项目` move the full group beside the
+  adjacent visible Project, including when collapsed. Disable the boundary
+  option. Preserve hidden groups' relative order and all child ordering.
+  Close the menu on submission and gate repeat actions. Keep focus on a
+  moved header and scroll only as needed to reveal it. When it leaves the
+  filter, focus the list. On failed order or archive, restore confirmation
+  and show the originating list's Snackbar.
+- Home More opens New Project even when the list is empty. Use
+  `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
+  adaptive panel, an outlined field labelled `项目名称`, and the
+  `取消` / `创建` action pair. Focus the field on open. Trim ends,
+  require nonblank input, and validate the 120-character limit at
+  submission with `项目名称不能超过 120 个字符` under the field. Short
+  height allows scroll to actions. Cancel preserves filter and scroll
+  and returns to More.
+- Create freezes the name and disables repeated submission and close
+  with `正在创建…` in the original action. An unknown result checks the
+  same creation with `正在核对…`. Safe replay belongs to the same
+  attempt. On exhaustion or confirmed failure reenable editing and show
+  `未能创建项目，名称已保留` under the field. On confirmation close the
+  panel and show one expanded new Project at its server order. Switch
+  to Inbox from other filters, scroll into view if needed, and focus
+  the new row. Keep the detail pane's chat, position and draft. An
+  expanded empty Project offers `在项目中新建聊天`.
+- Rename Project uses the same naming panel. Rename Chat shows current
+  name in the field with accessibility name `新名称`. Saving uses
+  `正在保存…` in place. Confirmation closes the form and updates list,
+  search and app bars. Failure keeps new input and confirmed title and
+  uses field guidance `未能保存，修改已保留`.
+- Project deletion's confirmation explains that its chats move outside
+  the Project and running tasks continue. Show `正在删除…` in the
+  action, or pending feedback under the row if the dialog closed.
+  On confirmation keep chat messages, drafts, runs and original pin
+  order. Recover an unsent Project conversation from workspace New Chat.
+  On failure preserve confirmed membership and explain above actions
+  in the open dialog or by Snackbar if back on list.
+
+## List writes and Undo
+
+Project expected changes for archive/restore, pin/unpin and pin order,
+mute/unmute, explicit read/unread, and chat move immediately. Coalesce
+the same pending action on the same object. Continue normal sync under
+the projection. On bounded failure or unknown result remove just the
+failed projection and keep newer confirmed state. Restore the row by
+current filter and order. A separately confirmed matching result settles
+the operation. Show one failure Snackbar from the source pane for a
+failed intended change. See [shared write results](../shared/state-and-feedback.md#write-results-and-reconciliation).
+
+On confirmed chat archive or restore show `已归档` / `已取消归档` with
+Undo. On manual read within Unread show `已标为已读` with Undo after
+confirmation. The inverse restores the original attribute and repositions
+the row by current filter and sort. Other successful projected changes
+use visible results. Pin and mute can be reversed from their menu.
+Bulk read settles each item independently. Partial failure restores
+failed entries and gives one Snackbar with success and failure counts.
+Complete failure restores the affected set and reports
+`未能将聊天标为已读`.
+
+Start Move from the row or conversation menu. A sole destination can appear
+directly. For multiple destinations use the shared selection panel,
+with `项目外` first for a chat currently in a Project. Cancel restores
+the origin. A move into a collapsed group moves focus to its header.
+Retain Project expansion and list anchor. Preserve a global pin order
+across Project moves and deletion. Moving a pin relative to a visible
+neighbor preserves the order of other pins, including hidden ones, and
+ties keep stable order.
+
+Delete Chat ends the row and conversation menus. Use the same destructive
+confirmation explaining loss of messages and draft, stopping running work,
+and pausing associated automations. On confirmation project the removal.
+Leave an open deleted chat for the list and preserve any other selected
+chat. On failed or unknown result restore the row and show
+`未能删除聊天` in the list. Continue normal sync.
+
+## Workspace search
+
+Open and focus the shared search input. Search the current workspace,
+including chats inside Projects and archived chats. Use a full page on
+phone or the start pane alongside the current chat or draft on wide.
+Use the ordered types `全部`, `聊天`, `消息`, `工作流`, `成果`.
+Keep their strip immediately below search. Before a query, All and Chats
+show up to eight recent opens in descending open time, scoped to account
+and workspace and still authorized and unarchived. Otherwise use recent
+chats. After a query, All shows up to three per type with View all.
+Use default IME commitment, focus and clear behavior from [search bars](../shared/components.md#search-bars-and-filters).
+
+| Result   | Label and action                                                                                                                      | Data                                                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat     | Title with Project or archive state, opens directly                                                                                   | Match synchronized local titles. Continue during independent list sync. Indicate local coverage on failure, or unavailable chats with no list. |
+| Message  | Chat title and exact matching excerpt, or image description. Each hit opens its own target block and expands only its collapsed turn. | Query authorized remote hits, keeping same-query results through recovery.                                                                     |
+| Workflow | Name and purpose, then overview with Add to New Chat Draft and View Workflow Details. Append to the existing draft. Run on send.      | Match the valid workspace memory directory locally and refresh at search entry. First or expired read obtains current directory.               |
+| Artifact | Name and type, opens preview                                                                                                          | Query the server catalog by keyword. Load pages and previews as needed.                                                                        |
+
+Scope remote reads and bounded retry to workspace, query and type. For All,
+preserve successful or cached groups. Search terms and filters retain
+focus during readback. With partial results use the shared bar below
+filters and on terminal failure show `部分搜索结果暂时不可用` once.
+With no usable result use the ordinary failure in the results region.
+Complete successful emptiness uses the shared empty state. A single
+empty type offers `搜索全部类型` keeping the query and focusing All.
+Background changes keep the first visible hit at its offset or preserve
+the prior offset if it disappeared. Starting a different query or type
+shows its results from the top.
+
+On phone, return from chat, message, or workflow draft to query, result
+type, position and available row focus. Android Back first closes IME.
+Toolbar Back exits search to the original list and search control.
+On wide, direct chat and new draft open in detail and the start pane
+returns to its list. Artifact previews are full-page from search in both
+layouts. Returning from source chat first restores preview. Closing an
+artifact preview or workflow detail restores the query, type, results
+position and focus.
+
+## Acceptance scenarios
+
+- Exercise all filters during loading, empty, and content. Verify shared
+  status priority, persisted expansion, leading draft icon, selection,
+  and Mark all read's per-item confirmed and partial-failure outcomes.
+- Change width, available height, font scale and IME. Check toolbar and
+  search baselines, tool orientation, and both New Chat placements.
+- Cross the swipe threshold, drag back, cancel, and commit in each
+  available direction. Check clipping, focus, delayed action, confirmed
+  Undo and rollback to a concurrently updated list.
+- Create, rename, reorder, archive and restore a Project with an empty
+  or expanded child group and hidden neighbors. Check Project deletion
+  preserves children and pending drafts, and that a failed operation
+  recovers the latest confirmed membership and order.
+- Search with local and remote results, a failed group and no results.
+  Navigate to chat, highlighted message, workflow and artifact, and
+  verify the source route, focus and scroll on Back.
