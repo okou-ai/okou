@@ -9,6 +9,7 @@ import {
   type infer as Infer,
 } from "zod";
 import { chatThreadArtifactGoogleDriveSyncSchema } from "./artifact-google-drive-sync";
+import { presentationInspectionSchema } from "./presentation-inspection";
 
 /** Links identify the selected resource. The content reader authorizes byte access. */
 export const messageArtifactDetailSchema = object({
@@ -16,6 +17,8 @@ export const messageArtifactDetailSchema = object({
   filename: string(),
   contentType: string(),
   size: number().optional(),
+  // Absent or null means unknown; it must not be interpreted as empty content.
+  presentationInspection: presentationInspectionSchema.nullable().optional(),
   preview: discriminatedUnion("kind", [
     object({
       kind: literal("image"),

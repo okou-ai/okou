@@ -1,7 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { presentationDeliveryContentSchema } from "@okouai/api-contracts/contracts/presentation-delivery";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import type { PresentationInspection } from "@okouai/api-contracts/contracts/presentation-inspection";
 import {
   click,
   fill,
@@ -111,6 +113,152 @@ test.each([false, true])(
     );
   },
 );
+
+test.each([
+  {
+    name: "notes on every slide",
+    notes: 8,
+    animations: 0,
+    transitions: 0,
+    expected: [labels[1], labels[2]],
+  },
+  {
+    name: "element animations",
+    notes: 0,
+    animations: 5,
+    transitions: 8,
+    expected: [labels[0], labels[2]],
+  },
+  {
+    name: "notes and element animations",
+    notes: 8,
+    animations: 5,
+    transitions: 8,
+    expected: [labels[2]],
+  },
+  {
+    name: "partial notes and transitions only",
+    notes: 3,
+    animations: 0,
+    transitions: 8,
+    expected: [...labels],
+  },
+])(
+  "offers only the remaining actions for a PPTX with $name",
+  async ({ notes, animations, transitions, expected }) => {
+    setMockFeatureSwitches({
+      [FeatureSwitchKey.PresentationDeliveryActions]: true,
+    });
+    installRunChat({ chatEvents: firstTurn() });
+    const inspection: PresentationInspection = {
+      slideCount: 8,
+      slidesWithNotes: notes,
+      slidesWithElementAnimations: animations,
+      slidesWithTransitions: transitions,
+    };
+    context.mocks.api(
+      artifactReferencesContract.byUrl,
+      ({ query, respond }) => {
+        return respond(200, {
+          url: query.url,
+          filename: "deck.pptx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          preview: { kind: "file", fileUrl: query.url },
+          presentationInspection: inspection,
+        });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+    const footer = await screen.findByRole("group", { name: "Keep going" });
+    await waitFor(() => {
+      expect(
+        queryAllByRoleFast("button", footer).map((button) => {
+          return button.textContent?.trim();
+        }),
+      ).toStrictEqual(expected);
+    });
+    click(await findButton(expected[0]!));
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      expected[0]!,
+    );
+  },
+);
+
+test("keeps the existing actions available while inspection is pending", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  const inspection = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactReferencesContract.byUrl,
+    async ({ query, respond }) => {
+      await inspection.promise;
+      return respond(200, {
+        url: query.url,
+        filename: "deck.pptx",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        preview: { kind: "file", fileUrl: query.url },
+        presentationInspection: {
+          slideCount: 8,
+          slidesWithNotes: 8,
+          slidesWithElementAnimations: 5,
+          slidesWithTransitions: 8,
+        },
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual(labels);
+  inspection.resolve();
+  await waitFor(() => {
+    expect(
+      queryAllByRoleFast("button", footer).map((button) => {
+        return button.textContent?.trim();
+      }),
+    ).toStrictEqual([labels[2]]);
+  });
+});
+
+test("retains actions needed by any of the delivered PPTX files", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  const alternate = publicArtifactUrl("alternate.pptx");
+  installRunChat({
+    chatEvents: firstTurn(`${deliveredAnswer}\n\n[Alternate](${alternate})`),
+  });
+  context.mocks.api(artifactReferencesContract.byUrl, ({ query, respond }) => {
+    const complete = query.url !== alternate;
+    return respond(200, {
+      url: query.url,
+      filename: complete ? "deck.pptx" : "alternate.pptx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      preview: { kind: "file", fileUrl: query.url },
+      presentationInspection: {
+        slideCount: 8,
+        slidesWithNotes: complete ? 8 : 0,
+        slidesWithElementAnimations: complete ? 5 : 0,
+        slidesWithTransitions: 8,
+      },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual(labels);
+});
 
 test("inserts editable plain requests without submitting or replacing an existing draft", async () => {
   const footer = await openPresentation();
