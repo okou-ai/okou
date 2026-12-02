@@ -19,6 +19,7 @@ import {
   type AccountMenuSubscriptionUsageWindow,
   type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
+import { zonedDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import {
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
@@ -331,6 +332,7 @@ function SubscriptionResetTimesContent({
   readonly windowLabel: (kind: "fiveHour" | "week") => string;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(zonedDateTimeFormat$);
   return (
     <div className="space-y-2">
       {windows.length === 0
@@ -338,7 +340,10 @@ function SubscriptionResetTimesContent({
             return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
           })
         : windows.map(({ kind, window }) => {
-            const reset = formatSubscriptionUsageReset(window.resetAt);
+            const reset = formatSubscriptionUsageReset(
+              window.resetAt,
+              dateFormat,
+            );
             return (
               <div key={kind} className="space-y-0.5">
                 <div className="flex justify-between gap-4">
@@ -424,12 +429,13 @@ function AccountMenuSubscriptionUsageBar({
   readonly window: SubscriptionUsageWindow;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(zonedDateTimeFormat$);
   const remainingPercent = subscriptionUsageWindowRemainingPercent(window);
   const displayPercent = formatUsagePercent(remainingPercent);
   const tone = usageTone(remainingPercent);
   const reset =
     remainingPercent === 0
-      ? formatSubscriptionUsageReset(window.resetAt)
+      ? formatSubscriptionUsageReset(window.resetAt, dateFormat)
       : null;
   return (
     <div className="flex flex-col gap-1">

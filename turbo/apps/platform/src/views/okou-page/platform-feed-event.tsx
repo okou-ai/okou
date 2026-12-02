@@ -7,31 +7,19 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { CircleCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
-import { formatAppNumber, resolvedAppLocale } from "../../i18n/format.ts";
+import { formatAppNumber } from "../../i18n/format.ts";
+import { displayZonedDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { createPlatformEventEntry } from "../../signals/okou-page/platform-feed-events.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
-import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { ForYouCardAction } from "./for-you-card-action.tsx";
 import { ForYouCardBody } from "./for-you-card-body.tsx";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 
 const CREDIT_DETAIL_ROW =
   "grid gap-1 py-4 @min-[24rem]/suggestion:py-5 @min-[24rem]/suggestion:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] @min-[24rem]/suggestion:items-baseline @min-[24rem]/suggestion:gap-4";
-
-function formatEventTime(timestamp: string, timeZone: string | undefined) {
-  return new Date(timestamp).toLocaleString(resolvedAppLocale(), {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-    timeZone,
-  });
-}
 
 export function PlatformFeedEvent({
   entry,
@@ -44,7 +32,6 @@ export function PlatformFeedEvent({
   const signal = useGet(pageSignal$);
   const [dismissal, dismiss] = useLoadableSet(entry.dismiss$);
   const [activation, enable] = useLoadableSet(entry.enable$);
-  const preferences = useLastResolved(userPreferences$);
   const { content } = entry.item;
   const busy = activation.state === "loading" || dismissal.state === "loading";
   const dismissProps = {
@@ -66,7 +53,6 @@ export function PlatformFeedEvent({
               id={entry.item.id}
               active={active}
               content={content}
-              timeZone={preferences?.timezone}
             />
           </ForYouCardBody>
           <footer className="-mx-4 grid shrink-0 pt-5">
@@ -84,7 +70,6 @@ export function PlatformFeedEvent({
               id={entry.item.id}
               active={active}
               content={content}
-              timeZone={preferences?.timezone}
             />
           </ForYouCardBody>
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border pt-4">
@@ -131,14 +116,13 @@ function CreditExpiryDetails({
   id,
   active,
   content,
-  timeZone,
 }: {
   readonly id: string;
   readonly active: boolean;
   readonly content: PurchasedCreditExpiryEvent["content"];
-  readonly timeZone: string | undefined;
 }) {
   const { t } = useTranslation();
+  const dateTimeFormat = useLastResolved(displayZonedDateTimeFormat$);
   return (
     <div className="flex min-h-full flex-col gap-4">
       <ForYouCardHeading
@@ -181,9 +165,11 @@ function CreditExpiryDetails({
             })}
           </dt>
           <dd className="min-w-0 text-sm font-medium leading-6 wrap-break-word @min-[24rem]/suggestion:text-end @min-[24rem]/suggestion:text-base">
-            <time dateTime={content.creditExpiresAt}>
-              {formatEventTime(content.creditExpiresAt, timeZone)}
-            </time>
+            {dateTimeFormat ? (
+              <time dateTime={content.creditExpiresAt}>
+                {dateTimeFormat.format(new Date(content.creditExpiresAt))}
+              </time>
+            ) : null}
           </dd>
         </div>
       </dl>
@@ -195,14 +181,13 @@ function PausedAutomationDetails({
   id,
   active,
   content,
-  timeZone,
 }: {
   readonly id: string;
   readonly active: boolean;
   readonly content: AutomationDisabledEvent["content"];
-  readonly timeZone: string | undefined;
 }) {
   const { t } = useTranslation();
+  const dateTimeFormat = useLastResolved(displayZonedDateTimeFormat$);
   return (
     <>
       <ForYouCardHeading
@@ -254,19 +239,21 @@ function PausedAutomationDetails({
             })}
           </p>
         )}
-        <time
-          dateTime={content.disabledAt}
-          className="block text-sm text-muted-foreground"
-        >
-          {t(
-            ($) => {
-              return $.feedEvents.automationDisabled.disabledAt;
-            },
-            {
-              time: formatEventTime(content.disabledAt, timeZone),
-            },
-          )}
-        </time>
+        {dateTimeFormat ? (
+          <time
+            dateTime={content.disabledAt}
+            className="block text-sm text-muted-foreground"
+          >
+            {t(
+              ($) => {
+                return $.feedEvents.automationDisabled.disabledAt;
+              },
+              {
+                time: dateTimeFormat.format(new Date(content.disabledAt)),
+              },
+            )}
+          </time>
+        ) : null}
       </div>
     </>
   );

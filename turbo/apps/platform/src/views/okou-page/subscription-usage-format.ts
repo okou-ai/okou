@@ -1,6 +1,6 @@
 import { now } from "../../lib/time.ts";
 import { i18n } from "../../i18n/index.ts";
-import { formatLocalizedNumber, resolvedAppLocale } from "../../i18n/format.ts";
+import { formatLocalizedNumber } from "../../i18n/format.ts";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -23,6 +23,7 @@ type SubscriptionUsageResetDisplay =
 
 export function formatSubscriptionUsageReset(
   resetAt: string | null,
+  dateFormat: Intl.DateTimeFormat,
 ): SubscriptionUsageResetDisplay | null {
   const text = resetAt?.trim();
   if (!text) {
@@ -41,7 +42,7 @@ export function formatSubscriptionUsageReset(
     };
   }
 
-  const absoluteText = formatAbsoluteResetDate(date);
+  const absoluteText = dateFormat.format(date);
   const relativeText = formatRelativeResetTime(date.getTime() - now());
 
   return {
@@ -59,7 +60,7 @@ export function formatSubscriptionUsageReset(
 
 interface ResetCreditExpiryDisplay {
   readonly relativeText: string;
-  readonly absoluteText: string;
+  readonly date: Date;
 }
 
 /**
@@ -87,24 +88,8 @@ export function formatCodexResetCreditExpiry(
 
   return {
     relativeText: formatRelativeResetTime(remainingMs),
-    absoluteText: formatAbsoluteResetDate(date),
+    date,
   };
-}
-
-function formatAbsoluteResetDate(date: Date): string {
-  const options: Intl.DateTimeFormatOptions = {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  };
-  const browserTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (browserTimeZone) {
-    options.timeZone = browserTimeZone;
-  }
-  return date.toLocaleDateString(resolvedAppLocale(), options);
 }
 
 function resetTimePassed(): string {

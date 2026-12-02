@@ -1,4 +1,4 @@
-import { useLoadable } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { Button } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import type { OrgMember } from "@okouai/api-contracts/contracts/org-members";
@@ -12,6 +12,7 @@ import {
 } from "@okouai/ui/components/ui/tooltip";
 import { billingStatusAsync$ } from "../../../../signals/okou-page/billing.ts";
 import { orgPlanCapabilitiesFromBilling } from "../../../../signals/okou-page/org-plan-capabilities.ts";
+import { monthDayYearFormat$ } from "../../../../signals/locale-formatters.ts";
 import { currentLocale, i18n } from "../../../../i18n/index.ts";
 import { formatLocalizedNumber } from "../../../../i18n/format.ts";
 import { now } from "../../../../lib/time.ts";
@@ -134,14 +135,6 @@ function labelForSegment(seg: CreditSegment): string {
   });
 }
 
-export function formatCreditDate(value: string): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(value));
-}
-
 // Grants that never expire are stored with a sentinel far-future date, and not
 // every source flags them. Anything a century out is a sentinel, not a date a
 // reader needs.
@@ -165,6 +158,7 @@ export function CreditAdditionTable({
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
   if (grants.length === 0) {
     return null;
   }
@@ -215,7 +209,7 @@ export function CreditAdditionTable({
               {grants.map((grant) => {
                 const expiryDate = neverExpires(grant)
                   ? null
-                  : formatCreditDate(grant.expiresAt);
+                  : dateFormat.format(new Date(grant.expiresAt));
                 const expiryText =
                   expiryDate ??
                   t(($) => {
@@ -231,7 +225,7 @@ export function CreditAdditionTable({
                           className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           <td className="text-foreground">
-                            {formatCreditDate(grant.createdAt)}
+                            {dateFormat.format(new Date(grant.createdAt))}
                           </td>
                           <td className="text-muted-foreground">
                             {expiryText}

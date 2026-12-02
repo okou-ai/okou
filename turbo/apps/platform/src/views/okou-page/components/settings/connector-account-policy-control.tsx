@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@okouai/ui";
 
+import { durationUnitFormats$ } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { now } from "../../../../lib/time.ts";
 import { permissionGrantExpiryText } from "../../../../signals/permission-allow/permission-grant-expiration.ts";
@@ -84,6 +85,7 @@ export function AccessPolicyDropdown({
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
 }) {
   const { t } = useTranslation();
+  const durationUnits = useGet(durationUnitFormats$);
   const allow = t(($) => {
     return $.connectors.permissions.actions.allow;
   });
@@ -100,7 +102,7 @@ export function AccessPolicyDropdown({
         })
       : null;
   const visibleDuration = policy.expiresAt
-    ? permissionGrantExpiryText(policy.expiresAt, nowMs, "compact")
+    ? permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
     : duration;
   const options: readonly (readonly [ConnectorAccountPolicyChoice, string])[] =
     [

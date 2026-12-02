@@ -39,6 +39,7 @@ import {
 import { ApiError } from "../../lib/api-error.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { fetchDownloadExtra$ } from "../../signals/activity-page/activity-download.ts";
+import { clockTimeMsFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { Link } from "../router/link.tsx";
@@ -865,6 +866,7 @@ function ActivityDetailContent({
   features: Record<FeatureSwitchKey, boolean> | undefined;
 }) {
   const { t } = useTranslation();
+  const clockTimeFormat = useGet(clockTimeMsFormat$);
   const params = useGet(searchParams$);
   const updateParams = useSet(updateSearchParams$);
   const showDebugTabs = features?.[FeatureSwitchKey.OkouDebug] ?? false;
@@ -887,7 +889,7 @@ function ActivityDetailContent({
   const pageSignal = useGet(pageSignal$);
 
   const status: LogStatus = detail.status;
-  const time = formatLogTime(detail.createdAt);
+  const time = formatLogTime(detail.createdAt, clockTimeFormat);
   const duration = formatDuration(detail.startedAt, detail.completedAt);
 
   return (

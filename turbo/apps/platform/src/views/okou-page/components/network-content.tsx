@@ -37,14 +37,11 @@ import { i18n } from "../../../i18n/index.ts";
 import type enUSCommon from "../../../i18n/locales/en-US/common.json";
 import { formatAppNumber } from "../../../i18n/format.ts";
 import { formatActivityClockTime } from "../../../signals/activity-page/activity-time.ts";
+import { clockTimeMsFormat$ } from "../../../signals/locale-formatters.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatTime(timestamp: string): string {
-  return formatActivityClockTime(timestamp);
-}
 
 function formatLatency(ms: number | undefined | null): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
@@ -694,6 +691,7 @@ function NetworkLogRow({
   detailsId: string;
 }) {
   const { t } = useTranslation();
+  const clockTimeFormat = useGet(clockTimeMsFormat$);
   const expandedRows = useGet(networkLogExpandedRows$);
   const toggleExpanded = useSet(toggleNetworkLogRowExpanded$);
   const expanded = expandedRows.has(rowKey);
@@ -748,7 +746,7 @@ function NetworkLogRow({
                 className={expanded ? "rotate-90" : undefined}
               />
             </IconButton>
-            {formatTime(entry.timestamp)}
+            {formatActivityClockTime(entry.timestamp, clockTimeFormat)}
           </div>
         </TableCell>
         <TableCell>

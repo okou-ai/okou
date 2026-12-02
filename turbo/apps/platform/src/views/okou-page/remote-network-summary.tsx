@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useGet, useLoadable } from "ccstate-react";
 import { sshConnections$ } from "../../signals/ssh.ts";
 import { vncConnections$ } from "../../signals/vnc.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import {
@@ -76,15 +76,15 @@ export function RemoteNetworkConnections({
   readonly showHeading?: boolean;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const params = useGet(searchParams$);
   const ssh = useLoadable(sshConnections$);
   const vnc = useLoadable(vncConnections$);
   const hosts = [
-    ...sortRemoteHosts(config.sshHosts, locale).map((host) => {
+    ...sortRemoteHosts(config.sshHosts, collator).map((host) => {
       return { ...host, protocol: "ssh" as const };
     }),
-    ...sortRemoteHosts(config.vncHosts, locale).map((host) => {
+    ...sortRemoteHosts(config.vncHosts, collator).map((host) => {
       return { ...host, protocol: "vnc" as const };
     }),
   ];

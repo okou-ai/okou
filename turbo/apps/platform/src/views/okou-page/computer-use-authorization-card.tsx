@@ -13,7 +13,7 @@ import { Check, Loader2, Monitor } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComputerUseAuthorizationSignals } from "../../signals/chat-page/computer-use-authorization-block.ts";
 import { computerUseProductName$ } from "../../signals/branding.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { visibleComputerUseHosts } from "../../signals/okou-page/computer-use-hosts.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -158,13 +158,13 @@ export function ComputerUseAuthorizationCard({
   signals: ComputerUseAuthorizationSignals;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const pageSignal = useGet(pageSignal$);
   const request = useLastLoadable(signals.request$);
   const [operation, authorize] = useLoadableSet(signals.authorize$);
   const loading = request.state === "loading";
   const data = request.state === "hasData" ? request.data : null;
-  const hosts = visibleComputerUseHosts(data?.hosts ?? [], null, locale);
+  const hosts = visibleComputerUseHosts(data?.hosts ?? [], null, collator);
   const completed = Boolean(data?.completedAt) || operation.state === "hasData";
   const busy = operation.state === "loading";
   const failed = operation.state === "hasError";

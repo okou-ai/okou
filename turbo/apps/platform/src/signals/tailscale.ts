@@ -5,7 +5,7 @@ import {
 import { command, computed, state } from "ccstate";
 import { privateNetworkHostCount } from "../lib/private-network-references.ts";
 import { sortByName, sortRemoteHosts } from "../lib/remote-resource-order.ts";
-import { locale$ } from "./locale.ts";
+import { nameCollator$ } from "./locale-formatters.ts";
 import {
   createTailscaleConfigRequestSchema,
   tailscaleChangedPayloadSchema,
@@ -105,18 +105,18 @@ const tailscaleConfigsData$ = computed(async (get) => {
   return result.body.configs;
 });
 export const tailscaleConfigs$ = computed(async (get) => {
-  const locale = get(locale$);
+  const collator = get(nameCollator$);
   const configs = await get(tailscaleConfigsData$);
   return configs
     ? sortByName(
         configs.map((config) => {
           return {
             ...config,
-            sshHosts: sortRemoteHosts(config.sshHosts, locale),
-            vncHosts: sortRemoteHosts(config.vncHosts, locale),
+            sshHosts: sortRemoteHosts(config.sshHosts, collator),
+            vncHosts: sortRemoteHosts(config.vncHosts, collator),
           };
         }),
-        locale,
+        collator,
         (config) => {
           return { name: config.name, id: config.id };
         },

@@ -37,6 +37,7 @@ import {
   type InspectLogData,
 } from "../../signals/activity-page/inspect-log-signals.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { clockTimeMsFormat$ } from "../../signals/locale-formatters.ts";
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { ContextContent } from "../okou-page/components/context-content.tsx";
 import { NetworkContent } from "../okou-page/components/network-content.tsx";
@@ -174,7 +175,11 @@ function buildInspectDetail(meta: InspectLogData["meta"]) {
   };
 }
 
-function prepareInspectData(data: InspectLogData, fallbackName: string) {
+function prepareInspectData(
+  data: InspectLogData,
+  fallbackName: string,
+  clockTimeFormat: Intl.DateTimeFormat,
+) {
   const { meta, events } = data;
   const detail = buildInspectDetail(meta);
   const createdAt = stringValue(meta?.createdAt);
@@ -189,7 +194,7 @@ function prepareInspectData(data: InspectLogData, fallbackName: string) {
       nullableStringValue(meta?.startedAt),
       nullableStringValue(meta?.completedAt),
     ),
-    time: createdAt ? formatLogTime(createdAt) : "—",
+    time: createdAt ? formatLogTime(createdAt, clockTimeFormat) : "—",
     startedAt: nullableStringValue(meta?.startedAt),
     prompt: stringValue(meta?.prompt) ?? "",
     appendSystemPrompt: stringValue(meta?.appendSystemPrompt) ?? "",
@@ -323,6 +328,7 @@ function InspectNetworkTab({ data }: { data: InspectLogData }) {
 
 function InspectLogContent({ data }: { data: InspectLogData }) {
   const { t } = useTranslation();
+  const clockTimeFormat = useGet(clockTimeMsFormat$);
   const features = useLastResolved(featureSwitches$);
   const showDebugTabs = features?.[FeatureSwitchKey.OkouDebug] ?? false;
 
@@ -348,6 +354,7 @@ function InspectLogContent({ data }: { data: InspectLogData }) {
     t(($) => {
       return $.activity.inspect.fallbackName;
     }),
+    clockTimeFormat,
   );
   const { displayName, status, triggerSource, detail, duration, time, events } =
     prepared;

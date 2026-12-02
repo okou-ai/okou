@@ -4,7 +4,7 @@ import {
   sortByName,
   sortRemoteHosts,
 } from "../../lib/remote-resource-order.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { useTranslation } from "react-i18next";
 import { KeyRound, ChevronRight, Check } from "lucide-react";
 import {
@@ -81,7 +81,7 @@ export function RemoteLoginPicker({
   readonly disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const open = useGet(remoteLoginPicker$) === protocol;
   const setOpen = useSet(setRemoteLoginPicker$);
   const search = useGet(remoteLoginSearch$);
@@ -93,7 +93,7 @@ export function RemoteLoginPicker({
         return value.toLocaleLowerCase().includes(term);
       });
     }),
-    locale,
+    collator,
     (item) => {
       return { name: item.name, id: item.value };
     },
@@ -196,7 +196,7 @@ export function RemoteLoginConfirmation({
   readonly protocol: RemoteLoginProtocol;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const impact = useGet(remoteLoginImpact$);
   const confirm = useSet(confirmRemoteLoginSave$);
   const cancel = useSet(cancelRemoteLoginSave$);
@@ -226,7 +226,7 @@ export function RemoteLoginConfirmation({
           </DialogDescription>
         </DialogHeader>
         <ul className="grid gap-2 rounded-lg bg-gray-50 p-4">
-          {sortRemoteHosts(impact?.hosts ?? [], locale).map((host) => {
+          {sortRemoteHosts(impact?.hosts ?? [], collator).map((host) => {
             return (
               <li key={host.id} className="text-sm">
                 {host.displayName}

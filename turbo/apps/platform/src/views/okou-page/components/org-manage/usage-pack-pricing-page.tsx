@@ -41,8 +41,9 @@ import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
-import { currentLocale, i18n } from "../../../../i18n/index.ts";
+import { i18n } from "../../../../i18n/index.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
+import { monthDayYearFormat$ } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { mobileChatViewport$ } from "../../../../signals/okou-page/pwa-navigation.ts";
 import { UserAvatar } from "../../../components/avatar.tsx";
@@ -224,14 +225,6 @@ function planVoiceMinutes(tier: UsagePackPlanTier): number {
 
 function legacyPlanMonthlyCredits(tier: UsagePackPlanTier): number {
   return tier === "pro" ? 20_000 : 120_000;
-}
-
-function formatBillingDate(value: string): string {
-  return new Date(value).toLocaleDateString(currentLocale(), {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 function planDescription(tier: UsagePackPlanTier): string {
@@ -623,6 +616,7 @@ function MemberUsageRow({
   readonly onSelect: (selection: MemberUsageSelection) => void;
   readonly selection: MemberUsageSelection;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   const downgradeSummary = downgrade
     ? downgrade.effectiveAt
       ? i18n.t(
@@ -636,7 +630,7 @@ function MemberUsageRow({
                     return $.billing.plans.usagePacks.noPackage;
                   })
                 : formatUsd(downgrade.targetUsagePackUsd, 0),
-            date: formatBillingDate(downgrade.effectiveAt),
+            date: dateFormat.format(new Date(downgrade.effectiveAt)),
           },
         )
       : i18n.t(
@@ -1995,6 +1989,7 @@ function SubscriptionChangeNotice({
   readonly description: string;
   readonly effectiveAt: string;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   return (
     <ScheduledBillingChangeNotice
       className={className}
@@ -2009,7 +2004,7 @@ function SubscriptionChangeNotice({
               ($) => {
                 return $.billing.plans.usagePacks.management.scheduledFor;
               },
-              { date: formatBillingDate(effectiveAt) },
+              { date: dateFormat.format(new Date(effectiveAt)) },
             )}
           </span>
         </>
@@ -2027,6 +2022,7 @@ function UsagePackDowngradeNotice({
   readonly effectiveAt: string;
   readonly scheduled?: boolean;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   const title = scheduled
     ? i18n.t(($) => {
         return $.billing.plans.usagePacks.management.scheduledDowngradeTitle;
@@ -2043,7 +2039,7 @@ function UsagePackDowngradeNotice({
           return $.billing.plans.usagePacks.management
             .scheduledDowngradeDescription;
         },
-        { date: formatBillingDate(effectiveAt) },
+        { date: dateFormat.format(new Date(effectiveAt)) },
       )}
     />
   );
@@ -2067,6 +2063,7 @@ function UsagePackChangeCharges({
 }: {
   readonly preview: UsagePackPaymentPreview;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   const grant =
     preview.immediateCreditGrant &&
     preview.immediateCreditGrant.totalCredits > 0
@@ -2109,7 +2106,7 @@ function UsagePackChangeCharges({
                   ($) => {
                     return $.billing.usage.expires;
                   },
-                  { date: formatBillingDate(grant.expiresAt) },
+                  { date: dateFormat.format(new Date(grant.expiresAt)) },
                 ),
               })}
           amount={`+${formatLocalizedNumber(grant.totalCredits)}`}

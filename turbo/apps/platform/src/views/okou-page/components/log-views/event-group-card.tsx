@@ -16,6 +16,8 @@ import { StatusDot } from "./status-dot.tsx";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../../i18n/index.ts";
 import { formatAppNumber } from "../../../../i18n/format.ts";
+import { useGet } from "ccstate-react";
+import { clockTimeMsFormat$ } from "../../../../signals/locale-formatters.ts";
 
 interface EventGroupCardProps {
   group: EventGroup;
@@ -246,7 +248,8 @@ function TaskEventGroupCard({
   const taskStatus = stringValue(taskData?.task_status);
   const isFailed = isFailedTaskStatus(taskStatus);
   const isRunning = !taskStatus;
-  const timestamp = formatEventTime(group.createdAt, startedAt);
+  const clockFormat = useGet(clockTimeMsFormat$);
+  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
   const children = group.childGroups ?? [];
   const hasChildren = children.length > 0;
 
@@ -470,6 +473,7 @@ function SystemEventGroupCard({
   startedAt?: string | null;
 }) {
   const { t } = useTranslation();
+  const clockFormat = useGet(clockTimeMsFormat$);
   const eventData = isRecord(group.eventData) ? group.eventData : {};
   const subtype =
     typeof eventData.subtype === "string" ? eventData.subtype : undefined;
@@ -486,7 +490,7 @@ function SystemEventGroupCard({
     );
   }
 
-  const timestamp = formatEventTime(group.createdAt, startedAt);
+  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
   const subAgentKind = stringValue(eventData.activity_kind);
   if (subtype === "codex_context_compaction") {
     return (
@@ -555,7 +559,8 @@ function ResultEventGroupCard({
 }) {
   const { t } = useTranslation();
   const eventData = isRecord(group.eventData) ? group.eventData : {};
-  const timestamp = formatEventTime(group.createdAt, startedAt);
+  const clockFormat = useGet(clockTimeMsFormat$);
+  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
   const isError = eventData.is_error === true || eventData.success === false;
   return (
     <div className="relative">
@@ -685,7 +690,8 @@ function TodoCard({
       })),
   );
 
-  const timestamp = formatEventTime(group.createdAt, startedAt);
+  const clockFormat = useGet(clockTimeMsFormat$);
+  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
   const todoKeyCounts = new Map<string, number>();
   return (
     <div className={`${GROUP_SPACING} relative`}>
@@ -1036,7 +1042,8 @@ function AssistantEventGroupCard({
   const textBeforeMatches = countMatches(textBefore, searchTerm);
   const thinkingMatches = countMatches(thinkingText, searchTerm);
   const elements: React.ReactNode[] = [];
-  const timestamp = formatEventTime(group.createdAt, startedAt);
+  const clockFormat = useGet(clockTimeMsFormat$);
+  const timestamp = formatEventTime(group.createdAt, clockFormat, startedAt);
 
   if (thinkingText) {
     const isLastElement = !textBefore && !hasTools && !textAfter;

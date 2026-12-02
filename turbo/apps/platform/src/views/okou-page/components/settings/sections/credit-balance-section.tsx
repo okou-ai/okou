@@ -23,11 +23,11 @@ import {
 import {
   CreditAdditionTable,
   CreditBalanceCard,
-  formatCreditDate,
   type CreditAddition,
 } from "../../org-manage/org-usage-tab.tsx";
 import { UserAvatar } from "../../../../components/avatar.tsx";
 import { isOrgAdmin$ } from "../../../../../signals/org.ts";
+import { monthDayYearFormat$ } from "../../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { orgMembers$ } from "../../../../../signals/external/org-members.ts";
 import { usagePackCreditsAsync$ } from "../../../../../signals/okou-page/billing.ts";
@@ -127,6 +127,7 @@ function UsagePackSegmentBar({
   totalCredits: number;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
   return (
     <TooltipProvider delay={100}>
       <div
@@ -140,7 +141,7 @@ function UsagePackSegmentBar({
                 ($) => {
                   return $.billing.usage.expires;
                 },
-                { date: formatCreditDate(segment.expiresAt) },
+                { date: dateFormat.format(new Date(segment.expiresAt)) },
               )
             : undefined;
           const accessibleLabel = expiryLabel

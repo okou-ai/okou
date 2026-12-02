@@ -29,6 +29,7 @@ const pendingPreferenceSaves$ = state<PendingPreferenceSaves | null>(null);
 const preferenceReadRevision$ = state(0);
 
 function initialTimezone(): string {
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: locale-formatters imports this module, so its browser zone would be an import cycle.
   const timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   return timezone && isValidTimeZone(timezone)
     ? timezone

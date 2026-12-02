@@ -90,6 +90,7 @@ export function buildMessagePdfDocument(
     assets,
     renderMath,
     baseUrl,
+    // eslint-disable-next-line no-restricted-syntax -- 20261202: one locale-independent segmenter per PDF export, outside render.
     segmenter: new Intl.Segmenter(undefined, { granularity: "grapheme" }),
     nextTextId() {
       return `message-pdf-text-${textId++}`;

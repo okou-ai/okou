@@ -1,4 +1,4 @@
-import { useLastLoadable } from "ccstate-react";
+import { useGet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { CircleCheck, Download } from "lucide-react";
 import {
@@ -11,24 +11,16 @@ import {
 } from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { invoicesAsync$ } from "../../../../signals/okou-page/billing.ts";
-import { currentLocale } from "../../../../i18n/index.ts";
+import {
+  monthYearFormat$,
+  numericDateFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { formatUsd } from "../../../../i18n/format.ts";
 
 const ROW_GRID = "grid grid-cols-[1fr_8rem_6rem_3rem] gap-x-6 items-center";
 
-function formatDate(unixTimestamp: number): string {
-  return new Date(unixTimestamp * 1000).toLocaleDateString(currentLocale());
-}
-
 function formatAmount(cents: number): string {
   return formatUsd(cents / 100);
-}
-
-function formatInvoiceMonth(unixTimestamp: number): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    month: "long",
-    year: "numeric",
-  }).format(new Date(unixTimestamp * 1000));
 }
 
 function InvoiceRowsSkeleton() {
@@ -98,6 +90,8 @@ function InvoiceListHeader() {
 export function OrgInvoicesTab() {
   const { t } = useTranslation();
   const invoicesLoadable = useLastLoadable(invoicesAsync$);
+  const dateFormat = useGet(numericDateFormat$);
+  const monthFormat = useGet(monthYearFormat$);
   const loading = invoicesLoadable.state === "loading";
 
   const invoices =
@@ -125,7 +119,8 @@ export function OrgInvoicesTab() {
           {loading && <InvoiceRowsSkeleton />}
 
           {invoices.map((inv, i) => {
-            const invoiceMonth = formatInvoiceMonth(inv.date);
+            const invoiceDate = new Date(inv.date * 1000);
+            const invoiceMonth = monthFormat.format(invoiceDate);
             return (
               <div key={inv.id}>
                 {i > 0 && (
@@ -145,7 +140,7 @@ export function OrgInvoicesTab() {
                     )}
                   </div>
                   <div className="text-left text-sm text-muted-foreground tabular-nums">
-                    {formatDate(inv.date)}
+                    {dateFormat.format(invoiceDate)}
                   </div>
                   <div className="text-left text-sm text-foreground tabular-nums">
                     {formatAmount(inv.amount)}

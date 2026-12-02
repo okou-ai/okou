@@ -10,6 +10,7 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, ChevronRight, Coins, Minus, Plus } from "lucide-react";
+import { monthDayYearFormat$ } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import {
   CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX,
@@ -77,7 +78,7 @@ import {
   setLockedTarget$,
   setSelectedTarget$,
 } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
-import { currentLocale, i18n } from "../../../../i18n/index.ts";
+import { i18n } from "../../../../i18n/index.ts";
 import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
 import {
   dismissBillingPlans$,
@@ -128,14 +129,6 @@ function isPaidTier(tier: BillingTier): boolean {
 
 function isNoActivePlanTier(tier: BillingTier): boolean {
   return tier === "limited-free-1";
-}
-
-function formatBillingDate(value: string): string {
-  return new Date(value).toLocaleDateString(currentLocale(), {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 function scheduledEffectiveDate(
@@ -223,6 +216,7 @@ function DowngradeConfirmDialogContent({
   const selectedTarget = useGet(selectedTarget$);
   const lockedTarget = useGet(lockedTarget$);
   const setSelectedTarget = useSet(setSelectedTarget$);
+  const dateFormat = useGet(monthDayYearFormat$);
 
   const isTeam = currentTier === "team";
   const isLockedTarget = lockedTarget !== null;
@@ -300,7 +294,7 @@ function DowngradeConfirmDialogContent({
                   },
                   {
                     quantity: slotCountLabel(paidConcurrency),
-                    date: formatBillingDate(periodEnd),
+                    date: dateFormat.format(new Date(periodEnd)),
                   },
                 )
               : i18n.t(
@@ -432,6 +426,7 @@ function RestorePlanConfirmDialogContent({
   const loading = restoreLoadable.state === "loading";
   const error =
     restoreLoadable.state === "hasError" ? String(restoreLoadable.error) : null;
+  const dateFormat = useGet(monthDayYearFormat$);
   const planLabel = planName(currentTier);
   const changeDate = scheduledEffectiveDate(scheduledChange, periodEnd);
   const description =
@@ -450,7 +445,7 @@ function RestorePlanConfirmDialogContent({
             ($) => {
               return $.billing.restore.cancellationDescriptionDate;
             },
-            { plan: planLabel, date: formatBillingDate(changeDate) },
+            { plan: planLabel, date: dateFormat.format(new Date(changeDate)) },
           )
         : i18n.t(
             ($) => {
@@ -667,8 +662,9 @@ function billingPeriodLabel(args: {
   migration: UsagePackMigrationStateResponse | null;
   scheduledChange: ScheduledBillingChange;
   periodEnd: string | null | undefined;
+  dateFormat: Intl.DateTimeFormat;
 }): string | null {
-  const { isPaid, migration, scheduledChange, periodEnd } = args;
+  const { isPaid, migration, scheduledChange, periodEnd, dateFormat } = args;
   if (!isPaid) {
     return null;
   }
@@ -684,7 +680,7 @@ function billingPeriodLabel(args: {
       },
       {
         plan: planName(migration.targetTier),
-        date: formatBillingDate(migration.effectiveAt),
+        date: dateFormat.format(new Date(migration.effectiveAt)),
       },
     );
   }
@@ -694,7 +690,7 @@ function billingPeriodLabel(args: {
     return null;
   }
 
-  const date = formatBillingDate(changeDate);
+  const date = dateFormat.format(new Date(changeDate));
   if (scheduledChange?.type === "cancel") {
     return i18n.t(
       ($) => {
@@ -737,8 +733,12 @@ function billingControlCapabilities(
   return orgPlanCapabilitiesFromBilling(status);
 }
 
-function cancellationNoticeText(tier: BillingTier, changeDate: string): string {
-  const formattedDate = formatBillingDate(changeDate);
+function cancellationNoticeText(
+  tier: BillingTier,
+  changeDate: string,
+  dateFormat: Intl.DateTimeFormat,
+): string {
+  const formattedDate = dateFormat.format(new Date(changeDate));
   return i18n.t(
     ($) => {
       return $.billing.plans.cancellationNotice;
@@ -781,6 +781,7 @@ function concurrencySubscriptionPeriodLabel(
   subscription: ConcurrencySubscription,
   ending: boolean,
   planEndAt: string | null,
+  dateFormat: Intl.DateTimeFormat,
 ): string {
   const endAt = planEndAt ?? subscription.currentPeriodEnd;
   if (!endAt) {
@@ -793,7 +794,7 @@ function concurrencySubscriptionPeriodLabel(
         });
   }
 
-  const date = formatBillingDate(endAt);
+  const date = dateFormat.format(new Date(endAt));
   return ending
     ? i18n.t(
         ($) => {
@@ -917,6 +918,7 @@ function ConcurrencySubscriptionRow({
   planEnding: boolean;
   subscription: ConcurrencySubscription;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   const restoreAvailable =
     canceled ||
     (subscription.scheduledQuantity !== null &&
@@ -951,7 +953,12 @@ function ConcurrencySubscriptionRow({
               : "text-muted-foreground"
           }`}
         >
-          {concurrencySubscriptionPeriodLabel(subscription, ending, planEndAt)}
+          {concurrencySubscriptionPeriodLabel(
+            subscription,
+            ending,
+            planEndAt,
+            dateFormat,
+          )}
         </p>
         {subscription.scheduledQuantity !== null &&
         subscription.scheduledQuantity !== undefined &&
@@ -963,7 +970,9 @@ function ConcurrencySubscriptionRow({
               },
               {
                 quantity: slotCountLabel(subscription.scheduledQuantity),
-                date: formatBillingDate(subscription.scheduledChangeAt),
+                date: dateFormat.format(
+                  new Date(subscription.scheduledChangeAt),
+                ),
               },
             )}
           </p>
@@ -1201,6 +1210,7 @@ function ConcurrencyChangeReview({
 }: {
   readonly preview: ConcurrencySubscriptionChangePreviewResponse;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   return (
     <div className="divide-y divide-border/70 border-y border-border/70 text-sm">
       <div className="flex items-center justify-between gap-4 py-3">
@@ -1219,7 +1229,7 @@ function ConcurrencyChangeReview({
             ($) => {
               return $.billing.plans.usagePacks.management.scheduledFor;
             },
-            { date: formatBillingDate(preview.effectiveAt) },
+            { date: dateFormat.format(new Date(preview.effectiveAt)) },
           )}
         </p>
       ) : null}
@@ -1766,13 +1776,14 @@ function ConcurrencyBillingSection({
 
 function usagePackMigrationStatusLabel(
   migration: UsagePackMigrationStateResponse,
+  dateFormat: Intl.DateTimeFormat,
 ): string {
   if (migration.status === "scheduled" && migration.effectiveAt) {
     return i18n.t(
       ($) => {
         return $.billing.plans.usagePacks.migration.scheduled;
       },
-      { date: formatBillingDate(migration.effectiveAt) },
+      { date: dateFormat.format(new Date(migration.effectiveAt)) },
     );
   }
   return i18n.t(($) => {
@@ -1787,6 +1798,7 @@ function UsagePackMigrationAvailability({
   readonly migration: UsagePackMigrationStateResponse | null;
   readonly onOpen?: () => void;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   if (!migration) {
     return null;
   }
@@ -1814,7 +1826,7 @@ function UsagePackMigrationAvailability({
             ? i18n.t(($) => {
                 return $.billing.plans.usagePacks.migration.ready;
               })
-            : usagePackMigrationStatusLabel(migration)}
+            : usagePackMigrationStatusLabel(migration, dateFormat)}
         </p>
         <div className="flex shrink-0 items-center gap-2">
           {migration.hostedInvoiceUrl && (
@@ -2045,6 +2057,7 @@ export function OrgBillingTab({
   );
   const statusLoadable = useLastLoadable(billingStatusAsync$);
   const migrationLoadable = useLastLoadable(usagePackMigrationAsync$);
+  const dateFormat = useGet(monthDayYearFormat$);
   const loading = portalLoadable.state === "loading";
   const upgradeLoading = upgradeLoadable.state === "loading";
 
@@ -2070,6 +2083,7 @@ export function OrgBillingTab({
     migration,
     scheduledChange,
     periodEnd,
+    dateFormat,
   });
   const changeDate = scheduledEffectiveDate(scheduledChange, periodEnd);
 
@@ -2198,7 +2212,11 @@ export function OrgBillingTab({
                   <div className="h-0 border-t border-t-gray-400 mx-5" />
                   <div className="px-5 py-3">
                     <p className="text-[13px] text-amber-600 dark:text-amber-400">
-                      {cancellationNoticeText(currentTier, changeDate)}
+                      {cancellationNoticeText(
+                        currentTier,
+                        changeDate,
+                        dateFormat,
+                      )}
                     </p>
                   </div>
                 </>
@@ -2215,7 +2233,7 @@ export function OrgBillingTab({
                         {
                           currentPlan: planName(currentTier),
                           targetPlan: scheduledTargetLabel(scheduledChange),
-                          date: formatBillingDate(changeDate),
+                          date: dateFormat.format(new Date(changeDate)),
                         },
                       )}
                     </p>

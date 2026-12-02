@@ -1,4 +1,4 @@
-import { formatAppNumber, resolvedAppLocale } from "../../i18n/format.ts";
+import { formatAppNumber } from "../../i18n/format.ts";
 
 function pad(value: number, length: number): string {
   return String(value).padStart(length, "0");
@@ -13,20 +13,20 @@ function parseTimestamp(value: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** Format an activity timestamp without the calendar date. */
-export function formatActivityClockTime(timestamp: string): string {
+/**
+ * Format an activity timestamp without the calendar date, using
+ * `clockTimeMsFormat$`.
+ */
+export function formatActivityClockTime(
+  timestamp: string,
+  clockTimeFormat: Intl.DateTimeFormat,
+): string {
   const date = parseTimestamp(timestamp);
   if (!date) {
     return timestamp.trim().length > 0 ? timestamp : "—";
   }
 
-  return new Intl.DateTimeFormat(resolvedAppLocale(), {
-    fractionalSecondDigits: 3,
-    hour: "2-digit",
-    hourCycle: "h23",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(date);
+  return clockTimeFormat.format(date);
 }
 
 function formatSignedElapsedTime(deltaMs: number): string {
@@ -89,9 +89,10 @@ export function formatActivityDurationMs(ms: number): string {
  */
 export function formatActivityEventTime(
   timestamp: string,
+  clockTimeFormat: Intl.DateTimeFormat,
   startedAt?: string | null,
 ): string {
-  const formatted = formatActivityClockTime(timestamp);
+  const formatted = formatActivityClockTime(timestamp, clockTimeFormat);
   const eventDate = parseTimestamp(timestamp);
   const startDate = parseTimestamp(startedAt);
   if (!eventDate || !startDate) {

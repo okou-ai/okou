@@ -156,8 +156,11 @@ export const activityVisibleGroups$ = computed(async (get) => {
   } satisfies ActivityVisibleGroups;
 });
 
-export function formatLogTime(createdAt: string): string {
-  return formatActivityClockTime(createdAt);
+export function formatLogTime(
+  createdAt: string,
+  clockTimeFormat: Intl.DateTimeFormat,
+): string {
+  return formatActivityClockTime(createdAt, clockTimeFormat);
 }
 
 export function formatDuration(

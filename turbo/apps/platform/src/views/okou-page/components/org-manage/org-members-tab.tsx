@@ -59,6 +59,10 @@ import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { user$ } from "../../../../signals/auth.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import {
+  monthDayYearFormat$,
+  numericDateFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
 import {
   memberSearch$,
@@ -158,18 +162,6 @@ function MembersTableHeader({ showUsagePack }: { showUsagePack: boolean }) {
 function displayName(m: OrgMember): string {
   const parts = [m.firstName, m.lastName].filter(Boolean);
   return parts.length > 0 ? parts.join(" ") : "";
-}
-
-function formatDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale).format(new Date(iso));
-}
-
-function formatBillingDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(iso));
 }
 
 export function OrgMembersTab() {
@@ -979,7 +971,8 @@ function UsagePackCell({
   allocation: ManagedUsagePackAllocation | null;
   fallbackPeriodEnd: string | null;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
   if (!allocation) {
     return (
       <div className="text-[13px] text-muted-foreground">
@@ -1016,10 +1009,7 @@ function UsagePackCell({
                       return $.billing.plans.usagePacks.noPackage;
                     })
                   : formatUsd(downgradeTarget, 0),
-              date: formatBillingDate(
-                effectiveAt,
-                i18n.resolvedLanguage ?? i18n.language,
-              ),
+              date: dateFormat.format(new Date(effectiveAt)),
             },
           )
         : t(
@@ -1072,7 +1062,8 @@ function MemberRow({
   usagePackManagement: UsagePackManagementResponse | null;
   usagePackAllocation: ManagedUsagePackAllocation | null;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
   const name = displayName(member);
   const initial = (name || member.email).charAt(0).toUpperCase();
   const canManage = isAdmin && !isCurrentUser;
@@ -1113,7 +1104,7 @@ function MemberRow({
         </div>
       </div>
       <div className="text-[13px] text-muted-foreground tabular-nums">
-        {formatDate(member.joinedAt, i18n.resolvedLanguage ?? i18n.language)}
+        {dateFormat.format(new Date(member.joinedAt))}
       </div>
       {showUsagePack && (
         <UsagePackCell
@@ -1486,7 +1477,8 @@ function PendingInvitationRow({
   isAdmin: boolean;
   showUsagePack: boolean;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
   const initial = invitation.email.charAt(0).toUpperCase();
   const revokeTarget = useGet(revokeInvitationDialogTarget$);
   const setRevokeTarget = useSet(setRevokeInvitationDialogTarget$);
@@ -1510,10 +1502,7 @@ function PendingInvitationRow({
         </div>
       </div>
       <div className="text-[13px] text-muted-foreground tabular-nums">
-        {formatDate(
-          invitation.createdAt,
-          i18n.resolvedLanguage ?? i18n.language,
-        )}
+        {dateFormat.format(new Date(invitation.createdAt))}
       </div>
       {showUsagePack && (
         <div className="text-[13px] text-muted-foreground tabular-nums">
@@ -1645,7 +1634,8 @@ function MembershipRequestRow({
   request: OrgMembershipRequest;
   showUsagePack: boolean;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
   const name = [request.firstName, request.lastName].filter(Boolean).join(" ");
   const initial = (name || request.email).charAt(0).toUpperCase();
   const [acceptLoadable, doAccept] = useLoadableSet(acceptRequest$);
@@ -1686,7 +1676,7 @@ function MembershipRequestRow({
         </div>
       </div>
       <div className="text-[13px] text-muted-foreground tabular-nums">
-        {formatDate(request.createdAt, i18n.resolvedLanguage ?? i18n.language)}
+        {dateFormat.format(new Date(request.createdAt))}
       </div>
       {showUsagePack && (
         <div className="text-[13px] text-muted-foreground">—</div>

@@ -20,9 +20,10 @@ type ModelUsage = Record<
 // Exported for reuse
 export function formatEventTime(
   isoString: string,
+  clockTimeFormat: Intl.DateTimeFormat,
   startedAt?: string | null,
 ): string {
-  return formatActivityEventTime(isoString, startedAt);
+  return formatActivityEventTime(isoString, clockTimeFormat, startedAt);
 }
 
 // Exported for reuse
