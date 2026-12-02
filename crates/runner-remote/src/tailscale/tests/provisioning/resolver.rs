@@ -1,13 +1,152 @@
-//! The actual system resolver and its resulting owned OS socket; no provider IO.
+//! Owned resolution and TCP dialing, including the provider request deadline.
+
+use std::{
+    future::pending,
+    io,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    time::Duration,
+};
 
 use runner_types::ids::RunId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::time::{Instant, timeout};
+use tokio_util::sync::CancellationToken;
 
 use super::super::fixture::bounded;
 use crate::{
     tailscale::tests::fixture::Cache,
-    tailscale::{Failure, Key, Work, resolver::Resolver},
+    tailscale::{
+        Failure, Key, Work, diagnostics,
+        evidence::Trace,
+        provisioning_io::{Admission, Api, Dial},
+        resolver::{Resolver, connect_addresses},
+    },
 };
+
+const PREFERRED: SocketAddr =
+    SocketAddr::V6(std::net::SocketAddrV6::new(Ipv6Addr::LOCALHOST, 443, 0, 0));
+const ALTERNATE: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, 443));
+
+#[tokio::test(start_paused = true)]
+async fn an_immediately_refused_address_does_not_delay_the_alternate() {
+    let started = Instant::now();
+    let connected = connect_addresses(vec![PREFERRED, ALTERNATE], async |address| {
+        if address == PREFERRED {
+            return Err(io::ErrorKind::ConnectionRefused.into());
+        }
+        Ok(address)
+    })
+    .await
+    .unwrap();
+    assert_eq!(connected, ALTERNATE);
+    assert_eq!(started.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_address_does_not_block_the_alternate_and_is_dropped_when_it_wins() {
+    let released = CancellationToken::new();
+    let started = Instant::now();
+    let race = connect_addresses(vec![PREFERRED, ALTERNATE], async |address| {
+        if address == PREFERRED {
+            let _socket = released.clone().drop_guard();
+            return pending().await;
+        }
+        Ok(address)
+    });
+    assert_eq!(
+        timeout(Duration::from_secs(1), race).await.unwrap(),
+        Ok(ALTERNATE)
+    );
+    assert!(started.elapsed() >= Duration::from_millis(250));
+    assert!(released.is_cancelled());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_earlier_attempt_can_still_win_after_the_alternate_starts() {
+    let trace = Trace::new(true);
+    let alternate_started = CancellationToken::new();
+    let race = connect_addresses(vec![PREFERRED, ALTERNATE], async |address| {
+        if address == PREFERRED {
+            alternate_started.cancelled().await;
+            return Ok(address);
+        }
+        alternate_started.cancel();
+        pending().await
+    });
+    assert_eq!(
+        timeout(Duration::from_secs(1), trace.clone().scope(race))
+            .await
+            .unwrap(),
+        Ok(PREFERRED)
+    );
+    assert_eq!(trace.snapshot().unwrap().endpoints[0].address, PREFERRED);
+}
+
+#[derive(Clone, Default)]
+struct StalledDial {
+    alternate_started: CancellationToken,
+    preferred_released: CancellationToken,
+    alternate_released: CancellationToken,
+}
+
+impl Dial for StalledDial {
+    type Io = tokio::io::DuplexStream;
+
+    async fn connect(&self) -> Result<Self::Io, Failure> {
+        connect_addresses(vec![PREFERRED, ALTERNATE], async |address| {
+            let _socket = if address == PREFERRED {
+                self.preferred_released.clone().drop_guard()
+            } else {
+                self.alternate_started.cancel();
+                self.alternate_released.clone().drop_guard()
+            };
+            pending().await
+        })
+        .await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelling_the_caller_drops_both_started_connections() {
+    let dial = StalledDial::default();
+    timeout(Duration::from_secs(1), async {
+        tokio::select! {
+            () = dial.alternate_started.cancelled() => {}
+            result = dial.connect() => panic!("both connections should be pending: {result:?}"),
+        }
+    })
+    .await
+    .unwrap();
+    assert!(dial.preferred_released.is_cancelled());
+    assert!(dial.alternate_released.is_cancelled());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_provider_deadline_drops_both_connections_ten_seconds_after_request_start() {
+    let _domain = diagnostics::Guard::enter(&diagnostics::private_dispatch());
+    let dial = StalledDial::default();
+    let api = Api::new(dial.clone());
+    let started = Instant::now();
+    let request = api.request(
+        ts_http_util::Method::POST,
+        "/api/v2/oauth/token",
+        "application/x-www-form-urlencoded",
+        Vec::new(),
+        None,
+        Admission {
+            cancelled: None,
+            creation: None,
+        },
+    );
+    let failure = timeout(Duration::from_secs(11), request)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(failure, Failure::DomainFailed);
+    assert_eq!(started.elapsed(), Duration::from_secs(10));
+    assert!(dial.preferred_released.is_cancelled());
+    assert!(dial.alternate_released.is_cancelled());
+}
 
 #[tokio::test]
 async fn an_unowned_system_resolver_cannot_start_network_work() {
