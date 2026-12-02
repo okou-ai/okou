@@ -9,9 +9,18 @@ import {
   computerUseCommandsChangedEvent,
   computerUseHostChannelName,
 } from "@okouai/api-contracts/contracts/realtime";
+import {
+  remoteDevicesContract,
+  type RemoteDeviceAccess,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
-import { testContext, type TestContext } from "../../../__tests__/test-context";
+import {
+  accept,
+  testContext,
+  type TestContext,
+} from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -25,6 +34,7 @@ import {
   withMockNowForTest,
 } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
+import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -39,6 +49,7 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
+import { createRouteMocks } from "./helpers/route-test";
 
 const SHELL_COMMAND_KINDS = Object.freeze([
   "shell.cmd",
@@ -1169,6 +1180,172 @@ describe("Desktop Shell command pipeline", () => {
         { kind: "shell.list", waitMs: 10_000 },
         [403],
       );
+    },
+  );
+
+  it(
+    "pf-342 uses live Remote Device access to admit and claim Shell operations",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fixture = createDesktopShellFixture(context, suiteApis);
+      const { member, memberIdentity } = fixture;
+      const permissionId = randomUUID();
+      const capabilities = shellCapabilities(permissionId);
+      const remoteDevices = setupApp({
+        context,
+        routes: remoteDevicesRoutes,
+      })(remoteDevicesContract);
+
+      function memberHeaders() {
+        createRouteMocks(context).clerk.session(
+          memberIdentity.userId,
+          memberIdentity.orgId,
+          memberIdentity.orgRole,
+        );
+        return { authorization: "Bearer clerk-session" };
+      }
+
+      async function setAccess(deviceId: string, body: RemoteDeviceAccess) {
+        await fixture.run(() => {
+          return accept(
+            remoteDevices.setAccess({
+              headers: memberHeaders(),
+              params: { deviceId },
+              body,
+            }),
+            [200],
+          );
+        });
+      }
+
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, memberIdentity, {
+          [FeatureSwitchKey.DesktopShell]: true,
+          [FeatureSwitchKey.RemoteDevices]: true,
+        });
+      });
+
+      const host = await fixture.computerUse.startComputerUseHost(
+        member,
+        shellHostOptions(permissionId),
+      );
+      const directory = await fixture.run(() => {
+        return accept(remoteDevices.list({ headers: memberHeaders() }), [200]);
+      });
+      const device = directory.body.devices.find((candidate) => {
+        return candidate.connections.some((connection) => {
+          return connection.kind === "desktop" && connection.id === host.hostId;
+        });
+      });
+      if (!device) {
+        throw new Error(`Expected remote device for host ${host.hostId}`);
+      }
+
+      const run = await fixture.launchRun();
+
+      // Legacy shell authorization is replaced by Remote Device access.
+      const legacyAuth = await fixture.computerUse.requestDesktopShellAccess(
+        { bearer: run.token },
+        "Run pwd in local shell",
+        [409],
+      );
+      expect(legacyAuth.body).toMatchObject({
+        error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED" },
+      });
+
+      // Denied Remote Device access blocks Shell admission with 404.
+      await setAccess(device.id, { mode: "denied" });
+      const deniedCreate =
+        await fixture.computerUse.requestCreateDesktopShellCommand(
+          { bearer: run.token },
+          {
+            hostId: host.hostId,
+            kind: "shell.cmd",
+            command: "pwd",
+            waitMs: 1000,
+          },
+          [404],
+        );
+      expect(deniedCreate.body).toMatchObject({
+        error: {
+          code: "NOT_FOUND",
+          message: expect.stringContaining("okou remote request-access"),
+        },
+      });
+      await expect(
+        fixture.computerUse.claimNextComputerUseCommand(
+          host.connection,
+          capabilities,
+        ),
+      ).resolves.toStrictEqual({ status: "idle" });
+
+      // Allowing the Remote Device admits and claims Shell without legacy approval.
+      await setAccess(device.id, { mode: "always" });
+      const allowedCreate =
+        await fixture.computerUse.requestCreateDesktopShellCommand(
+          { bearer: run.token },
+          {
+            hostId: host.hostId,
+            kind: "shell.cmd",
+            command: "pwd",
+            waitMs: 1000,
+          },
+          [200],
+        );
+      const claimed = await fixture.computerUse.claimNextComputerUseCommand(
+        host.connection,
+        capabilities,
+      );
+      expect(claimed.status).toBe("command");
+      if (claimed.status === "command") {
+        expect(claimed.command).toMatchObject({
+          id: expectShellQueued(allowedCreate).commandId,
+          hostId: host.hostId,
+          kind: "shell.cmd",
+        });
+      }
+
+      // Denying Remote Device access before dispatch blocks claim and permanently fails queued Shell.
+      const queuedAfter =
+        await fixture.computerUse.requestCreateDesktopShellCommand(
+          { bearer: run.token },
+          {
+            hostId: host.hostId,
+            kind: "shell.list",
+            waitMs: 10_000,
+          },
+          [200],
+        );
+      await setAccess(device.id, { mode: "denied" });
+      await expect(
+        fixture.computerUse.claimNextComputerUseCommand(
+          host.connection,
+          capabilities,
+        ),
+      ).resolves.toStrictEqual({ status: "idle" });
+
+      // Even after restoring Remote Device access, the interrupted command stays failed and is never replayed.
+      await setAccess(device.id, { mode: "always" });
+      await expect(
+        fixture.computerUse.claimNextComputerUseCommand(
+          host.connection,
+          capabilities,
+        ),
+      ).resolves.toStrictEqual({ status: "idle" });
+
+      const failedQueued = await fixture.computerUse.readComputerUseCommand(
+        { bearer: run.token },
+        expectShellQueued(queuedAfter).commandId,
+      );
+      expect(failedQueued).toMatchObject({
+        status: "failed",
+        error: {
+          code: "permission_denied",
+          message: expect.stringContaining(
+            "Shell access changed before dispatch",
+          ),
+        },
+      });
     },
   );
 });
