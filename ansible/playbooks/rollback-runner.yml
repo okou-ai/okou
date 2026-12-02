@@ -423,16 +423,32 @@
     # active target service. All paths must pass readiness and doctor before
     # non-target runners are drained/stopped.
     - name: Ensure target runner is ready
+      vars:
+        axiom_token_sessions: "{{ lookup('ansible.builtin.env', 'AXIOM_TOKEN_SESSIONS') }}"
+        pass_axiom_sessions: "{{ axiom_token_sessions | length > 0 and '--env-from-stdin' in (target_install_help.stdout | default('')) }}"
       block:
+        # #52863 removes pre-direct-delivery rollback targets after the cutover.
+        - name: Check rollback target support for service environment from stdin
+          when: not (skip_install | default(false)) and axiom_token_sessions | length > 0
+          command: "{{ bin_dir }}/runner service install --help"
+          register: target_install_help
+          changed_when: false
+
         - name: Install and start target runner service
           when: not (skip_install | default(false))
-          command: >
-            {{ bin_dir }}/runner service install
-            --name {{ runner_release }}
-            --config {{ runner_dir }}/runner.yaml
-            {% if sentry_dsn is defined and sentry_dsn %}
-            --env SENTRY_DSN={{ sentry_dsn }}
-            {% endif %}
+          no_log: "{{ pass_axiom_sessions | bool }}"
+          command:
+            cmd: >
+              {{ bin_dir }}/runner service install
+              --name {{ runner_release }}
+              --config {{ runner_dir }}/runner.yaml
+              {% if sentry_dsn is defined and sentry_dsn %}
+              --env SENTRY_DSN={{ sentry_dsn }}
+              {% endif %}
+              {% if pass_axiom_sessions | bool %}
+              --env-from-stdin --env AXIOM_DATASET_SUFFIX=prod
+              {% endif %}
+            stdin: "{{ 'AXIOM_TOKEN_SESSIONS=' ~ axiom_token_sessions if pass_axiom_sessions | bool else '' }}"
 
         # Match promotion's allowance for catalog retries and initial inventory
         # delivery; a ready target returns immediately.

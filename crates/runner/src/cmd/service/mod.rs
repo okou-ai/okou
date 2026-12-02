@@ -92,6 +92,9 @@ struct ServiceRunArgs {
     /// Environment variables to pass to the service (KEY=VALUE)
     #[arg(long, value_name = "KEY=VALUE")]
     env: Vec<String>,
+    /// Read additional KEY=VALUE entries, one per line, from standard input.
+    #[arg(long)]
+    env_from_stdin: bool,
     /// Use local file queue provider instead of API
     #[arg(long)]
     local: bool,
@@ -144,8 +147,12 @@ struct ServiceLogsArgs {
 // Public entry point
 // ---------------------------------------------------------------------------
 
-pub async fn run_service(args: ServiceArgs) -> RunnerResult<()> {
-    if let ServiceCommand::Start(args) | ServiceCommand::Install(args) = &args.command {
+pub async fn run_service(mut args: ServiceArgs) -> RunnerResult<()> {
+    if let ServiceCommand::Start(args) | ServiceCommand::Install(args) = &mut args.command {
+        if args.env_from_stdin {
+            args.env
+                .extend(read_service_environment(std::io::stdin().lock())?);
+        }
         validate_env_vars(&args.env)?;
     }
 
@@ -165,6 +172,23 @@ pub async fn run_service(args: ServiceArgs) -> RunnerResult<()> {
         ServiceCommand::Status(a) => status(a).await,
         ServiceCommand::Logs(a) => logs(a).await,
     }
+}
+
+fn read_service_environment(input: impl std::io::Read) -> RunnerResult<Vec<String>> {
+    use std::io::Read as _;
+
+    const MAX_BYTES: u64 = 64 * 1024;
+    let mut input = input.take(MAX_BYTES + 1);
+    let mut entries = String::new();
+    input.read_to_string(&mut entries).map_err(|error| {
+        RunnerError::Config(format!("cannot read service environment: {error}"))
+    })?;
+    if entries.len() as u64 > MAX_BYTES {
+        return Err(RunnerError::Config(
+            "service environment exceeds 64 KiB".into(),
+        ));
+    }
+    Ok(entries.lines().map(str::to_owned).collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -231,8 +255,8 @@ fn systemd_run_command(
         command.arg(property);
     }
     command.arg(format!("--property=SyslogIdentifier={}", unit.unit_name()));
-    for entry in env_vars {
-        command.arg(format!("--setenv={entry}"));
+    for (key, value) in env_vars.iter().filter_map(|entry| entry.split_once('=')) {
+        command.arg(format!("--setenv={key}")).env(key, value);
     }
     command
         .arg(exe_path)

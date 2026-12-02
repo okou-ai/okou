@@ -21,6 +21,8 @@ http-body = { workspace = true }
 libc = { workspace = true, features = ["std"] }
 pin-project-lite = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls"] }
+runner-rpc-client.workspace = true
+runner-rpc-proto.workspace = true
 rustix = { workspace = true, features = ["fs", "linux_4_11", "process", "std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }

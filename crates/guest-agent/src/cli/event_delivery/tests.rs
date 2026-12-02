@@ -5,6 +5,59 @@ use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::json;
 use tokio::time::{self, Instant};
 
+#[tokio::test]
+async fn direct_debug_delivery_keeps_masked_diagnostics_off_http() {
+    use base64::Engine as _;
+
+    let server = MockServer::start_async().await;
+    let webhook = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/api/webhooks/run/events");
+            then.status(200);
+        })
+        .await;
+    let http =
+        HttpClient::with_api_config(server.base_url(), "test-token", "test-session", RETRY_DELAY)
+            .unwrap();
+    let mut runtime = EventDeliveryRuntime::start_with_options(
+        http,
+        "direct-debug",
+        EventDeliveryOptions {
+            debug_run: true,
+            direct_debug_events: true,
+            activity_snapshot_path: None,
+        },
+    )
+    .unwrap();
+    let (capture, captured) = crate::cli::debug_events::Sender::capture_event();
+    runtime.sender.debug_events = Some(capture);
+    let secret = "fake-debug-event-secret";
+    runtime
+        .sender()
+        .try_send_for_framework(
+            3,
+            json!({"type": "item.completed", "item": {
+                "type": "command_execution", "aggregated_output": secret
+            }}),
+            Framework::Codex,
+            &SecretMasker::from_raw(&base64::engine::general_purpose::STANDARD.encode(secret)),
+        )
+        .unwrap();
+    let captured = time::timeout(IO_TIMEOUT, captured).await.unwrap();
+    let captured: serde_json::Value = serde_json::from_slice(&captured).unwrap();
+    assert_eq!(captured["sequenceNumber"], 3);
+    assert!(!captured.to_string().contains(secret));
+    assert_eq!(runtime.pressure.pending_events(), 0);
+
+    send(&runtime, 4);
+    let report = time::timeout(IO_TIMEOUT, runtime.finish())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.last_acknowledged_sequence, Some(4));
+    webhook.assert_calls_async(1).await;
+}
+
 const RETRY_DELAY: Duration = Duration::from_secs(30);
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -244,6 +297,7 @@ async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activ
         EventDeliveryOptions {
             debug_run: false,
             activity_snapshot_path: Some(snapshot_path.clone()),
+            ..EventDeliveryOptions::default()
         },
     )
     .unwrap();
@@ -342,6 +396,7 @@ async fn default_options_filter_tool_events_and_debug_run_streams_all() {
         EventDeliveryOptions {
             debug_run: true,
             activity_snapshot_path: None,
+            ..EventDeliveryOptions::default()
         },
     )
     .unwrap();

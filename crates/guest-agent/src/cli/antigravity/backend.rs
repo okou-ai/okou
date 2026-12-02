@@ -116,6 +116,7 @@ pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
         &runtime.run_id,
         crate::cli::event_delivery::EventDeliveryOptions {
             debug_run: runtime.debug_run,
+            direct_debug_events: runtime.direct_debug_events,
             activity_snapshot_path: Some(std::path::PathBuf::from(
                 runtime.activity_snapshot_file.as_ref(),
             )),

@@ -92,6 +92,9 @@ case "${1:-}" in
   service)
     case "${2:-}" in
       install)
+        [[ "$*" == *" --env AXIOM_DATASET_SUFFIX=prod --env-from-stdin" ]] || exit 45
+        IFS= read -r entry
+        [[ "$entry" == "AXIOM_TOKEN_SESSIONS=fixture-production=token" ]] || exit 45
         exit 0
         ;;
       wait-running)
@@ -178,6 +181,7 @@ run_promotion() {
     PATH="$fake_bin:$PATH" \
     ANSIBLE_CONFIG="$ansible_config" \
     ANSIBLE_NOCOLOR=1 \
+    AXIOM_TOKEN_SESSIONS=fixture-production=token \
     ansible-playbook \
       -i "$inventory" \
       --forks 2 \
@@ -185,6 +189,7 @@ run_promotion() {
       -e "runner_host_env_file=$tmp/host.env" \
       -e "runner_version=999.0.0" \
       -e "runner_target=$runner_target" \
+      -e "axiom_dataset_suffix=prod" \
       -e "promotion_warning_dir=$warning_dir" \
       "$promote_playbook" >"$output" 2>&1
 }
@@ -198,6 +203,10 @@ if ! run_promotion "$tmp/drain-warning-output" "$drain_warning_dir"; then
   exit 1
 fi
 rm -f "$drain_failure"
+if grep -Fq -- 'fixture-production=token' "$invocation_log" "$tmp/drain-warning-output"; then
+  echo "Axiom token appeared in Runner arguments or promotion output" >&2
+  exit 1
+fi
 
 assert_line_count "$invocation_log" 2 \
   "gc --keep-latest 6 --protect-version $runner_release"

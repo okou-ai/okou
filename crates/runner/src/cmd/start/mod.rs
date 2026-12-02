@@ -702,8 +702,14 @@ async fn run_start_observed(
     let (usage_flush_tx, usage_flush_rx) = mpsc::channel(1);
     let usage = (ssh.is_some() || vnc.is_some())
         .then(|| crate::run_usage::Runtime::new(crate::MitmUsageHandle::from(&mitm)));
+    let debug_events = if local_group_dir.is_none() {
+        runner_remote::debug_events::Sink::from_env()
+    } else {
+        None
+    };
     let guest_rpc = local_group_dir.is_none().then(|| {
         let mut runtime = crate::guest_rpc::Runtime::new(ssh, vnc, usage);
+        runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
         runtime.app_state = ingress.as_ref().map(|_| {
             runner_remote::app_state::Runtime::new(http.clone(), &server.token, runner_identity)
         });
@@ -874,6 +880,9 @@ async fn run_start_observed(
     }
     if let Some(telemetry) = host_telemetry {
         telemetry.flush().await;
+    }
+    if let Some((_, guard)) = debug_events {
+        guard.shutdown().await;
     }
     run_result
 }

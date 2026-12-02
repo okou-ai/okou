@@ -2390,6 +2390,7 @@ jobs:
       - name: Reconcile and start runner under lifecycle lock
         id: start
         env:
+          AXIOM_TOKEN_SESSIONS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.AXIOM_TOKEN_SESSIONS || '' }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_DEFAULT_REGION: auto
           AWS_METAL_RUNNER_HOSTS: ${{ secrets.AWS_METAL_RUNNER_HOSTS }}

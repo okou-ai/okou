@@ -56,6 +56,8 @@ pub const CANONICAL_API_START_TIME_ENV: &str = "OKOU_API_START_TIME";
 /// `false`, and omits the variable when the API omitted `debugRun` (allowing
 /// Release 1 rollback compatibility with an older API).
 pub const CANONICAL_DEBUG_RUN_ENV: &str = "OKOU_DEBUG_RUN";
+/// Signals that the Runner installed a direct debug event sink for this run.
+pub const CANONICAL_DIRECT_DEBUG_EVENTS_ENV: &str = "OKOU_DIRECT_DEBUG_EVENTS";
 
 /// Optional JSON-encoded external channel typing heartbeat configuration
 /// (`{"type":"telegram"|"agentphone"|"wechat"|"discord","intervalSeconds":N}`).

@@ -853,6 +853,7 @@ pub(super) struct RunControls {
     pub(super) pre_spawn_admission_lease:
         Option<crate::pre_spawn_admission::PreSpawnAdmissionLease>,
     pub(super) guest_state_prepared: bool,
+    pub(super) direct_debug_events: bool,
 }
 
 pub(super) struct PreparedRunInputs {
@@ -1073,6 +1074,7 @@ impl RunControls {
             prepared_guest_runtime: None,
             pre_spawn_admission_lease: None,
             guest_state_prepared: false,
+            direct_debug_events: false,
         }
     }
 
@@ -2182,6 +2184,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         prepared_guest_runtime: _,
         mut pre_spawn_admission_lease,
         guest_state_prepared: _,
+        direct_debug_events,
     } = controls;
     let pre_spawn_cancel = cancel.clone();
     let pre_spawn_start = &start;
@@ -2290,6 +2293,12 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     guest_contracts::env::CANONICAL_SANDBOX_STARTUP_PATH_ENV.into(),
                     guest_contracts::sandbox_startup::as_wire(start.sandbox_startup_path).into(),
                 );
+                if direct_debug_events {
+                    env_map.insert(
+                        guest_contracts::env::CANONICAL_DIRECT_DEBUG_EVENTS_ENV.into(),
+                        "1".into(),
+                    );
+                }
                 telemetry.record(
                     "runner_agent_env_build",
                     env_build_started.elapsed(),
@@ -2382,6 +2391,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                                 prepared_guest_runtime: None,
                                 pre_spawn_admission_lease,
                                 guest_state_prepared: false,
+                                direct_debug_events: false,
                             },
                             PreparedRunPayload::from_captured(bootstrap.run_payload),
                         )));

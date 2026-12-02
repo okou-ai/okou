@@ -691,7 +691,7 @@ fn systemd_run_preserves_literal_dollar_paths_and_environment() {
             "--property=Delegate=cpu",
             "--property=DelegateSubgroup=control",
             "--property=SyslogIdentifier=vm0-runner-test",
-            "--setenv=LITERAL=${VALUE}",
+            "--setenv=LITERAL",
             "/opt/vm0-${BUILD}/vm0-runner",
             "start",
             "--config",
@@ -699,6 +699,17 @@ fn systemd_run_preserves_literal_dollar_paths_and_environment() {
             "--local",
         ]
     );
+    assert!(command.as_std().get_envs().any(|(key, value)| {
+        key == "LITERAL" && value.is_some_and(|value| value == "${VALUE}")
+    }));
+}
+
+#[test]
+fn service_environment_from_stdin_preserves_values_and_rejects_excess_bytes() {
+    let environment =
+        read_service_environment("AXIOM_TOKEN_SESSIONS=example=value\n".as_bytes()).unwrap();
+    assert_eq!(environment, ["AXIOM_TOKEN_SESSIONS=example=value"]);
+    assert!(read_service_environment(&vec![b'x'; 65_537][..]).is_err());
 }
 
 #[test]

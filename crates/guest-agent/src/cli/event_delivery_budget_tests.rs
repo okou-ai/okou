@@ -228,6 +228,7 @@ async fn sender_preserves_normal_bytes_and_accounts_for_exact_request_envelopes(
                 RUN_ID,
                 super::event_delivery::EventDeliveryOptions {
                     debug_run: true,
+                    direct_debug_events: false,
                     activity_snapshot_path: None,
                 },
             )
@@ -348,6 +349,7 @@ async fn collaboration_fallback_preserves_structure_beyond_content_discovery_lim
             RUN_ID,
             super::event_delivery::EventDeliveryOptions {
                 debug_run: true,
+                direct_debug_events: false,
                 activity_snapshot_path: None,
             },
         )
@@ -426,6 +428,7 @@ async fn irreducible_events_are_skipped_and_later_uploads_advance_across_gaps() 
             RUN_ID,
             super::event_delivery::EventDeliveryOptions {
                 debug_run: true,
+                direct_debug_events: false,
                 activity_snapshot_path: None,
             },
         )

@@ -37,6 +37,7 @@ pub struct Runtime {
     pub vnc: Option<Arc<vnc::VncRuntime>>,
     pub usage: Option<run_usage::Runtime>,
     pub app_state: Option<crate::app_state::Runtime>,
+    pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
 }
 
@@ -74,9 +75,17 @@ struct Consumers {
     ssh: Option<Arc<ssh::Run>>,
     vnc: Option<Arc<vnc::Run>>,
     usage: Option<Arc<run_usage::Run>>,
+    debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
     diagnostics: crate::diagnostics::Handle,
     authority: Option<Arc<crate::diagnostics::Authority>>,
+}
+
+#[derive(Default)]
+struct RunServices {
+    usage: Option<Arc<run_usage::Run>>,
+    authority: Option<Arc<crate::diagnostics::Authority>>,
+    debug_events: Option<crate::debug_events::Sink>,
 }
 
 impl Runtime {
@@ -92,6 +101,7 @@ impl Runtime {
             usage,
             connectors: None,
             app_state: None,
+            debug_events: None,
         }
     }
 
@@ -114,6 +124,11 @@ impl Runtime {
             .usage
             .as_ref()
             .map(|runtime| runtime.for_context(context));
+        let debug_events = if context.debug_run == Some(true) {
+            self.debug_events.clone()
+        } else {
+            None
+        };
         let authority = context
             .platform_environment
             .get("OKOU_TOKEN")
@@ -125,13 +140,16 @@ impl Runtime {
                     .or_else(|| self.vnc.as_ref().map(|v| v.http_client()))?;
                 Some(Arc::new(crate::diagnostics::Authority::new(http, token)))
             });
-        Some(self.start_with_diagnostics(
+        Some(self.start_assigned(
             acceptor,
             sandbox.id().to_owned(),
             context.run_id,
             cancel,
-            usage,
-            authority,
+            RunServices {
+                usage,
+                authority,
+                debug_events,
+            },
         ))
     }
 
@@ -155,18 +173,31 @@ impl Runtime {
         cancel: &CancellationToken,
         usage: Option<Arc<run_usage::Run>>,
     ) -> Run {
-        self.start_with_diagnostics(acceptor, sandbox, run, cancel, usage, None)
+        self.start_assigned(
+            acceptor,
+            sandbox,
+            run,
+            cancel,
+            RunServices {
+                usage,
+                ..RunServices::default()
+            },
+        )
     }
 
-    pub(crate) fn start_with_diagnostics(
+    fn start_assigned(
         &self,
         acceptor: Arc<dyn GuestRpcAcceptor>,
         sandbox: String,
         run: RunId,
         cancel: &CancellationToken,
-        usage: Option<Arc<run_usage::Run>>,
-        authority: Option<Arc<crate::diagnostics::Authority>>,
+        services: RunServices,
     ) -> Run {
+        let RunServices {
+            usage,
+            authority,
+            debug_events,
+        } = services;
         let cancel = cancel.child_token();
         let native = self
             .native
@@ -185,6 +216,7 @@ impl Runtime {
         let task_ssh = ssh.clone();
         let task_vnc = vnc.clone();
         let task_native = Arc::clone(&native);
+        let direct_debug_events = debug_events.is_some();
         let task = tokio::spawn(serve(
             acceptor,
             sandbox,
@@ -198,6 +230,7 @@ impl Runtime {
                 ssh: task_ssh,
                 vnc: task_vnc,
                 usage,
+                debug_events,
                 connectors: self.connectors.clone(),
                 diagnostics: native.diagnostics.clone(),
                 authority,
@@ -209,6 +242,7 @@ impl Runtime {
             native,
             ssh,
             vnc,
+            direct_debug_events,
         }
     }
 }
@@ -299,6 +333,7 @@ async fn dispatch(
         ssh,
         vnc,
         usage,
+        debug_events,
         connectors,
         diagnostics,
         authority,
@@ -312,7 +347,14 @@ async fn dispatch(
             return;
         }
     };
-    if matches!(request.method.as_str(), "ssh.check" | "vnc.check") {
+    if request.method == runner_rpc_proto::debug_events::METHOD {
+        if let Some(sink) = debug_events {
+            sink.receive(input, run, &request.params, started, scope)
+                .await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
+    } else if matches!(request.method.as_str(), "ssh.check" | "vnc.check") {
         let protocol = if request.method == "ssh.check" {
             crate::diagnostics::Protocol::Ssh
         } else {
@@ -517,9 +559,14 @@ pub struct Run {
     native: Arc<native::Run>,
     ssh: Option<Arc<ssh::Run>>,
     vnc: Option<Arc<vnc::Run>>,
+    direct_debug_events: bool,
 }
 
 impl Run {
+    pub fn direct_debug_events(&self) -> bool {
+        self.direct_debug_events
+    }
+
     #[cfg(test)]
     pub(crate) fn native(&self) -> Arc<native::Run> {
         Arc::clone(&self.native)

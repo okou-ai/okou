@@ -2066,6 +2066,8 @@ dependencies = [
  "process-control-ipc",
  "raw-http-test-support",
  "reqwest",
+ "runner-rpc-client",
+ "runner-rpc-proto",
  "rustix",
  "serde",
  "serde_json",

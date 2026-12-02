@@ -186,6 +186,7 @@ pub(super) async fn execute_codex_app_server_for_runtime(
         &runtime.run_id,
         super::event_delivery::EventDeliveryOptions {
             debug_run: runtime.debug_run,
+            direct_debug_events: runtime.direct_debug_events,
             activity_snapshot_path: Some(std::path::PathBuf::from(
                 runtime.activity_snapshot_file.as_ref(),
             )),
