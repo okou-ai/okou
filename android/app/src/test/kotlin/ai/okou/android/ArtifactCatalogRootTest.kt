@@ -1211,7 +1211,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         openChatResources(fixture.sourceTitle)
         awaitText("Handoff conversation")
         compose.onNodeWithText("Original title").assertDoesNotExist()
-        compose.onNodeWithText("Handoff conversation").performClick()
+        compose.onNodeWithText("Handoff conversation").assertHeightIsAtLeast(56.dp).performClick()
         compose.onNodeWithTag("chat_artifact_resources").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         awaitText("Related chats")
@@ -2162,7 +2162,19 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(fixture.catalogScopes.contains(CHAT_PERSONAL to "2"))
         assertTrue(fixture.catalogScopes.all { it.first == CHAT_PERSONAL })
         compose.onNodeWithText(fixture.image.title).assertDoesNotExist()
-        compose.onNodeWithText(fixture.summary.title).assertHeightIsAtLeast(72.dp).performClick()
+        val row = compose.onNodeWithText(fixture.summary.title).assertHeightIsAtLeast(72.dp)
+        val title = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val style = layouts.single().layoutInput.style
+        assertEquals(16.sp, style.fontSize)
+        assertEquals(24.sp, style.lineHeight)
+        assertEquals(FontWeight.Normal, style.fontWeight)
+        assertEquals(
+            68.dp,
+            title.getUnclippedBoundsInRoot().left - row.getUnclippedBoundsInRoot().left,
+        )
+        row.performClick()
         awaitText("Preview only", partial = true)
         compose.onNodeWithText("Save file").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back to chat resources").performClick()

@@ -15,20 +15,20 @@ import ai.okou.android.chat.sourceLink
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.updates.updateFocusOutline
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -36,10 +36,10 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -554,44 +554,41 @@ private fun ChatResourceRow(
     @androidx.annotation.DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
     onClick: (() -> Unit)?,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = if (subtitle == null) 56.dp else 72.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .then(
-                if (onClick != null)
-                    Modifier.focusProperties { canFocus = true }.clickable(onClick = onClick)
-                else Modifier,
-            )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val leading: @Composable () -> Unit = {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), null, Modifier.size(20.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style =
-                    MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null)
-                Text(
-                    subtitle,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                        ),
-                    color = colors.onSurfaceVariant,
-                )
+    }
+    val supporting: @Composable (() -> Unit)? = subtitle?.let { { Text(it) } }
+    if (onClick == null) {
+        ListItem(
+            modifier = modifier.fillMaxWidth(),
+            leadingContent = leading,
+            supportingContent = supporting,
+        ) {
+            Text(title)
         }
-        if (onClick != null) Icon(painterResource(trailingIcon), null, Modifier.size(24.dp))
+    } else {
+        val shapes = ListItemDefaults.shapes()
+        ListItem(
+            selected = false,
+            onClick = onClick,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .focusProperties { canFocus = true }
+                    .semantics { role = Role.Button }
+                    .updateFocusOutline(
+                        shapes.focusedShape,
+                        MaterialTheme.colorScheme.onSurface,
+                        keyboardOnly = true,
+                    ),
+            leadingContent = leading,
+            supportingContent = supporting,
+            trailingContent = { Icon(painterResource(trailingIcon), null, Modifier.size(24.dp)) },
+            shapes = shapes,
+        ) {
+            Text(title)
+        }
     }
 }

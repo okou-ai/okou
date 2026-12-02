@@ -58,6 +58,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -489,9 +490,7 @@ internal fun ArtifactRowPlaceholder(
     val (titleSlot, subtitleSlot) =
         with(LocalDensity.current) { maxOf(14.dp, 24.sp.toDp()) to maxOf(14.dp, 20.sp.toDp()) }
     val verticalPadding =
-        if (chatResources) 16.dp
-        else
-            ListItemDefaults.ContentPadding.run { calculateTopPadding() + calculateBottomPadding() }
+        ListItemDefaults.ContentPadding.run { calculateTopPadding() + calculateBottomPadding() }
     val textHeight = titleSlot + if (hasSubtitle) subtitleSlot else 0.dp
     val bounds =
         Modifier.fillMaxWidth().heightIn(min = maxOf(minimumHeight, verticalPadding + textHeight))
@@ -518,17 +517,13 @@ internal fun ArtifactRowPlaceholder(
     }
     val skeleton = Modifier.testTag("artifact_row_skeleton")
     if (chatResources) {
-        Row(
-            skeleton.then(bounds).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
-            Column {
-                title()
-                if (hasSubtitle) subtitle()
-            }
-        }
+        ListItem(
+            modifier = skeleton.fillMaxWidth(),
+            leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
+            trailingContent = { Box(Modifier.size(24.dp)) },
+            supportingContent = subtitle.takeIf { hasSubtitle },
+            content = title,
+        )
     } else {
         WorkspaceToolDirectoryRowSkeleton(skeleton, supportingContent = subtitle, content = title)
     }
