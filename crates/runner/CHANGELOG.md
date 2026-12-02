@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.255.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.11...runner-rs-v0.255.12) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** unblock local submit exit when active input is disabled ([#53020](https://github.com/okou-ai/okou/issues/53020)) ([079facb](https://github.com/okou-ai/okou/commit/079facbd5df0f0a3534d37a5ae7eae35bb090a84))
+
+
+### Refactoring
+
+* **python:** restore metadata definition expression shadows on exit ([#53033](https://github.com/okou-ai/okou/issues/53033)) ([0aafce6](https://github.com/okou-ai/okou/commit/0aafce698785a6ff21af2e528a0af1fb4c140eaa))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.10...runner-rs-v0.255.11) (2026-12-02)
 
 

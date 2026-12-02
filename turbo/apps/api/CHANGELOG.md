@@ -11,6 +11,27 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.164.0](https://github.com/okou-ai/okou/compare/api-v2.163.0...api-v2.164.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+
+### Performance Improvements
+
+* **api,db:** backfill last_terminal_at and read unread indicators from chat_threads ([#53049](https://github.com/okou-ai/okou/issues/53049)) ([cec0451](https://github.com/okou-ai/okou/commit/cec0451eae12b9f11405b712fa9ea4948ea7e464))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+    * @okouai/db bumped to 2.79.3
+    * @okouai/pi-agent-runtime bumped to 1.52.146
+
 ## [2.163.0](https://github.com/okou-ai/okou/compare/api-v2.162.1...api-v2.163.0) (2026-12-02)
 
 
