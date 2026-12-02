@@ -7,6 +7,7 @@ import { rootSignal$, rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
   clearOptimisticReadMark$,
+  optimisticReadMarks$,
   recordOptimisticReadMark$,
 } from "./optimistic-chat-thread-read-marks.ts";
 
@@ -66,9 +67,15 @@ const refreshIndicatorsAndClearOptimisticReadMark$ = command(
     threadId: string,
     signal: AbortSignal,
   ): Promise<void> => {
+    const priorMark = get(optimisticReadMarks$).get(threadId);
     await set(get(chatThreadIndicatorsRefreshThrottle$), signal);
     signal.throwIfAborted();
-    set(clearOptimisticReadMark$, threadId);
+    if (
+      priorMark !== undefined &&
+      get(optimisticReadMarks$).get(threadId) === priorMark
+    ) {
+      set(clearOptimisticReadMark$, threadId);
+    }
   },
 );
 

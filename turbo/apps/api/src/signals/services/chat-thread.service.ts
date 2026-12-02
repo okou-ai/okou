@@ -364,7 +364,7 @@ export function chatIndicators(
 
     // When activeRows did not saturate activeLimit, it already contains every
     // active visible thread in scope, so a separate active-candidate lookup is
-    // unnecessary. Only fall back when activeLimit was reached.
+    // unnecessary. Only query active candidates when activeLimit was reached.
     let activeIds: ReadonlySet<string>;
     if (args.includeActiveUnread) {
       activeIds = new Set();

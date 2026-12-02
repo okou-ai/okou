@@ -237,41 +237,50 @@ test("message-port-033 Unread and read-cursor updates leave the transcript alone
 
 test("read-cursor bursts share the indicator refresh throttle and clear unread immediately", async () => {
   const { thread, witness, start } = feeds();
-  const monotonic = 10_000;
-  mockMonotonicNow(() => {
-    return monotonic;
-  }, context.signal);
-  let indicatorRequests = 0;
-  let unread = true;
-  const trailing = context.mocks.deferred<void>();
+  const leading = context.mocks.deferred<void>();
+  const latest = context.mocks.deferred<void>();
+  let mode: "initial" | "leading" | "latest" = "initial";
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
-    indicatorRequests += 1;
-    if (!unread && !trailing.settled()) {
-      trailing.resolve();
+    if (mode === "leading") {
+      if (!leading.settled()) {
+        leading.resolve();
+      }
+      return respond(200, {
+        threads: { [thread.id]: "unread" },
+        unreadAt: { [thread.id]: thread.updatedAt },
+      });
+    }
+    if (mode === "latest") {
+      if (!latest.settled()) {
+        latest.resolve();
+      }
+      return respond(200, {
+        threads: { [witness.id]: "active" },
+        unreadAt: {},
+      });
     }
     return respond(200, {
-      threads: unread ? { [thread.id]: "unread" } : {},
-      unreadAt: unread ? { [thread.id]: thread.updatedAt } : {},
+      threads: { [thread.id]: "unread" },
+      unreadAt: { [thread.id]: thread.updatedAt },
     });
   });
+
   await start();
   await screen.findByText(thread.title!);
   const link = threadLinkByTitle(thread.title!);
+  const witnessLink = threadLinkByTitle(witness.title!);
   await waitFor(() => {
     return expect(link).toHaveAccessibleName("Release review Unread");
   });
-  const baselineRequests = indicatorRequests;
 
-  // Leading refresh via chatIndicatorsChanged starts the shared 1s window.
+  // Leading chatIndicatorsChanged starts the shared 1s throttle window.
+  mode = "leading";
   notify();
-  await waitFor(() => {
-    expect(indicatorRequests).toBe(baselineRequests + 1);
-  });
+  await leading.promise;
 
-  // Burst of read-cursor updates inside the same throttle window should
-  // immediately hide the unread dot via the payload watermark and coalesce into
-  // a single trailing indicators fetch.
-  unread = false;
+  // Burst of read-cursor updates inside the throttle cooldown clears the unread
+  // dot immediately from the payload watermark without firing an immediate fetch.
+  mode = "latest";
   const readAt = new Date(Date.parse(thread.updatedAt) + 1000).toISOString();
   context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
     threadId: thread.id,
@@ -288,8 +297,80 @@ test("read-cursor bursts share the indicator refresh throttle and clear unread i
   await waitFor(() => {
     return expect(link).toHaveAccessibleName("Release review");
   });
-  expect(indicatorRequests).toBe(baselineRequests + 1);
+  expect(latest.settled()).toBeFalsy();
 
-  await trailing.promise;
-  expect(indicatorRequests).toBe(baselineRequests + 2);
+  await latest.promise;
+  await waitFor(() => {
+    return expect(witnessLink).toHaveAccessibleName(
+      "Build in progress Running",
+    );
+  });
+  expect(link).toHaveAccessibleName("Release review");
+});
+
+test("a newer read cursor during a throttled mark-unread wait is not cleared by the trailing refresh", async () => {
+  const { thread, witness, start } = feeds();
+  const leading = context.mocks.deferred<void>();
+  const latest = context.mocks.deferred<void>();
+  let mode: "initial" | "leading" | "latest" = "initial";
+  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+    if (mode === "leading" && !leading.settled()) {
+      leading.resolve();
+    } else if (mode === "latest" && !latest.settled()) {
+      latest.resolve();
+    }
+    return respond(200, {
+      threads:
+        mode === "latest"
+          ? { [thread.id]: "unread", [witness.id]: "active" }
+          : { [thread.id]: "unread" },
+      unreadAt: { [thread.id]: thread.updatedAt },
+    });
+  });
+
+  await start();
+  await screen.findByText(thread.title!);
+  const link = threadLinkByTitle(thread.title!);
+  const witnessLink = threadLinkByTitle(witness.title!);
+  await waitFor(() => {
+    return expect(link).toHaveAccessibleName("Release review Unread");
+  });
+
+  // Seed an earlier read mark and start the shared throttle window.
+  mode = "leading";
+  const earlierReadAt = new Date(
+    Date.parse(thread.updatedAt) - 1000,
+  ).toISOString();
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: thread.id,
+    lastReadAt: earlierReadAt,
+  });
+  await leading.promise;
+
+  // A mark-unread arrives first during the throttle cooldown, followed by a
+  // newer read cursor before the trailing refresh runs.
+  mode = "latest";
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: thread.id,
+    lastReadAt: null,
+  });
+  const newerReadAt = new Date(
+    Date.parse(thread.updatedAt) + 1000,
+  ).toISOString();
+  context.mocks.ably.trigger("chatThreadReadCursorUpdated", {
+    threadId: thread.id,
+    lastReadAt: newerReadAt,
+  });
+  await waitFor(() => {
+    return expect(link).toHaveAccessibleName("Release review");
+  });
+  expect(latest.settled()).toBeFalsy();
+
+  await latest.promise;
+  await waitFor(() => {
+    return expect(witnessLink).toHaveAccessibleName(
+      "Build in progress Running",
+    );
+  });
+  expect(link).toHaveAccessibleName("Release review");
 });
