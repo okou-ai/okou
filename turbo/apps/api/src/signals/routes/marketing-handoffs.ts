@@ -358,7 +358,18 @@ const import$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const files = await set(
     importMarketingFiles$,
-    { ...result, orgId: result.orgId, intentId: body.data.intentId },
+    {
+      ...result,
+      orgId: result.orgId,
+      intentId: body.data.intentId,
+      files: result.manifest.files.map((file, index) => {
+        return {
+          file,
+          index,
+          key: `files/${file.hash}`,
+        };
+      }),
+    },
     signal,
   );
   return { status: 200 as const, body: { files } };

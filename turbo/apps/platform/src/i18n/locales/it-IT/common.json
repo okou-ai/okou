@@ -4645,6 +4645,8 @@
     "documentTitles": {
       "make": "Benvenuto a {{brandName}}"
     },
+    "prefillUnavailable": "Il link è scaduto o non è valido. Puoi scrivere una nuova richiesta qui sotto.",
+    "prefillSendFailed": "Invio della bozza non riuscito. Controlla i file selezionati e riprova.",
     "handoffUnavailable": "Non è stato possibile ripristinare l’attività collegata. Puoi continuare normalmente; la bozza esistente è stata conservata.",
     "make": {
       "promptLabel": "Richiesta di onboarding",

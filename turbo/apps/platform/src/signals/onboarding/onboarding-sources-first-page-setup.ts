@@ -36,6 +36,7 @@ import { ROUTES, type RoutePath } from "../route-paths.ts";
 import { detach, Reason } from "../utils.ts";
 import { forwardOnboardedVisitor$ } from "./onboarding-actions.ts";
 import { trySkipOnboarding$ } from "./onboarding-entry.ts";
+import { setupPrefillReview$ } from "./prefill-review.ts";
 import { setupOnboardingPromptPage$ } from "./onboarding-page-setup.ts";
 import { watchOnboardingSkillImport$ } from "./onboarding-skill-import.ts";
 import { watchOnboardingRecommendation$ } from "./onboarding-recommendation.ts";
@@ -202,6 +203,10 @@ const setupOnboardingIndustryEntryPage$ = createSourcesFirstPageSetup({
 export const setupOnboardingEntryPage$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const searchParams = get(searchParams$);
+    if (searchParams.has("prefill")) {
+      await set(setupPrefillReview$, signal);
+      return;
+    }
     if (searchParams.get("handoff") || searchParams.get("prompt")?.trim()) {
       const status = await get(onboardingStatus$);
       signal.throwIfAborted();

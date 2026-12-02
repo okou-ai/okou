@@ -551,6 +551,21 @@ async function requestAppPage(origin) {
   return { html, response };
 }
 
+const reviewPath = "/onboarding?prefill=c7897d85-46e8-452a-ba78-c22f1053e0af";
+for (const path of [
+  reviewPath,
+  "/sign-in?" +
+    new URLSearchParams({ redirect_url: "https://app.okou.ai" + reviewPath }),
+]) {
+  const response = await worker.fetch(
+    new Request("https://app.okou.ai" + path),
+    assetEnvironment(),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+}
+
 // Both consent and cancellation return to the same public, stateless page.
 for (const query of [
   "domain-connect-return=1",

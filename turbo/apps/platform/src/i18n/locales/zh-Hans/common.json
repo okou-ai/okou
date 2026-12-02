@@ -4567,6 +4567,8 @@
     "documentTitles": {
       "make": "欢迎使用 {{brandName}}"
     },
+    "prefillUnavailable": "链接已失效。你可以在下方重新输入。",
+    "prefillSendFailed": "草稿发送失败。请检查所选附件并重试。",
     "handoffUnavailable": "无法恢复链接中的任务。你可以继续正常使用，已有草稿已保留。",
     "make": {
       "promptLabel": "新手引导提示词",

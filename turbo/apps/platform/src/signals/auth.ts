@@ -262,6 +262,9 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   ) {
     return url;
   }
+  if (url.pathname === ROUTES.onboarding && url.searchParams.has("prefill")) {
+    return url;
+  }
   if (url.pathname !== ROUTES.oauthConsent || url.hash) {
     return null;
   }
@@ -596,6 +599,22 @@ export const watchOrgSwitch$ = command(
         );
         // Preserve only a controlled automation deep link for the workspace
         // just activated. Ordinary switches still return to the home page.
+        const authParams = readAuthRedirectParams(
+          location.search,
+          location.hash,
+        );
+        const destination = readAllowedRedirectUrl(authParams, [
+          location.origin,
+        ]);
+        if (
+          needsOnboarding &&
+          location.pathname.startsWith("/sign-") &&
+          destination?.pathname === ROUTES.onboarding &&
+          destination.searchParams.has("prefill")
+        ) {
+          location.href = destination.href;
+          return;
+        }
         location.href = needsOnboarding
           ? ONBOARDING_PATH
           : automation?.workspaceId === newOrgId

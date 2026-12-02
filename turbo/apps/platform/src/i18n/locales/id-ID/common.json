@@ -4567,6 +4567,8 @@
     "documentTitles": {
       "make": "Selamat datang di {{brandName}}"
     },
+    "prefillUnavailable": "Tautan ini kedaluwarsa atau tidak valid. Anda dapat menulis permintaan baru di bawah.",
+    "prefillSendFailed": "Draf gagal dikirim. Periksa file yang dipilih dan coba lagi.",
     "handoffUnavailable": "Tugas dari tautan tidak dapat dipulihkan. Anda dapat melanjutkan seperti biasa; draf yang ada tetap tersimpan.",
     "make": {
       "promptLabel": "Prompt onboarding",

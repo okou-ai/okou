@@ -4567,6 +4567,8 @@
     "documentTitles": {
       "make": "{{brandName}} へようこそ"
     },
+    "prefillUnavailable": "リンクが無効か、有効期限が切れています。下の欄に新しい依頼を入力できます。",
+    "prefillSendFailed": "下書きを送信できませんでした。選択したファイルを確認して再試行してください。",
     "handoffUnavailable": "リンク先のタスクを復元できませんでした。そのまま利用を続けられます。既存の下書きは保持されています。",
     "make": {
       "promptLabel": "オンボーディングプロンプト",

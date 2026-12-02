@@ -4645,6 +4645,8 @@
     "documentTitles": {
       "make": "Bem-vindo ao {{brandName}}"
     },
+    "prefillUnavailable": "Este link expirou ou é inválido. Você pode escrever uma nova solicitação abaixo.",
+    "prefillSendFailed": "Não foi possível enviar o rascunho. Verifique os arquivos selecionados e tente novamente.",
     "handoffUnavailable": "Não foi possível restaurar a tarefa do link. Você pode continuar normalmente; seu rascunho foi preservado.",
     "make": {
       "promptLabel": "Prompt de onboarding",
