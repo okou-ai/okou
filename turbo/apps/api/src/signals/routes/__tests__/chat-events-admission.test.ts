@@ -347,6 +347,7 @@ describe("CHAT-02: web chat send and client ids", () => {
       {
         lastReadAt: null,
         cancellationRecoveryPending: false,
+        unreadRevision: expect.any(String),
       },
     );
 

@@ -141,8 +141,8 @@ export function chatThreadDetail(args: {
 
     return {
       lastReadAt: thread.lastReadAt?.toISOString() ?? null,
-      unreadRevision: thread.unreadRevision,
       cancellationRecoveryPending,
+      unreadRevision: thread.unreadRevision,
     };
   });
 }

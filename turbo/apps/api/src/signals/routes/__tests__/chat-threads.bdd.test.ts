@@ -1139,6 +1139,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
     await expect(chat.readThread(actor, main.threadId)).resolves.toStrictEqual({
       lastReadAt: null,
       cancellationRecoveryPending: false,
+      unreadRevision: expect.any(String),
     });
 
     context.mocks.ably.publish.mockClear();
