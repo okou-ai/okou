@@ -223,6 +223,7 @@ class ForYouRootTest {
         val root = compose.onRoot()
         root.performTouchInput { click(tap) }
         awaitText(NEXT_SUGGESTION_TITLE)
+        compose.onNodeWithText("Reminder dismissed").assertDoesNotExist()
         assertEquals(pagerBounds, next.getUnclippedBoundsInRoot())
         compose.waitUntil(10_000) {
             next.fetchSemanticsNodeOrNull()?.config?.contains(SemanticsProperties.Disabled) == false
@@ -326,6 +327,7 @@ class ForYouRootTest {
             .performScrollTo()
             .performClick()
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
+        compose.onNodeWithText("Feedback saved").assertDoesNotExist()
         val feedback = feed.feedback.single()
         assertEquals("already_done", feedback.getValue("kind").jsonPrimitive.content)
         assertEquals(
@@ -466,6 +468,7 @@ class ForYouRootTest {
         fixture.failFeedback = false
         compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
+        compose.onNodeWithText("Feedback saved").assertDoesNotExist()
         assertEquals(2, fixture.feedback.size)
         assertEquals(fixture.feedback[0], fixture.feedback[1])
         assertNotNull(fixture.feedback[0]["snapshot"])
@@ -650,6 +653,7 @@ class ForYouRootTest {
                 failure.fetchSemanticsNodeOrNull() != null
         }
         nextCard.assertIsDisplayed()
+        awaitText(label(R.string.for_you_sent))
         assertEquals(1, feed.composer.requests.count { it.path == "/api/chat/events" })
         val send = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)

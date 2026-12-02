@@ -22,10 +22,7 @@
     <string name="for_you_chat_failed">このチャットを開けませんでした</string>
     <string name="for_you_action_failed">操作を完了できませんでした</string>
     <string name="for_you_pending_action">結果を確認するには前の操作を再試行してください</string>
-    <string name="for_you_draft_ready">下書きを用意しました</string>
-    <string name="for_you_feedback_saved">フィードバックを保存しました</string>
     <string name="for_you_automation_enabled">自動化を有効にしました</string>
-    <string name="for_you_reminder_dismissed">通知を閉じました</string>
     <string name="for_you_empty_detail">新しい提案や自動化のお知らせはここに表示されます。</string>
     <string name="for_you_source">参照元を見る</string>
     <string name="for_you_source_named">参照元を見る · %1$s</string>

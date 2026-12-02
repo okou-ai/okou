@@ -420,7 +420,7 @@ internal constructor(
                     is ForYouAction.Respond -> {
                         val suggestion = card as ForYouCard.Suggestion
                         val id = feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
-                        val saved = settleIfGone {
+                        settleIfGone {
                             service.feedback(
                                 card.id,
                                 ForYouFeedbackRequest(
@@ -430,7 +430,7 @@ internal constructor(
                                 ),
                             )
                         }
-                        remove(card, R.string.for_you_feedback_saved.takeIf { saved })
+                        remove(card)
                     }
                     ForYouAction.EnableAutomation,
                     ForYouAction.DismissEvent -> {
@@ -442,9 +442,9 @@ internal constructor(
                         settleIfGone { service.dismissEvent(card.id) }
                         remove(
                             card,
-                            if (action == ForYouAction.EnableAutomation)
-                                R.string.for_you_automation_enabled
-                            else R.string.for_you_reminder_dismissed,
+                            R.string.for_you_automation_enabled.takeIf {
+                                action == ForYouAction.EnableAutomation
+                            },
                         )
                     }
                 }
@@ -517,7 +517,7 @@ internal constructor(
         val message =
             when {
                 threadId == null -> R.string.for_you_sent
-                openDestination -> R.string.for_you_draft_ready
+                openDestination -> null
                 else -> R.string.for_you_chat_failed
             }
         remove(card, message)
@@ -595,7 +595,7 @@ internal constructor(
         if (visible) mutable.update { it.copy(openChat = source.id) }
     }
 
-    private suspend fun remove(card: ForYouCard, message: Int?) {
+    private suspend fun remove(card: ForYouCard, message: Int? = null) {
         requireCurrent()
         composerReady.await().finishSuggestion(ComposerTarget(suggestionId = card.id))
         feedbackIds.keys.removeAll { it.first == card.id }
@@ -617,14 +617,13 @@ internal constructor(
             }
     }
 
-    private suspend fun settleIfGone(write: suspend () -> Unit): Boolean =
+    private suspend fun settleIfGone(write: suspend () -> Unit) {
         try {
             write()
-            true
         } catch (error: ApiFailure.Http) {
             if (error.status !in setOf(404, 409)) throw error
-            false
         }
+    }
 
     private fun report(error: Exception) {
         if (

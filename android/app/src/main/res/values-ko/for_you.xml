@@ -22,10 +22,7 @@
     <string name="for_you_chat_failed">이 채팅을 열지 못했어요</string>
     <string name="for_you_action_failed">작업을 완료하지 못했어요</string>
     <string name="for_you_pending_action">결과를 확인하려면 이전 작업을 다시 시도하세요</string>
-    <string name="for_you_draft_ready">초안을 준비했어요</string>
-    <string name="for_you_feedback_saved">피드백을 저장했어요</string>
     <string name="for_you_automation_enabled">자동화를 활성화했어요</string>
-    <string name="for_you_reminder_dismissed">알림을 닫았어요</string>
     <string name="for_you_empty_detail">새로운 제안과 자동화 알림이 여기에 표시돼요.</string>
     <string name="for_you_source">출처 보기</string>
     <string name="for_you_source_named">출처 보기 · %1$s</string>

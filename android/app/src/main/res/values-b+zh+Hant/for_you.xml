@@ -29,10 +29,7 @@
     <string name="for_you_action_failed">操作未完成</string>
     <string name="for_you_pending_action">請重試上次操作以確認結果</string>
     <string name="for_you_sent">訊息已傳送</string>
-    <string name="for_you_draft_ready">草稿已準備好</string>
-    <string name="for_you_feedback_saved">已記錄意見回饋</string>
     <string name="for_you_automation_enabled">自動化已啟用</string>
-    <string name="for_you_reminder_dismissed">已關閉提醒</string>
     <plurals name="for_you_unread"><item quantity="other">%s 則未讀</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="other">連續失敗 %d 次後暫停。</item></plurals>
     <string name="for_you_source_named">查看來源 · %1$s</string>
