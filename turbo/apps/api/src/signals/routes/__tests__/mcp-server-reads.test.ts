@@ -35,9 +35,12 @@ import {
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
 import { chatEventsRoutes } from "../chat-events";
@@ -54,6 +57,8 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -1248,6 +1253,111 @@ describe("thin MCP Web adapters", () => {
         return fixture.chat.readThread(member, launched.threadId);
       });
       expect(threadRead.lastReadAt).toBeNull();
+    },
+  );
+
+  it(
+    "mcp-server-reads-014 recalls a queued message through MCP and the native Web route",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      if (!actor.orgId) {
+        throw new Error("Expected the running Chat's workspace");
+      }
+      const member = { ...actor, orgId: actor.orgId };
+      const sent = await owner.requestSendEvent(
+        actor,
+        {
+          prompt: "Draft the release notes",
+          clientEventId: randomUUID(),
+          model: owner.model,
+        },
+        [201],
+      );
+      await flushWaitUntilForTest();
+      const runner = await createRunsApi(context).nextReceivedExecution(
+        owner.runnerGroup,
+      );
+      owner.rememberExecution(runner.runId, runner.sandboxToken);
+      if (sent.status !== 201) {
+        throw new Error("Expected to create the running Chat");
+      }
+      const threadId = sent.body.threadId;
+      context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
+        {
+          data: [
+            {
+              id: randomUUID(),
+              organization: { id: member.orgId },
+              role: member.orgRole,
+              publicUserData: { userId: member.userId },
+            },
+          ],
+          totalCount: 1,
+        },
+      );
+      const issue = configureMcpSigning();
+      const sendToken = issue(member, {
+        scope: `${READ_SCOPES} okou:chat:send`,
+      });
+      const cancelToken = issue(member, {
+        scope: `${READ_SCOPES} okou:run:cancel`,
+      });
+      const queued = sendResult(
+        await mcpCall(sendToken, "send_chat_message", {
+          threadId: threadId,
+          prompt: "Include the rollout checklist",
+        }),
+      );
+      expect(queued.threadId).toBe(threadId);
+      await flushWaitUntilForTest();
+
+      mockNow(now());
+      const recalled = await mcpCall(
+        cancelToken,
+        "revoke_queued_message",
+        queued,
+      );
+      expect(recalled.isError).toBeFalsy();
+      const native = await owner.requestSendEvent(
+        actor,
+        { threadId: queued.threadId, revokesEventId: queued.eventId },
+        [201],
+      );
+      if (native.status !== 201) {
+        throw new Error("Expected the native recall receipt");
+      }
+      expect(recalled.structuredContent).toStrictEqual({
+        ...native.body,
+        runId: null,
+      });
+
+      const [history] = await Promise.all([
+        mcpCall(cancelToken, "get_chat_messages", { threadId }),
+        createWebhookCallbackApi(context).requestAgentComplete(
+          {
+            runId: runner.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "claude-code",
+              cliAgentSessionId: `mcp-recalled-${runner.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          { authorization: `Bearer ${runner.sandboxToken}` },
+          [200],
+        ),
+      ]);
+      expect(history.structuredContent).toMatchObject({
+        rows: expect.arrayContaining([
+          expect.objectContaining({
+            eventType: "control.revoke",
+            revokesEventId: queued.eventId,
+          }),
+        ]),
+      });
+      await flushWaitUntilForTest();
     },
   );
 
