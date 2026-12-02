@@ -73,7 +73,7 @@ export function DirectoryAddButton({
       onClick={onClick}
     >
       <Plus size={14} aria-hidden />
-      {label}
+      <span className="min-w-0 truncate">{label}</span>
     </Button>
   );
 }
