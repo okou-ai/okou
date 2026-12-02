@@ -1,12 +1,11 @@
 import type { Command } from "ccstate";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
-  googleWorkspaceTarget,
+  googleWorkspaceConversion,
   type GoogleDriveUploadMode,
+  type GoogleWorkspaceConversionTarget,
   type GoogleWorkspaceTarget,
 } from "@okouai/core/google-workspace-conversion";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isShareableArtifactReference } from "../../signals/artifact-sharing.ts";
 import { ArtifactShareMenu } from "./artifact-share-menu.tsx";
 import { HostedSiteShareMenu } from "./hosted-site-share-menu.tsx";
@@ -273,21 +272,7 @@ function useGoogleDriveAvailability(
   };
 }
 
-function useGoogleWorkspaceTarget(
-  filename: string,
-): GoogleWorkspaceTarget | undefined {
-  const features = useLastResolved(featureSwitches$);
-  const target = googleWorkspaceTarget(filename);
-  if (
-    target === "presentation" &&
-    !features?.[FeatureSwitchKey.GoogleSlidesConversion]
-  ) {
-    return undefined;
-  }
-  return target;
-}
-
-function useGoogleDriveMenuLabels(target?: GoogleWorkspaceTarget) {
+function useGoogleDriveMenuLabels(target?: GoogleWorkspaceConversionTarget) {
   const { t } = useTranslation();
   return {
     synced: t(($) => {
@@ -302,13 +287,9 @@ function useGoogleDriveMenuLabels(target?: GoogleWorkspaceTarget) {
           ? t(($) => {
               return $.artifacts.googleDrive.uploadSheets;
             })
-          : target === "presentation"
-            ? t(($) => {
-                return $.artifacts.googleDrive.uploadSlides;
-              })
-            : t(($) => {
-                return $.artifacts.googleDrive.upload;
-              }),
+          : t(($) => {
+              return $.artifacts.googleDrive.upload;
+            }),
   };
 }
 
@@ -335,7 +316,7 @@ function GoogleDriveDisabledMenuItem({
 }: {
   kind: "connect" | "synced" | "upload";
   muted?: boolean;
-  target?: GoogleWorkspaceTarget | undefined;
+  target?: GoogleWorkspaceConversionTarget | undefined;
   original?: boolean;
 }) {
   const { t } = useTranslation();
@@ -495,7 +476,7 @@ type GoogleDriveCompletedAction =
 
 function googleDriveCompletedAction(
   syncTarget: ArtifactDownloadSyncTarget,
-  target: GoogleWorkspaceTarget | undefined,
+  target: GoogleWorkspaceConversionTarget | undefined,
   imported?: ReturnType<typeof useGoogleDriveAvailability>["googleImport"],
 ): GoogleDriveCompletedAction | null {
   if (target && imported?.mimeType === GOOGLE_WORKSPACE_MIME_TYPES[target]) {
@@ -518,7 +499,7 @@ function googleDriveCompletedAction(
 
 function primaryOwnsDriveRecovery(
   syncTarget: ArtifactDownloadSyncTarget | undefined,
-  target: GoogleWorkspaceTarget | undefined,
+  target: GoogleWorkspaceConversionTarget | undefined,
   availability: ReturnType<typeof useGoogleDriveAvailability>,
 ): boolean {
   return (
@@ -569,7 +550,7 @@ function GoogleDriveConnectMenuItem({
 }: {
   availability: ReturnType<typeof useGoogleDriveAvailability>;
   onClick: () => void;
-  target?: GoogleWorkspaceTarget | undefined;
+  target?: GoogleWorkspaceConversionTarget | undefined;
   uploadLabel: string | undefined;
 }) {
   const { t } = useTranslation();
@@ -610,7 +591,7 @@ function GoogleDriveMenuItem({
   syncTarget?: ArtifactDownloadSyncTarget;
   availability: ReturnType<typeof useGoogleDriveAvailability>;
   surface: "dialog" | "page";
-  target?: GoogleWorkspaceTarget | undefined;
+  target?: GoogleWorkspaceConversionTarget | undefined;
   original?: boolean;
   syncing: boolean;
   connecting: boolean;
@@ -712,7 +693,7 @@ function useArtifactDriveMenu({
   Required<
     Pick<ArtifactDownloadMenuProps, "showGoogleDriveAction" | "surface">
   >) {
-  const workspaceTarget = useGoogleWorkspaceTarget(filename);
+  const workspaceTarget = googleWorkspaceConversion(filename)?.target;
   const primary = useGoogleDriveMenuAction(syncTarget, surface);
   const original = useGoogleDriveMenuAction(syncTarget, surface);
   const availability = useGoogleDriveAvailability(
@@ -721,6 +702,18 @@ function useArtifactDriveMenu({
   );
   return (
     <>
+      {showGoogleDriveAction &&
+        syncTarget?.synced &&
+        syncTarget.mimeType === GOOGLE_WORKSPACE_MIME_TYPES.presentation &&
+        syncTarget.webViewLink && (
+          <GoogleDriveCompletedMenuItem
+            action={{
+              kind: "open",
+              target: "presentation",
+              url: syncTarget.webViewLink,
+            }}
+          />
+        )}
       {showGoogleDriveAction && (
         <GoogleDriveMenuItem
           syncTarget={syncTarget}

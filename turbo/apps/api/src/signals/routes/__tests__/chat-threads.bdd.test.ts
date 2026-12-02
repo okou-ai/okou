@@ -22,7 +22,6 @@ import {
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import AdmZip from "adm-zip";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -40,7 +39,6 @@ import {
   expectApiError,
   type ApiTestUser,
 } from "./helpers/api-bdd";
-import { createBillingMediaApi } from "./helpers/api-bdd-billing-media";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -48,7 +46,6 @@ import {
   mockGoogleDriveArtifactUpload,
   mockGoogleDriveConnectorOAuth,
   mockGoogleDriveFilesList,
-  mockGoogleSlidesReadback,
   mockGoogleWorkspaceReadback,
 } from "./helpers/api-bdd-connectors";
 import {
@@ -71,18 +68,6 @@ import { createPublicConnectorActor } from "./helpers/public-connector-actor";
 import { createPublicFirewallFixture } from "./helpers/public-firewall-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
-import {
-  mockSlidesImportFonts,
-  mockSlidesFontRestoration,
-  slidesTextProvenanceFixture,
-  slidesImportFixture,
-  slidesNonChartFidelityFixture,
-  slidesPictureCropFixture,
-  slidesPictureCropNoopFixture,
-  uploadedSlidesNonChart,
-  uploadedSlidesPictures,
-  uploadedSlidesText,
-} from "./helpers/slides-import-fixture";
 const TEST_APP_ROUTES = Object.freeze([...chatThreadRoutes]);
 
 /**
@@ -2299,16 +2284,11 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     await completeChatRunOk(run.runId, sandboxHeaders);
   }, 120_000);
 
-  async function setupSlidesConversionSync(params: {
-    readonly conversionEnabled: boolean;
-    readonly source?: { readonly filename: string; readonly body: Buffer };
+  async function setupWorkspaceSync(source: {
+    readonly filename: string;
+    readonly body: Buffer;
   }) {
     const { actor, runnerGroup } = await entitledChatActor();
-    if (params.conversionEnabled) {
-      await createBillingMediaApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleSlidesConversion]: true,
-      });
-    }
     const objectStore = chatCallbacks.acceptChatObjectStorage();
 
     const run = await sendChatRun(actor, {
@@ -2321,9 +2301,9 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     const deckId = randomUUID();
     objectStore.addObject({
       bucket: "test-user-artifacts",
-      key: `artifacts/${actor.userId}/${deckId}/${params.source?.filename ?? "deck.pptx"}`,
-      size: params.source?.body.byteLength ?? 4096,
-      ...(params.source ? { body: params.source.body } : {}),
+      key: `artifacts/${actor.userId}/${deckId}/${source.filename}`,
+      size: source.body.byteLength,
+      body: source.body,
     });
     await chat.completeUploadWithBearer(
       `Bearer ${okouTokenFromExecution(receivedExecution)}`,
@@ -2344,15 +2324,8 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     return { actor, deckId, run, sandboxHeaders };
   }
 
-  async function workspaceSource(
-    filename: string,
-    body: Buffer,
-    slidesEnabled = false,
-  ) {
-    const prepared = await setupSlidesConversionSync({
-      conversionEnabled: slidesEnabled,
-      source: { filename, body },
-    });
+  async function workspaceSource(filename: string, body: Buffer) {
+    const prepared = await setupWorkspaceSync({ filename, body });
     mockGoogleDriveFilesList(() => {
       return { status: 200, files: [] };
     });
@@ -2389,27 +2362,32 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     };
   }
 
-  function officeSource(kind: "docx" | "xlsx"): Buffer {
+  function officeSource(kind: "docx" | "xlsx" | "pptx"): Buffer {
     const zip = new AdmZip();
-    const word = kind === "docx";
-    const main = word ? "word/document.xml" : "xl/workbook.xml";
-    const mime = word
-      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
-      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+    const source = {
+      docx: {
+        main: "word/document.xml",
+        mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+        xml: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>',
+      },
+      xlsx: {
+        main: "xl/workbook.xml",
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+        xml: '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Data" sheetId="1"/></sheets></workbook>',
+      },
+      pptx: {
+        main: "ppt/presentation.xml",
+        mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+        xml: '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
+      },
+    }[kind];
     zip.addFile(
       "[Content_Types].xml",
       Buffer.from(
-        `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/${main}" ContentType="${mime}"/></Types>`,
+        `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/${source.main}" ContentType="${source.mime}"/></Types>`,
       ),
     );
-    zip.addFile(
-      main,
-      Buffer.from(
-        word
-          ? '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>'
-          : '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Data" sheetId="1"/></sheets></workbook>',
-      ),
-    );
+    zip.addFile(source.main, Buffer.from(source.xml));
     return zip.toBuffer();
   }
 
@@ -2868,28 +2846,21 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     await fixture.finish();
   }, 120_000);
 
-  const picturePptxMime =
+  const pptxMime =
     "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
   async function publicOfficeConversionSource(
     bytes: Buffer,
     format: "docx" | "pptx" = "pptx",
-    slidesEnabled = format === "pptx",
     signal = context.signal,
   ) {
     const filename = format === "docx" ? "bilingual.docx" : "deck.pptx";
     const contentType =
       format === "docx"
         ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        : picturePptxMime;
+        : pptxMime;
     const owned = await publicChatActor(context);
     const { actor } = owned;
-    owned.ownsFeatureSwitches();
-    await owned.run(() => {
-      return createBillingMediaApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleSlidesConversion]: slidesEnabled,
-      });
-    });
     const run = await owned.sendChatRun(actor, {
       prompt: "Create an Office document for Google conversion",
     });
@@ -2953,7 +2924,7 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     });
     await owned.run(() => {
       return connectorsApi.completeOauthCallback("google-drive", {
-        code: "drive-picture-crop",
+        code: "drive-office",
         state: stateFromAuthorizationUrl(oauth.authorizationUrl),
       });
     });
@@ -3002,778 +2973,29 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     };
   }
 
-  function outgoingPictureDeck(
-    uploaded: ReturnType<typeof mockGoogleDriveArtifactUpload>,
-    mimeType: string,
-  ): Buffer {
-    // Drive's JSON session POST and raw PUT are distinct, not multipart MIME.
-    expect(uploaded.metadata).toHaveLength(1);
-    expect(JSON.parse(uploaded.metadata[0]!)).toMatchObject({ mimeType });
-    expect(uploaded.uploadContentTypeHeaders).toStrictEqual([picturePptxMime]);
-    expect(uploaded.contentTypeHeaders).toStrictEqual([picturePptxMime]);
-    expect(uploaded.bodies).toHaveLength(1);
-    const outgoing = Buffer.from(uploaded.bodies[0]!);
-    expect(uploaded.contentRangeHeaders).toStrictEqual([
-      `bytes 0-${String(outgoing.byteLength - 1)}/${String(outgoing.byteLength)}`,
-    ]);
-    return outgoing;
-  }
-
-  function expectPicturePackagePreserved(source: Buffer, outgoing: Buffer) {
-    const before = new AdmZip(source);
-    const after = new AdmZip(outgoing);
-    const parts = before.getEntries().map((entry) => {
-      return entry.entryName;
-    });
-    expect(
-      after
-        .getEntries()
-        .map((entry) => {
-          return entry.entryName;
-        })
-        .sort(),
-    ).toStrictEqual([...parts].sort());
-    // Keep the source pixels, image relationships, slide list and page size.
-    for (const part of parts) {
-      if (
-        part.startsWith("ppt/media/") ||
-        part.endsWith(".rels") ||
-        part === "ppt/presentation.xml" ||
-        part === "[Content_Types].xml"
-      ) {
-        expect(after.readFile(part)).toStrictEqual(before.readFile(part));
-      }
-    }
-  }
-
-  function expectReportedPicture(
-    picture: ReturnType<typeof uploadedSlidesPictures>[number],
-  ) {
-    expect(picture).toMatchObject({
-      id: "2",
-      name: "reported-arc-yellow",
-      embed: "rIdImage",
-      preset: "rect",
-      frame: { x: 6_339_840, y: 757_637, cx: 5_852_160, cy: 6_100_363 },
-    });
-    expect(picture.crop).not.toBeNull();
-    expect(picture.crop!.l).toBe(0);
-    expect(picture.crop!.t).toBe(0);
-    expect(Math.abs(picture.crop!.r - 22_581)).toBeLessThanOrEqual(1);
-    expect(Math.abs(picture.crop!.b - 20_511)).toBeLessThanOrEqual(1);
-  }
-
-  it.each(["google", "original"] as const)(
-    "uploads native cropped picture frames only for Google Slides conversion (%s)",
-    async (mode) => {
-      const bytes = slidesPictureCropFixture();
-      const fixture = await publicOfficeConversionSource(bytes);
-      const native = {
-        id: "picture-deck",
-        name: "deck",
-        mimeType:
-          mode === "google"
-            ? GOOGLE_WORKSPACE_MIME_TYPES.presentation
-            : picturePptxMime,
-      };
-      const uploaded = mockGoogleDriveArtifactUpload(native);
-      if (mode === "google") {
-        mockGoogleWorkspaceReadback(native);
-        mockGoogleSlidesReadback([{ pageElementCount: 5 }]);
-      }
-      const response = await fixture.upload(mode);
-      expect(response.body).toMatchObject(native);
-      const outgoing = outgoingPictureDeck(uploaded, native.mimeType);
-      expectPicturePackagePreserved(bytes, outgoing);
-      const pictures = uploadedSlidesPictures(outgoing);
-      expect(
-        pictures.map((picture) => {
-          return [picture.id, picture.name, picture.grouped];
-        }),
-      ).toStrictEqual([
-        ["2", "reported-arc-yellow", false],
-        ["3", "left-top", false],
-        ["4", "already-cropped-all-edges", false],
-        ["5", "in-bounds-control", false],
-        ["7", "nested-off-page", true],
-      ]);
-      for (const picture of pictures) {
-        expect(picture).toMatchObject({ embed: "rIdImage", preset: "rect" });
-      }
-      if (mode === "original") {
-        expect(outgoing).toStrictEqual(bytes);
-      } else {
-        expectReportedPicture(pictures[0]!);
-        expect(pictures[1]).toMatchObject({
-          frame: { x: 0, y: 0, cx: 10_972_800, cy: 6_172_200 },
-          crop: { l: 10_000, t: 10_000, r: 0, b: 0 },
-        });
-        expect(pictures[2]).toMatchObject({
-          frame: { x: 0, y: 0, cx: 12_192_000, cy: 6_858_000 },
-          crop: { l: 16_000, t: 27_000, r: 36_000, b: 17_000 },
-        });
-        expect(pictures[3]).toMatchObject({
-          frame: { x: 1_219_200, y: 685_800, cx: 2_438_400, cy: 1_371_600 },
-          crop: null,
-        });
-        for (const picture of pictures) {
-          if (!picture.grouped) {
-            expect(picture.frame.x).toBeGreaterThanOrEqual(0);
-            expect(picture.frame.y).toBeGreaterThanOrEqual(0);
-            expect(picture.frame.x + picture.frame.cx).toBeLessThanOrEqual(
-              12_192_000,
-            );
-            expect(picture.frame.y + picture.frame.cy).toBeLessThanOrEqual(
-              6_858_000,
-            );
-          }
-        }
-        expect(pictures[4]).toMatchObject({
-          frame: { x: -1_219_200, y: 0, cx: 2_438_400, cy: 1_371_600 },
-          crop: null,
-        });
-      }
-      await expect(fixture.sourceBytes()).resolves.toStrictEqual(bytes);
-    },
-    120_000,
-  );
-
-  it("preserves unsupported, fully outside and timed pictures during Slides conversion", async () => {
-    const bytes = slidesPictureCropNoopFixture();
+  it("original uploads preserve PPTX source bytes", async () => {
+    const bytes = officeSource("pptx");
     const fixture = await publicOfficeConversionSource(bytes);
-    const native = {
-      id: "conservative-picture-deck",
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const uploaded = mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    mockGoogleSlidesReadback([
-      { pageElementCount: 13 },
-      { pageElementCount: 1 },
-      { pageElementCount: 1 },
-      { pageElementCount: 1 },
-    ]);
-    const response = await fixture.upload("google");
-    expect(response.body).toMatchObject(native);
-    const outgoing = outgoingPictureDeck(uploaded, native.mimeType);
-    expect(uploadedSlidesPictures(outgoing)).toStrictEqual(
-      uploadedSlidesPictures(bytes),
-    );
-    expect(outgoing).toStrictEqual(bytes);
-    expectPicturePackagePreserved(bytes, outgoing);
-    await expect(fixture.sourceBytes()).resolves.toStrictEqual(bytes);
-  }, 120_000);
-
-  type NonChartElement = ReturnType<
-    typeof uploadedSlidesNonChart
-  >[number]["xml"];
-  const nonChartDrawingNamespace =
-    "http://schemas.openxmlformats.org/drawingml/2006/main";
-  const nonChartPresentationNamespace =
-    "http://schemas.openxmlformats.org/presentationml/2006/main";
-
-  function nonChartDescendants(
-    parent: NonChartElement,
-    uri: string,
-    local: string,
-  ): NonChartElement[] {
-    return parent.children.flatMap((node) => {
-      if (typeof node === "string") {
-        return [];
-      }
-      return [
-        ...(node.uri === uri && node.local === local ? [node] : []),
-        ...nonChartDescendants(node, uri, local),
-      ];
-    });
-  }
-
-  function expectNonChartFidelity(
-    source: Buffer,
-    outgoing: Buffer,
-    { tableOnly = false } = {},
-  ) {
-    const expected = uploadedSlidesNonChart(source);
-    expect(expected).toHaveLength(1);
-    const root = expected[0]!.xml;
-    const owner = (local: string, id: string) => {
-      const node = nonChartDescendants(
-        root,
-        nonChartPresentationNamespace,
-        local,
-      ).find((node) => {
-        return nonChartDescendants(
-          node,
-          nonChartPresentationNamespace,
-          "cNvPr",
-        ).some((identity) => {
-          return identity.attributes.id === id;
-        });
-      });
-      if (!node) {
-        throw new Error(`Missing synthetic ${local} ${id}`);
-      }
-      return node;
-    };
-    if (!tableOnly) {
-      // Literal calibration vectors include sub-100% leading and rounding:
-      // Font/fixed pairs: 50.9/54.98 -> 90013, 20/24 -> 100000, 20/25 -> 104167.
-      for (const [id, values] of [
-        ["2", ["90013", "90013"]],
-        ["3", ["100000", "104167"]],
-        ["14", ["100000"]],
-      ] as const) {
-        const spacing = nonChartDescendants(
-          owner("sp", id),
-          nonChartDrawingNamespace,
-          "lnSpc",
-        );
-        expect(spacing).toHaveLength(values.length);
-        for (const [index, node] of spacing.entries()) {
-          expect(node.children).toHaveLength(1);
-          node.children = [
-            {
-              name: "a:spcPct",
-              local: "spcPct",
-              uri: nonChartDrawingNamespace,
-              attributes: { val: values[index]! },
-              children: [],
-            },
-          ];
-        }
-      }
-    }
-
-    const table = owner("graphicFrame", "30");
-    const cells = nonChartDescendants(
-      table,
-      nonChartDrawingNamespace,
-      "tr",
-    ).map((row) => {
-      return nonChartDescendants(row, nonChartDrawingNamespace, "tc");
-    });
-    expect(
-      cells.map((row) => {
-        return row.length;
-      }),
-    ).toStrictEqual([2, 2]);
-    const edge = (row: number, column: number, side: string) => {
-      const line = nonChartDescendants(
-        cells[row]![column]!,
-        nonChartDrawingNamespace,
-        `ln${side}`,
-      )[0];
-      if (!line) {
-        throw new Error(
-          `Missing synthetic cell edge ${String(row)},${String(column)},${side}`,
-        );
-      }
-      return line;
-    };
-    // Horizontal 0.25pt rules are owned by opposite rows in each column;
-    // retain a vertical shared rule too. Mirror complete styling, not just width.
-    for (const [from, to] of [
-      [edge(0, 0, "B"), edge(1, 0, "T")],
-      [edge(1, 1, "T"), edge(0, 1, "B")],
-      [edge(0, 0, "R"), edge(0, 1, "L")],
-    ] as const) {
-      expect(from.attributes.w).toBe("3175");
-      expect(to.attributes.w).toBe("0");
-      to.attributes = { ...from.attributes };
-      to.children = structuredClone(from.children);
-    }
-    for (const [row, column, side] of [
-      [0, 0, "L"],
-      [0, 0, "T"],
-      [0, 1, "R"],
-      [1, 0, "L"],
-      [1, 0, "R"],
-      [1, 1, "L"],
-      [1, 1, "R"],
-    ] as const) {
-      const line = edge(row, column, side);
-      expect(line.attributes.w).toBe("0");
-      expect(line.children[0]).toMatchObject({
-        name: "grid:solidFill",
-        uri: nonChartDrawingNamespace,
-      });
-      line.children[0] = {
-        name: "grid:noFill",
-        local: "noFill",
-        uri: nonChartDrawingNamespace,
-        attributes: {},
-        children: [],
-      };
-    }
-    // Full parsed equality also retains text, IDs, geometry, sizes, paragraph
-    // before/after spacing, existing percentages/noFill, and unsupported owners.
-    // In particular the two 1pt bottom rules, merged/inherited tables and media
-    // shape remain intact. Prefix-sensitive nodes catch an invalid noFill name.
-    expect(uploadedSlidesNonChart(outgoing)).toStrictEqual(expected);
-    expectPicturePackagePreserved(source, outgoing);
-  }
-
-  it("non-chart Slides fidelity converts fixed spacing and explicit table borders", async () => {
-    const bytes = slidesNonChartFidelityFixture();
-    const fixture = await publicOfficeConversionSource(bytes);
-    mockSlidesImportFonts();
-    const native = {
-      id: `nonchart-fidelity-${randomUUID()}`,
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const uploaded = mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    mockGoogleSlidesReadback([{ pageElementCount: 18 }]);
-    const response = await fixture.upload("google");
-    expect(response.body).toMatchObject(native);
-    const outgoing = outgoingPictureDeck(uploaded, native.mimeType);
-    expectNonChartFidelity(bytes, outgoing);
-    await expect(fixture.sourceBytes()).resolves.toStrictEqual(bytes);
-  }, 120_000);
-
-  it("non-chart Slides fidelity serializes table-only repairs without editable text frames", async () => {
-    const bytes = slidesNonChartFidelityFixture({ tableOnly: true });
-    const fixture = await publicOfficeConversionSource(bytes);
-    const native = {
-      id: `table-only-fidelity-${randomUUID()}`,
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const uploaded = mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    mockGoogleSlidesReadback([{ pageElementCount: 4 }]);
-    const response = await fixture.upload("google");
-    expect(response.body).toMatchObject(native);
-    const outgoing = outgoingPictureDeck(uploaded, native.mimeType);
-    expect(uploadedSlidesText(outgoing)).toStrictEqual([]);
-    expectNonChartFidelity(bytes, outgoing, { tableOnly: true });
-    await expect(fixture.sourceBytes()).resolves.toStrictEqual(bytes);
-  }, 120_000);
-
-  it("preserves the original deck with Slides conversion disabled", async () => {
-    const bytes = slidesNonChartFidelityFixture();
-    const fixture = await publicOfficeConversionSource(bytes, "pptx", false);
     const original = {
-      id: `disabled-nonchart-${randomUUID()}`,
+      id: "original-deck",
       name: "deck.pptx",
-      mimeType: picturePptxMime,
+      mimeType: pptxMime,
     };
     const uploaded = mockGoogleDriveArtifactUpload(original);
-    const blocked = await fixture.upload("google", [400]);
-    expect(blocked.status).toBe(400);
-    expectApiError(blocked.body);
-    expect(blocked.body.error.message).toContain(
-      "Google Slides conversion is not enabled",
-    );
-    expect(uploaded.bodies).toHaveLength(0);
-    const raw = await fixture.upload("original");
-    expect(raw.body).toMatchObject(original);
-    expect(outgoingPictureDeck(uploaded, original.mimeType)).toStrictEqual(
-      bytes,
-    );
+    const response = await fixture.upload("original");
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject(original);
+    // Drive's JSON session POST and raw PUT are distinct, not multipart MIME.
+    expect(uploaded.metadata).toHaveLength(1);
+    expect(uploaded.metadata[0]).toContain(`"mimeType":"${pptxMime}"`);
+    expect(uploaded.uploadContentTypeHeaders).toStrictEqual([pptxMime]);
+    expect(uploaded.contentTypeHeaders).toStrictEqual([pptxMime]);
+    expect(uploaded.bodies).toHaveLength(1);
+    expect(Buffer.from(uploaded.bodies[0]!)).toStrictEqual(bytes);
+    expect(uploaded.contentRangeHeaders).toStrictEqual([
+      `bytes 0-${String(bytes.byteLength - 1)}/${String(bytes.byteLength)}`,
+    ]);
     await expect(fixture.sourceBytes()).resolves.toStrictEqual(bytes);
-  }, 120_000);
-
-  it("prepares editable presentation text for Slides conversion", async () => {
-    const bytes = slidesImportFixture();
-    const fixture = await workspaceSource("deck.pptx", bytes, true);
-    mockSlidesImportFonts();
-    const native = {
-      id: "prepared-deck",
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const uploaded = mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    mockGoogleSlidesReadback([{ pageElementCount: 12 }]);
-    const response = await fixture.upload("google");
-    expect(response.status).toBe(200);
-    const text = uploadedSlidesText(uploaded.bodies[0]!);
-    expect(text).toHaveLength(12);
-    expect(
-      text.find((item) => {
-        return item.id === "2";
-      }),
-    ).toMatchObject({ text: "05", sizes: [192] });
-    // The 259.2pt glyph advance needs spare capacity in the editor;
-    // preserving only that exact width is not a successful reservation.
-    const numberWidth = text.find((item) => {
-      return item.id === "2";
-    })!.width;
-    expect(numberWidth).toBeGreaterThanOrEqual(259.2 + 0.75);
-    expect(numberWidth).toBeLessThanOrEqual(259.2 + 2);
-    expect(
-      text.find((item) => {
-        return item.id === "3";
-      })?.width,
-    ).toBeCloseTo(300.52, 4);
-    expect(
-      text.find((item) => {
-        return item.id === "4";
-      }),
-    ).toMatchObject({
-      text: "White Green",
-      colors: ["FFFFFF", "00FF00"],
-      sizes: [20, 20],
-    });
-    expect(
-      text.filter((item) => {
-        return item.text.startsWith("Column");
-      }),
-    ).toHaveLength(2);
-    expect(
-      text.find((item) => {
-        return item.id === "8";
-      })?.width,
-    ).toBe(251);
-    expect(
-      text.find((item) => {
-        return item.id === "10";
-      })?.width,
-    ).toBe(235);
-    expect(
-      text.find((item) => {
-        return item.id === "11";
-      }),
-    ).toMatchObject({ text: "Unknown font", width: 100 });
-    expect(
-      text.find((item) => {
-        return item.id === "12";
-      }),
-    ).toMatchObject({ text: "05", width: 27, sizes: [20] });
-    expect(
-      text.find((item) => {
-        return item.id === "14";
-      }),
-    ).toMatchObject({ text: "05", width: 27, sizes: [20] });
-    await fixture.finish();
-  }, 120_000);
-
-  it.each([false, true])(
-    "reserves positive font kerning for editable Slides text (split runs: %s)",
-    async (splitTopicNumber) => {
-      const bytes = slidesImportFixture({
-        topicNumber: "06",
-        splitTopicNumber,
-      });
-      const fixture = await workspaceSource("deck.pptx", bytes, true);
-      mockSlidesImportFonts();
-      const native = {
-        id: "kerned-deck",
-        name: "deck",
-        mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-      };
-      const uploaded = mockGoogleDriveArtifactUpload(native);
-      mockGoogleWorkspaceReadback(native);
-      mockGoogleSlidesReadback([{ pageElementCount: 12 }]);
-      const response = await fixture.upload("google");
-      expect(response.status).toBe(200);
-      const number = uploadedSlidesText(uploaded.bodies[0]!).find((item) => {
-        return item.id === "2";
-      });
-      expect(number).toMatchObject({
-        text: "06",
-        sizes: splitTopicNumber ? [192, 192] : [192],
-        colors: splitTopicNumber ? ["242121", "00FF00"] : ["242121"],
-      });
-      // The fixture's 0/6 pair adds 30 units to its 1300-unit advance.
-      // A color boundary must not hide that positive kerning adjustment.
-      expect(number!.width).toBeGreaterThanOrEqual(255.36 + 0.75);
-      expect(number!.width).toBeLessThanOrEqual(255.36 + 2);
-      await fixture.finish();
-    },
-    120_000,
-  );
-
-  it("keeps rotated text intact while preparing other text on its slide", async () => {
-    const archive = new AdmZip(slidesImportFixture());
-    const slide = archive.readAsText("ppt/slides/slide1.xml");
-    archive.addFile(
-      "ppt/slides/slide1.xml",
-      Buffer.from(slide.replace("<a:xfrm>", '<a:xfrm rot="5400000">')),
-    );
-    const bytes = archive.toBuffer();
-    const fixture = await workspaceSource("deck.pptx", bytes, true);
-    mockSlidesImportFonts();
-    const native = {
-      id: "transformed-deck",
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const uploaded = mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    mockGoogleSlidesReadback([{ pageElementCount: 13 }]);
-    const response = await fixture.upload("google");
-    expect(response.status).toBe(200);
-    const text = uploadedSlidesText(uploaded.bodies[0]!);
-    expect(
-      text.find((item) => {
-        return item.id === "2";
-      }),
-    ).toMatchObject({ text: "05", width: 251 });
-    expect(
-      text.find((item) => {
-        return item.id === "3";
-      })?.width,
-    ).toBeCloseTo(300.52, 4);
-    await fixture.finish();
-  }, 120_000);
-
-  it("uses a rotated group's page bounds when checking text clearance", async () => {
-    const archive = new AdmZip(slidesImportFixture());
-    const group =
-      '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="40" name="obstacle"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="5400000"><a:off x="3365500" y="254000"/><a:ext cx="127000" cy="127000"/><a:chOff x="0" y="0"/><a:chExt cx="127000" cy="127000"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="41" name="paint"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="000000"/></a:solidFill></p:spPr></p:sp></p:grpSp>';
-    archive.addFile(
-      "ppt/slides/slide1.xml",
-      Buffer.from(
-        archive
-          .readAsText("ppt/slides/slide1.xml")
-          .replace("</p:spTree>", group + "</p:spTree>"),
-      ),
-    );
-    const fixture = await workspaceSource(
-      "deck.pptx",
-      archive.toBuffer(),
-      true,
-    );
-    mockSlidesImportFonts();
-    const native = {
-      id: "group-obstacle-deck",
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const uploaded = mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    mockGoogleSlidesReadback([{ pageElementCount: 14 }]);
-    expect((await fixture.upload("google")).status).toBe(200);
-    const text = uploadedSlidesText(uploaded.bodies[0]!);
-    expect(
-      text.find((item) => {
-        return item.id === "2";
-      })?.width,
-    ).toBe(251);
-    expect(
-      text.find((item) => {
-        return item.id === "3";
-      })?.width,
-    ).toBeCloseTo(300.52, 4);
-    await fixture.finish();
-  }, 120_000);
-
-  it.each([false, true])(
-    "imports a real CLI deck with groups, aliases and numeric weights (alternate relationships: %s)",
-    async (alternateRelationships) => {
-      const archive = new AdmZip(slidesTextProvenanceFixture());
-      if (alternateRelationships) {
-        archive.addFile(
-          "ppt/presentation.xml",
-          Buffer.from(
-            archive
-              .readAsText("ppt/presentation.xml")
-              .replaceAll("xmlns:r=", "xmlns:links=")
-              .replaceAll("r:id=", "links:id="),
-          ),
-        );
-        archive.addFile(
-          "ppt/_rels/presentation.xml.rels",
-          Buffer.from(
-            archive
-              .readAsText("ppt/_rels/presentation.xml.rels")
-              .replace(
-                'Target="slides/slide1.xml"',
-                'Target="/ppt/slides/slide1.xml"',
-              ),
-          ),
-        );
-      }
-      const fixture = await workspaceSource(
-        "deck.pptx",
-        archive.toBuffer(),
-        true,
-      );
-      mockSlidesImportFonts();
-      const native = {
-        id: "provenance-deck",
-        name: "deck",
-        mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-      };
-      const uploaded = mockGoogleDriveArtifactUpload(native);
-      mockGoogleWorkspaceReadback(native);
-      const restored = mockSlidesFontRestoration(uploaded);
-      const response = await fixture.upload("google");
-      expect(response.status).toBe(200);
-      expect(uploaded.metadata[0]).toContain('"okouTextImport":"pending-v1"');
-      expect(
-        restored.writes.map((item) => {
-          return item.updateTextStyle.style.weightedFontFamily.weight;
-        }),
-      ).toStrictEqual(expect.arrayContaining([500, 600]));
-      expect(restored.completions).toStrictEqual([
-        { appProperties: { okouTextImport: "complete-v1" } },
-      ]);
-      const text = uploadedSlidesText(uploaded.bodies[0]!);
-      expect(
-        text.filter((item) => {
-          return item.text.includes("White");
-        }),
-      ).toHaveLength(1);
-      expect(
-        text.find((item) => {
-          return item.text.includes("White");
-        })?.text,
-      ).toBe("White Green guardrails");
-      expect(
-        text
-          .map((item) => {
-            return item.text;
-          })
-          .join(""),
-      ).toBe("05guardrailsWhite Green guardrails");
-      expect(
-        text
-          .filter((item) => {
-            return item.text;
-          })
-          .every((item) => {
-            return Number.isFinite(item.width) && item.width > 0;
-          }),
-      ).toBeTruthy();
-      expect(
-        new AdmZip(Buffer.from(uploaded.bodies[0]!)).readAsText(
-          "ppt/slides/slide1.xml",
-        ),
-      ).toContain("<p:grpSp>");
-      await fixture.finish();
-    },
-    120_000,
-  );
-
-  it.each(["write", "ambiguous", "readback", "complete"] as const)(
-    "does not complete or replay an unfinished Slides import after %s failure",
-    async (failure) => {
-      const fixture = await workspaceSource(
-        "deck.pptx",
-        slidesTextProvenanceFixture(),
-        true,
-      );
-      mockSlidesImportFonts();
-      const native = {
-        id: "pending-deck",
-        name: "deck",
-        mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-      };
-      const uploaded = mockGoogleDriveArtifactUpload(native);
-      mockGoogleWorkspaceReadback(native);
-      const restored = mockSlidesFontRestoration(uploaded, failure);
-      expect((await fixture.upload("google")).status).toBe(400);
-      if (failure !== "complete") {
-        expect(restored.completions).toHaveLength(0);
-      }
-      if (failure === "ambiguous") {
-        expect(restored.writes).toHaveLength(0);
-      }
-      mockGoogleDriveFilesList(() => {
-        return {
-          status: 200,
-          files: [
-            {
-              ...native,
-              appProperties: {
-                vm0Artifact: "true",
-                vm0ThreadId: fixture.run.threadId,
-                vm0RunId: fixture.run.runId,
-                vm0FileId: fixture.deckId,
-                okouTextImport: "pending-v1",
-              },
-            },
-          ],
-        };
-      });
-      const retry = await fixture.upload("google");
-      expect(retry.status).toBe(400);
-      expectApiError(retry.body);
-      expect(retry.body.error.message).toContain("unfinished font restoration");
-      expect(uploaded.bodies).toHaveLength(1);
-      const status = await driveStatus(
-        fixture.actor,
-        fixture.deckId,
-        fixture.run.threadId,
-      );
-      expect(status.googleDriveSync.status).not.toBe("synced");
-      await fixture.finish();
-    },
-    120_000,
-  );
-
-  it("reports a font provider outage before uploading a partly prepared deck", async () => {
-    const fixture = await workspaceSource(
-      "deck.pptx",
-      slidesImportFixture(),
-      true,
-    );
-    mockSlidesImportFonts(503);
-    const uploaded = mockGoogleDriveArtifactUpload({
-      id: "unexpected",
-      name: "deck",
-    });
-    const response = await fixture.upload("google");
-    expect(response.status).toBe(400);
-    expectApiError(response.body);
-    expect(response.body.error.message).toContain("Could not load the fonts");
-    expect(uploaded.bodies).toHaveLength(0);
-    await fixture.finish();
-  }, 120_000);
-
-  it("explicit Google conversion still rejects and removes an empty Slides deck", async () => {
-    const fixture = await workspaceSource(
-      "deck.pptx",
-      Buffer.from("presentation"),
-      true,
-    );
-    const native = {
-      id: "blank-deck",
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    mockGoogleDriveArtifactUpload(native);
-    mockGoogleWorkspaceReadback(native);
-    const readback = mockGoogleSlidesReadback([{ pageElementCount: 0 }]);
-    const response = await fixture.upload("google");
-    expect(response.status).toBe(400);
-    expectApiError(response.body);
-    expect(response.body.error.message).toContain("empty deck");
-    expect(readback.trashedFileIds).toStrictEqual(["blank-deck"]);
-    await fixture.finish();
-  }, 120_000);
-
-  it("does not report a previously converted empty Slides deck as success or delete it on retry", async () => {
-    const fixture = await workspaceSource(
-      "deck.pptx",
-      Buffer.from("presentation"),
-      true,
-    );
-    const native = {
-      id: "previous-deck",
-      name: "deck",
-      mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-    };
-    const upload = mockGoogleDriveArtifactUpload(native);
-    mockGoogleDriveFilesList(() => {
-      return { status: 200, files: [native] };
-    });
-    mockGoogleWorkspaceReadback(native);
-    const readback = mockGoogleSlidesReadback([{ pageElementCount: 0 }]);
-    const response = await fixture.upload("google");
-    expect(response.status).toBe(400);
-    expectApiError(response.body);
-    expect(response.body.error.message).toContain(
-      "previously converted presentation is empty",
-    );
-    expect(upload.bodies).toHaveLength(0);
-    expect(readback.trashedFileIds).toHaveLength(0);
-    await fixture.finish();
   }, 120_000);
 
   function useNodeAdapterGlobals() {
@@ -4250,7 +3472,7 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     for (const privateValue of [
       secret,
       "bilingual.docx",
-      "drive-access-drive-picture-crop",
+      "drive-access-drive-office",
       "drive-folder-refreshed",
     ]) {
       expect(serialized).not.toContain(privateValue);
@@ -4299,7 +3521,6 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
     const fixture = await publicOfficeConversionSource(
       docsImportFixture(),
       "docx",
-      false,
       owner.signal,
     );
     const oauth = mockGoogleDriveConnectorOAuth();
@@ -4685,69 +3906,6 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
 
   it.each([
     {
-      label: "discards a conversion that produced an empty deck",
-      trashAccepted: true,
-      expectedMessage:
-        "Google Slides converted this presentation to an empty deck",
-    },
-    {
-      label: "reports an empty deck drive refused to discard",
-      trashAccepted: false,
-      expectedMessage:
-        "Google Slides converted this presentation to an empty deck that could not be removed from Drive",
-    },
-  ])(
-    "$label",
-    async ({ trashAccepted, expectedMessage }) => {
-      const { actor, deckId, run, sandboxHeaders } =
-        await setupSlidesConversionSync({
-          conversionEnabled: true,
-        });
-
-      const deck = {
-        id: "drive-slides-deck",
-        name: "deck.pptx",
-        webViewLink:
-          "https://docs.google.com/presentation/d/drive-slides-deck/edit",
-        mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
-      };
-      const uploadRecorder = mockGoogleDriveArtifactUpload(deck);
-      mockGoogleWorkspaceReadback(deck);
-      const readback = mockGoogleSlidesReadback(
-        [{ pageElementCount: 0 }, { pageElementCount: 0 }],
-        { trashAccepted },
-      );
-
-      const synced = await chat.requestUploadArtifactToGoogleDrive(
-        actor,
-        await chat.resolveCatalogArtifactId(actor, run.threadId, deckId),
-        { chatThreadId: run.threadId, mode: "google" },
-        [400],
-      );
-
-      // The metadata asks Drive to convert while the part still declares the
-      // uploaded bytes' own type.
-      const multipart = uploadRecorder.metadata[0]!;
-      expect(multipart).toContain(
-        '"mimeType":"application/vnd.google-apps.presentation"',
-      );
-      expect(uploadRecorder.uploadContentTypeHeaders[0]).toBe(
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      );
-      expect(readback.presentationIds).toStrictEqual(["drive-slides-deck"]);
-
-      expectApiError(synced.body);
-      expect(synced.body.error.message).toBe(expectedMessage);
-      expect(readback.trashedFileIds).toStrictEqual(["drive-slides-deck"]);
-
-      chatCallbacks.mockChatOutputEvents([]);
-      await completeChatRunOk(run.runId, sandboxHeaders);
-    },
-    120_000,
-  );
-
-  it.each([
-    {
       envelope: "standard provider rejection",
       providerError: {
         message: "Conversion of the uploaded content is not supported.",
@@ -4755,7 +3913,7 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
           { reason: "conversionUnsupportedConversionPath", domain: "global" },
         ],
       },
-      expected: "Google Slides could not read this presentation",
+      expected: "Google could not convert this document or spreadsheet",
     },
     {
       envelope: "large canonical provider rejection",
@@ -4767,7 +3925,7 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
           { reason: "conversionUnsupportedConversionPath", domain: "global" },
         ],
       },
-      expected: "Google Slides could not read this presentation",
+      expected: "Google could not convert this document or spreadsheet",
     },
     {
       envelope: "provider details without the canonical reason",
@@ -4782,15 +3940,14 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
       expected: "Google Drive upload failed with HTTP 400",
     },
   ])(
-    "preserves Slides conversion failure messages for $envelope",
+    "preserves workspace conversion failure messages for $envelope",
     async ({ providerError, expected }) => {
-      const { actor, deckId, run, sandboxHeaders } =
-        await setupSlidesConversionSync({
-          conversionEnabled: true,
-        });
-
+      const fixture = await publicOfficeConversionSource(
+        docsImportFixture(),
+        "docx",
+      );
       mockGoogleDriveArtifactUpload(
-        { id: "unexpected", name: "deck.pptx" },
+        { id: "unexpected", name: "bilingual.docx" },
         {
           sessionResponse: () => {
             return HttpResponse.json(
@@ -4801,18 +3958,10 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
         },
       );
 
-      const rejected = await chat.requestUploadArtifactToGoogleDrive(
-        actor,
-        await chat.resolveCatalogArtifactId(actor, run.threadId, deckId),
-        { chatThreadId: run.threadId, mode: "google" },
-        [400],
-      );
-
+      const rejected = await fixture.upload("google", [400]);
+      expect(rejected.status).toBe(400);
       expectApiError(rejected.body);
       expect(rejected.body.error.message).toBe(expected);
-
-      chatCallbacks.mockChatOutputEvents([]);
-      await completeChatRunOk(run.runId, sandboxHeaders);
     },
     120_000,
   );

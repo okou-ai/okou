@@ -1,25 +1,16 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
-  googleWorkspaceTarget,
+  googleWorkspaceConversion,
   type GoogleDriveUploadMode,
-  type GoogleWorkspaceTarget,
+  type GoogleWorkspaceConversionTarget,
 } from "@okouai/core/google-workspace-conversion";
 import { prepareGoogleWorkspaceImport } from "./google-workspace-import.service";
-import {
-  prepareGoogleSlidesImport,
-  type SlidesTextStyle,
-} from "./google-slides-import.service";
-import { applyGoogleSlidesTextStyles } from "./google-slides-text-style.service";
 import type {
   ChatThreadArtifactGoogleDriveRecovery,
   ChatThreadArtifactGoogleDriveSync,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -95,16 +86,13 @@ const log = logger("api:google-drive-artifact-sync");
 const GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
 const GOOGLE_DRIVE_UPLOAD_URL =
   "https://www.googleapis.com/upload/drive/v3/files";
-const GOOGLE_SLIDES_PRESENTATIONS_URL =
-  "https://slides.googleapis.com/v1/presentations";
 const GOOGLE_DRIVE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder";
-/** Drive's documented ceiling for converting an upload into a Slides deck. */
-const GOOGLE_SLIDES_MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 const GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY = "vm0Artifact";
 const GOOGLE_DRIVE_THREAD_APP_PROPERTY = "vm0ThreadId";
 const GOOGLE_DRIVE_RUN_APP_PROPERTY = "vm0RunId";
 const GOOGLE_DRIVE_FILE_APP_PROPERTY = "vm0FileId";
 const GOOGLE_DRIVE_CATALOG_ARTIFACT_APP_PROPERTY = "okouArtifactId";
+// Unfinished historical imports must not be reported as successful uploads.
 const GOOGLE_SLIDES_TEXT_IMPORT_PROPERTY = "okouTextImport";
 const GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME = "GOOGLE_DRIVE_TOKEN";
 
@@ -714,7 +702,6 @@ interface ArtifactS3Object {
 }
 
 interface ResolvedArtifactContent {
-  readonly textStyles?: readonly SlidesTextStyle[];
   readonly contentType: string;
   readonly file: Buffer;
   readonly filename: string;
@@ -1220,7 +1207,6 @@ async function ensureArtifactFolder(
  * request, and the bytes no longer have to be copied into a combined body.
  */
 async function uploadDriveFile(args: {
-  readonly pendingTextStyles?: boolean;
   readonly accessToken: string;
   readonly parentFolderId: string;
   readonly filename: string;
@@ -1240,9 +1226,6 @@ async function uploadDriveFile(args: {
     mimeType: args.targetMimeType ?? args.contentType,
     parents: [args.parentFolderId],
     appProperties: {
-      ...(args.pendingTextStyles
-        ? { [GOOGLE_SLIDES_TEXT_IMPORT_PROPERTY]: "pending-v1" }
-        : {}),
       [GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY]: "true",
       ...(args.threadId
         ? { [GOOGLE_DRIVE_THREAD_APP_PROPERTY]: args.threadId }
@@ -1343,7 +1326,6 @@ function isDriveUploadResponse(
 
 async function uploadArtifactWithToken(
   args: {
-    readonly pendingTextStyles?: boolean;
     readonly accessToken: string;
     readonly threadId: string | null;
     readonly runId: string | null;
@@ -1369,7 +1351,6 @@ async function uploadArtifactWithToken(
     return folder;
   }
   const response = await uploadDriveFile({
-    pendingTextStyles: args.pendingTextStyles,
     accessToken: args.accessToken,
     parentFolderId: folder.value,
     filename: args.filename,
@@ -1408,12 +1389,6 @@ async function parseUploadResponse(
   };
 }
 
-const slidesPresentationSchema = zObject({
-  slides: array(
-    zObject({ pageElements: array(zUnknown()).optional() }),
-  ).optional(),
-});
-
 /** Returns whether Drive accepted the discard. */
 async function trashDriveFile(
   args: {
@@ -1447,82 +1422,6 @@ async function trashDriveFile(
     throw acceptedResponse6.error;
   }
   return response.ok;
-}
-
-/**
- * Reject a conversion that produced an empty deck.
- *
- * Drive answers HTTP 200 for source formats its importer cannot actually read,
- * leaving a deck with the right page count and no page elements. The upload
- * response cannot show that, so read the result back and discard it rather
- * than reporting a successful sync of a blank presentation.
- */
-async function rejectEmptyConvertedDeck(
-  args: {
-    readonly accessToken: string;
-    readonly presentationId: string;
-    readonly discardInvalid: boolean;
-  },
-  signal: AbortSignal,
-): Promise<BadRequestResponse | undefined> {
-  const acceptedResponse7 = await settle(
-    accept(
-      fetch(
-        new URL(`${GOOGLE_SLIDES_PRESENTATIONS_URL}/${args.presentationId}`),
-        {
-          headers: { Authorization: `Bearer ${args.accessToken}` },
-        },
-      ),
-      [200],
-    ),
-  );
-  let response: Response;
-  if (acceptedResponse7.ok) {
-    response = acceptedResponse7.value;
-  } else if (
-    acceptedResponse7.error instanceof HttpStatusError &&
-    acceptedResponse7.error.status >= 300
-  ) {
-    response = acceptedResponse7.error.response;
-  } else {
-    throw acceptedResponse7.error;
-  }
-  if (!response.ok) {
-    // An unreadable check is not evidence of an empty deck; keep the file.
-    return undefined;
-  }
-  const payload = await settle(response.json());
-  if (!payload.ok) {
-    return undefined;
-  }
-  const parsed = slidesPresentationSchema.safeParse(payload.value);
-  if (!parsed.success) {
-    return undefined;
-  }
-  const slides = parsed.data.slides ?? [];
-  const hasContent = slides.some((slide) => {
-    return (slide.pageElements ?? []).length > 0;
-  });
-  if (slides.length === 0 || hasContent) {
-    return undefined;
-  }
-  if (!args.discardInvalid) {
-    return badRequestMessage(
-      "The previously converted presentation is empty. Check Google Slides before retrying.",
-    );
-  }
-  const discarded = await trashDriveFile(
-    { accessToken: args.accessToken, fileId: args.presentationId },
-    signal,
-  );
-  // A deck we could not discard keeps its artifact appProperties, so the next
-  // status lookup still reports it as synced. Say so rather than claiming the
-  // blank deck is gone.
-  return badRequestMessage(
-    discarded
-      ? "Google Slides converted this presentation to an empty deck"
-      : "Google Slides converted this presentation to an empty deck that could not be removed from Drive",
-  );
 }
 
 async function readDriveErrorReasons(
@@ -1565,7 +1464,7 @@ async function findWorkspaceImport(
   args: {
     readonly accessToken: string;
     readonly fileId: string;
-    readonly target: GoogleWorkspaceTarget;
+    readonly target: GoogleWorkspaceConversionTarget;
     readonly attempt: "initial" | "after_refresh";
   },
   signal: AbortSignal,
@@ -1640,7 +1539,7 @@ async function verifyWorkspaceImport(
   args: {
     readonly accessToken: string;
     readonly fileId: string;
-    readonly target: GoogleWorkspaceTarget;
+    readonly target: GoogleWorkspaceConversionTarget;
     readonly discardInvalid: boolean;
   },
   signal: AbortSignal,
@@ -1735,7 +1634,7 @@ const uploadArtifactRefreshingToken$ = command(
       readonly source: ArtifactUploadSource;
       readonly content: ResolvedArtifactContent;
       readonly featureSwitchContext: FeatureSwitchContext;
-      readonly conversionTarget: GoogleWorkspaceTarget | undefined;
+      readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
       readonly tokens: ConnectorTokens;
     },
     signal: AbortSignal,
@@ -1754,7 +1653,6 @@ const uploadArtifactRefreshingToken$ = command(
           filename: params.content.filename,
           contentType: params.content.contentType,
           targetMimeType,
-          pendingTextStyles: !!params.content.textStyles?.length,
           file: params.content.file,
           attempt,
         },
@@ -1850,10 +1748,7 @@ export const syncArtifactToGoogleDrive$ = command(
       return notFound("Artifact file not found");
     }
     if (args.mode === "google") {
-      const target = resolveGoogleConversionTarget(
-        artifact.filename ?? "",
-        featureSwitchContext,
-      );
+      const target = resolveGoogleConversionTarget(artifact.filename ?? "");
       if (isBadRequestResponse(target)) {
         return target;
       }
@@ -1910,53 +1805,31 @@ export const syncArtifactToGoogleDrive$ = command(
 
 function resolveGoogleConversionTarget(
   filename: string,
-  featureSwitchContext: FeatureSwitchContext,
-): GoogleWorkspaceTarget | BadRequestResponse {
-  const target = googleWorkspaceTarget(filename);
+): GoogleWorkspaceConversionTarget | BadRequestResponse {
+  const target = googleWorkspaceConversion(filename)?.target;
   if (!target) {
     return badRequestMessage(
       "This file cannot be converted to a Google editor format",
     );
-  }
-  if (
-    target === "presentation" &&
-    !isFeatureEnabled(
-      FeatureSwitchKey.GoogleSlidesConversion,
-      featureSwitchContext,
-    )
-  ) {
-    return badRequestMessage("Google Slides conversion is not enabled");
   }
   return target;
 }
 
 function prepareDriveUpload(
   content: ResolvedArtifactContent,
-  featureSwitchContext: FeatureSwitchContext,
   mode: GoogleDriveUploadMode,
 ):
   | BadRequestResponse
   | {
       readonly content: ResolvedArtifactContent;
-      readonly conversionTarget?: GoogleWorkspaceTarget;
+      readonly conversionTarget?: GoogleWorkspaceConversionTarget;
     } {
   if (mode === "original") {
     return { content };
   }
-  const target = resolveGoogleConversionTarget(
-    content.filename,
-    featureSwitchContext,
-  );
+  const target = resolveGoogleConversionTarget(content.filename);
   if (isBadRequestResponse(target)) {
     return target;
-  }
-  if (target === "presentation") {
-    if (content.file.byteLength > GOOGLE_SLIDES_MAX_SOURCE_BYTES) {
-      return badRequestMessage(
-        "This presentation is too large to convert to Google Slides",
-      );
-    }
-    return { content, conversionTarget: target };
   }
   const prepared = prepareGoogleWorkspaceImport(content, target);
   return prepared.ok
@@ -1970,7 +1843,7 @@ const reuseWorkspaceImport$ = command(
     params: {
       readonly tokens: ConnectorTokens;
       readonly featureSwitchContext: FeatureSwitchContext;
-      readonly target: GoogleWorkspaceTarget;
+      readonly target: GoogleWorkspaceConversionTarget;
       readonly fileId: string;
       readonly orgId: string;
       readonly userId: string;
@@ -2045,14 +1918,6 @@ const reuseWorkspaceImport$ = command(
       );
     }
     if (previous.value) {
-      if (
-        previous.value.appProperties?.[GOOGLE_SLIDES_TEXT_IMPORT_PROPERTY] ===
-        "pending-v1"
-      ) {
-        return badRequestMessage(
-          "The previous Google Slides upload has unfinished font restoration. Check that copy in Drive before starting a new conversion; it will not be overwritten automatically.",
-        );
-      }
       const verified = await verifyWorkspaceImport(
         {
           accessToken: uploadTokens.accessToken,
@@ -2065,20 +1930,6 @@ const reuseWorkspaceImport$ = command(
       signal.throwIfAborted();
       if (typeof verified === "string") {
         return badRequestMessage(verified);
-      }
-      if (conversionTarget === "presentation") {
-        const rejected = await rejectEmptyConvertedDeck(
-          {
-            accessToken: uploadTokens.accessToken,
-            presentationId: verified.id,
-            discardInvalid: false,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        if (rejected) {
-          return rejected;
-        }
       }
       return { tokens: uploadTokens, existing: verified };
     }
@@ -2129,8 +1980,7 @@ async function finishDriveUpload(
   args: {
     readonly upload: DriveUploadResponse;
     readonly accessToken: string;
-    readonly conversionTarget: GoogleWorkspaceTarget | undefined;
-    readonly textStyles?: readonly SlidesTextStyle[];
+    readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
   },
   signal: AbortSignal,
 ): Promise<
@@ -2153,9 +2003,7 @@ async function finishDriveUpload(
     signal.throwIfAborted();
     if (unsupportedConversion) {
       return badRequestMessage(
-        conversionTarget === "presentation"
-          ? "Google Slides could not read this presentation"
-          : "Google could not convert this document or spreadsheet",
+        "Google could not convert this document or spreadsheet",
       );
     }
   }
@@ -2179,62 +2027,6 @@ async function finishDriveUpload(
       return badRequestMessage(verified);
     }
     body = verified;
-  }
-  if (conversionTarget === "presentation") {
-    const rejected = await rejectEmptyConvertedDeck(
-      { accessToken, presentationId: body.id, discardInvalid: true },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (rejected) {
-      return rejected;
-    }
-  }
-
-  if (args.textStyles?.length) {
-    const failure = await applyGoogleSlidesTextStyles(
-      accessToken,
-      body.id,
-      args.textStyles,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (failure) {
-      return badRequestMessage(failure);
-    }
-    const acceptedResponse10 = await settle(
-      accept(
-        fetch(`${GOOGLE_DRIVE_FILES_URL}/${encodeURIComponent(body.id)}`, {
-          method: "PATCH",
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            appProperties: {
-              [GOOGLE_SLIDES_TEXT_IMPORT_PROPERTY]: "complete-v1",
-            },
-          }),
-        }),
-        [200],
-      ),
-    );
-    let completed: Response;
-    if (acceptedResponse10.ok) {
-      completed = acceptedResponse10.value;
-    } else if (
-      acceptedResponse10.error instanceof HttpStatusError &&
-      acceptedResponse10.error.status >= 300
-    ) {
-      completed = acceptedResponse10.error.response;
-    } else {
-      throw acceptedResponse10.error;
-    }
-    if (!completed.ok) {
-      return badRequestMessage(
-        "Google Slides fonts were restored, but completion could not be recorded. Check the uploaded copy before retrying.",
-      );
-    }
   }
   return { status: 200 as const, body };
 }
@@ -2279,7 +2071,7 @@ const uploadResolvedArtifact$ = command(
       );
     }
 
-    const plan = prepareDriveUpload(content, featureSwitchContext, args.mode);
+    const plan = prepareDriveUpload(content, args.mode);
     if (isBadRequestResponse(plan)) {
       return plan;
     }
@@ -2306,20 +2098,6 @@ const uploadResolvedArtifact$ = command(
       return { status: 200, body: previous.existing };
     }
 
-    let uploadContent = plan.content;
-    if (conversionTarget === "presentation") {
-      const prepared = await prepareGoogleSlidesImport(uploadContent, signal);
-      signal.throwIfAborted();
-      if (!prepared.ok) {
-        return badRequestMessage(prepared.message);
-      }
-      uploadContent = {
-        ...uploadContent,
-        file: prepared.file,
-        textStyles: prepared.textStyles,
-      };
-    }
-
     const upload = await set(
       uploadArtifactRefreshingToken$,
       {
@@ -2330,7 +2108,7 @@ const uploadResolvedArtifact$ = command(
           runId: artifact.runId,
           fileId: artifact.externalId,
         },
-        content: uploadContent,
+        content: plan.content,
         featureSwitchContext,
         conversionTarget,
         tokens: previous?.tokens ?? tokens,
@@ -2359,7 +2137,6 @@ const uploadResolvedArtifact$ = command(
         upload: result.value,
         accessToken,
         conversionTarget,
-        textStyles: uploadContent.textStyles,
       },
       signal,
     );
