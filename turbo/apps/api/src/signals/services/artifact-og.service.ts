@@ -34,7 +34,7 @@ import {
   privateArtifactsBucket,
 } from "./private-artifact-storage.service";
 import { hostedPreviewArtifactIds } from "./hosted-preview.service";
-import { authorizeHostedSiteDelivery$ } from "./host.service";
+import { readHostedSiteDeliveryPolicy$ } from "./host.service";
 import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
 
 interface ImageSource {
@@ -117,8 +117,8 @@ const hostedOgSource$ = command(
       return null;
     }
     const d = row.deployment;
-    const allowed = await set(
-      authorizeHostedSiteDelivery$,
+    const policy = await set(
+      readHostedSiteDeliveryPolicy$,
       {
         siteId: d.siteId,
         deploymentId: d.id,
@@ -130,7 +130,7 @@ const hostedOgSource$ = command(
       },
       signal,
     );
-    if (!allowed.allowed) {
+    if (policy?.visibility !== "public") {
       return null;
     }
     return {

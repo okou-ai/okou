@@ -2,12 +2,10 @@ import {
   hostedSiteDomains,
   hostedSiteDomainSettings,
 } from "@okouai/db/schema/hosted-site-domain";
-import type {
-  HostedSiteAccessDecision,
-  HostedSiteVisibility,
-} from "@okouai/api-contracts/contracts/hosted-site-access";
+import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
 import {
   checkHostedSiteAccess$,
+  readHostedSitePolicy$,
   prepareHostedSiteVisibility$,
 } from "./hosted-site-access.service";
 import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
@@ -151,12 +149,11 @@ function publicationIdentityViolation(
 }
 
 /** R2 references do not carry authority over a deployment's current lifecycle. */
-export const authorizeHostedSiteDelivery$ = command(
+export const readHostedSiteDeliveryPolicy$ = command(
   async (
     { get, set },
     args: {
       readonly siteId: string;
-      readonly viewerUserId?: string;
       readonly deploymentId: string;
       readonly alias: string;
       readonly publicSlug: string;
@@ -165,7 +162,7 @@ export const authorizeHostedSiteDelivery$ = command(
       readonly manifestKey: string;
     },
     signal: AbortSignal,
-  ): Promise<HostedSiteAccessDecision> => {
+  ) => {
     const db = get(db$);
     const [owned] = await db
       .select({
@@ -207,7 +204,7 @@ export const authorizeHostedSiteDelivery$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!owned) {
-      return { allowed: false, decision: "deny" };
+      return null;
     }
     // Organization-scoped sites (before #23908) let any member publish to a
     // site another member created, so the deployment publisher need not be
@@ -227,13 +224,9 @@ export const authorizeHostedSiteDelivery$ = command(
         (args.alias === owned.currentPublicSlug &&
           owned.activeDeploymentId === args.deploymentId));
     if (!valid) {
-      return { allowed: false, decision: "deny" };
+      return null;
     }
-    return set(
-      checkHostedSiteAccess$,
-      { siteId: args.siteId, userId: args.viewerUserId },
-      signal,
-    );
+    return set(readHostedSitePolicy$, args.siteId, signal);
   },
 );
 

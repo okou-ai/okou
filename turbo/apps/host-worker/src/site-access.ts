@@ -1,6 +1,7 @@
 import { object, uuid } from "zod";
 import {
   HOSTED_SITE_AUTH_CALLBACK_PATH,
+  HOSTED_SITE_VIEWER_HEADER,
   HOSTED_SITE_AUTH_START_PATH,
   HOSTED_SITE_ACCESS_PATH,
   hostedSiteReturnPathSchema,
@@ -36,7 +37,7 @@ function authHeaders() {
   });
 }
 
-function cookie(request: Request, name: string) {
+export function cookie(request: Request, name: string) {
   return (request.headers.get("Cookie") ?? "")
     .split(";")
     .map((part) => {
@@ -48,7 +49,12 @@ function cookie(request: Request, name: string) {
     ?.slice(name.length + 1);
 }
 
-function setCookie(headers: Headers, name: string, value: string, age: number) {
+export function setCookie(
+  headers: Headers,
+  name: string,
+  value: string,
+  age: number,
+) {
   headers.append(
     "Set-Cookie",
     `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`,
@@ -293,33 +299,124 @@ export async function hostedSiteAuthCallback(
   return new Response(null, { status: 303, headers });
 }
 
-async function decision(
-  request: Request,
-  env: SiteAuthEnv,
-  endpoint: URL,
-  token?: string,
-) {
+export function siteSessionToken(request: Request) {
+  const token = hostedSiteSessionTokenSchema.safeParse(
+    cookie(request, SESSION_COOKIE),
+  );
+  return token.success ? token.data : undefined;
+}
+
+async function decision(endpoint: URL, signal: AbortSignal, token?: string) {
   const response = await fetch(endpoint, {
     cache: "no-store",
     redirect: "manual",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
   });
   if (response.status !== 200)
     throw new Error("Hosted site authority is unavailable");
-  const body: unknown = await response.json();
-  return hostedSiteAccessDecisionSchema.parse(body);
+  const body = hostedSiteAccessDecisionSchema.parse(await response.json());
+  const viewer = response.headers.get(HOSTED_SITE_VIEWER_HEADER);
+  return { body, viewer };
+}
+
+async function resolveDecision(
+  endpoint: URL,
+  signal: AbortSignal,
+  token: string | undefined,
+  delivery: boolean,
+) {
+  // Existing readers ignore the viewer header. During an API rollback the
+  // anonymous decision still distinguishes a missing target from a denied viewer.
+  const credentialed =
+    token && delivery ? await decision(endpoint, signal, token) : undefined;
+  if (
+    credentialed?.viewer === "anonymous" ||
+    credentialed?.viewer === "session"
+  )
+    return {
+      body: credentialed.body,
+      session: credentialed.viewer === "session",
+    };
+  const anonymous = await decision(endpoint, signal);
+  if (!token || anonymous.body.decision !== "authenticate")
+    return { body: anonymous.body, session: false };
+  const authenticated =
+    credentialed ?? (await decision(endpoint, signal, token));
+  return { body: authenticated.body, session: true };
+}
+
+type DecisionMode = "access" | "delivery" | "asset-renewal";
+
+async function liveDecision(
+  endpoint: URL,
+  signal: AbortSignal,
+  token: string | undefined,
+  mode: DecisionMode,
+) {
+  const checkedAt = Date.now();
+  return {
+    ...(await resolveDecision(endpoint, signal, token, mode !== "access")),
+    checkedAt,
+  };
+}
+
+// Share only the in-flight, parsed authority decision in this isolate. Each
+// caller constructs its own response, cookies and R2 streams.
+const renewals = new Map<
+  string,
+  { signal: AbortSignal; result: ReturnType<typeof liveDecision> }
+>();
+async function requestDecision(
+  request: Request,
+  endpoint: URL,
+  token: string | undefined,
+  mode: DecisionMode,
+) {
+  const { signal } = request;
+  if (mode !== "asset-renewal")
+    return liveDecision(endpoint, signal, token, mode);
+  const key = JSON.stringify([
+    new URL(request.url).origin,
+    endpoint.href,
+    token,
+  ]);
+  const pending = renewals.get(key);
+  if (pending && !pending.signal.aborted) {
+    try {
+      const result = await pending.result;
+      signal.throwIfAborted();
+      return result;
+    } catch (error) {
+      if (signal.aborted || !pending.signal.aborted) throw error;
+      // The request that owned the fetch disconnected. This caller is still live.
+    }
+  }
+  signal.throwIfAborted();
+  const result = liveDecision(endpoint, signal, token, mode);
+  renewals.set(key, { result, signal });
+  try {
+    return await result;
+  } finally {
+    if (renewals.get(key)?.result === result) renewals.delete(key);
+  }
+}
+
+export function siteAccessHeaders(session: boolean) {
+  return session
+    ? authHeaders()
+    : new Headers({ "Cache-Control": "private, no-store" });
 }
 
 export function withSiteAuthHeaders(
   response: Response,
   headers: Headers,
+  cacheControl = "private, no-store",
 ): Response {
   const output = new Headers(response.headers);
   for (const cookie of headers.getSetCookie())
     output.append("Set-Cookie", cookie);
-  if (headers.has("Cache-Control"))
-    output.set("Cache-Control", "private, no-store");
+  if (headers.has("Cache-Control")) output.set("Cache-Control", cacheControl);
   if (headers.has("Referrer-Policy"))
     output.set("Referrer-Policy", "no-referrer");
   if (headers.has("Content-Security-Policy"))
@@ -337,8 +434,11 @@ export async function authorizeSiteRequest(
   request: Request,
   env: SiteAuthEnv,
   endpoint: URL,
+  mode: DecisionMode = "access",
 ): Promise<
   | {
+      readonly session: boolean;
+      readonly checkedAt: number;
       readonly headers: Headers;
       readonly presentation?: Extract<
         HostedSiteAccessDecision,
@@ -350,8 +450,17 @@ export async function authorizeSiteRequest(
 > {
   const completed = await hostedSiteAuthCallback(request, env);
   if (completed) return { response: completed };
-  const anonymous = await decision(request, env, endpoint);
   const url = new URL(request.url);
+  const token =
+    url.pathname === HOSTED_SITE_AUTH_START_PATH
+      ? undefined
+      : siteSessionToken(request);
+  const { body, session, checkedAt } = await requestDecision(
+    request,
+    endpoint,
+    token,
+    mode,
+  );
   if (url.pathname === HOSTED_SITE_AUTH_START_PATH) {
     const returnTo = hostedSiteReturnPathSchema.safeParse(
       url.searchParams.get("returnTo"),
@@ -368,12 +477,12 @@ export async function authorizeSiteRequest(
           "expired",
         ),
       };
-    if (anonymous.allowed) {
+    if (body.allowed) {
       const headers = authHeaders();
       headers.set("Location", new URL(returnTo.data, url.origin).href);
       return { response: new Response(null, { status: 303, headers }) };
     }
-    if (anonymous.decision === "authenticate")
+    if (body.decision === "authenticate")
       return {
         response: await beginLogin(
           request,
@@ -384,45 +493,32 @@ export async function authorizeSiteRequest(
         ),
       };
   }
-  if (anonymous.allowed)
-    return {
-      headers: new Headers({ "Cache-Control": "private, no-store" }),
-      presentation: anonymous.presentation,
-    };
-  if (anonymous.decision === "deny")
-    return {
-      response: new Response("Not found", {
-        status: 404,
-        headers: authHeaders(),
-      }),
-    };
-  const headers = authHeaders();
-  const token = hostedSiteSessionTokenSchema.safeParse(
-    cookie(request, SESSION_COOKIE),
-  );
-  if (token.success) {
-    const authenticated = await decision(request, env, endpoint, token.data);
-    if (authenticated.allowed)
-      return { headers, presentation: authenticated.presentation };
-    if (authenticated.decision === "deny") {
+  const headers = siteAccessHeaders(session);
+  if (body.allowed)
+    return { headers, presentation: body.presentation, session, checkedAt };
+  if (body.decision === "deny") {
+    if (!session)
       return {
-        response: hostedSiteRecoveryResponse(
-          request,
-          env,
-          new Response("Access denied", { status: 403, headers }),
-          "denied",
-        ),
+        response: new Response("Not found", {
+          status: 404,
+          headers: authHeaders(),
+        }),
       };
-    }
-    // An older request must not delete a newer login completed in another tab.
-    // Invalid handles stay rejected on the server until the next login replaces them.
+    return {
+      response: hostedSiteRecoveryResponse(
+        request,
+        env,
+        new Response("Access denied", { status: 403, headers }),
+        "denied",
+      ),
+    };
   }
   return {
     response: await beginLogin(
       request,
       env,
       endpoint,
-      headers,
+      authHeaders(),
       `${url.pathname}${url.search}`,
     ),
   };

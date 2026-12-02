@@ -144,24 +144,26 @@ export const readHostedSitePolicy$ = command(
   },
 );
 
-/** Live hosted-site access evaluated exclusively from `artifacts.visibility` + `artifact_shares`. */
-export const checkHostedSiteAccess$ = command(
+type SitePolicy = Awaited<ReturnType<typeof readHostedSitePolicy$.write>>;
+
+/** Evaluate the policy snapshot already read for this admission. */
+export const checkHostedSitePolicyAccess$ = command(
   async (
-    { get, set },
-    args: { readonly siteId: string; readonly userId?: string },
+    { get },
+    policy: SitePolicy,
+    userId: string | undefined,
     signal: AbortSignal,
   ): Promise<HostedSiteAccessDecision> => {
-    const policy = await set(readHostedSitePolicy$, args.siteId, signal);
     if (!policy) {
       return { allowed: false, decision: "deny" };
     }
     if (policy.visibility === "public") {
       return { allowed: true, decision: "allow" };
     }
-    if (!args.userId) {
+    if (!userId) {
       return { allowed: false, decision: "authenticate" };
     }
-    if (args.userId === policy.site.userId) {
+    if (userId === policy.site.userId) {
       return { allowed: true, decision: "allow" };
     }
     if (policy.artifactId) {
@@ -172,7 +174,7 @@ export const checkHostedSiteAccess$ = command(
           and(
             eq(artifactShares.artifactId, policy.artifactId),
             eq(artifactShares.orgId, policy.site.orgId),
-            eq(artifactShares.userId, args.userId),
+            eq(artifactShares.userId, userId),
           ),
         )
         .limit(1);
@@ -186,7 +188,7 @@ export const checkHostedSiteAccess$ = command(
     }
     const membership = await settle(
       get(clerk$).organizations.getOrganizationMembershipList(
-        { organizationId: policy.site.orgId, userId: [args.userId], limit: 1 },
+        { organizationId: policy.site.orgId, userId: [userId], limit: 1 },
         undefined,
         signal,
       ),
@@ -199,10 +201,21 @@ export const checkHostedSiteAccess$ = command(
       throw membership.error;
     }
     return membership.value.data.some((member) => {
-      return member.publicUserData?.userId === args.userId;
+      return member.publicUserData?.userId === userId;
     })
       ? { allowed: true, decision: "allow" }
       : { allowed: false, decision: "deny" };
+  },
+);
+
+export const checkHostedSiteAccess$ = command(
+  async (
+    { set },
+    args: { readonly siteId: string; readonly userId?: string },
+    signal: AbortSignal,
+  ) => {
+    const policy = await set(readHostedSitePolicy$, args.siteId, signal);
+    return set(checkHostedSitePolicyAccess$, policy, args.userId, signal);
   },
 );
 
