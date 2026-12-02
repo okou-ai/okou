@@ -340,18 +340,16 @@ internal fun rememberArtifactSaveLauncher(
     val context = LocalContext.current
     return rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         result ->
-        val id = page.pickerArtifactId
+        val id = page.pickerArtifactId ?: return@rememberLauncherForActivityResult
         page.pickerArtifactId = null
         val destination = result.data?.data
-        if (
-            id != null &&
-                result.resultCode == Activity.RESULT_OK &&
-                destination?.scheme == "content"
-        ) {
+        if (result.resultCode == Activity.RESULT_OK && destination?.scheme == "content") {
             model.save(id) {
                 context.contentResolver.openOutputStream(destination, "wt")
                     ?: throw IOException("Document provider did not open its destination")
             }
+        } else {
+            model.clearSaveConfirmation()
         }
     }
 }
@@ -415,7 +413,7 @@ internal fun ArtifactSelectionPreview(
                     threads.firstOrNull { it.id == sourceId && it.hidden != true }
                 }
         val openSource: (ConfirmedChat) -> Unit = {
-            export.cancelShare()
+            export.leavePreview()
             page.restoreSourceArtifactId = id
             onSource?.invoke(it)
         }
@@ -453,7 +451,7 @@ internal fun ArtifactSelectionPreview(
             } else {
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
-                ArtifactDocumentLayers(model, preview, wide, expanded, export.cancelShare) {
+                ArtifactDocumentLayers(model, preview, wide, expanded, export.leavePreview) {
                     documentActions ->
                     ImageViewerSurface(
                         wide,
@@ -525,7 +523,7 @@ internal data class ArtifactExportControls(
     val result: ArtifactSaveResult?,
     val save: (ArtifactSave) -> Unit,
     val share: (() -> Unit)?,
-    val cancelShare: () -> Unit,
+    val leavePreview: () -> Unit,
 )
 
 @Composable
@@ -549,9 +547,7 @@ internal fun rememberArtifactExportControls(
         fun beginExport(): Boolean {
             val current = model.state.value
             if (sharing || page.pickerArtifactId != null || current.saving) return false
-            current.saveResult
-                ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
-                ?.let(model::dismissSaveSuccess)
+            model.clearSaveConfirmation()
             return true
         }
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
@@ -591,6 +587,7 @@ internal fun rememberArtifactExportControls(
                 if (beginExport()) {
                     page.pickerArtifactId = id
                     pickerFailed = false
+                    model.expectSaveConfirmation(id)
                     try {
                         saveLauncher.launch(
                             Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -604,10 +601,14 @@ internal fun rememberArtifactExportControls(
                     } catch (_: ActivityNotFoundException) {
                         page.pickerArtifactId = null
                         pickerFailed = true
+                        model.clearSaveConfirmation()
                     }
                 }
             },
             share = share,
-            cancelShare = { scope.coroutineContext.cancelChildren() },
+            leavePreview = {
+                model.clearSaveConfirmation()
+                scope.coroutineContext.cancelChildren()
+            },
         )
     }
