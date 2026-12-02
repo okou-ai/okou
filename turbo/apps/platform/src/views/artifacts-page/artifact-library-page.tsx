@@ -41,6 +41,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
   cn,
+  isEditableTarget,
   surfaceVariants,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -220,6 +221,9 @@ function artifactInNextRow(
   const centre = origin.left + origin.width / 2;
   let best: { control: HTMLElement; row: number; column: number } | undefined;
   for (const control of controls) {
+    if (control === from) {
+      continue;
+    }
     const rect = control.getBoundingClientRect();
     const row = down ? rect.top - origin.bottom : origin.top - rect.bottom;
     if (row < 0) {
@@ -246,7 +250,11 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
   ) {
     return;
   }
-  const results = event.currentTarget.closest(
+  // Alt/Cmd+Arrow are browser history and text shortcuts; leave them alone.
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return;
+  }
+  const results = event.currentTarget.closest<HTMLElement>(
     "[data-artifact-library-results]",
   );
   const targets = results?.querySelectorAll<HTMLElement>(
@@ -257,8 +265,7 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
   }
   const controls = Array.from(targets);
   const index = controls.indexOf(event.currentTarget);
-  const grid =
-    results?.getAttribute("data-artifact-library-results") === "grid";
+  const grid = results?.dataset.artifactLibraryResults === "grid";
   const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
   let next: HTMLElement | undefined;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -1283,6 +1290,9 @@ function ArtifactLibraryResults({
   return (
     <ArtifactLibraryCollectionGate view={view}>
       <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
+      {/* Inside the gate: the previous collection's "Load more" must not
+          linger under the switch skeleton. */}
+      <ArtifactLibraryPaging />
     </ArtifactLibraryCollectionGate>
   );
 }
@@ -1398,11 +1408,14 @@ function ArtifactLibraryScrollArea({
 }) {
   const viewportRef = useSet(artifactCatalogViewportRef$);
   const busy = useLoadableState(artifactCatalog$) === "loading";
+  const reloading = useLoadableState(artifactCatalogContent$) === "loading";
   const loaded = useLastLoadable(artifactCatalogContent$).state === "hasData";
   const switching = useCollectionSwitching();
-  // A refetch keeps the last results on screen; dim them if it is slow, so a
-  // new tab or search reads as pending instead of silently stale.
-  const refreshing = busy && loaded && !switching;
+  // A list refetch keeps the last results on screen; dim them if it is slow,
+  // so a new tab or search reads as pending instead of silently stale.
+  // Favorite-status refreshes reload the catalog but not the list, so starring
+  // a card never dims the grid.
+  const refreshing = reloading && loaded && !switching;
   const loadMoreNearEnd = useSet(loadMoreArtifactCatalogNearEnd$);
   const signal = useGet(pageSignal$);
   return (
@@ -1489,10 +1502,14 @@ export function ArtifactLibraryPage({
         onKeyDown={(event) => {
           // Portalled menus and dialogs bubble here through React; they own
           // their own Escape.
+          // Text fields keep Escape for themselves (clearing, cancelling an
+          // input method), and composition must never close a routed preview.
           if (
             event.key !== "Escape" ||
             !open ||
             event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            isEditableTarget(event.target) ||
             !(event.target instanceof Node) ||
             !event.currentTarget.contains(event.target)
           ) {
@@ -1503,7 +1520,6 @@ export function ArtifactLibraryPage({
       >
         <ArtifactLibraryTabs view={view}>
           <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
-          <ArtifactLibraryPaging />
         </ArtifactLibraryTabs>
         <ArtifactCatalogRowDeleteDialog />
       </main>

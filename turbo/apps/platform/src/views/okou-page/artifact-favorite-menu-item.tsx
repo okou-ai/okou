@@ -45,7 +45,7 @@ export function ArtifactFavoriteButton({
       className={cn(
         "shrink-0 text-muted-foreground hover:text-foreground",
         !favorited &&
-          "transition-[color,background-color,opacity] [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/artifact:opacity-100 group-focus-within/artifact:opacity-100",
+          "[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/artifact:opacity-100 group-focus-within/artifact:opacity-100",
       )}
       onClick={() => {
         detach(
