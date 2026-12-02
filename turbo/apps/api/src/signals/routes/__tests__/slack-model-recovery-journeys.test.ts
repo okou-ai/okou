@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
 import { slackInteractiveContract } from "@okouai/api-contracts/contracts/slack-interactive";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract,
@@ -18,6 +19,7 @@ import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { slackEventsRoutes } from "../slack-events";
 import { slackInteractiveRoutes } from "../slack-interactive";
+import { userModelPreferenceRoutes } from "../user-model-preference";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -468,6 +470,68 @@ test(
     expect(reconnected).toBe(inbox.primaryId);
     expect(continued.prompt).toContain("continue");
     expect(threadOf(continued)).toBe(inbox.threadId);
+    expect(runIds).toStrictEqual([inbox.first.runId, continued.runId].sort());
+  },
+);
+
+test(
+  "integration-model-recovery-slack-012 continues the failed DM on GPT Luna without changing the Astra default",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await slackInbox();
+    const { actor } = inbox.owner;
+    const preference = setupApp({ context, routes: userModelPreferenceRoutes })(
+      userModelPreferenceContract,
+    );
+    async function linkGptDefault() {
+      mockCodexDeviceAuthProvider();
+      const started = await auth.requestCodexStart(actor, "personal", [200], {
+        mode: "add",
+      });
+      if (started.status !== 200) {
+        throw new Error("Expected the member's ChatGPT authorization");
+      }
+      await auth.requestCodexComplete(actor, started.body.sessionToken, [200]);
+      await accept(
+        preference.update({
+          headers: session(actor),
+          body: { selectedModel: "gpt-6-astra", serviceTier: null },
+        }),
+        [200],
+      );
+    }
+    await Promise.all([
+      complete(inbox.first, "usage_limit"),
+      linkGptDefault(),
+      chat.renameThread(actor, inbox.threadId, "Release checklist recovery"),
+    ]);
+    const statusesBefore = slackStatuses().length;
+
+    const selector = await inbox.openSelector();
+    const saved = await selector.submit("gpt-6-luna");
+    const [continued, replayed] = await Promise.all([
+      inbox.next(),
+      selector.submit("gpt-6-luna"),
+    ]);
+    const [metadata, defaults, runIds] = await Promise.all([
+      inbox.metadata(),
+      accept(preference.get({ headers: session(actor) }), [200]),
+      inbox.runIds(),
+      complete(continued),
+    ]);
+
+    const view = JSON.stringify(selector.view.blocks);
+    expect(view).toMatch(/ChatGPT/u);
+    expect(view).toMatch(/credit/iu);
+    expect(JSON.stringify(saved.body)).not.toContain("no longer current");
+    expect(metadata.body).toMatchObject({ selectedModel: "gpt-6-luna" });
+    expect(defaults.body).toMatchObject({ selectedModel: "gpt-6-astra" });
+    expect(continued.prompt).toContain("continue");
+    expect(threadOf(continued)).toBe(inbox.threadId);
+    expect(slackStatuses().slice(statusesBefore)).toContainEqual(
+      expect.objectContaining({ channel_id: channel, status: "processing" }),
+    );
+    expect(replayed.status).toBe(200);
     expect(runIds).toStrictEqual([inbox.first.runId, continued.runId].sort());
   },
 );
