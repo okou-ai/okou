@@ -35,6 +35,7 @@ import type { ChatForwardContext } from "./chat-forward.ts";
 import type { ChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import type { ChatResourceSignals } from "./chat-resources.ts";
 import type { ThreadMailSignals } from "./thread-mail.ts";
+import type { MailDraftBatchCardSignalsRegistry } from "./mail-draft-batch.ts";
 import type { ChatThreadRowSignals } from "./chat-thread-rows.ts";
 
 /**
@@ -125,7 +126,10 @@ export interface QueueMessageOptions {
 }
 
 export interface ChatPanelSignals {
-  readonly mail: ThreadMailSignals;
+  readonly mail: Omit<ThreadMailSignals, "prepareLocation$"> & {
+    readonly prepareLocation$: Command<Promise<void>, [AbortSignal]>;
+  };
+  readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------
   readonly threadDraft$: Computed<Promise<ChatThreadDraft | null>>;

@@ -1,6 +1,7 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   screen,
   within,
@@ -275,8 +276,8 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
       await gate.promise;
     }
     if (target === id(2) && !retry) {
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Mail unavailable" },
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Provider rejected proposal" },
       });
     }
     if (sent.has(target)) {
@@ -341,6 +342,61 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     }
   }
 });
+test("Recipient-less registered drafts remain deletable in Manage emails with batch sending off", async () => {
+  const mail = mailbox();
+  const deleted: string[] = [];
+  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
+    const detail = mail.detail(Number(params.mailDraftId.slice(-4)));
+    return respond(200, {
+      ...detail,
+      mailDraft: { ...detail.mailDraft, to: [] },
+    });
+  });
+  context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
+    deleted.push(params.mailDraftId);
+    mail.drafts.delete(params.mailDraftId);
+    return respond(204);
+  });
+  mockAttachmentChat(context, {
+    threadId: left,
+    chatEvents: [
+      {
+        id: id(61),
+        role: "assistant",
+        content: "https://app.okou.ai/mail/drafts/" + id(1),
+        createdAt: stamp,
+      },
+    ],
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + left,
+    featureSwitches: { [FeatureSwitchKey.MailBatchSend]: false },
+  });
+  await findFastControl("button", "Open draft email: Proposal 1");
+  await manage();
+  click(
+    await within(list()).findByRole("checkbox", {
+      name: "Select email: Proposal 1",
+    }),
+  );
+  await expect(
+    findFastControl("button", "Send", list()),
+  ).resolves.toBeDisabled();
+  await press("Delete", list());
+  const dialog = await screen.findByRole("dialog", {
+    name: "Delete selected drafts?",
+  });
+  expect(dialog).toHaveTextContent("1");
+  expect(deleted).toStrictEqual([]);
+  await press("Delete", dialog);
+  await waitFor(() => {
+    expect(within(list()).queryByText("Proposal 1")).toBeNull();
+  });
+  expect(within(list()).getByText("Proposal 2")).toBeInTheDocument();
+  expect(deleted).toStrictEqual([id(1)]);
+});
+
 test("thread-mail-010 Two browser Back operations restore right email detail then list after opening an unavailable left artifact", async () => {
   await mount(true);
   await manage("right");

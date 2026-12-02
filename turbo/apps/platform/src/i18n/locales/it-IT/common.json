@@ -2357,6 +2357,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Comprimi tutto",
+        "collapseEmail": "Comprimi {{subject}}",
+        "discard": "Elimina",
+        "discarded": "Eliminata",
+        "discarding": "Eliminazione…",
+        "discardTitle": "Eliminare {{quantity}} bozze?",
+        "expandAll": "Espandi tutto",
+        "expandEmail": "Espandi {{subject}}",
+        "failed": "Non riuscito",
+        "review": "Controlla il gruppo di email",
+        "selectEmail": "Seleziona {{subject}}",
+        "selectReady": "Seleziona tutte le email pronte",
+        "sendAllReady": "Invia tutte ({{quantity}})",
+        "sendSelected": "Invia {{quantity}} selezionate",
+        "sendTitle": "Inviare {{quantity}} email?",
+        "summary": "{{quantity}} email · {{drafts}} bozze · {{sent}} inviate",
+        "unknown": "Esito sconosciuto",
+        "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",

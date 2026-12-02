@@ -280,7 +280,7 @@ struct ChatDetailView: View {
     let assistant = message.role == .assistant
     return .init(
       webURL: conversation.webURL,
-      action: assistant ? .init(threadID: thread.id) : nil,
+      action: assistant ? messageActionContext(message, conversation: conversation) : nil,
       permissionMember: conversation.permissionActions.member,
       artifacts: assistant ? conversation.artifacts : nil,
       stacksImages: assistant && models?.snapshot.switches?.stacksChatImages == true)
@@ -464,7 +464,7 @@ struct ChatDetailView: View {
         MessageBodyView(
           text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
           actionContext: message.role == .assistant
-            ? MessageActionContext(threadID: thread.id) : nil,
+            ? messageActionContext(message, conversation: conversation) : nil,
           connectorActions: conversation.connectorActions,
           permissionActions: conversation.permissionActions,
           approvals: message.role == .assistant ? conversation.approvals : nil,
@@ -681,4 +681,13 @@ private struct NamedModelChangeLabel: View {
     ConversationModelChangeLabel.label(
       change, catalog: (snapshot ?? models.snapshot).configuration?.catalog)
   }
+}
+
+@MainActor
+private func messageActionContext(_ message: ChatMessage, conversation: ConversationStore)
+  -> MessageActionContext
+{
+  MessageActionContext(
+    threadID: conversation.thread.id,
+    isStreaming: conversation.streamedOutputs.contains { $0.eventID == message.id })
 }
