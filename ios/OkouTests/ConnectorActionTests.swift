@@ -746,42 +746,6 @@ final class ConnectorStatusReadTests: XCTestCase {
 
 }
 
-@MainActor
-extension XCTestCase {
-  fileprivate func descriptor(
-    _ fixture: ChatHTTPFixture, reconnect: Bool = false, custom: Bool = false,
-    callbackQuery: String = "Continue"
-  ) throws -> ChatConnectorAction {
-    let path =
-      reconnect
-      ? "/connectors/slack/reconnect/\(FixtureData.accountID)"
-      : "/connectors/\(custom ? "_internal" : "slack")/connect"
-    return try XCTUnwrap(
-      ChatConnectorAction.parse(
-        path
-          + "?threadId=\(FixtureData.threadID)&callbackPrompt=\(callbackQuery)",
-        webURL: fixture.baseURL, threadID: FixtureData.threadID))
-  }
-  fileprivate func store(
-    _ fixture: ChatHTTPFixture,
-    pollSleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    }
-  ) -> ConnectorActionStore {
-    let sync = ChatSync(client: fixture.client)
-    let commands = ChatCommands(client: fixture.client, sync: sync)
-    let thread = ChatThread(
-      id: FixtureData.threadID, title: "Connector test",
-      selectedModel: nil,
-      createdAt: .distantPast, updatedAt: .distantPast, sortAt: .distantPast, pinnedAt: nil,
-      pinOrder: nil, modelSettings: [:], serviceTier: nil, indicator: nil)
-    return ConnectorActionStore(
-      service: commands.connectorActions, graph: makeTestWorkspaceGraph(),
-      commands: commands, thread: thread, didContinue: {},
-      didFail: { _ in }, pollSleep: pollSleep)
-  }
-}
-
 extension ConnectorActionStore {
   fileprivate var attemptFailed: Bool { active?.error != nil && active?.busy == false }
 }

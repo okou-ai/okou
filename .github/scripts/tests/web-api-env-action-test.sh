@@ -559,7 +559,8 @@ assert_env_absent_value "$success_env_file" "github-gh-client-id"
 assert_env_absent_value "$success_env_file" "github-gh-client-secret"
 assert_env_absent_value "$success_env_file" "github-slack-client-id"
 assert_env_absent_value "$success_env_file" "github-slack-client-secret"
-assert_env_absent_value "$success_env_file" "github-posthog-key"
+assert_env_key_absent "$success_env_file" POSTHOG_KEY
+assert_env_key_absent "$success_env_file" POSTHOG_HOST
 assert_env_absent_value "$success_env_file" "github-cloudflare-browser-rendering-token"
 assert_env_absent_value "$success_env_file" "github-artifact-preview-waf-secret"
 
@@ -576,6 +577,8 @@ assert_web_url_absent "$preview_web_env_file"
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
+assert_env_key_absent "$preview_web_env_file" POSTHOG_KEY
+assert_env_key_absent "$preview_web_env_file" POSTHOG_HOST
 
 production_web_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_web_dir")
@@ -608,6 +611,8 @@ production_api_doppler_json="$(build_doppler_secrets_json | jq -c '. + {BILLING_
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
 assert_no_fixture_secret_values "$production_api_output"
+assert_env_value "$production_api_env_file" POSTHOG_KEY "github-posthog-key"
+assert_env_value "$production_api_env_file" POSTHOG_HOST "https://posthog.github.test"
 assert_env_value "$production_api_env_file" APNS_PRIVATE_KEY_BASE64 "github-apns-test-key"
 assert_env_value "$production_api_env_file" APNS_KEY_ID "TESTKEY001"
 assert_env_value "$production_api_env_file" APNS_TEAM_ID "TESTTEAM01"

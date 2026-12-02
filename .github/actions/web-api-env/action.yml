@@ -409,7 +409,7 @@ runs:
           add_doppler_config MICROSOFT_TEAMS_BOT_APP_PASSWORD
           add_doppler_config MICROSOFT_TEAMS_APP_TENANT_ID
         fi
-        if [[ "$INPUT_APP" == "web" && "$INPUT_ENVIRONMENT" == "production" ]]; then
+        if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
           add_var POSTHOG_KEY POSTHOG_KEY
           add_var POSTHOG_HOST POSTHOG_HOST
         fi

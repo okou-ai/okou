@@ -22,7 +22,6 @@ export interface ThreadFollowupSignals {
    * with the current key before showing a previously resolved value.
    */
   readonly source$: Computed<Promise<RecommendedFollowupSource | null>>;
-  readonly presentationActionsPending$: Computed<boolean>;
 }
 
 const noFollowupKey$ = computed((): string | null => {
@@ -33,17 +32,10 @@ const noFollowupSource$ = computed(
     return Promise.resolve(null);
   },
 );
-const noPresentationActions$ = computed(() => {
-  return false;
-});
 
 /** A composer outside a thread has no recommended follow-up. */
 export function noThreadFollowup(): ThreadFollowupSignals {
-  return {
-    key$: noFollowupKey$,
-    source$: noFollowupSource$,
-    presentationActionsPending$: noPresentationActions$,
-  };
+  return { key$: noFollowupKey$, source$: noFollowupSource$ };
 }
 
 /**
@@ -54,11 +46,7 @@ export function createThreadFollowupSignals(
   threadId: string,
   {
     latestCompletedUserEventId$,
-    presentationActionsPending$,
-  }: Pick<
-    ChatEventProjectionSignals,
-    "latestCompletedUserEventId$" | "presentationActionsPending$"
-  >,
+  }: Pick<ChatEventProjectionSignals, "latestCompletedUserEventId$">,
   threadMeta$: Computed<ThreadMeta | null>,
 ): ThreadFollowupSignals {
   const key$ = computed((get): string | null => {
@@ -96,5 +84,5 @@ export function createThreadFollowupSignals(
       return { eventId: userEventId, followups: [data.followup] };
     },
   );
-  return { key$, source$, presentationActionsPending$ };
+  return { key$, source$ };
 }

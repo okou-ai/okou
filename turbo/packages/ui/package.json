@@ -1,6 +1,6 @@
 {
   "name": "@okouai/ui",
-  "version": "1.23.3",
+  "version": "1.23.5",
   "type": "module",
   "private": true,
   "exports": {

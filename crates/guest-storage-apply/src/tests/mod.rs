@@ -153,6 +153,51 @@ fn binary_storage_rejects_an_inline_archive_with_a_corrupt_crc() {
 }
 
 #[test]
+fn ordered_binary_storage_prepares_decoded_targets_after_archive_success() {
+    use guest_contracts::storage_files::{
+        PreparedInput, STAGED_ARCHIVE_DIR, StorageFile, inline_archives,
+    };
+    use std::{fs, os::unix::fs::symlink};
+
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("archive");
+    let alias = root.path().join("alias");
+    fs::create_dir(&target).unwrap();
+    symlink(&target, &alias).unwrap();
+    let fixture = shared_workflow_archive(root.path(), &[("file", b"archive data")]);
+    let content = fs::read(fixture).unwrap();
+    let source = format!("{STAGED_ARCHIVE_DIR}/ordered.tar.gz");
+    let manifest = serde_json::to_vec(&json!({"storageMounts": [{
+        "mountPath": target, "archiveUrl": format!("file://{source}")
+    }]}))
+    .unwrap();
+    let files = [StorageFile {
+        path: "file".into(),
+        mode: 0o640,
+        mtime: 1234,
+        content: b"decoded data".to_vec(),
+    }];
+    let input = |mount: &std::path::Path, archive: &[u8]| {
+        let decoded = serde_json::to_vec(&json!({"storageMounts": [{
+            "mountPath": mount, "archiveUrl": "decoded://"
+        }]}))
+        .unwrap();
+        let decoded = PreparedInput::new(decoded, vec![(mount.to_str().unwrap(), &files)]).unwrap();
+        inline_archives::encode_ordered_input(&manifest, &[(&source, archive)], &decoded).unwrap()
+    };
+
+    assert!(super::run_storage_files_bytes(&input(&alias, &content)));
+    assert_eq!(fs::read(target.join("file")).unwrap(), b"decoded data");
+
+    let untouched = root.path().join("not-prepared");
+    assert!(!super::run_storage_files_bytes(&input(
+        &untouched,
+        b"invalid gzip"
+    )));
+    assert!(!untouched.exists());
+}
+
+#[test]
 fn binary_storage_rejects_an_unbound_inline_source_before_cleanup() {
     use guest_contracts::storage_files::{STAGED_ARCHIVE_DIR, inline_archives};
 

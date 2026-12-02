@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.255.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.7...runner-rs-v0.255.8) (2026-12-02)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.6...runner-rs-v0.255.7) (2026-12-02)
+
+
+### Refactoring
+
+* **python:** restore metadata comprehension traversal state ([#52877](https://github.com/okou-ai/okou/issues/52877)) ([ff75c0a](https://github.com/okou-ai/okou/commit/ff75c0af019e147630c1f64cc159a6e18ad76135))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.5...runner-rs-v0.255.6) (2026-12-02)
 
 ### Release Dependencies

@@ -19,6 +19,7 @@ import {
   type ConnectorDiscoveryDefinition,
 } from "./discovery";
 import { searchConnectorCatalog } from "./public-catalog";
+import { customConnectorIdFromSelector } from "./custom-connector-guidance";
 import {
   currentConnectorSearchAction,
   connectorSearchActionLinks,
@@ -28,7 +29,7 @@ import {
 } from "./search-guidance";
 import {
   isRunBoundConnectorContext,
-  resolveRunConnectorAccountLookups,
+  resolveRunConnectorActionLookups,
   type RunConnectorAccountLookup,
 } from "./run-account-context";
 import { connectorInspectionType } from "./inspection";
@@ -76,8 +77,33 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
   }
 }
 
+function searchDefinitions<T extends ConnectorDiscoveryDefinition>(
+  connectors: readonly T[],
+  keyword: string,
+  limit: number | undefined,
+) {
+  const customId = customConnectorIdFromSelector(keyword);
+  if (customId !== undefined) {
+    const connector = connectors.find((item) => {
+      return (
+        item.kind === "custom" &&
+        item.customConnector.id.toLowerCase() === customId.toLowerCase()
+      );
+    });
+    return {
+      results: connector ? [{ connector, score: 100, matchedField: "id" }] : [],
+      total: connector ? 1 : 0,
+    };
+  }
+  return searchConnectorCatalog(
+    connectors,
+    keyword,
+    limit ?? connectors.length,
+  );
+}
+
 function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
-  readonly connectors: readonly T[];
+  readonly matches: ReturnType<typeof searchConnectorCatalog<T>>;
   readonly keyword: string;
   readonly limit: number | undefined;
   readonly json: boolean | undefined;
@@ -91,12 +117,7 @@ function printSearchResults<T extends ConnectorDiscoveryDefinition>(args: {
   readonly runBound: boolean;
   readonly callbackPrompt: string | undefined;
 }): void {
-  const effectiveLimit = args.limit ?? args.connectors.length;
-  const { results, total } = searchConnectorCatalog(
-    args.connectors,
-    args.keyword,
-    effectiveLimit,
-  );
+  const { results, total } = args.matches;
 
   if (args.callbackPrompt !== undefined && results.length !== 1) {
     throw new Error(
@@ -227,7 +248,8 @@ export const searchCommand = new Command()
 Search the builtin catalog and workspace custom HTTP/MCP definitions.
 Inside a Run, availability and account identity come from the Run's accounts.
 Outside a Run, saved-account presence includes accounts that need reconnect.
-Inspect connector status for account details.
+Use custom:<uuid> to target an exact custom connector. A reconnect link may
+also identify this Chat's selected account when stale credentials kept it out of the Run.
 
 Use --callback-prompt --limit 1 for a single supported connection or reconnect
 action in the current Web Chat. ${CALLBACK_PROMPT_GUIDANCE}
@@ -262,8 +284,15 @@ Examples
             connectors,
             customConnectors,
           );
-          const targets = definitions.map(connectorDiscoveryTarget);
-          const lookups = await resolveRunConnectorAccountLookups(targets);
+          const matches = searchDefinitions(
+            definitions,
+            trimmed,
+            options.limit,
+          );
+          const targets = matches.results.map(({ connector }) => {
+            return connectorDiscoveryTarget(connector);
+          });
+          const lookups = await resolveRunConnectorActionLookups(targets);
           const lookupsByTarget = new Map(
             targets.map((target, index) => {
               return [
@@ -284,7 +313,7 @@ Examples
             return lookup;
           };
           printSearchResults({
-            connectors: definitions,
+            matches,
             keyword: trimmed,
             limit: options.limit,
             json: options.json,
@@ -344,7 +373,11 @@ Examples
           customConnectors,
         );
         printSearchResults({
-          connectors: discoveredConnectors,
+          matches: searchDefinitions(
+            discoveredConnectors,
+            trimmed,
+            options.limit,
+          ),
           keyword: trimmed,
           limit: options.limit,
           json: options.json,

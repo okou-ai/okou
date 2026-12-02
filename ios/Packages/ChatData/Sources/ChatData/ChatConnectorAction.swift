@@ -21,7 +21,7 @@ public struct ChatConnectorTarget: Codable, Equatable, Sendable {
 public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable {
     case connect(slug: String)
-    case reconnect(slug: String, connectionID: String)
+    case reconnect(target: ChatConnectorTarget, connectionID: String)
     case select(target: ChatConnectorTarget, connectionID: String)
     case configuration(target: ChatConnectorTarget, connectionID: String?)
     case unavailable
@@ -95,10 +95,18 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
       let custom =
         slug.range(of: "^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$", options: .regularExpression) != nil
       if path[3] == "reconnect" {
-        guard path.count == 5, builtin, UUID(uuidString: String(path[4])) != nil else {
+        guard path.count == 5, let id = UUID(uuidString: String(path[4])) else { return invalid() }
+        let target: ChatConnectorTarget
+        if builtin {
+          target = .builtin(slug)
+        } else if callbackThread != nil, slug.hasPrefix("custom:"),
+          let customID = UUID(uuidString: String(slug.dropFirst("custom:".count)))
+        {
+          target = .custom(customID.uuidString)
+        } else {
           return invalid()
         }
-        kind = .reconnect(slug: slug, connectionID: String(path[4]).lowercased())
+        kind = .reconnect(target: target, connectionID: id.uuidString.lowercased())
       } else {
         guard path.count == 4, builtin || (custom && path[3] == "connect") else { return invalid() }
         kind = .connect(slug: slug)

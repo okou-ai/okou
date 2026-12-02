@@ -2525,10 +2525,13 @@
       "title": "아티팩트 및 채팅"
     },
     "responseFeedback": {
+      "badResponse": "아쉬운 응답",
       "commentLabel": "추가 의견(선택 사항)",
       "commentPlaceholder": "기대했던 결과를 알려 주세요(선택 사항)",
       "description": "이유를 선택하거나 의견을 남겨 주세요. 아무것도 입력하지 않고 바로 제출해도 됩니다.",
       "dislike": "답변에 싫어요 표시",
+      "goodResponse": "좋은 응답",
+      "label": "응답 피드백",
       "like": "답변에 좋아요 표시",
       "reasons": {
         "formatting": "서식이 보기 불편함",

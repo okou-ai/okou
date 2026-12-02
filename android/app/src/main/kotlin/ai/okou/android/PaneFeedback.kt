@@ -76,14 +76,19 @@ internal fun PaneFeedbackResult(
     receipt: Any,
     message: String,
     onDismissed: () -> Unit,
-) =
-    PaneFeedbackMessage(
-        snackbar,
-        receipt,
-        message,
-        SnackbarHostState::showFeedbackResult,
-        onDismissed,
-    )
+) {
+    key(receipt) {
+        val acknowledge = rememberUpdatedState(onDismissed)
+        LaunchedEffect(snackbar, message) {
+            try {
+                snackbar.showFeedbackResult(message)
+            } finally {
+                // A result that yields to an error or Undo has no remaining action to offer.
+                acknowledge.value()
+            }
+        }
+    }
+}
 
 @Composable
 internal fun PaneFeedbackFailure(
@@ -91,26 +96,10 @@ internal fun PaneFeedbackFailure(
     receipt: Any,
     message: String,
     onDismissed: () -> Unit,
-) =
-    PaneFeedbackMessage(
-        snackbar,
-        receipt,
-        message,
-        SnackbarHostState::showFeedbackFailure,
-        onDismissed,
-    )
-
-@Composable
-private fun PaneFeedbackMessage(
-    snackbar: SnackbarHostState,
-    receipt: Any,
-    message: String,
-    present: suspend SnackbarHostState.(String) -> Unit,
-    onDismissed: () -> Unit,
 ) {
     val acknowledge = rememberUpdatedState(onDismissed)
-    LaunchedEffect(snackbar, receipt, message, present) {
-        snackbar.present(message)
+    LaunchedEffect(snackbar, receipt, message) {
+        snackbar.showFeedbackFailure(message)
         acknowledge.value()
     }
 }

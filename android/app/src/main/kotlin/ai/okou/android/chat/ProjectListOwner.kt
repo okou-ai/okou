@@ -1,9 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.nextPaneFeedbackOrder
+import androidx.annotation.StringRes
 import java.util.UUID
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -37,16 +39,14 @@ internal data class ProjectCreation(val id: String, val name: String, val phase:
 
 data class ProjectRenameRejection internal constructor(val projectId: String, val eventId: String)
 
-enum class ProjectDeleteStatus {
-    Confirmed,
-    Rejected,
-    ConnectionFailed,
+enum class ProjectDeleteStatus(@StringRes internal val label: Int) {
+    Rejected(R.string.chat_project_delete_rejected),
+    ConnectionFailed(R.string.chat_action_connection_failed),
 }
 
 @ConsistentCopyVisibility
 data class ProjectDeleteFeedback
 internal constructor(val projectId: String, val eventId: String, val status: ProjectDeleteStatus) {
-    internal val rejected = status != ProjectDeleteStatus.Confirmed
     internal val feedbackOrder = nextPaneFeedbackOrder()
 }
 
@@ -61,6 +61,7 @@ internal constructor(
     internal val refreshFailureOrder: Long? = null,
     val renamingId: String? = null,
     val deletingId: String? = null,
+    internal val confirmedDeleteIds: Set<String> = emptySet(),
     internal val confirmedRenameIds: Map<String, String> = emptyMap(),
     internal val renameRejection: ProjectRenameRejection? = null,
     internal val deleteFeedback: List<ProjectDeleteFeedback> = emptyList(),
@@ -77,9 +78,7 @@ internal constructor(
         get() = canRename && hasArchiveMetadata
 
     // Acknowledged deletes can still be visible until the metadata feed catches up.
-    internal fun isDeleting(id: String): Boolean =
-        deletingId == id ||
-            deleteFeedback.any { it.projectId == id && it.status == ProjectDeleteStatus.Confirmed }
+    internal fun isDeleting(id: String): Boolean = deletingId == id || id in confirmedDeleteIds
 }
 
 internal fun newProjectOperationId(wallMillis: Long): String {
@@ -513,11 +512,7 @@ internal class ProjectListOwner(
         state =
             snapshot.copy(
                 deletingId = id,
-                deleteFeedback =
-                    snapshot.deleteFeedback.filter { feedback ->
-                        feedback.projectId != id &&
-                            (feedback.rejected || snapshot.rows.any { it.id == feedback.projectId })
-                    },
+                deleteFeedback = snapshot.deleteFeedback.filterNot { it.projectId == id },
             )
         scope.launch {
             try {
@@ -533,30 +528,31 @@ internal class ProjectListOwner(
                         error
                     }
                 requireCurrent()
-                val status =
-                    when {
-                        failure == null ||
-                            hasProjectReceipt(eventId) ||
-                            (state.source == ChatListSource.Network &&
-                                state.rows.none { it.id == id }) -> ProjectDeleteStatus.Confirmed
-                        failure is ApiFailure.Network && failure.connectionFailed ->
-                            ProjectDeleteStatus.ConnectionFailed
-                        else -> ProjectDeleteStatus.Rejected
-                    }
                 val snapshot = state
-                state =
-                    snapshot.copy(
-                        deletingId = id.takeIf { status == ProjectDeleteStatus.Confirmed },
-                        deleteFeedback =
-                            if (status == ProjectDeleteStatus.Confirmed || isListPaneOpen()) {
-                                snapshot.deleteFeedback + ProjectDeleteFeedback(id, eventId, status)
-                            } else snapshot.deleteFeedback,
-                    )
-                if (status == ProjectDeleteStatus.Confirmed) {
+                val projectStillListed = snapshot.rows.any { it.id == id }
+                val confirmed =
+                    failure == null ||
+                        hasProjectReceipt(eventId) ||
+                        (snapshot.source == ChatListSource.Network && !projectStillListed)
+                if (confirmed) {
+                    if (projectStillListed)
+                        state = snapshot.copy(confirmedDeleteIds = snapshot.confirmedDeleteIds + id)
                     // Catch up chats first, then use the normal retrying Project read.
                     syncChatsAfterDelete()
                     requireCurrent()
                     invalidate()
+                } else if (isListPaneOpen()) {
+                    val status =
+                        if (failure is ApiFailure.Network && failure.connectionFailed)
+                            ProjectDeleteStatus.ConnectionFailed
+                        else ProjectDeleteStatus.Rejected
+                    state =
+                        snapshot.copy(
+                            deletingId = null,
+                            deleteFeedback =
+                                snapshot.deleteFeedback +
+                                    ProjectDeleteFeedback(id, eventId, status),
+                        )
                 }
             } finally {
                 if (current() && state.deletingId == id) state = state.copy(deletingId = null)
@@ -601,6 +597,15 @@ internal class ProjectListOwner(
         state =
             snapshot.copy(
                 creation = settledCreation,
+                confirmedDeleteIds =
+                    if (
+                        snapshot.source == ChatListSource.Network &&
+                            snapshot.confirmedDeleteIds.isNotEmpty()
+                    )
+                        snapshot.confirmedDeleteIds.filterTo(mutableSetOf()) { id ->
+                            rows.any { it.id == id }
+                        }
+                    else snapshot.confirmedDeleteIds,
                 rows =
                     if (renameReceipts.isEmpty()) rows
                     else

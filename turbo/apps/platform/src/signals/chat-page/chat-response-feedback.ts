@@ -104,6 +104,7 @@ function createFeedbackStorage(threadId: string) {
 export function createChatResponseFeedbackSignals(threadId: string) {
   const { feedback$, mutation$, save$ } = createFeedbackStorage(threadId);
   const draft$ = state<FeedbackDraft | null>(null);
+  const returnFocusRunId$ = state<string | null>(null);
   const openRunId$ = computed((get) => {
     return get(draft$)?.runId ?? null;
   });
@@ -122,6 +123,7 @@ export function createChatResponseFeedbackSignals(threadId: string) {
     feedback$,
     draft$,
     openRunId$,
+    returnFocusRunId$,
     mutation$,
     celebratingRunId$,
     like$: command(async ({ get, set }, runId: string, signal: AbortSignal) => {
@@ -150,6 +152,7 @@ export function createChatResponseFeedbackSignals(threadId: string) {
     }),
     open$: command(({ set }, runId: string) => {
       set(mutation$, undefined);
+      set(returnFocusRunId$, runId);
       set(draft$, { runId, reasons: [], comment: "" });
     }),
     close$: command(({ set }) => {

@@ -79,6 +79,11 @@ AXIOM_TOKEN_SESSIONS=op://Development/axiom/AXIOM_TOKEN_SESSIONS
 AXIOM_TOKEN_TELEMETRY=op://Development/axiom/AXIOM_TOKEN_TELEMETRY
 AXIOM_DATASET_SUFFIX=dev
 
+# Optional: PostHog project ingestion key (not a personal API token).
+# Leave unset locally; capture is production-only and uses the App's ingest origin.
+POSTHOG_KEY=
+# POSTHOG_HOST=https://j.okou.io
+
 # Required: Secrets encryption
 SECRETS_ENCRYPTION_KEY=op://Development/vm0/SECRETS_ENCRYPTION_KEY
 

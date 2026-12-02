@@ -22,17 +22,13 @@
     <string name="for_you_chat_failed">Impossible d’ouvrir cette conversation</string>
     <string name="for_you_action_failed">Impossible de terminer cette action</string>
     <string name="for_you_pending_action">Réessayez la dernière action pour confirmer son résultat</string>
-    <string name="for_you_draft_ready">Brouillon préparé</string>
-    <string name="for_you_feedback_saved">Avis enregistré</string>
     <string name="for_you_automation_enabled">Automatisation activée</string>
-    <string name="for_you_reminder_dismissed">Notification ignorée</string>
     <string name="for_you_empty_detail">Les nouvelles suggestions et actualités des automatisations s’afficheront ici.</string>
     <string name="for_you_source">Voir la source</string>
     <string name="for_you_source_named">Voir la source · %1$s</string>
     <string name="for_you_note">Qu’avez-vous en tête ?</string>
     <string name="for_you_later">Plus tard</string>
     <string name="for_you_feedback_less">Moins de ce type</string>
-    <string name="for_you_sent">Message envoyé</string>
     <string name="for_you_loading">Chargement des suggestions</string>
     <string name="for_you_position">%1$d / %2$d</string>
     <string name="for_you_draft_option">Préparer un brouillon dans la conversation existante</string>

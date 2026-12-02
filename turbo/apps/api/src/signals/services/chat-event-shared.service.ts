@@ -116,14 +116,15 @@ interface ChatThreadTouchOptions {
   /** External notification delivery consumes unread state for the whole thread. */
   readonly markRead?: boolean;
   /**
-   * Optional already-loaded thread identity and archived state. When present
-   * without `authorizedScope`, skips the redundant pre-update SELECT on
+   * Optional already-loaded thread identity, archived and hidden state. When
+   * present without `authorizedScope`, skips the redundant pre-update SELECT on
    * `chat_threads`.
    */
   readonly threadSnapshot?: {
     readonly id: string;
     readonly userId: string;
     readonly archived: boolean;
+    readonly hidden: boolean;
   };
 }
 
@@ -246,6 +247,45 @@ const appendThreadTouchEvent$ = command(
   },
 );
 
+/**
+ * An independent sidebar ordering write; its failure is reported, not thrown.
+ * No list shows a hidden thread, so it gets none: each event would otherwise
+ * advance the scope's sequence and make compaction and every client rebuild
+ * the sidebar snapshot.
+ */
+const appendThreadSortTouch$ = command(
+  async (
+    { set },
+    thread: { readonly userId: string; readonly hidden: boolean },
+    touch: {
+      readonly orgId: string | undefined;
+      readonly chatThreadId: string;
+      readonly eventId: string | undefined;
+      readonly createdAt: Date;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (thread.hidden) {
+      return;
+    }
+    const startedAt = performance.now();
+    const write = await settleIncludingAbort(
+      set(
+        appendThreadTouchEvent$,
+        { kind: "sort_touched", userId: thread.userId, ...touch },
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    reportChatEventSideEffect(
+      "sort_touched",
+      touch.chatThreadId,
+      startedAt,
+      write,
+    );
+  },
+);
+
 export const touchChatThreadLastMessageAtIndependently$ = command(
   async (
     { set },
@@ -268,6 +308,7 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
                 id: chatThreads.id,
                 userId: chatThreads.userId,
                 archived: chatThreads.archived,
+                hidden: chatThreads.hidden,
               })
               .from(chatThreads)
               .where(
@@ -334,27 +375,11 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
       unarchive &&
       timestampWrite.ok &&
       timestampWrite.value[0]?.archived === false;
-    const sortStartedAt = performance.now();
-    const sortWrite = await settleIncludingAbort(
-      set(
-        appendThreadTouchEvent$,
-        {
-          kind: "sort_touched",
-          userId: thread.userId,
-          orgId,
-          chatThreadId: threadId,
-          eventId,
-          createdAt: touchedAt,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    reportChatEventSideEffect(
-      "sort_touched",
-      threadId,
-      sortStartedAt,
-      sortWrite,
+    await set(
+      appendThreadSortTouch$,
+      thread,
+      { orgId, chatThreadId: threadId, eventId, createdAt: touchedAt },
+      signal,
     );
     if (!unarchived) {
       return;

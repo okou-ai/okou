@@ -6,9 +6,10 @@ import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.copyPlainText
+import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.showFeedbackResult
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -41,7 +42,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -87,14 +87,15 @@ internal fun ArtifactLinkControls(
     val resources = LocalResources.current
     fun copy(link: ArtifactLink) {
         scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, link.address.toString())))
-            snackbar.showFeedbackResult(
-                resources.getString(
-                    if (link.audience == ArtifactAudience.PRIVATE)
-                        R.string.artifact_private_link_copied
-                    else R.string.artifact_link_copied,
-                ),
-            )
+            clipboard.copyPlainText(link.address.toString())
+            if (!hasSystemClipboardFeedback)
+                snackbar.showFeedbackResult(
+                    resources.getString(
+                        if (link.audience == ArtifactAudience.PRIVATE)
+                            R.string.artifact_private_link_copied
+                        else R.string.artifact_link_copied,
+                    ),
+                )
         }
     }
 

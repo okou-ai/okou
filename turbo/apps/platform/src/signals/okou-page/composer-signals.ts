@@ -634,7 +634,11 @@ export function createComposerSignals(
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const connectorCompletion = createComposerConnectorCompletion(connector);
-  const googleDrivePicker = createGoogleDrivePickerSignals();
+  const googleDrivePicker = createGoogleDrivePickerSignals({
+    threadId: options.threadId,
+    connector,
+    refreshConnectors$: connectorCompletion.refreshConnectors$,
+  });
   return {
     threadId: options.threadId,
     followup: options.followup ?? noThreadFollowup(),

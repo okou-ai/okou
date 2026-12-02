@@ -4128,8 +4128,15 @@
     {
       "idx": 1668,
       "version": "7",
-      "when": 1796189081413,
-      "tag": "1668_chat_thread_followups",
+      "when": 1796188264883,
+      "tag": "1668_delete_hidden_chat_search_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 1669,
+      "version": "7",
+      "when": 1796198500830,
+      "tag": "1669_chat_thread_followups",
       "breakpoints": true
     }
   ]

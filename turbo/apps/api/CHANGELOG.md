@@ -11,6 +11,50 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.161.1](https://github.com/okou-ai/okou/compare/api-v2.161.0...api-v2.161.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* reuse connector authorization for google drive picker ([#52850](https://github.com/okou-ai/okou/issues/52850)) ([f430000](https://github.com/okou-ai/okou/commit/f430000dc0dd58781e3a82f22e685cd0d36a826b))
+
+
+### Performance Improvements
+
+* keep hidden threads out of chat search and the sidebar ([#52859](https://github.com/okou-ai/okou/issues/52859)) ([9b6bf20](https://github.com/okou-ai/okou/commit/9b6bf20786e46c5423f7c5daa4b6bcae8d7be55a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.1
+    * @okouai/core bumped to 8.899.1
+    * @okouai/db bumped to 2.78.5
+    * @okouai/pi-agent-runtime bumped to 1.52.142
+
+## [2.161.0](https://github.com/okou-ai/okou/compare/api-v2.160.0...api-v2.161.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+
+### Bug Fixes
+
+* **api:** enable workflow attachment cleanup without reaping in-flight saves ([#52870](https://github.com/okou-ai/okou/issues/52870)) ([9b2af2b](https://github.com/okou-ai/okou/commit/9b2af2b971f96e8a9ea2ac1232adf18a5f932eb7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.0
+    * @okouai/core bumped to 8.899.0
+    * @okouai/db bumped to 2.78.4
+    * @okouai/pi-agent-runtime bumped to 1.52.141
+
 ## [2.160.0](https://github.com/okou-ai/okou/compare/api-v2.159.2...api-v2.160.0) (2026-12-02)
 
 

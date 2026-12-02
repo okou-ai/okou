@@ -1,5 +1,28 @@
 # Changelog
 
+## [8.899.1](https://github.com/okou-ai/okou/compare/core-v8.899.0...core-v8.899.1) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.1
+
+## [8.899.0](https://github.com/okou-ai/okou/compare/core-v8.898.0...core-v8.899.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.0
+
 ## [8.898.0](https://github.com/okou-ai/okou/compare/core-v8.897.2...core-v8.898.0) (2026-12-02)
 
 

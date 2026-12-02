@@ -64,11 +64,8 @@ export async function loadGoogleDrivePicker(
   if (typeof gapi === "undefined") {
     await loadScript("https://apis.google.com/js/api.js", signal);
   }
-  if (typeof google === "undefined" || !google.accounts?.oauth2) {
-    await loadScript("https://accounts.google.com/gsi/client", signal);
-  }
   signal.throwIfAborted();
-  if (google.picker) {
+  if (typeof google !== "undefined" && google.picker) {
     return;
   }
   const loaded = createDeferredPromise<void>({ rejection: "owner" }, signal);
@@ -90,9 +87,10 @@ export async function loadGoogleDrivePicker(
   await loaded.promise;
 }
 
-/** The token stays in this browser callback; only selected metadata leaves it. */
+/** Only selected metadata leaves the browser; the token is never persisted. */
 export async function pickGoogleDriveFiles(
   config: GoogleDrivePickerConfig,
+  accessToken: string,
   locale: SupportedLocale,
   signal: AbortSignal,
 ): Promise<readonly PickedGoogleDriveFile[] | null> {
@@ -125,67 +123,44 @@ export async function pickGoogleDriveFiles(
     cleanup();
   };
   signal.addEventListener("abort", cleanup, { once: true });
-  const client = google.accounts.oauth2.initTokenClient({
-    client_id: config.clientId,
-    scope: "https://www.googleapis.com/auth/drive.file",
-    include_granted_scopes: false,
-    callback: (response) => {
-      if (selected.settled()) {
-        return;
+  const files = new google.picker.DocsView(google.picker.ViewId.DOCS)
+    .setIncludeFolders(true)
+    .setSelectFolderEnabled(false)
+    .setMode(google.picker.DocsViewMode.LIST);
+  const sharedDrives = new google.picker.DocsView(google.picker.ViewId.DOCS)
+    .setEnableDrives(true)
+    .setIncludeFolders(true)
+    .setSelectFolderEnabled(false)
+    .setMode(google.picker.DocsViewMode.LIST);
+  picker = new google.picker.PickerBuilder()
+    .setAppId(config.appId)
+    .setDeveloperKey(config.developerKey)
+    .setOAuthToken(accessToken)
+    .setOrigin(window.location.origin)
+    .setLocale(PICKER_LOCALES[locale])
+    .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+    .addView(files)
+    .addView(sharedDrives)
+    .setCallback((result) => {
+      if (result.action === google.picker.Action.CANCEL) {
+        finish(null);
+      } else if (result.action === google.picker.Action.PICKED) {
+        if (!result.docs) {
+          fail();
+          return;
+        }
+        finish(
+          result.docs.map((file) => {
+            return {
+              id: file.id,
+              name: file.name ?? file.id,
+              mimeType: file.mimeType,
+            };
+          }),
+        );
       }
-      if (
-        response.error ||
-        !google.accounts.oauth2.hasGrantedAllScopes(
-          response,
-          "https://www.googleapis.com/auth/drive.file",
-        )
-      ) {
-        fail();
-        return;
-      }
-      const files = new google.picker.DocsView(google.picker.ViewId.DOCS)
-        .setIncludeFolders(true)
-        .setSelectFolderEnabled(false)
-        .setMode(google.picker.DocsViewMode.LIST);
-      const sharedDrives = new google.picker.DocsView(google.picker.ViewId.DOCS)
-        .setEnableDrives(true)
-        .setIncludeFolders(true)
-        .setSelectFolderEnabled(false)
-        .setMode(google.picker.DocsViewMode.LIST);
-      picker = new google.picker.PickerBuilder()
-        .setAppId(config.appId)
-        .setDeveloperKey(config.developerKey)
-        .setOAuthToken(response.access_token)
-        .setOrigin(window.location.origin)
-        .setLocale(PICKER_LOCALES[locale])
-        .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
-        .addView(files)
-        .addView(sharedDrives)
-        .setCallback((result) => {
-          if (result.action === google.picker.Action.CANCEL) {
-            finish(null);
-          } else if (result.action === google.picker.Action.PICKED) {
-            if (!result.docs) {
-              fail();
-              return;
-            }
-            finish(
-              result.docs.map((file) => {
-                return {
-                  id: file.id,
-                  name: file.name ?? file.id,
-                  mimeType: file.mimeType,
-                };
-              }),
-            );
-          }
-        })
-        .build();
-      picker.setVisible(true);
-    },
-    error_callback: fail,
-  });
-  // Run before the first await, while the Google Drive item owns user activation.
-  client.requestAccessToken({ prompt: "select_account" });
+    })
+    .build();
+  picker.setVisible(true);
   return await selected.promise;
 }

@@ -7,9 +7,11 @@ import java.nio.charset.CodingErrorAction
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -102,6 +104,8 @@ private constructor(
     /** Raw cache input is retained separately from business fields. */
     internal fun archiveJson(): String = wire.toString()
 
+    internal fun estimatedRetentionCost(limit: Long): Long = wire.estimatedRetentionCost(limit, 0)
+
     val terminal: Boolean
         get() =
             when (facts.eventType) {
@@ -169,6 +173,28 @@ private constructor(
         fun decode(text: String): HistoryEvent =
             decode(historyJson.parseToJsonElement(text).jsonObject)
     }
+}
+
+// A cache weight, based on tree shape and string length, rather than a heap measurement.
+private fun JsonElement.estimatedRetentionCost(limit: Long, depth: Int): Long {
+    if (depth == 64) return limit
+    var cost = 96L
+    when (this) {
+        is JsonPrimitive -> cost += 4L * content.length
+        is JsonObject ->
+            for ((key, value) in entries) {
+                cost += 2L * key.length
+                if (cost >= limit) break
+                cost += value.estimatedRetentionCost(limit - cost, depth + 1)
+                if (cost >= limit) break
+            }
+        is JsonArray ->
+            for (value in this) {
+                if (cost >= limit) break
+                cost += value.estimatedRetentionCost(limit - cost, depth + 1)
+            }
+    }
+    return cost.coerceAtMost(limit)
 }
 
 data class HistoryCursor(val eventId: String? = null, val seqId: Long = 0) {

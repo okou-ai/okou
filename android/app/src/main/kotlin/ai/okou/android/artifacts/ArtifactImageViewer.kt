@@ -679,9 +679,9 @@ private fun ImageViewport(
             else
                 when (saveResult) {
                     ArtifactSaveResult.Saving -> R.string.artifact_saving
-                    ArtifactSaveResult.Saved -> R.string.artifact_saved
                     ArtifactSaveResult.Denied -> R.string.artifact_save_denied
                     ArtifactSaveResult.Failed -> R.string.artifact_save_failed
+                    ArtifactSaveResult.Saved,
                     null ->
                         if (hasImage) {
                             problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
