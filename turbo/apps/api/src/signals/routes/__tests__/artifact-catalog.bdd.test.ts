@@ -27,7 +27,9 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { buildArtifactKey } from "../../../lib/file-url";
@@ -1815,6 +1817,781 @@ describe("artifact catalog with dispatched Runs", () => {
         "page-two.txt",
         "page-one.txt",
       ]);
+    },
+  );
+
+  it(
+    "artifact-catalog.bdd-021 (1/3) prepares, versions, and completes one hosted site across Clerk session and two Chat Runs",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker, runnerGroup } = await setupProRunnerActor({
+        skipPro: true,
+      });
+      const siteSlug = `multi-run-${randomUUID().slice(0, 8)}`;
+
+      signIn(actor);
+      const dep1 = await accept(
+        hostApi().prepare({
+          headers,
+          body: {
+            site: siteSlug,
+            title: "Launch Portal",
+            visibility: "public",
+            artifactKind: "hosted-site",
+            spaFallback: false,
+            files: [hostedTextFile("/index.html", "<h1>Version 1</h1>")],
+          },
+        }),
+        [200],
+      );
+      await runsApi.grantProEntitlement(actor);
+
+      const [thread1, thread2] = await Promise.all([
+        chatFilesApi.createThread(actor, { model: null }),
+        chatFilesApi.createThread(actor, { model: null }),
+      ]);
+      const [run1, run2] = await Promise.all([
+        runsApi.createThreadRun(actor, {
+          threadId: thread1.id,
+          prompt: "Inspect and prepare v2",
+        }),
+        runsApi.createThreadRun(actor, {
+          threadId: thread2.id,
+          prompt: "Complete v1/v2 and prepare v3",
+        }),
+      ]);
+      await runsApi.heartbeatRunner(runnerGroup);
+      const [exec1, exec2] = await Promise.all([
+        runsApi.executionInput(run1.runId),
+        runsApi.executionInput(run2.runId),
+      ]);
+      const token1 = exec1.platformEnvironment.OKOU_TOKEN;
+      const token2 = exec2.platformEnvironment.OKOU_TOKEN;
+      if (!token1 || !token2) {
+        throw new Error("Expected OKOU_TOKEN on both dispatched Runs");
+      }
+      tracker.track(actor, run1.runId, exec1.sandboxToken);
+      tracker.track(actor, run2.runId, exec2.sandboxToken);
+      mockMemberships([actor]);
+
+      const firstRunHeaders = bearerHeaders(token1);
+      const listedByFirst = await accept(
+        hostApi().deployments({
+          headers: firstRunHeaders,
+          params: { site: siteSlug },
+        }),
+        [200],
+      );
+      expect(listedByFirst.body.deployments).toHaveLength(1);
+
+      const dep2 = await accept(
+        hostApi().prepare({
+          headers: firstRunHeaders,
+          body: {
+            site: siteSlug,
+            title: "Launch Portal",
+            visibility: "public",
+            artifactKind: "hosted-site",
+            spaFallback: false,
+            files: [hostedTextFile("/index.html", "<h1>Version 2</h1>")],
+          },
+        }),
+        [200],
+      );
+      expect(dep2.body).toMatchObject({
+        siteId: dep1.body.siteId,
+        publicSlug: dep1.body.publicSlug,
+        url: dep1.body.url,
+        deploymentVersion: 2,
+      });
+      expect(dep2.body.deploymentId).not.toBe(dep1.body.deploymentId);
+
+      const secondRunHeaders = bearerHeaders(token2);
+      await accept(
+        hostApi().complete({
+          headers: secondRunHeaders,
+          params: { deploymentId: dep1.body.deploymentId },
+          body: {},
+        }),
+        [200],
+      );
+      await accept(
+        hostApi().complete({
+          headers: secondRunHeaders,
+          params: { deploymentId: dep2.body.deploymentId },
+          body: {},
+        }),
+        [200],
+      );
+      const dep3 = await accept(
+        hostApi().prepare({
+          headers: secondRunHeaders,
+          body: {
+            site: siteSlug,
+            title: "Launch Portal",
+            visibility: "public",
+            artifactKind: "hosted-site",
+            spaFallback: false,
+            files: [hostedTextFile("/index.html", "<h1>Version 3</h1>")],
+          },
+        }),
+        [200],
+      );
+      expect(dep3.body).toMatchObject({
+        siteId: dep1.body.siteId,
+        publicSlug: dep1.body.publicSlug,
+        url: dep1.body.url,
+        deploymentVersion: 3,
+      });
+      expect(dep3.body.deploymentId).not.toBe(dep2.body.deploymentId);
+
+      signIn(actor);
+      await accept(
+        hostApi().complete({
+          headers,
+          params: { deploymentId: dep3.body.deploymentId },
+          body: {},
+        }),
+        [200],
+      );
+
+      const [memberDeployments, catalogList] = await Promise.all([
+        accept(
+          hostApi().deployments({ headers, params: { site: siteSlug } }),
+          [200],
+        ),
+        accept(catalogApi(actor).list({ headers, query: {} }), [200]),
+      ]);
+      expect(memberDeployments.body.deployments).toHaveLength(3);
+      expect(memberDeployments.body.deployments[0]).toMatchObject({
+        deploymentVersion: 3,
+        isActive: true,
+      });
+      expect(catalogList.body.artifacts).toHaveLength(1);
+      const artifactId = catalogList.body.artifacts[0]?.id;
+      if (!artifactId) {
+        throw new Error("Expected hosted-site catalog artifact");
+      }
+      const detail = await accept(
+        catalogApi(actor).get({ headers, params: { artifactId } }),
+        [200],
+      );
+      expect(detail.body).toMatchObject({
+        kind: "hosted-site",
+        site: { deploymentVersion: 3 },
+      });
+
+      const runDeployments = await accept(
+        hostApi().deployments({
+          headers: secondRunHeaders,
+          params: { site: siteSlug },
+        }),
+        [200],
+      );
+      expect(runDeployments.body.deployments).toHaveLength(3);
+      expect(runDeployments.body.deployments[0]).toMatchObject({
+        deploymentVersion: 3,
+        isActive: true,
+      });
+    },
+  );
+
+  it("artifact-catalog.bdd-021 (2/3) enforces re-completion active version and versioned public file reads", async () => {
+    installArtifactRunS3();
+    const owner = bdd.user();
+    await runsApi.grantProEntitlement(owner);
+    const siteSlug = `iso-ver-${randomUUID().slice(0, 8)}`;
+
+    signIn(owner);
+    const dep1 = await accept(
+      hostApi().prepare({
+        headers,
+        body: {
+          site: siteSlug,
+          title: "Versioned Portal",
+          visibility: "public",
+          artifactKind: "hosted-site",
+          spaFallback: false,
+          files: [hostedTextFile("/index.html", "<h1>Owner Portal v1</h1>")],
+        },
+      }),
+      [200],
+    );
+    await accept(
+      hostApi().complete({
+        headers,
+        params: { deploymentId: dep1.body.deploymentId },
+        body: {},
+      }),
+      [200],
+    );
+    const dep2 = await accept(
+      hostApi().prepare({
+        headers,
+        body: {
+          site: siteSlug,
+          title: "Versioned Portal",
+          visibility: "public",
+          artifactKind: "hosted-site",
+          spaFallback: false,
+          files: [hostedTextFile("/index.html", "<h1>Owner Portal v2</h1>")],
+        },
+      }),
+      [200],
+    );
+    const completed2 = await accept(
+      hostApi().complete({
+        headers,
+        params: { deploymentId: dep2.body.deploymentId },
+        body: {},
+      }),
+      [200],
+    );
+    const recompleted1 = await accept(
+      hostApi().complete({
+        headers,
+        params: { deploymentId: dep1.body.deploymentId },
+        body: {},
+      }),
+      [200],
+    );
+    expect(recompleted1.body).toMatchObject({
+      isActive: false,
+      activeDeploymentVersion: 2,
+    });
+
+    const [latestFiles, v1Files] = await Promise.all([
+      accept(
+        hostApi().files({
+          headers,
+          params: { publicSlug: completed2.body.publicSlug },
+          query: {},
+        }),
+        [200],
+      ),
+      accept(
+        hostApi().files({
+          headers,
+          params: { publicSlug: completed2.body.publicSlug },
+          query: { version: 1 },
+        }),
+        [200],
+      ),
+    ]);
+    expect(latestFiles.body.deploymentVersion).toBe(2);
+    expect(v1Files.body.deploymentVersion).toBe(1);
+  });
+
+  it("artifact-catalog.bdd-021 (3/3) isolates hosted-site management from same-organization and other-organization callers while keeping public files readable", async () => {
+    installArtifactRunS3();
+    const owner = bdd.user();
+    const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+    const otherOrg = bdd.user({ userId: owner.userId });
+    await runsApi.grantProEntitlement(owner);
+    await runsApi.grantProEntitlement(otherOrg);
+    const siteSlug = `iso-org-${randomUUID().slice(0, 8)}`;
+
+    signIn(owner);
+    const dep = await accept(
+      hostApi().prepare({
+        headers,
+        body: {
+          site: siteSlug,
+          title: "Cross-Caller Portal",
+          visibility: "public",
+          artifactKind: "hosted-site",
+          spaFallback: false,
+          files: [hostedTextFile("/index.html", "<h1>Owner Portal</h1>")],
+        },
+      }),
+      [200],
+    );
+    const completed = await accept(
+      hostApi().complete({
+        headers,
+        params: { deploymentId: dep.body.deploymentId },
+        body: {},
+      }),
+      [200],
+    );
+
+    for (const caller of [peer, otherOrg]) {
+      signIn(caller);
+      await accept(
+        hostApi().deployments({ headers, params: { site: siteSlug } }),
+        [404],
+      );
+      await accept(
+        hostApi().complete({
+          headers,
+          params: { deploymentId: dep.body.deploymentId },
+          body: {},
+        }),
+        [404],
+      );
+      const publicFiles = await accept(
+        hostApi().files({
+          headers,
+          params: { publicSlug: completed.body.publicSlug },
+          query: {},
+        }),
+        [200],
+      );
+      expect(publicFiles.body.deploymentVersion).toBe(1);
+    }
+
+    signIn(peer);
+    const peerPrepare = await accept(
+      hostApi().prepare({
+        headers,
+        body: {
+          site: siteSlug,
+          title: "Hijack Attempt",
+          visibility: "public",
+          artifactKind: "hosted-site",
+          spaFallback: false,
+          files: [hostedTextFile("/index.html", "<h1>Hijack</h1>")],
+        },
+      }),
+      [409],
+    );
+    expect(peerPrepare.body.error.message).toContain(
+      "belongs to another owner",
+    );
+  });
+
+  it(
+    "artifact-catalog.bdd-031 (1/2) creates immutable redacted shared-thread snapshots from mixed event IDs with catalog paging and caller isolation",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker, runnerGroup } = await setupProRunnerActor({
+        installS3: false,
+      });
+      installSharedThreadStorage(context);
+      mockGoogleText();
+      const titlePrompts: string[] = [];
+      server.use(
+        http.post(VERTEX_TEXT_URL, async ({ request }) => {
+          titlePrompts.push(await request.text());
+          return vertexTextResponse("**Private launch plan**");
+        }),
+      );
+
+      const mainPrompt = "Share the Q4 launch plan summary.";
+      const replyText = "Here is the **public** launch plan.";
+      const privatePrompt = "Secret board compensation memo.";
+      const mainPromptId = randomUUID();
+      signIn(actor);
+      const sentMain = await accept(
+        setupApp({ context, routes: chatEventsRoutes })(
+          chatEventsContract,
+        ).send({
+          headers,
+          body: {
+            clientEventId: mainPromptId,
+            prompt: mainPrompt,
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [{ type: "text", text: mainPrompt }],
+            },
+          },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      await runsApi.heartbeatRunner(runnerGroup);
+      const execution = await runsApi.nextReceivedExecution(runnerGroup);
+      const runId = execution.runId;
+      const threadId = sentMain.body.threadId;
+      const tracked = tracker.track(actor, runId, execution.sandboxToken);
+      const sandboxHeaders = {
+        authorization: `Bearer ${execution.sandboxToken}`,
+      };
+      await webhooksApi.requestAgentEvents(
+        {
+          runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: { content: [{ type: "text", text: replyText }] },
+            },
+            { type: "result", sequenceNumber: 2, result: replyText },
+          ],
+        },
+        sandboxHeaders,
+        [200],
+      );
+      await webhooksApi.requestAgentComplete(
+        {
+          runId,
+          exitCode: 0,
+          lastEventSequence: 2,
+          completion: {
+            cliAgentType: "pi",
+            cliAgentSessionId: threadId,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        sandboxHeaders,
+        [200],
+      );
+      tracked.done = true;
+
+      const privatePromptId = randomUUID();
+      signIn(actor);
+      await accept(
+        setupApp({ context, routes: chatEventsRoutes })(
+          chatEventsContract,
+        ).send({
+          headers,
+          body: {
+            clientEventId: privatePromptId,
+            prompt: privatePrompt,
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [{ type: "text", text: privatePrompt }],
+            },
+          },
+        }),
+        [201],
+      );
+
+      const threadRows = await accept(
+        setupApp({ context, routes: chatThreadRoutes })(
+          chatThreadEventsContract,
+        ).rows({
+          headers,
+          params: { threadId },
+          query: { sinceSeqId: 0, limit: 50 },
+        }),
+        [200],
+      );
+      const promptRow = threadRows.body.rows.find((row) => {
+        return row.eventType === "input.prompt" && row.runId === runId;
+      });
+      const assistantRow = threadRows.body.rows.find((row) => {
+        return row.eventType === "output.message";
+      });
+      const nonShareableRow = threadRows.body.rows.find((row) => {
+        return row.eventType === "run.completed";
+      });
+      if (!promptRow || !assistantRow || !nonShareableRow) {
+        throw new Error(
+          `Expected prompt, assistant, and non-shareable thread events; got ${threadRows.body.rows
+            .map((row) => {
+              return row.eventType;
+            })
+            .join(",")}`,
+        );
+      }
+      const mixedIds = [
+        randomUUID(),
+        privatePromptId,
+        nonShareableRow.id,
+        assistantRow.id,
+        promptRow.id,
+        assistantRow.id,
+        promptRow.id,
+      ];
+
+      await flushWaitUntilForTest();
+      titlePrompts.length = 0;
+
+      const shareClient = setupApp({ context, routes: sharedThreadRoutes })(
+        sharedThreadsContract,
+      );
+      signIn(actor);
+      const firstShare = await accept(
+        shareClient.create({
+          headers,
+          params: { threadId },
+          body: { eventIds: mixedIds },
+        }),
+        [201],
+      );
+      const secondShare = await accept(
+        shareClient.create({
+          headers,
+          params: { threadId },
+          body: { eventIds: mixedIds },
+        }),
+        [201],
+      );
+      expect(titlePrompts).toHaveLength(2);
+      for (const promptPayload of titlePrompts) {
+        expect(promptPayload).toContain(mainPrompt);
+        expect(promptPayload).toContain(replyText);
+        expect(promptPayload).not.toContain(privatePrompt);
+      }
+
+      context.mocks.clerk.authenticateRequest.mockResolvedValue({
+        isAuthenticated: false,
+      });
+      for (const shareId of [firstShare.body.id, secondShare.body.id]) {
+        const snap = await accept(
+          shareClient.get({ params: { id: shareId } }),
+          [200],
+        );
+        expect(snap.headers.get("cache-control")).toContain("no-store");
+        expect(snap.body.title).toBe("Private launch plan");
+        expect(snap.body.messages).toHaveLength(2);
+        expect(
+          snap.body.messages.map((message) => {
+            return message.role;
+          }),
+        ).toStrictEqual(["user", "assistant"]);
+        const meta = await accept(
+          shareClient.meta({ params: { id: shareId } }),
+          [200],
+        );
+        expect(meta.body.title).toBe("Private launch plan");
+      }
+
+      const threadCatalog = await accept(
+        catalogApi(actor).list({
+          headers,
+          query: { chatThreadId: threadId, kind: "shared-thread" },
+        }),
+        [200],
+      );
+      expect(threadCatalog.body.artifacts).toHaveLength(2);
+      const pagedIds: string[] = [];
+      let cursor: string | undefined;
+      for (let i = 0; i < 3; i += 1) {
+        const page = await accept(
+          catalogApi(actor).list({
+            headers,
+            query: {
+              chatThreadId: threadId,
+              kind: "shared-thread",
+              limit: 1,
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+          }),
+          [200],
+        );
+        for (const item of page.body.artifacts) {
+          pagedIds.push(item.id);
+        }
+        if (page.body.nextCursor === null) {
+          break;
+        }
+        cursor = page.body.nextCursor;
+      }
+      expect(new Set(pagedIds).size).toBe(2);
+      for (const artifactId of pagedIds) {
+        const detail = await accept(
+          catalogApi(actor).get({ headers, params: { artifactId } }),
+          [200],
+        );
+        expect(detail.body.sourceChatThreadId).toBe(threadId);
+      }
+
+      const otherKind = await accept(
+        catalogApi(actor).list({
+          headers,
+          query: { chatThreadId: threadId, kind: "file" },
+        }),
+        [200],
+      );
+      expect(otherKind.body.artifacts).toStrictEqual([]);
+
+      const peer = bdd.user({ orgId: actor.orgId, orgRole: "org:member" });
+      const otherOrg = bdd.user({ userId: actor.userId });
+      for (const caller of [peer, otherOrg]) {
+        const foreignList = await accept(
+          catalogApi(caller).list({
+            headers,
+            query: { kind: "shared-thread" },
+          }),
+          [200],
+        );
+        expect(foreignList.body.artifacts).toStrictEqual([]);
+      }
+    },
+  );
+
+  it(
+    "artifact-catalog.bdd-031 (2/2) retains shared-thread snapshot and catalog entry after source thread deletion and organization.deleted",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker, runnerGroup } = await setupProRunnerActor({
+        installS3: false,
+      });
+      installSharedThreadStorage(context);
+      mockGoogleText();
+      server.use(
+        http.post(VERTEX_TEXT_URL, () => {
+          return vertexTextResponse("**Private launch plan**");
+        }),
+      );
+
+      signIn(actor);
+      const sent = await accept(
+        setupApp({ context, routes: chatEventsRoutes })(
+          chatEventsContract,
+        ).send({
+          headers,
+          body: {
+            clientEventId: randomUUID(),
+            prompt: "Share durable launch notes.",
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [{ type: "text", text: "Share durable launch notes." }],
+            },
+          },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      await runsApi.heartbeatRunner(runnerGroup);
+      const execution = await runsApi.nextReceivedExecution(runnerGroup);
+      const runId = execution.runId;
+      const threadId = sent.body.threadId;
+      const tracked = tracker.track(actor, runId, execution.sandboxToken);
+      const sandboxHeaders = {
+        authorization: `Bearer ${execution.sandboxToken}`,
+      };
+      await webhooksApi.requestAgentEvents(
+        {
+          runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: {
+                content: [
+                  {
+                    type: "text",
+                    text: "Here is the **public** launch plan.",
+                  },
+                ],
+              },
+            },
+            {
+              type: "result",
+              sequenceNumber: 2,
+              result: "Here is the **public** launch plan.",
+            },
+          ],
+        },
+        sandboxHeaders,
+        [200],
+      );
+      await webhooksApi.requestAgentComplete(
+        {
+          runId,
+          exitCode: 0,
+          lastEventSequence: 2,
+          completion: {
+            cliAgentType: "pi",
+            cliAgentSessionId: threadId,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        sandboxHeaders,
+        [200],
+      );
+      tracked.done = true;
+
+      signIn(actor);
+      const threadRows = await accept(
+        setupApp({ context, routes: chatThreadRoutes })(
+          chatThreadEventsContract,
+        ).rows({
+          headers,
+          params: { threadId },
+          query: { sinceSeqId: 0, limit: 50 },
+        }),
+        [200],
+      );
+      const promptRow = threadRows.body.rows.find((row) => {
+        return row.eventType === "input.prompt" && row.runId === runId;
+      });
+      const assistantRow = threadRows.body.rows.find((row) => {
+        return row.eventType === "output.message";
+      });
+      if (!promptRow || !assistantRow) {
+        throw new Error("Expected prompt and assistant rows");
+      }
+      const shareableIds = [promptRow.id, assistantRow.id];
+
+      const shareClient = setupApp({ context, routes: sharedThreadRoutes })(
+        sharedThreadsContract,
+      );
+      const created = await accept(
+        shareClient.create({
+          headers,
+          params: { threadId },
+          body: { eventIds: shareableIds },
+        }),
+        [201],
+      );
+      context.mocks.clerk.authenticateRequest.mockResolvedValue({
+        isAuthenticated: false,
+      });
+      const snapshotBefore = await accept(
+        shareClient.get({ params: { id: created.body.id } }),
+        [200],
+      );
+
+      await chatFilesApi.deleteThread(actor, threadId);
+      const byThreadAfterDelete = await accept(
+        catalogApi(actor).list({
+          headers,
+          query: { chatThreadId: threadId, kind: "shared-thread" },
+        }),
+        [200],
+      );
+      expect(byThreadAfterDelete.body.artifacts).toStrictEqual([]);
+
+      const byKindAfterDelete = await accept(
+        catalogApi(actor).list({
+          headers,
+          query: { kind: "shared-thread" },
+        }),
+        [200],
+      );
+      expect(byKindAfterDelete.body.artifacts).toHaveLength(1);
+      const artifactId = byKindAfterDelete.body.artifacts[0]?.id;
+      if (!artifactId) {
+        throw new Error("Expected retained shared-thread catalog entry");
+      }
+      const detailAfterDelete = await accept(
+        catalogApi(actor).get({ headers, params: { artifactId } }),
+        [200],
+      );
+      expect(detailAfterDelete.body.sourceChatThreadId).toBeUndefined();
+
+      context.mocks.stripe.subscriptions.list.mockResolvedValue({
+        data: [],
+        has_more: false,
+      });
+      webhooksApi.configureClerkWebhookSecret();
+      webhooksApi.verifyNextClerkWebhook({
+        type: "organization.deleted",
+        data: { id: actor.orgId },
+      });
+      await webhooksApi.requestClerkWebhook("{}", {}, [200]);
+      await flushWaitUntilForTest();
+
+      context.mocks.clerk.authenticateRequest.mockResolvedValue({
+        isAuthenticated: false,
+      });
+      const snapshotAfterOrgDelete = await accept(
+        shareClient.get({ params: { id: created.body.id } }),
+        [200],
+      );
+      expect(snapshotAfterOrgDelete.body).toStrictEqual(snapshotBefore.body);
+      const metaAfterOrgDelete = await accept(
+        shareClient.meta({ params: { id: created.body.id } }),
+        [200],
+      );
+      expect(metaAfterOrgDelete.body.title).toBe("Private launch plan");
     },
   );
 });
