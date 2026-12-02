@@ -162,7 +162,7 @@ import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { pastedTextFile$ } from "../../signals/pasted-text.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
@@ -3825,7 +3825,7 @@ function ComposerConnectorConnectDialogs({
 }
 
 function useComposerComputerUse(signals: ComposerSignals): ComposerComputerUse {
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const storedComputerUseHostId = useGet(signals.computer.computerUseHostId$);
   const cloudBrowserState = useLastLoadable(
     signals.computer.cloudBrowserEnabled$,
@@ -3857,7 +3857,7 @@ function useComposerComputerUse(signals: ComposerSignals): ComposerComputerUse {
     hosts: visibleComputerUseHosts(
       computerUseHosts,
       resolvedComputerUseHostId,
-      locale,
+      collator,
     ),
     loading:
       computerUseHostsState.state === "loading" &&

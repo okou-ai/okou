@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
   chatEventsContract,
   chatThreadEventsContract,
@@ -580,7 +581,13 @@ describe("project reference admission through chat send", () => {
         storedInput?.eventType === "input.prompt"
           ? storedInput.userMessage
           : undefined,
-      ).toStrictEqual(structuredMessage);
+      ).toStrictEqual({
+        ...structuredMessage,
+        parts: [
+          ...structuredMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
+        ],
+      });
 
       expect(execution.prompt).toBe(
         [

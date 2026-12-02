@@ -23,6 +23,10 @@ import type {
   ResetOutcome,
   SubscriptionResetSignals,
 } from "../../signals/chat-page/subscription-reset-block.ts";
+import {
+  numberFormat$,
+  zonedDateTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -213,6 +217,8 @@ function SubscriptionResetIdentity({
 
 function useResetIdentity(account: ModelProviderResponse | null) {
   const { t } = useTranslation();
+  const resetDateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
   const provider =
     account?.type === "codex-oauth-token" ? "Codex" : "Claude Code";
   const identity =
@@ -236,7 +242,9 @@ function useResetIdentity(account: ModelProviderResponse | null) {
     : t(($) => {
         return $.chat.subscriptionReset.title;
       });
-  const reset = account ? formatAccountUsageReset(account) : null;
+  const reset = account
+    ? formatAccountUsageReset(account, resetDateFormat, numberFormat)
+    : null;
   const recovery = reset && "tooltipTitle" in reset ? reset.tooltipTitle : null;
   const absolute =
     reset && "absoluteText" in reset ? reset.absoluteText : undefined;
@@ -353,10 +361,13 @@ function SubscriptionResetDetails({
 }) {
   const { t } = useTranslation();
   const credits = useResetCreditLabel(account);
+  const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
   const expiry =
     resetSupported(account) && (account.subscriptionResetCredits ?? 0) > 0
       ? formatCodexResetCreditExpiry(
           account.subscriptionResetCreditsNextExpiresAt,
+          numberFormat,
         )
       : null;
   return (
@@ -371,7 +382,7 @@ function SubscriptionResetDetails({
             ($) => {
               return $.chat.subscriptionReset.expiresAt;
             },
-            { time: expiry.absoluteText },
+            { time: dateFormat.format(expiry.date) },
           )}
         </div>
       ) : null}

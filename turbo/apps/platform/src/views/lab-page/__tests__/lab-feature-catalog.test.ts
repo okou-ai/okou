@@ -106,7 +106,7 @@ test("lab-page-002 Each staff-visible feature has exactly one switch under its r
   expect(getButtonByName("Reset all")).toBeEnabled();
 });
 
-test.each([[FeatureSwitchKey.PresentationOutputFormat, "Beta"]] as const)(
+test.each([[FeatureSwitchKey.PresentationOutputFormat, "Released"]] as const)(
   "Staff see %s enabled by default in %s",
   async (key, stage) => {
     context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
@@ -173,15 +173,21 @@ test("lab-page-006 Reset all restores the test OAuth connector's original off st
   });
 });
 
-test("Any Lab tester can find presentation format in Beta, opt in, and reset it", async () => {
+test("Any Lab tester can find presentation format in Released, opt out, and reset it", async () => {
   const featureKey = FeatureSwitchKey.PresentationOutputFormat;
   let switches: Record<string, boolean> = { [FeatureSwitchKey.Lab]: true };
   context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches, effectiveSwitches: switches });
+    return respond(200, {
+      switches,
+      effectiveSwitches: getAllFeatureStates({ overrides: switches }),
+    });
   });
   context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
     switches = { ...switches, ...body.switches };
-    return respond(200, { switches, effectiveSwitches: switches });
+    return respond(200, {
+      switches,
+      effectiveSwitches: getAllFeatureStates({ overrides: switches }),
+    });
   });
   context.mocks.api(featureSwitchesContract.delete, ({ respond }) => {
     switches = { [FeatureSwitchKey.Lab]: true };
@@ -202,13 +208,15 @@ test("Any Lab tester can find presentation format in Beta, opt in, and reset it"
   await screen.findByRole("heading", { name: "Lab" });
   click(getButtonByName("bingjie"));
   const row = screen.getByText(featureKey, { exact: true }).closest("li")!;
-  expect(row.closest("section")?.querySelector("h2")).toHaveTextContent("Beta");
+  expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(
+    "Released",
+  );
   const control = within(row).getByRole("switch");
-  expect(control).toHaveAttribute("aria-checked", "false");
+  expect(control).toHaveAttribute("aria-checked", "true");
 
   click(control);
   await waitFor(() => {
-    expect(control).toHaveAttribute("aria-checked", "true");
+    expect(control).toHaveAttribute("aria-checked", "false");
   });
 
   const reset = getButtonByName("Reset all");
@@ -217,7 +225,7 @@ test("Any Lab tester can find presentation format in Beta, opt in, and reset it"
   });
   click(reset);
   await waitFor(() => {
-    expect(control).toHaveAttribute("aria-checked", "false");
+    expect(control).toHaveAttribute("aria-checked", "true");
   });
 });
 

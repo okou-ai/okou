@@ -1,5 +1,10 @@
 import { detachedNavigateTo$ } from "../../signals/route.ts";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type {
   WorkflowSummary,
@@ -36,6 +41,12 @@ import {
   workflowAutomationDialogIntent$,
   workflowAutomationDialogOpen$,
 } from "../../signals/automation-page/workflow-automation-dialog.ts";
+import {
+  displayMediumDateFormat$,
+  displayTimeZone$,
+  utcTimeFormat$,
+  utcWeekdayLongFormat$,
+} from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link as RouterLink } from "../router/link.tsx";
@@ -63,30 +74,35 @@ import {
   CREATE_WORKFLOW_WITH_CHAT_PROMPT,
 } from "../../signals/chat-page/workflow-prompt-action";
 
-function currentLocale(): string {
-  return i18n.resolvedLanguage ?? "en-US";
+/** The user's display zone and the formatters schedule labels render with. */
+export interface ScheduleLabelFormat {
+  readonly displayTimezone: string;
+  /** Medium date in the display zone. */
+  readonly date: Intl.DateTimeFormat;
+  /** Clock time of a wall time expressed in UTC. */
+  readonly time: Intl.DateTimeFormat;
+  /** Weekday name of a UTC date. */
+  readonly weekday: Intl.DateTimeFormat;
 }
 
-function formatClockTime(hour: number, minute: number): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(2000, 0, 1, hour, minute)));
+/** Undefined until the user's display zone resolves. */
+export function useAutomationRuleLabelFormat():
+  ScheduleLabelFormat | undefined {
+  const displayTimezone = useLastResolved(displayTimeZone$);
+  const date = useLastResolved(displayMediumDateFormat$);
+  const time = useGet(utcTimeFormat$);
+  const weekday = useGet(utcWeekdayLongFormat$);
+  return displayTimezone !== undefined && date !== undefined
+    ? { displayTimezone, date, time, weekday }
+    : undefined;
 }
 
-function formatDateInTimezone(value: string, timezone: string): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    dateStyle: "medium",
-    timeZone: timezone,
-  }).format(new Date(value));
-}
-
-function weekdayName(day: number): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    weekday: "long",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(2024, 0, 7 + day)));
+function formatClockTime(
+  timeFormat: Intl.DateTimeFormat,
+  hour: number,
+  minute: number,
+): string {
+  return timeFormat.format(new Date(Date.UTC(2000, 0, 1, hour, minute)));
 }
 
 function shiftedCronWeekdays(
@@ -121,7 +137,7 @@ function shiftedCronWeekdays(
 function cronRuleLabel(
   cronExpression: string,
   sourceTimezone: string,
-  displayTimezone: string,
+  format: ScheduleLabelFormat,
 ): string {
   const [minutePart, hourPart, dayOfMonth = "*", , dayOfWeek = "*"] =
     cronExpression.split(" ");
@@ -134,9 +150,9 @@ function cronRuleLabel(
     hour,
     minute,
     sourceTimezone,
-    displayTimezone,
+    format.displayTimezone,
   );
-  const time = formatClockTime(converted.hour, converted.minute);
+  const time = formatClockTime(format.time, converted.hour, converted.minute);
   if (dayOfMonth !== "*") {
     const numericDay = Number(dayOfMonth);
     const shiftedDay = numericDay + converted.dayOffset;
@@ -169,7 +185,12 @@ function cronRuleLabel(
     );
   }
   if (dayOfWeek !== "*") {
-    const days = shiftedDays?.map(weekdayName).join(", ") ?? "";
+    const days =
+      shiftedDays
+        ?.map((day) => {
+          return format.weekday.format(new Date(Date.UTC(2024, 0, 7 + day)));
+        })
+        .join(", ") ?? "";
     return days
       ? i18n.t(
           ($) => {
@@ -385,7 +406,7 @@ function googleAutomationRuleLabel(
 
 export function humanReadableAutomationRuleLabel(
   automation: WorkflowAutomationSummary,
-  displayTimezone: string,
+  format: ScheduleLabelFormat,
 ): string {
   if (
     automation.kind === "event" &&
@@ -411,23 +432,19 @@ export function humanReadableAutomationRuleLabel(
     if (schedule.type === "once") {
       const { hour, minute } = atTimeInTimezone(
         schedule.atTime,
-        displayTimezone,
+        format.displayTimezone,
       );
       return i18n.t(
         ($) => {
           return $.workflows.automations.schedule.onceOn;
         },
         {
-          date: formatDateInTimezone(schedule.atTime, displayTimezone),
-          time: formatClockTime(hour, minute),
+          date: format.date.format(new Date(schedule.atTime)),
+          time: formatClockTime(format.time, hour, minute),
         },
       );
     }
-    return cronRuleLabel(
-      schedule.cronExpression,
-      schedule.timezone,
-      displayTimezone,
-    );
+    return cronRuleLabel(schedule.cronExpression, schedule.timezone, format);
   }
 
   if (automation.eventType === "gmail-new-message") {

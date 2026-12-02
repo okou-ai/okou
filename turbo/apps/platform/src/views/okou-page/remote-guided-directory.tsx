@@ -48,7 +48,7 @@ import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { Link } from "../router/link.tsx";
 import { sshConnections$, sshIdentity$ } from "../../signals/ssh.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { sortByName } from "../../lib/remote-resource-order.ts";
 import { vncConnections$ } from "../../signals/vnc.ts";
 import {
@@ -496,7 +496,7 @@ function PrivateNetworkGroupRows({
   readonly cf: readonly ScopedCloudflareAccessConfig[] | null;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const admin = useLoadable(isOrgAdmin$);
   const params = useGet(searchParams$);
   const updateParams = useSet(updateSearchParams$);
@@ -522,7 +522,7 @@ function PrivateNetworkGroupRows({
   ];
   return (
     <ul className="grid grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
-      {sortByName(rows, locale, ({ config, kind }) => {
+      {sortByName(rows, collator, ({ config, kind }) => {
         return { name: config.name, id: `${kind}:${config.id}` };
       }).map((row) => {
         const { config, kind, label } = row;

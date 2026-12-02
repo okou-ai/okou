@@ -14,6 +14,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settingsPanelContentPadding
 import ai.okou.android.updates.updateFocusOutline
@@ -104,7 +105,7 @@ internal fun ConnectorDetails(
         entry == null &&
             detailFailure == null &&
             startupRecovery == null &&
-            rememberContentReadSkeleton(state.detail.startedAt, waitingForWorkspace = model == null)
+            rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
     if (model == null || entry == null && (detailFailure != null || startupRecovery != null)) {
         val pane = Modifier.widthIn(max = 666.dp)
         Box(

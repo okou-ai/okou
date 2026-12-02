@@ -18,6 +18,7 @@ import {
   type BrowserSessionSignals,
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Browser, BrowserLoadingStatus } from "../browser/browser.tsx";
@@ -295,6 +296,7 @@ function BrowserSessionFooter({
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.CloudBrowserPanel] ===
     true;
   const status = useLastLoadable(signals.panelStatus$);
+  const numberFormat = useGet(numberFormat$);
   if (refined) {
     return null;
   }
@@ -302,7 +304,7 @@ function BrowserSessionFooter({
     <div className="flex shrink-0 items-center gap-3 whitespace-nowrap border-t border-border/60 px-3.5 py-2 text-[11px] leading-4 text-muted-foreground">
       <p className="min-w-0 flex-1 truncate">
         {status.state === "hasData" && status.data === "active"
-          ? browserSessionReclaimHint({ status: status.data })
+          ? browserSessionReclaimHint({ status: status.data }, numberFormat)
           : null}
       </p>
       <BrowserLoadingStatus signals={signals.browser} />

@@ -20,7 +20,7 @@ import {
   setFriendReferralOpen$,
 } from "../../signals/friend-referrals.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { questArtUrl } from "./get-started-quest-shell.tsx";
 
 /**
@@ -44,6 +44,7 @@ function ReferralFigure() {
 
 function ReferralSteps() {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const steps = [
     t(($) => {
       return $.friendReferrals.stepSignUp;
@@ -64,7 +65,7 @@ function ReferralSteps() {
             className="flex flex-col items-center gap-2 rounded-xl bg-nested-fill px-3 py-4 text-center"
           >
             <span className="flex size-6 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground tabular-nums">
-              {formatLocalizedNumber(index + 1)}
+              {numberFormat.format(index + 1)}
             </span>
             <span className="text-sm font-medium">{step}</span>
           </li>
@@ -81,10 +82,11 @@ function ReferralStat({
   readonly value: number;
   readonly label: string;
 }) {
+  const numberFormat = useGet(numberFormat$);
   return (
     <p className="flex flex-col rounded-xl bg-nested-fill p-3 text-center">
       <span className="text-sm font-medium tabular-nums">
-        {formatLocalizedNumber(value)}
+        {numberFormat.format(value)}
       </span>
       <span className="text-xs text-muted-foreground">{label}</span>
     </p>

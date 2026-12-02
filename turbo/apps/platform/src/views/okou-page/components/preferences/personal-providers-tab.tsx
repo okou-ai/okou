@@ -31,6 +31,10 @@ import {
   subscriptionUsageWindows,
 } from "../../../../lib/subscription-usage-windows.ts";
 import {
+  numberFormat$,
+  twoDecimalMaxFormat$,
+} from "../../../../signals/locale-formatters.ts";
+import {
   antigravitySignInEnabled$,
   openAntigravitySignIn$,
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
@@ -612,6 +616,8 @@ function OAuthAccountIdentity({
   readonly identity: string;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
   const statusLabel = account.needsReconnect
     ? t(($) => {
         return $.settings.models.personal.status.stale;
@@ -624,7 +630,10 @@ function OAuthAccountIdentity({
     !account.needsReconnect &&
     credits &&
     (credits.unlimited || credits.balance !== null)
-      ? formatSubscriptionCredits(account)
+      ? formatSubscriptionCredits(account, {
+          number: numberFormat,
+          twoDecimalMax: twoDecimalMaxFormat,
+        })
       : null;
 
   return (

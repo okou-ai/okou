@@ -39,6 +39,12 @@ import {
 import { ApiError } from "../../lib/api-error.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { fetchDownloadExtra$ } from "../../signals/activity-page/activity-download.ts";
+import {
+  clockTimeMsFormat$,
+  integerFormat$,
+  numberFormat$,
+  oneDecimalFormat$,
+} from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { Link } from "../router/link.tsx";
@@ -82,7 +88,6 @@ import {
 import { NetworkContent } from "./components/network-content.tsx";
 import { Markdown } from "../components/markdown.tsx";
 import { NoPermissionIllustration } from "./components/no-permission-illustration.tsx";
-import { formatAppNumber } from "../../i18n/format.ts";
 import { localizedRunError } from "../../lib/run-error.ts";
 import { DiscordMark } from "./components/discord-mark.tsx";
 
@@ -403,6 +408,7 @@ function ActivityStepsContent({
   features: Record<FeatureSwitchKey, boolean> | undefined;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const stepSearch = useGet(activityStepSearch$);
   const setStepSearch = useSet(setActivityStepSearch$);
   const visibleGroupsLoadable = useLastLoadable(activityVisibleGroups$);
@@ -446,15 +452,15 @@ function ActivityStepsContent({
                     return $.activity.detail.steps.matched;
                   },
                   {
-                    matched: formatAppNumber(groups.length),
-                    total: formatAppNumber(visibleGroups.length),
+                    matched: numberFormat.format(groups.length),
+                    total: numberFormat.format(visibleGroups.length),
                   },
                 )
               : t(
                   ($) => {
                     return $.activity.detail.steps.total;
                   },
-                  { total: formatAppNumber(visibleGroups.length) },
+                  { total: numberFormat.format(visibleGroups.length) },
                 )}
           </span>
         </div>
@@ -865,6 +871,9 @@ function ActivityDetailContent({
   features: Record<FeatureSwitchKey, boolean> | undefined;
 }) {
   const { t } = useTranslation();
+  const clockTimeFormat = useGet(clockTimeMsFormat$);
+  const integerFormat = useGet(integerFormat$);
+  const oneDecimalFormat = useGet(oneDecimalFormat$);
   const params = useGet(searchParams$);
   const updateParams = useSet(updateSearchParams$);
   const showDebugTabs = features?.[FeatureSwitchKey.OkouDebug] ?? false;
@@ -887,8 +896,11 @@ function ActivityDetailContent({
   const pageSignal = useGet(pageSignal$);
 
   const status: LogStatus = detail.status;
-  const time = formatLogTime(detail.createdAt);
-  const duration = formatDuration(detail.startedAt, detail.completedAt);
+  const time = formatLogTime(detail.createdAt, clockTimeFormat);
+  const duration = formatDuration(detail.startedAt, detail.completedAt, {
+    integer: integerFormat,
+    oneDecimal: oneDecimalFormat,
+  });
 
   return (
     <div className="h-full flex flex-col min-h-0 overflow-hidden">

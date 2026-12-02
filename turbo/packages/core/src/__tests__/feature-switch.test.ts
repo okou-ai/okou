@@ -54,7 +54,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.FollowupPlaceholder,
-    FeatureSwitchKey.PresentationConvert,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -131,8 +130,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("lets every Lab tester opt into presentation format without enabling it for everyone", () => {
-    const key = FeatureSwitchKey.PresentationOutputFormat;
+  it.each([
+    FeatureSwitchKey.PresentationConvert,
+    FeatureSwitchKey.PresentationOutputFormat,
+  ])("enables %s for everyone and honors Lab overrides", (key) => {
     for (const identity of [
       {},
       { userId: "external-user", orgId: "external-org" },
@@ -143,8 +144,8 @@ describe("isFeatureEnabled", () => {
       },
     ]) {
       expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
-      expect(isFeatureEnabled(key, identity)).toBe(false);
-      expect(getAllFeatureStates(identity)[key]).toBe(false);
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
       for (const enabled of [true, false]) {
         const context = { ...identity, overrides: { [key]: enabled } };
         expect(isFeatureEnabled(key, context)).toBe(enabled);
@@ -342,7 +343,7 @@ describe("getAllFeatureStates", () => {
     expect(otherOrgStates[FeatureSwitchKey.Lab]).toBe(false);
     expect(otherOrgStates[FeatureSwitchKey.OkouDebug]).toBe(false);
     expect(otherOrgStates[FeatureSwitchKey.Banking]).toBe(false);
-    expect(otherOrgStates[FeatureSwitchKey.PresentationConvert]).toBe(false);
+    expect(otherOrgStates[FeatureSwitchKey.PresentationConvert]).toBe(true);
   });
 
   it("should apply overrides to enable disabled features", () => {
@@ -437,11 +438,11 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.PresentationConvert].rolloutStage).toBe(
-      "beta",
+      "released",
     );
     expect(
       metadata[FeatureSwitchKey.PresentationOutputFormat].rolloutStage,
-    ).toBe("beta");
+    ).toBe("released");
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
   });
 });

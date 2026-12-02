@@ -225,11 +225,13 @@ test("sidebar-subscription-usage-012 Reset keeps confirmation locked until the r
 });
 test("sidebar-subscription-usage-001 Both accounts retain their own windows and New York reset dates across keyboard navigation", async () => {
   mockNow(new Date(timestamp), context.signal);
-  const resolveOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
-  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(
-    function (this: Intl.DateTimeFormat) {
-      return { ...resolveOptions.call(this), timeZone: "America/New_York" };
+  vi.stubEnv("TZ", "America/New_York");
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      return vi.unstubAllEnvs();
     },
+    { once: true },
   );
   context.mocks.data.userPreferences({
     timezone: "America/New_York",

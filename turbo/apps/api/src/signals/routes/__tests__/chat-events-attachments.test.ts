@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import type {
   ChatEvent,
   UserMessageInputPart,
@@ -304,6 +305,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
       expect(promoted.userMessage.parts).toStrictEqual([
         ...queuedParts,
+        presentationPreferenceContextPart({ format: null }),
         { type: "model", selectedModel: FABLE_MODEL },
       ]);
       expect(promotedExec.execution.prompt).toBe(
@@ -529,6 +531,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(stored.content).toBeNull();
       expect(stored.userMessage.parts).toStrictEqual([
         ...submittedParts,
+        presentationPreferenceContextPart({ format: null }),
         { type: "model", selectedModel: FABLE_MODEL },
       ]);
     },
@@ -903,6 +906,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(stored.content).toBeNull();
       expect(stored.userMessage.parts).toStrictEqual([
         ...submittedParts,
+        presentationPreferenceContextPart({ format: null }),
         { type: "model", selectedModel: FABLE_MODEL },
       ]);
     },
@@ -1056,6 +1060,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(stored.content).toBeNull();
       expect(stored.userMessage.parts).toStrictEqual([
         ...submittedParts,
+        presentationPreferenceContextPart({ format: null }),
         { type: "model", selectedModel: FABLE_MODEL },
       ]);
       expect(chatEventDisplayText(stored)).toBe("plain API attachment");

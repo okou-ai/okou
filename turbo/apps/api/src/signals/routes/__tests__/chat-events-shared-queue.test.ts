@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
@@ -662,9 +663,10 @@ describe("CHAT-02: shared user message queue", () => {
       expect(original?.runId).toBeUndefined();
       expect(original?.eventType).toBe("input.prompt");
       if (original?.eventType === "input.prompt") {
-        expect(original.userMessage.parts).toStrictEqual(
-          structuredMessage.parts,
-        );
+        expect(original.userMessage.parts).toStrictEqual([
+          ...structuredMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
+        ]);
       }
 
       expect(replacements).toHaveLength(1);

@@ -85,6 +85,7 @@ function datePart(parts: Intl.DateTimeFormatPart[], type: string): string {
 // Interpret a cron wall-clock time in its trigger timezone, then format it in
 // the user's display timezone.
 function timezoneOffsetMinutes(timezone: string, instantMs: number): number {
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: the time zone comes from each automation.
   const parts = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "2-digit",
@@ -139,6 +140,7 @@ export function cronWallTimeInTimezone(
   if (sourceTimezone === displayTimezone) {
     return { hour, minute, dayOffset: 0 };
   }
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: the time zone comes from each automation.
   const sourceDateParts = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "2-digit",
@@ -152,6 +154,7 @@ export function cronWallTimeInTimezone(
     hour,
     minute,
   });
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: the time zone comes from each automation.
   const parts = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "2-digit",
@@ -192,6 +195,7 @@ export function atTimeInTimezone(
 ): { date: string; hour: number; minute: number } {
   const d = new Date(isoTime);
   const tz = timezone || "UTC";
+  // eslint-disable-next-line no-restricted-syntax -- 20261202: the time zone comes from each automation.
   const parts = new Intl.DateTimeFormat("en-CA", {
     year: "numeric",
     month: "2-digit",

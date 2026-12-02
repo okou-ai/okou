@@ -5,6 +5,7 @@ import {
   type ProjectFirstInput,
   type ProjectFirstInputDestination,
 } from "@okouai/api-contracts/contracts/chat-event-send";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
@@ -31,6 +32,17 @@ import {
 } from "./helpers/template-publish-fixture";
 
 const context = testContext();
+
+/** The stored first input carries the member's (unset) presentation preference. */
+function storedFirstInput(userMessage: ProjectFirstInput["userMessage"]) {
+  return {
+    ...userMessage,
+    parts: [
+      ...userMessage.parts,
+      presentationPreferenceContextPart({ format: null }),
+    ],
+  };
+}
 const { bdd, chat, entitledNativeChatActor, sessionHeaders } =
   createChatEventsFixture(context);
 
@@ -160,7 +172,7 @@ test("pf-294 keeps each first prompt in its chosen Project or ungrouped Chat acr
     ).toStrictEqual([
       expect.objectContaining({
         id: input.clientEventId,
-        userMessage: input.userMessage,
+        userMessage: storedFirstInput(input.userMessage),
       }),
     ]);
   }
@@ -321,7 +333,7 @@ test("pf-295 publishes one named Project and one attachment-bearing first messag
   ).toStrictEqual([
     expect.objectContaining({
       id: request.clientEventId,
-      userMessage: request.userMessage,
+      userMessage: storedFirstInput(request.userMessage),
     }),
   ]);
 });
@@ -389,7 +401,9 @@ test("pf-296 publishes one ordered Project and the original first Chat when crea
       return id === request.clientEventId;
     }),
   ).toStrictEqual([
-    expect.objectContaining({ userMessage: request.userMessage }),
+    expect.objectContaining({
+      userMessage: storedFirstInput(request.userMessage),
+    }),
   ]);
 });
 
@@ -455,7 +469,7 @@ test("pf-297 replays a moved Chat after Project deletion without restoring the P
   ).toStrictEqual([
     expect.objectContaining({
       id: request.clientEventId,
-      userMessage: request.userMessage,
+      userMessage: storedFirstInput(request.userMessage),
     }),
   ]);
 });
@@ -646,7 +660,9 @@ test("pf-300 accepts a corrected first input after the member removes a deleted 
       return id === surviving.clientEventId;
     }),
   ).toStrictEqual([
-    expect.objectContaining({ userMessage: corrected.userMessage }),
+    expect.objectContaining({
+      userMessage: storedFirstInput(corrected.userMessage),
+    }),
   ]);
 });
 

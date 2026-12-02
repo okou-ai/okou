@@ -23,11 +23,14 @@ import {
 import {
   CreditAdditionTable,
   CreditBalanceCard,
-  formatCreditDate,
   type CreditAddition,
 } from "../../org-manage/org-usage-tab.tsx";
 import { UserAvatar } from "../../../../components/avatar.tsx";
 import { isOrgAdmin$ } from "../../../../../signals/org.ts";
+import {
+  monthDayYearFormat$,
+  numberFormat$,
+} from "../../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { orgMembers$ } from "../../../../../signals/external/org-members.ts";
 import { usagePackCreditsAsync$ } from "../../../../../signals/okou-page/billing.ts";
@@ -49,7 +52,6 @@ import {
   usagePackMemberAdditionsExpandedMemberId$,
   usagePackMembersDialogOpen$,
 } from "../../../../../signals/okou-page/settings/personal-usage-record.ts";
-import { formatLocalizedNumber } from "../../../../../i18n/format.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 
 interface UsagePackSegment {
@@ -127,6 +129,8 @@ function UsagePackSegmentBar({
   totalCredits: number;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
   return (
     <TooltipProvider delay={100}>
       <div
@@ -134,13 +138,13 @@ function UsagePackSegmentBar({
         className="mt-4 flex h-2 w-full gap-[3px]"
       >
         {segments.map((segment) => {
-          const formattedCredits = formatLocalizedNumber(segment.credits);
+          const formattedCredits = numberFormat.format(segment.credits);
           const expiryLabel = segment.expiresAt
             ? t(
                 ($) => {
                   return $.billing.usage.expires;
                 },
-                { date: formatCreditDate(segment.expiresAt) },
+                { date: dateFormat.format(new Date(segment.expiresAt)) },
               )
             : undefined;
           const accessibleLabel = expiryLabel
@@ -235,6 +239,7 @@ function UsagePackCreditHeader({
   action?: ReactNode;
   totalCredits: number;
 }) {
+  const numberFormat = useGet(numberFormat$);
   return (
     <div className="flex items-baseline justify-between gap-3">
       <div className="flex items-center gap-1">
@@ -242,7 +247,7 @@ function UsagePackCreditHeader({
         {action}
       </div>
       <p className="text-xl font-medium tabular-nums text-foreground">
-        {formatLocalizedNumber(totalCredits)}
+        {numberFormat.format(totalCredits)}
       </p>
     </div>
   );
@@ -279,6 +284,7 @@ function UsagePackMemberHeader({
   credits: UsagePackMemberCredit;
   member: OrgMember;
 }) {
+  const numberFormat = useGet(numberFormat$);
   const name = usagePackMemberName(member);
   const initial = name.charAt(0).toUpperCase();
   return (
@@ -295,7 +301,7 @@ function UsagePackMemberHeader({
         </div>
       </div>
       <p className="shrink-0 text-xl font-medium tabular-nums text-foreground">
-        {formatLocalizedNumber(credits.totalCredits)}
+        {numberFormat.format(credits.totalCredits)}
       </p>
     </div>
   );

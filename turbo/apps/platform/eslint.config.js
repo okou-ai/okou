@@ -88,6 +88,23 @@ const runtimeSyntaxRestrictions = Object.freeze([
   },
 ]);
 
+// Intl formatters are built once per locale and options as computed signals in
+// src/signals/locale-formatters.ts. Constructing one per call repeats the
+// locale-data lookup, which dominated render time in long artifact lists.
+const intlFormatterRestrictions = Object.freeze([
+  {
+    selector: "NewExpression[callee.object.name='Intl']",
+    message:
+      "Read a memoized Intl formatter from src/signals/locale-formatters.ts with get/useGet instead of constructing one here.",
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/][arguments.length>0]",
+    message:
+      "toLocale*String with a locale or options constructs an Intl formatter on every call. Use a formatter from src/signals/locale-formatters.ts.",
+  },
+]);
+
 /** @type {import("eslint").Linter.Config[]} */
 export default [
   ...baseConfig,
@@ -407,6 +424,22 @@ export default [
       // so it is exempted from the .then/.catch ban via the override below.
       "src/signals/utils.ts",
     ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TryStatement",
+          message:
+            "try statements are not allowed. Use accept() for API errors, useLoadableSet for loading states.",
+        },
+        ...runtimeSyntaxRestrictions,
+        ...intlFormatterRestrictions,
+      ],
+    },
+  },
+  // locale-formatters.ts is the single place that constructs Intl formatters.
+  {
+    files: ["src/signals/locale-formatters.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",

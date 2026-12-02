@@ -242,6 +242,7 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
       queued.resolve(body.userMessage);
     },
   });
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   await setupPage({
     context,
     path: RUN_PATH,

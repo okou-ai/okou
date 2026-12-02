@@ -1,6 +1,5 @@
 import { now } from "../../lib/time.ts";
 import { i18n } from "../../i18n/index.ts";
-import { formatLocalizedNumber, resolvedAppLocale } from "../../i18n/format.ts";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -23,6 +22,8 @@ type SubscriptionUsageResetDisplay =
 
 export function formatSubscriptionUsageReset(
   resetAt: string | null,
+  dateFormat: Intl.DateTimeFormat,
+  numberFormat: Intl.NumberFormat,
 ): SubscriptionUsageResetDisplay | null {
   const text = resetAt?.trim();
   if (!text) {
@@ -41,8 +42,11 @@ export function formatSubscriptionUsageReset(
     };
   }
 
-  const absoluteText = formatAbsoluteResetDate(date);
-  const relativeText = formatRelativeResetTime(date.getTime() - now());
+  const absoluteText = dateFormat.format(date);
+  const relativeText = formatRelativeResetTime(
+    date.getTime() - now(),
+    numberFormat,
+  );
 
   return {
     absoluteResetText: i18n.t(
@@ -59,7 +63,7 @@ export function formatSubscriptionUsageReset(
 
 interface ResetCreditExpiryDisplay {
   readonly relativeText: string;
-  readonly absoluteText: string;
+  readonly date: Date;
 }
 
 /**
@@ -69,6 +73,7 @@ interface ResetCreditExpiryDisplay {
  */
 export function formatCodexResetCreditExpiry(
   expiresAt: string | null | undefined,
+  numberFormat: Intl.NumberFormat,
 ): ResetCreditExpiryDisplay | null {
   const text = expiresAt?.trim();
   if (!text) {
@@ -86,25 +91,9 @@ export function formatCodexResetCreditExpiry(
   }
 
   return {
-    relativeText: formatRelativeResetTime(remainingMs),
-    absoluteText: formatAbsoluteResetDate(date),
+    relativeText: formatRelativeResetTime(remainingMs, numberFormat),
+    date,
   };
-}
-
-function formatAbsoluteResetDate(date: Date): string {
-  const options: Intl.DateTimeFormatOptions = {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  };
-  const browserTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (browserTimeZone) {
-    options.timeZone = browserTimeZone;
-  }
-  return date.toLocaleDateString(resolvedAppLocale(), options);
 }
 
 function resetTimePassed(): string {
@@ -127,7 +116,10 @@ function formatResetTooltipTitle(relativeText: string): string {
   );
 }
 
-function formatRelativeResetTime(remainingMs: number): string {
+function formatRelativeResetTime(
+  remainingMs: number,
+  numberFormat: Intl.NumberFormat,
+): string {
   if (remainingMs <= 0) {
     return resetTimePassed();
   }
@@ -143,7 +135,7 @@ function formatRelativeResetTime(remainingMs: number): string {
       ($) => {
         return $.settings.models.usage.inMinutes;
       },
-      { minutes: formatLocalizedNumber(totalMinutes) },
+      { minutes: numberFormat.format(totalMinutes) },
     );
   }
 
@@ -156,8 +148,8 @@ function formatRelativeResetTime(remainingMs: number): string {
           return $.settings.models.usage.inHoursMinutes;
         },
         {
-          hours: formatLocalizedNumber(totalHours),
-          minutes: formatLocalizedNumber(minutes),
+          hours: numberFormat.format(totalHours),
+          minutes: numberFormat.format(minutes),
         },
       );
     }
@@ -165,7 +157,7 @@ function formatRelativeResetTime(remainingMs: number): string {
       ($) => {
         return $.settings.models.usage.inHours;
       },
-      { hours: formatLocalizedNumber(totalHours) },
+      { hours: numberFormat.format(totalHours) },
     );
   }
 
@@ -178,8 +170,8 @@ function formatRelativeResetTime(remainingMs: number): string {
           return $.settings.models.usage.inDaysHours;
         },
         {
-          days: formatLocalizedNumber(totalDays),
-          hours: formatLocalizedNumber(hours),
+          days: numberFormat.format(totalDays),
+          hours: numberFormat.format(hours),
         },
       );
     }
@@ -189,6 +181,6 @@ function formatRelativeResetTime(remainingMs: number): string {
     ($) => {
       return $.settings.models.usage.inDays;
     },
-    { days: formatLocalizedNumber(totalDays) },
+    { days: numberFormat.format(totalDays) },
   );
 }

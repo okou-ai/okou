@@ -287,6 +287,7 @@ test("chat-composer-custom-templates-009 Returning from Website keeps the loaded
   await button(returned, "Preview template Q3 board review");
 });
 test("chat-composer-custom-templates-012 Using a board template carries its cover into the composer and sends its row identifier", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   const { picker, chat, user } = await library("Presentation");
   click(await button(picker, board.title));
   const chip = await expectInlineTemplate(board.title);

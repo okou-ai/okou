@@ -122,27 +122,27 @@ describe("/api/feature-switches", () => {
     await expect(effective(presentation)).resolves.toBeTruthy();
   });
 
-  it("feature-switches-004 lets an ordinary member opt into presentation format without enabling it for peers", async () => {
+  it("feature-switches-004 enables presentation format for ordinary members and keeps a member's override personal", async () => {
     const orgId = newOrg();
     const memberId = newUser();
     signIn(memberId, orgId);
 
-    await expect(effective(presentation)).resolves.toBeFalsy();
-    const optedIn = await update({ [presentation]: true });
-    expect(optedIn.switches[presentation]).toBeTruthy();
-    expect(optedIn.effectiveSwitches[presentation]).toBeTruthy();
     await expect(effective(presentation)).resolves.toBeTruthy();
+    const optedOut = await update({ [presentation]: false });
+    expect(optedOut.switches[presentation]).toBeFalsy();
+    expect(optedOut.effectiveSwitches[presentation]).toBeFalsy();
+    await expect(effective(presentation)).resolves.toBeFalsy();
     signIn(newUser(), orgId);
-    await expect(effective(presentation)).resolves.toBeFalsy();
+    await expect(effective(presentation)).resolves.toBeTruthy();
     signIn(memberId, orgId);
-    await update({ [presentation]: false });
-    await expect(effective(presentation)).resolves.toBeFalsy();
     await update({ [presentation]: true });
+    await expect(effective(presentation)).resolves.toBeTruthy();
+    await update({ [presentation]: false });
     await reset();
     const afterReset = await read();
 
     expect(afterReset.switches).not.toHaveProperty(presentation);
-    expect(afterReset.effectiveSwitches[presentation]).toBeFalsy();
+    expect(afterReset.effectiveSwitches[presentation]).toBeTruthy();
   });
 
   it("feature-switches-010 shares larkIntegration overrides only within the same organization", async () => {

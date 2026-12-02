@@ -47,7 +47,7 @@ import {
 } from "./vnc-rsa-aes.ts";
 import { accept } from "../lib/accept.ts";
 import { sortByName, sortRemoteHosts } from "../lib/remote-resource-order.ts";
-import { locale$ } from "./locale.ts";
+import { nameCollator$ } from "./locale-formatters.ts";
 import {
   authenticatedIdentity$,
   authenticatedSessionKey$,
@@ -130,9 +130,9 @@ const vncConnectionsData$ = computed(async (get) => {
   return result.status === 200 ? result.body.connections : null;
 });
 export const vncConnections$ = computed(async (get) => {
-  const locale = get(locale$);
+  const collator = get(nameCollator$);
   const connections = await get(vncConnectionsData$);
-  return connections ? sortRemoteHosts(connections, locale) : null;
+  return connections ? sortRemoteHosts(connections, collator) : null;
 });
 
 export const vncObservationsSnapshot$ = computed(async (get) => {
@@ -202,17 +202,17 @@ const vncCredentialsData$ = computed(async (get) => {
   return result.status === 200 ? result.body.credentials : null;
 });
 export const vncCredentials$ = computed(async (get) => {
-  const locale = get(locale$);
+  const collator = get(nameCollator$);
   const credentials = await get(vncCredentialsData$);
   return credentials
     ? sortByName(
         credentials.map((credential) => {
           return {
             ...credential,
-            hosts: sortRemoteHosts(credential.hosts, locale),
+            hosts: sortRemoteHosts(credential.hosts, collator),
           };
         }),
-        locale,
+        collator,
         (credential) => {
           return { name: credential.name, id: credential.id };
         },

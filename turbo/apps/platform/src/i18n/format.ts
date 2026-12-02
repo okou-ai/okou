@@ -1,70 +1,25 @@
 import { now } from "../lib/time.ts";
-import { currentLocale } from "./index.ts";
 
-export function resolvedAppLocale(): string {
-  return currentLocale();
-}
-
-export function formatAppNumber(
-  value: number,
-  options?: Intl.NumberFormatOptions,
-): string {
-  return new Intl.NumberFormat(resolvedAppLocale(), options).format(value);
-}
-
-export function formatLocalizedNumber(
-  value: number,
-  options?: Intl.NumberFormatOptions,
-): string {
-  return formatAppNumber(value, options);
-}
-
-export function formatCompactNumber(
-  value: number,
-  maximumFractionDigits = 1,
-): string {
-  return formatLocalizedNumber(value, {
-    notation: "compact",
-    maximumFractionDigits,
-  });
-}
-
-export function formatUsd(dollars: number, fractionDigits = 2): string {
-  return formatLocalizedNumber(dollars, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  });
-}
-
-/** Short date + time used for chat event timestamps. */
-export function formatChatTimestamp(value: string): string {
-  return new Date(value).toLocaleString(resolvedAppLocale(), {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+/** Formatters for {@link formatCompactChatTimestamp}. */
+interface CompactChatTimestampFormats {
+  readonly time: Intl.DateTimeFormat;
+  readonly monthDay: Intl.DateTimeFormat;
+  readonly monthDayYear: Intl.DateTimeFormat;
 }
 
 /** Compact timestamp for narrow chat lists; the full timestamp belongs in a tooltip. */
-export function formatCompactChatTimestamp(value: string): string {
+export function formatCompactChatTimestamp(
+  value: string,
+  formats: CompactChatTimestampFormats,
+): string {
   const date = new Date(value);
   const today = new Date(now());
-  const sameDay = date.toDateString() === today.toDateString();
-  return date.toLocaleString(
-    resolvedAppLocale(),
-    sameDay
-      ? { hour: "numeric", minute: "2-digit" }
-      : {
-          month: "short",
-          day: "numeric",
-          ...(date.getFullYear() !== today.getFullYear()
-            ? { year: "numeric" as const }
-            : {}),
-        },
-  );
+  if (date.toDateString() === today.toDateString()) {
+    return formats.time.format(date);
+  }
+  return date.getFullYear() !== today.getFullYear()
+    ? formats.monthDayYear.format(date)
+    : formats.monthDay.format(date);
 }
 
 const MINUTE_MS = 60 * 1000;
@@ -77,24 +32,25 @@ const WEEK_MS = 7 * DAY_MS;
  * and only the rough age helps the reader rank results. Intl supplies every
  * locale's wording, so this adds no translation keys.
  *
- * Anything a month or older falls through to {@link formatChatTimestamp}: past
- * that point a relative phrase ("2 months ago") is less useful than the date.
+ * Anything a month or older falls through to `monthDayTime`: past that point a
+ * relative phrase ("2 months ago") is less useful than the date.
  *
  * `value` must parse as a date. Every caller passes a server-issued ISO
  * timestamp, so an unparseable value is a data bug and is left to throw rather
  * than rendered as an empty cell that hides it.
  */
-export function formatRelativeTimestamp(value: string): string {
+export function formatRelativeTimestamp(
+  value: string,
+  format: Intl.RelativeTimeFormat,
+  monthDayTime: Intl.DateTimeFormat,
+): string {
   const elapsedMs = now() - new Date(value).getTime();
   // A timestamp in the future means the client clock trails the server's, which
   // no relative phrase describes usefully; show the absolute date instead.
   if (elapsedMs >= 30 * DAY_MS || elapsedMs < 0) {
-    return formatChatTimestamp(value);
+    return monthDayTime.format(new Date(value));
   }
 
-  const format = new Intl.RelativeTimeFormat(resolvedAppLocale(), {
-    numeric: "auto",
-  });
   if (elapsedMs < HOUR_MS) {
     return format.format(-Math.floor(elapsedMs / MINUTE_MS), "minute");
   }

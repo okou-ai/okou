@@ -209,7 +209,6 @@ describe("/api/user-preferences", () => {
 
   it("user-preferences-009 hides presentation preferences while opted out and restores them after opting back in", async () => {
     signIn(newUser(), newOrg());
-    await setPresentation(true);
     await initialize({ timezone: "UTC", locale: "en-US" });
     expect(
       (await save({ presentationFormat: "pptx" })).presentationFormat,
@@ -234,18 +233,14 @@ describe("/api/user-preferences", () => {
     });
   });
 
-  it("user-preferences-011 lets an ordinary member opt in and save HTML then PPTX presentations", async () => {
+  it("user-preferences-011 lets an ordinary member save HTML then PPTX presentations with the format on by default", async () => {
     signIn(newUser(), newOrg(), "org:member");
 
     const initial = await accept(switches().get({ headers: session }), [200]);
-    expect(initial.body.effectiveSwitches[presentation]).toBeFalsy();
+    expect(initial.body.effectiveSwitches[presentation]).toBeTruthy();
     await expect(
       initialize({ timezone: "UTC", locale: "en-US" }),
-    ).resolves.not.toHaveProperty("presentationFormat");
-
-    await expect(setPresentation(true)).resolves.toBeTruthy();
-    const optedIn = await accept(switches().get({ headers: session }), [200]);
-    expect(optedIn.body.effectiveSwitches[presentation]).toBeTruthy();
+    ).resolves.toMatchObject({ presentationFormat: null });
     expect((await read()).presentationFormat).toBeNull();
 
     expect(
@@ -262,7 +257,6 @@ describe("/api/user-preferences", () => {
     const userId = newUser();
     const orgId = newOrg();
     signIn(userId, orgId);
-    await setPresentation(true);
     const cli = await issueCliToken(userId, orgId);
 
     await expect(save({ theme: "dark" }, cli)).resolves.toMatchObject({

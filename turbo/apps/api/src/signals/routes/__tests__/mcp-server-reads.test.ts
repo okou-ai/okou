@@ -13,6 +13,7 @@ import {
   HeadObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { directUploadResponseSchema } from "@okouai/api-contracts/contracts/uploads";
@@ -534,6 +535,7 @@ describe("thin MCP Web adapters", () => {
                   quote: "Original sentence",
                   note: [{ type: "text", text: "Tighten wording" }],
                 },
+                presentationPreferenceContextPart({ format: null }),
                 {
                   type: "source",
                   kind: "mcp",

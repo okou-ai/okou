@@ -1,5 +1,4 @@
 import { useGet, useSet } from "ccstate-react";
-import { useTranslation } from "react-i18next";
 import { cn, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import {
@@ -8,7 +7,7 @@ import {
 } from "../../signals/chat-page/chat-conversation-locator.ts";
 import { onDomEventFn } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { formatChatTimestamp } from "../../i18n/format.ts";
+import { monthDayTimeFormat$ } from "../../signals/locale-formatters.ts";
 
 const TICK_PITCH_PX = 10;
 const TICK_MIN_PITCH_PX = 3;
@@ -55,7 +54,7 @@ function LocatorPreviewCard({
   tickCount: number;
 }) {
   // Timestamp formatting follows the active language while the preview is open.
-  useTranslation();
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
 
   return (
     <Popover open modal={false}>
@@ -87,7 +86,7 @@ function LocatorPreviewCard({
       >
         {preview.createdAt ? (
           <time dateTime={preview.createdAt} className="tabular-nums">
-            {formatChatTimestamp(preview.createdAt)}
+            {monthDayTimeFormat.format(new Date(preview.createdAt))}
           </time>
         ) : null}
       </PopoverContent>

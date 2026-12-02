@@ -31,6 +31,7 @@ import type {
   BankingCardUiState,
   BankingSignals,
 } from "../../signals/chat-page/banking-action-block.ts";
+import { numericDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { Reason, detach } from "../../signals/utils.ts";
 
@@ -484,6 +485,7 @@ function ActiveBankingGrant({
   readonly controller: BankingCardController;
 }) {
   const { t } = useTranslation();
+  const dateTimeFormat = useGet(numericDateTimeFormat$);
   const grant = controller.activeGrant;
   if (!grant) {
     return null;
@@ -506,9 +508,7 @@ function ActiveBankingGrant({
               return $.chat.banking.expiresAt;
             },
             {
-              time: new Date(grant.expiresAt).toLocaleString(
-                i18n.resolvedLanguage,
-              ),
+              time: dateTimeFormat.format(new Date(grant.expiresAt)),
             },
           )}
         </div>

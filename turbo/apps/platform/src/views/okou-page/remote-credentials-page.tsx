@@ -32,7 +32,7 @@ import {
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   ConnectorDirectorySearch,
   DirectoryAddButton,
@@ -103,6 +103,7 @@ function CredentialGroup({
   records: rows,
 }: CredentialInventory) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   if (state === "hasError") {
     return protocol === "ssh" ? <SshLoadError /> : <VncLoadError />;
   }
@@ -130,7 +131,7 @@ function CredentialGroup({
           return protocol === "ssh" ? $.ssh.label : $.vnc.label;
         })}
         <span className="text-xs font-normal tabular-nums text-muted-foreground">
-          {formatLocalizedNumber(rows.length)}
+          {numberFormat.format(rows.length)}
         </span>
       </h3>
       <div className="grid min-w-0 grid-cols-1 gap-3 @md:grid-cols-2 @2xl:grid-cols-3">

@@ -10,16 +10,13 @@ import {
 } from "../../signals/browser-authorization/browser-authorization.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { mediumDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import { ProductBrandMarkLink } from "../okou-page/directed-shared.tsx";
-import {
-  AuthorizationErrorState,
-  formatTime,
-} from "../components/authorization-error-state.tsx";
+import { AuthorizationErrorState } from "../components/authorization-error-state.tsx";
 
 export function BrowserAuthorizationPage() {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const dateTimeFormat = useGet(mediumDateTimeFormat$);
   const pageSignal = useGet(pageSignal$);
   const requestLoadable = useLoadable(browserAuthorizationRequest$);
   const [applyLoadable, applyAuthorization] = useLoadableSet(
@@ -118,7 +115,7 @@ export function BrowserAuthorizationPage() {
             ($) => {
               return $.authorization.browser.linkExpires;
             },
-            { date: formatTime(request.expiresAt, locale) },
+            { date: dateTimeFormat.format(new Date(request.expiresAt)) },
           )}
         </div>
       </div>

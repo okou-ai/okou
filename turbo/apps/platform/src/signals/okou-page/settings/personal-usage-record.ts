@@ -7,6 +7,7 @@ import type {
 import { usageMembersContract } from "@okouai/api-contracts/client/usage";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
+import { browserTimeZone$ } from "../../locale-formatters.ts";
 import { resetSignal } from "../../utils.ts";
 
 export type CreditBalanceTab = "mine" | "team";
@@ -88,6 +89,7 @@ const PAGE_SIZE = 20;
 interface UsageRecordQuery {
   readonly createClient: ApiClientFactory;
   readonly range: UsageRecordRange;
+  readonly timeZone: string;
 }
 
 const usageRecordReload$ = state(0);
@@ -122,10 +124,15 @@ export const setTeamUsageRange$ = command(
   },
 );
 
+const usageTimeZone$ = computed((get) => {
+  return get(browserTimeZone$) || "UTC";
+});
+
 const myUsageRecordQuery$ = computed((get): UsageRecordQuery => {
   return {
     createClient: get(apiClient$),
     range: get(myUsageRangeState$),
+    timeZone: get(usageTimeZone$),
   };
 });
 
@@ -141,7 +148,7 @@ async function loadMyUsageRecordPage(
         pageSize: PAGE_SIZE,
         scope: "mine",
         range: query.range,
-        tz: currentTimeZone(),
+        tz: query.timeZone,
       },
       fetchOptions: { signal },
     }),
@@ -149,10 +156,6 @@ async function loadMyUsageRecordPage(
     signal,
   );
   return result.body;
-}
-
-function currentTimeZone(): string {
-  return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
 const firstMyUsageRecordPage$ = computed(
@@ -224,7 +227,7 @@ export const teamMemberUsageAsync$ = computed(async (get) => {
     client.get({
       query: {
         range,
-        tz: currentTimeZone(),
+        tz: get(usageTimeZone$),
       },
     }),
     [200],
