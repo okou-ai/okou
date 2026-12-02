@@ -79,6 +79,7 @@ describe("agentRuns ownership", () => {
     );
     expect(agentRuns.officialWorkflowProvenance.notNull).toBe(false);
     expect(agentRuns.officialWorkflowProvenance.hasDefault).toBe(false);
+    expect(runtimeAgentRuns).not.toHaveProperty("officialWorkflowProvenance");
     expect(agentRuns.builtInModelKeyId.notNull).toBe(false);
     expect(agentRuns.builtInModelKeyId.hasDefault).toBe(false);
     expect(agentRuns.builtInModelKeyId.name).toBe("built_in_model_key_id");
