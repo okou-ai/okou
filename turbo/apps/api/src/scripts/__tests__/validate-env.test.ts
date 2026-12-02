@@ -32,6 +32,8 @@ describe("validatedEnvironmentRecord", () => {
       OKOU_ONE_TIME_CAMPAIGN: '{"launch":{"priceId":"p","couponId":"c"}}',
       DB_POOL_MAX: "",
       S3_ENDPOINT: "https://s3.example.test",
+      POSTHOG_KEY: "phc_test_feedback_ingestion",
+      POSTHOG_HOST: "https://posthog.example.test",
       UNRELATED_SECRET: "kept-out-of-the-record",
     });
 
@@ -62,6 +64,8 @@ describe("validatedEnvironmentRecord", () => {
       OKOU_ONE_TIME_CAMPAIGN: { launch: { priceId: "p", couponId: "c" } },
       DB_POOL_MAX: 10,
       S3_PUBLIC_ENDPOINT: "https://s3.example.test",
+      POSTHOG_KEY: "phc_test_feedback_ingestion",
+      POSTHOG_HOST: "https://posthog.example.test",
     });
   });
 
@@ -83,6 +87,7 @@ describe("validatedEnvironmentRecord", () => {
       STRIPE_SECRET_KEY: "sk_test_rendered_with_newline",
       CRON_SECRET: "cron-secret",
       WHATSAPP_ALLOWED_COUNTRY_PREFIXES: [],
+      POSTHOG_HOST: "https://j.okou.io",
     });
   });
 
