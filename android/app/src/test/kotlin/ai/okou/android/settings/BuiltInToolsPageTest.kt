@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
@@ -40,8 +41,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -62,6 +65,12 @@ import org.robolectric.annotation.Config
 class BuiltInToolsPageTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val keyboard =
+        object : InputModeManager {
+            override val inputMode = InputMode.Keyboard
+
+            override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+        }
 
     @After
     fun closeOwner() {
@@ -137,13 +146,13 @@ class BuiltInToolsPageTest {
         instrumentation.setInTouchMode(false)
         try {
             val service = ToolFixture()
-            val model = render(service)
+            val model = render(service, keyboard)
             val picker = compose.onNodeWithText("Image generation model")
             val generation = compose.onNode(hasText("Image generation") and isToggleable())
             val saved = compose.onNode(hasText("GPT Image 2.5 Flare") and isSelectable())
             val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
             picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            picker.performClick()
+            picker.performKeyInput { pressKey(Key.Enter) }
             saved.assertIsSelected()
 
             compose.runOnIdle {
@@ -170,13 +179,6 @@ class BuiltInToolsPageTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
-            val keyboard =
-                object : InputModeManager {
-                    override val inputMode = InputMode.Keyboard
-
-                    override fun requestInputMode(inputMode: InputMode) =
-                        inputMode == this.inputMode
-                }
             render(ToolFixture("gpt-image-newer-client"), keyboard)
             compose.onNodeWithText("Image generation model").performClick()
 
