@@ -17,7 +17,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -1249,4 +1249,56 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       ).toHaveLength(1);
     },
   );
+
+  it("integrations.bdd-052 posts a threaded Upgrade to Pro Slack DM reply without attribution and toggles DM status when the workspace has no spendable credits", async () => {
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-slack-052-key");
+    const actor = bdd.user();
+    await bdd.completeOnboarding(actor);
+    integrations.configureSlackAppMocks();
+    context.mocks.slack.chat.postMessage.mockResolvedValue({
+      ok: true,
+      ts: "1710000000.000052",
+      channel: "D_BDD_052",
+    });
+    context.mocks.slack.apiCall.mockResolvedValue({ ok: true });
+    const home = await integrations.installSlackWorkspace(actor);
+    mockSlackIdentityLookup(context, {
+      id: home.installerSlackUserId,
+      team_id: home.teamId,
+      real_name: "Slack User",
+      profile: { display_name: "Slack User", email: actor.email },
+    });
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [{ publicUserData: { userId: actor.userId }, role: "org:admin" }],
+        totalCount: 1,
+      },
+    );
+    await flushWaitUntilForTest();
+    integrations.clearSlackCallHistory();
+
+    const dmEvent = {
+      type: "message",
+      channel_type: "im",
+      channel: "D_BDD_052",
+      user: home.installerSlackUserId,
+      text: "please run something",
+      ts: `${Math.floor(now() / 1000) + 1}.000001`,
+    };
+    await slackDelivery(home.teamId, dmEvent);
+
+    const replies = outboundSlack();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject({
+      channel: "D_BDD_052",
+      thread_ts: dmEvent.ts,
+    });
+    expect(replies[0]?.text).toContain("Upgrade to Pro");
+    expect(replies[0]?.text).not.toContain("Sent via");
+    expect(
+      slackThreadStatuses().map((entry) => {
+        return entry.status;
+      }),
+    ).toStrictEqual(["processing", "active"]);
+  });
 });
