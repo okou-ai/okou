@@ -157,23 +157,9 @@ interface S3ObjectPage {
   readonly isTruncated: boolean;
 }
 
-interface S3FileEntry {
-  readonly path: string;
-  readonly hash: string;
-  readonly size: number;
-}
-
 export interface MultipartS3Part {
   readonly partNumber: number;
   readonly etag: string;
-}
-
-interface S3StorageManifest {
-  readonly version: string;
-  readonly createdAt: string;
-  readonly totalSize: number;
-  readonly fileCount: number;
-  readonly files: readonly S3FileEntry[];
 }
 
 interface S3Credentials {
@@ -1880,20 +1866,6 @@ export function putHostedSitesS3Object(
     },
     signal,
   );
-}
-
-export function downloadManifest(
-  bucket: string,
-  s3Key: string,
-  signal?: AbortSignal,
-): Computed<Promise<S3StorageManifest>> {
-  return computed(async (get): Promise<S3StorageManifest> => {
-    const manifestBuffer = await get(
-      downloadS3Buffer(bucket, `${s3Key}/manifest.json`, signal),
-    );
-    signal?.throwIfAborted();
-    return JSON.parse(manifestBuffer.toString("utf8")) as S3StorageManifest;
-  });
 }
 
 /** An exact, bounded range from an immutable source revision. */
