@@ -2837,8 +2837,7 @@ function useComposerAddMenuGroups(
   const googleDrivePickerEnabled =
     useLastResolved(googleDrivePickerEnabled$) ?? false;
   const pickerReady = useLoadable(signals.googleDrivePicker.ready$);
-  const pickerPreparation =
-    pickerReady.state === "hasData" ? pickerReady.data : null;
+  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
   const chooseGoogleDriveFiles = useSet(signals.googleDrivePicker.choose$);
   const pageSignal = useGet(pageSignal$);
   const project = useComposerProjectMenuItem(signals);
@@ -2873,14 +2872,16 @@ function useComposerAddMenuGroups(
               label: t(($) => {
                 return $.chat.attachments.googleDrivePicker.action;
               }),
-              disabled: !pickerPreparation,
               onSelect: () => {
-                if (pickerPreparation) {
-                  detach(
-                    chooseGoogleDriveFiles(pickerPreparation, pageSignal),
-                    Reason.DomCallback,
-                  );
+                // Selection waits for a running preparation and retries a
+                // failed or missing one instead of being disabled meanwhile.
+                if (
+                  pickerReady.state === "hasError" ||
+                  (pickerReady.state === "hasData" && !pickerReady.data)
+                ) {
+                  detach(preparePicker(pageSignal), Reason.DomCallback);
                 }
+                detach(chooseGoogleDriveFiles(pageSignal), Reason.DomCallback);
               },
             },
           ]
@@ -2909,6 +2910,7 @@ function useComposerAddMenuGroups(
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
   const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
+  const pickerPreparation = useLoadableState(signals.googleDrivePicker.ready$);
   const preparePicker = useSet(signals.googleDrivePicker.prepare$);
   const pageSignal = useGet(pageSignal$);
   return (
@@ -2917,9 +2919,10 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         signals={signals.addMenu}
         groups={groups}
         onOpen={() => {
-          if (pickerEnabled) {
-            // Resolve the account before the item click so any required
-            // Connector authorization can open with browser user activation.
+          // Resolve the account before the item click so any required
+          // Connector authorization can open with browser user activation.
+          // A running preparation is kept: a selection may be waiting on it.
+          if (pickerEnabled && pickerPreparation !== "loading") {
             detach(preparePicker(pageSignal), Reason.DomCallback);
           }
         }}

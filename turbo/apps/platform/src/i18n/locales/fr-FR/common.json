@@ -1679,8 +1679,7 @@
         "action": "Google Drive (démo)",
         "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
         "description": "Essayez le sélecteur de fichiers officiel de Google. Cette démo affiche uniquement votre sélection et n’importe aucun fichier dans votre discussion.",
-        "selected": "Fichiers sélectionnés",
-        "setupError": "Google Picker n’est pas configuré ou n’a pas pu être chargé. Vérifiez le client Google Cloud, la clé API, le numéro de projet et les origines autorisées."
+        "selected": "Fichiers sélectionnés"
       },
       "imageUnavailable": "[Image non disponible : {{filename}}]",
       "loadingFile": "Chargement de {{filename}}",
