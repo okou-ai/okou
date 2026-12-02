@@ -40,8 +40,12 @@ final class ConnectorExternalBrowserTests: XCTestCase {
     defer { store.close() }
     store.activate(try descriptor(fixture, reconnect: true, custom: true))
     try await waitForBusinessResult(watching: store) {
-      store.active?.error != nil && store.active?.busy == false
+      store.active != nil || store.activationError != nil
     }
+    let flow = try XCTUnwrap(store.active, store.activationError ?? "Custom reconnect did not open")
+    try await waitForBusinessResult { flow.error != nil && !flow.busy }
+    XCTAssertTrue(flow.presentsForm)
+    XCTAssertTrue(flow.canSubmit)
     XCTAssertTrue(prompts.withLock { $0.isEmpty })
     accepted.withLock { $0 = true }
     store.submit()
