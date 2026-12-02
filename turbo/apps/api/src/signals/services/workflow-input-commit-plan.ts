@@ -5,7 +5,7 @@ import {
   chatThreadEvents,
   chatThreadEventSequences,
 } from "@okouai/db/schema/chat-thread-event";
-import { DrizzleQueryError, asc, eq, sql, type SQL } from "drizzle-orm";
+import { DrizzleQueryError, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { number, object, uuid } from "zod";
 import {
@@ -13,7 +13,8 @@ import {
   type PreparedChatEventRow,
 } from "./chat-event-append.service";
 import {
-  pendingWorkflowScheduleTickCondition,
+  pendingWorkflowAutomationInputCondition,
+  pendingWorkflowScheduleContextCondition,
   type workflowAutomationQueueEventPlan,
   type WorkflowRecurringScheduleClaim,
 } from "./workflow-automation-enqueue.service";
@@ -67,12 +68,16 @@ function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
   `;
 }
 
-function pendingTicksSql(args: {
+/**
+ * Materialize unrevoked automation inputs before joining `chat_automation_context`
+ * so the common 0-pending-tick case never probes historical context rows.
+ */
+function pendingTicksCtes(args: {
   readonly chatThreadId: string;
   readonly automationId: string;
   readonly eventId: string;
 }) {
-  return new QueryBuilder()
+  const unrevoked = new QueryBuilder()
     .select({
       id: chatEvents.id,
       createdAt: chatEvents.createdAt,
@@ -81,13 +86,19 @@ function pendingTicksSql(args: {
       seqId: chatEvents.seqId,
     })
     .from(chatEvents)
-    .innerJoin(
-      chatAutomationContext,
-      eq(chatAutomationContext.id, chatEvents.contextId),
-    )
-    .where(pendingWorkflowScheduleTickCondition(args))
-    .orderBy(asc(chatEvents.seqId))
+    .where(pendingWorkflowAutomationInputCondition(args))
     .getSQL();
+  return [
+    sql`workflow_unrevoked_automation_inputs AS MATERIALIZED (${unrevoked})`,
+    sql`workflow_pending_ticks AS MATERIALIZED (
+      SELECT target.id, target.created_at, target.context_type, target.context_id, target.seq_id
+      FROM workflow_unrevoked_automation_inputs AS target
+      INNER JOIN ${chatAutomationContext}
+        ON ${chatAutomationContext.id} = target.context_id
+      WHERE ${pendingWorkflowScheduleContextCondition(args.automationId)}
+      ORDER BY target.seq_id ASC
+    )`,
+  ];
 }
 
 /** Match the existing JS Date truncation and one-millisecond revoke ordering. */
@@ -167,11 +178,11 @@ export function workflowInputCommitSql(args: {
   const ctes: SQL[] = [];
   if (args.replacePendingTicks) {
     ctes.push(
-      sql`workflow_pending_ticks AS MATERIALIZED (${pendingTicksSql({
+      ...pendingTicksCtes({
         chatThreadId,
         automationId: args.automationId,
         eventId: plan.row.id,
-      })})`,
+      }),
     );
   }
   ctes.push(

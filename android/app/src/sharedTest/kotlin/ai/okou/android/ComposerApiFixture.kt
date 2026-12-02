@@ -37,6 +37,12 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
     @Volatile var beforeCreateReturn: () -> Unit = {}
     @Volatile var beforeSendReturn: () -> Unit = {}
     @Volatile var beforeListReturn: (containsCreatedChat: Boolean) -> Unit = {}
+    @Volatile
+    internal var additionalCreatedChatListEvent:
+        (createdChats: List<JsonObject>, since: Long) -> String? =
+        { _, _ ->
+            null
+        }
     @Volatile var beforeHistoryReturn: (String) -> Unit = {}
     @Volatile var beforeContextReturn: () -> Unit = {}
     @Volatile var beforeInputStatusReturn: () -> Unit = {}
@@ -225,7 +231,8 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                         )
                         .jsonObject
             val existingRows = rows.size
-            created.forEachIndexed { index, body ->
+            val createdChats = created.toList()
+            createdChats.forEachIndexed { index, body ->
                 val seq = 30L + index
                 if (seq > since)
                     rows +=
@@ -241,7 +248,11 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                             )
                             .jsonObject
             }
-            beforeListReturn(rows.size > existingRows)
+            val containsCreatedChat = rows.size > existingRows
+            additionalCreatedChatListEvent(createdChats, since)?.let {
+                rows += Json.parseToJsonElement(it).jsonObject
+            }
+            beforeListReturn(containsCreatedChat)
             json("""{"events":${JsonArray(rows)},"hasMore":false}""")
         }
         if (simulateHistory) {
