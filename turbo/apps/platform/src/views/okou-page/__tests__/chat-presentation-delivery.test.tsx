@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { presentationDeliveryContentSchema } from "@okouai/api-contracts/contracts/presentation-delivery";
 import {
   click,
   fill,
@@ -188,6 +189,25 @@ test("uses only the final answer even when the earlier PPTX work is expanded", a
       }),
       completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
       generalFollowup(firstRunId, 5),
+      {
+        id: "delivery-receipt",
+        runId: firstRunId,
+        seqId: 6,
+        createdAt: "2026-08-01T10:00:06.000Z",
+        eventType: "output.followups",
+        content: JSON.stringify(
+          presentationDeliveryContentSchema.parse({
+            version: 1,
+            followups: [],
+            presentation: {
+              fileId: "0ef7db48-b268-47df-90d3-d7366978fe40",
+              filename: "deck.pptx",
+              url: publicArtifactUrl("deck.pptx"),
+              completedActions: [],
+            },
+          }),
+        ),
+      },
     ],
   });
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });

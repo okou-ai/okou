@@ -52,6 +52,9 @@ describe("okou web upload-file command", () => {
     chalk.level = 0;
     uploadFileCommand.setOptionValue("json", undefined);
     uploadFileCommand.setOptionValue("contentType", undefined);
+    uploadFileCommand.setOptionValue("presentationOutput", undefined);
+    uploadFileCommand.setOptionValue("presentationAction", undefined);
+    uploadFileCommand.setOptionValue("presentationSource", undefined);
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
 
@@ -97,10 +100,30 @@ describe("okou web upload-file command", () => {
         },
         contentType:
           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        flags: ["--presentation-output"],
+        presentationOutput: { kind: "deck" },
+      },
+      {
+        createPath: () => {
+          return join(tmpDir, "deck-notes.pptx");
+        },
+        contentType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        flags: [
+          "--presentation-action",
+          "notes",
+          "--presentation-source",
+          "10000000-0000-4000-8000-000000000028",
+        ],
+        presentationOutput: {
+          kind: "action",
+          action: "notes",
+          sourceEventId: "10000000-0000-4000-8000-000000000028",
+        },
       },
     ])(
       "delivers $contentType with original bytes",
-      async ({ createPath, contentType }) => {
+      async ({ createPath, contentType, flags = [], presentationOutput }) => {
         const filePath = createPath();
         const filename = basename(filePath);
         const bytes = Buffer.from("中文 / 日本語 / 한글 / emoji 😀\n", "utf8");
@@ -133,6 +156,7 @@ describe("okou web upload-file command", () => {
             expect(await request.json()).toEqual({
               id: file.id,
               contentType,
+              ...(presentationOutput ? { presentationOutput } : {}),
             });
             return HttpResponse.json(file);
           }),
@@ -144,6 +168,7 @@ describe("okou web upload-file command", () => {
           "-f",
           filePath,
           "--json",
+          ...flags,
         ]);
 
         expect(uploadedBytes).toEqual(new Uint8Array(bytes).buffer);

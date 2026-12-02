@@ -1,4 +1,5 @@
 import { computed, type Computed } from "ccstate";
+import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
 import {
   groupSemanticChatEvents,
   isUsageEvent,
@@ -60,6 +61,9 @@ function latestRecommendedFollowupsFromGroups(
         continue;
       }
       if (event.eventType === "output.followups") {
+        if (parsePresentationDelivery(event.content)) {
+          continue;
+        }
         // Video generation is retired, so an older run's video suggestion is
         // not offered as a next step.
         const followups = resolveChatEventRecommendedFollowups(event).filter(
