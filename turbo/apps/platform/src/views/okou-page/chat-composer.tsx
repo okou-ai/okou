@@ -1,4 +1,4 @@
-import { GoogleDrivePickerDemo } from "./google-drive-picker-demo.tsx";
+import { GoogleDrivePickerStatus } from "./google-drive-picker-status.tsx";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -2836,7 +2836,10 @@ function useComposerAddMenuGroups(
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const googleDrivePickerEnabled =
     useLastResolved(googleDrivePickerEnabled$) ?? false;
-  const openGoogleDrivePicker = useSet(signals.googleDrivePicker.openDemo$);
+  const pickerReady = useLoadable(signals.googleDrivePicker.ready$);
+  const pickerConfig =
+    pickerReady.state === "hasData" ? pickerReady.data : null;
+  const chooseGoogleDriveFiles = useSet(signals.googleDrivePicker.choose$);
   const pageSignal = useGet(pageSignal$);
   const project = useComposerProjectMenuItem(signals);
   const capabilities = useComposerCapabilities(signals);
@@ -2870,9 +2873,14 @@ function useComposerAddMenuGroups(
               label: t(($) => {
                 return $.chat.attachments.googleDrivePicker.action;
               }),
+              disabled: !pickerConfig,
               onSelect: () => {
-                detach(openGoogleDrivePicker(pageSignal), Reason.DomCallback);
-                return false as const;
+                if (pickerConfig) {
+                  detach(
+                    chooseGoogleDriveFiles(pickerConfig, pageSignal),
+                    Reason.DomCallback,
+                  );
+                }
               },
             },
           ]
@@ -2900,13 +2908,25 @@ function useComposerAddMenuGroups(
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
+  const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
+  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
+  const pageSignal = useGet(pageSignal$);
   return (
     <>
-      <ComposerAddMenu signals={signals.addMenu} groups={groups} />
+      <ComposerAddMenu
+        signals={signals.addMenu}
+        groups={groups}
+        onOpen={() => {
+          if (pickerEnabled) {
+            // Prepare before the item click so Google authorization keeps
+            // the browser's user activation instead of awaiting SDK loads.
+            detach(preparePicker(pageSignal), Reason.DomCallback);
+          }
+        }}
+      />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
           input outside the popup so selection survives the menu closing. */}
       <ComposerFileInput signals={signals} />
-      <GoogleDrivePickerDemo signals={signals.googleDrivePicker} />
     </>
   );
 }
@@ -4236,6 +4256,7 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
+          <GoogleDrivePickerStatus signals={signals.googleDrivePicker} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

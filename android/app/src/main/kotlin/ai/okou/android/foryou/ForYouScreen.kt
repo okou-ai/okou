@@ -186,7 +186,7 @@ internal fun ForYouScreen(
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (card == null) {
-                    ForYouReadState(model, state, width)
+                    ForYouReadState(state, width)
                 } else {
                     ForYouCardPages(model, state, card) { page, active ->
                         cardPositions.Content(page.id) {
@@ -281,21 +281,16 @@ private fun ForYouCardPages(
 }
 
 @Composable
-private fun ForYouReadState(model: ForYouModel, state: ForYouState, modifier: Modifier) {
+private fun ForYouReadState(state: ForYouState, modifier: Modifier) {
     val loading = rememberContentReadSkeleton(state.initialReadStartedAt)
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             state.readFailed ->
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    ContentReadFailure(
-                        R.string.for_you_read_failed,
-                        failureLayout = ContentIllustrationLayout.Section,
-                    )
-                    OutlinedButton(onClick = model::load) { Text(stringResource(R.string.retry)) }
-                }
+                ContentReadFailure(
+                    R.string.for_you_read_failed,
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    failureLayout = ContentIllustrationLayout.Section,
+                )
             state.cards != null ->
                 ContentEmpty(
                     R.string.for_you_empty,
