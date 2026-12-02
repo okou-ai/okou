@@ -1,7 +1,8 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { DesktopShellAuthorization } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
-import { useGet, useLastLoadable } from "ccstate-react";
+import { useGet, useLastLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Ban,
   Check,
@@ -14,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { i18n } from "../../i18n/index.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { DesktopShellAuthorizationSignals } from "../../signals/chat-page/desktop-shell-authorization-block.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -444,13 +446,28 @@ function AuthorizationSummary({
   );
 }
 
-export function DesktopShellAuthorizationCard({
-  signals,
-  standalone = false,
-}: {
+interface DesktopShellAuthorizationCardProps {
   signals: DesktopShellAuthorizationSignals;
   standalone?: boolean;
-}) {
+}
+
+export function DesktopShellAuthorizationCard(
+  props: DesktopShellAuthorizationCardProps,
+) {
+  const features = useLastResolved(featureSwitches$);
+  if (
+    !props.standalone &&
+    features?.[FeatureSwitchKey.RemoteDevices] !== false
+  ) {
+    return null;
+  }
+  return <DesktopShellAuthorizationCardContent {...props} />;
+}
+
+function DesktopShellAuthorizationCardContent({
+  signals,
+  standalone = false,
+}: DesktopShellAuthorizationCardProps) {
   const request = useLastLoadable(signals.request$);
   const data = request.state === "hasData" ? request.data : null;
   const loading = request.state === "loading";

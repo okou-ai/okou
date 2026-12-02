@@ -26,7 +26,7 @@ observePiCliEntryImports();
 interface CommandDefinition {
   name: string;
   description: string;
-  load: () => Promise<Command>;
+  load: (argv: string[]) => Promise<Command>;
 }
 
 /**
@@ -430,8 +430,26 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   {
     name: "computer-use",
     description: "Desktop app computer use through Okou CLI",
-    load: async () => {
-      return (await import("./commands/computer-use")).computerUseCommand;
+    load: async (argv) => {
+      const desktop = await import("./commands/computer-use");
+      const [command, subcommand, operation] = getNonOptionArgs(argv);
+      const optionTerminator = argv.indexOf("--", 2);
+      const options = argv.slice(
+        2,
+        optionTerminator < 0 ? undefined : optionTerminator,
+      );
+      const helpRequested =
+        command === "help" ||
+        subcommand === "help" ||
+        subcommand === undefined ||
+        (subcommand === "shell" &&
+          (operation === undefined || operation === "help")) ||
+        options.some((arg) => {
+          return arg === "--help" || arg === "-h";
+        });
+      return helpRequested
+        ? desktop.computerUseCommandForHelp()
+        : desktop.computerUseCommand;
     },
   },
   {
@@ -588,12 +606,13 @@ function getRequestedCommandName(argv = process.argv): string | undefined {
 
 async function loadRequestedCommand(
   name: string | undefined,
+  argv: string[],
 ): Promise<Command | undefined> {
   if (!name) {
     return undefined;
   }
 
-  return COMMAND_DEFINITION_BY_NAME.get(name)?.load();
+  return COMMAND_DEFINITION_BY_NAME.get(name)?.load(argv);
 }
 
 export async function registerRequestedCommand(
@@ -605,7 +624,7 @@ export async function registerRequestedCommand(
   let importOutcome: "success" | "error" = "error";
   let requestedCommand: Command | undefined;
   try {
-    requestedCommand = await loadRequestedCommand(requestedCommandName);
+    requestedCommand = await loadRequestedCommand(requestedCommandName, argv);
     importOutcome = "success";
   } finally {
     finishImport(importOutcome);

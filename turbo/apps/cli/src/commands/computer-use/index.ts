@@ -1,6 +1,7 @@
 import { appStateRunnerIdentity } from "./app-state-runner";
 import { receiveDirectAppState } from "./direct-app-state";
 import { createShellCommand } from "./shell";
+import { readRemoteDevicesEnabled } from "./device-access";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { waitForComputerUseCommand } from "./wait-for-command";
 import { join } from "node:path";
@@ -81,12 +82,15 @@ const COMPUTER_USE_REQUIRED_CAPABILITY_MESSAGE =
   "Missing required capability: computer-use:write";
 const COMPUTER_USE_AUTHORIZATION_REQUIRED_ERROR =
   "COMPUTER_USE_AUTHORIZATION_REQUIRED";
-const COMPUTER_USE_HELP_TEXT = `
+function computerUseHelpText(remoteDevicesEnabled?: boolean): string {
+  const targetHelp =
+    remoteDevicesEnabled === true
+      ? '     Use "okou remote list --json" to find the Desktop connection ID and pass\n     it as --connection-id to each command.\n'
+      : "";
+  return `
 Workflow:
   1. Start the Okou Desktop app and make sure Computer Use is online.
-     With Remote Devices, use "okou remote list --json" and pass the desktop
-     connection ID as --connection-id to each command.
-  2. Run "okou computer-use list-apps" to find the target app's bundleId.
+${targetHelp}  2. Run "okou computer-use list-apps" to find the target app's bundleId.
      --app accepts a bundle id only (e.g. com.google.Chrome); the name is for
      display. Apps listed without a bundleId cannot be targeted.
   3. Run "okou computer-use get-app-state --app <bundleId>" to get a screenshot,
@@ -136,6 +140,7 @@ Examples:
 
   Open an app without activating the current foreground app:
     okou computer-use open-app --app com.culturedcode.ThingsMac`;
+}
 
 function throwComputerUseAuthorizationGuidanceError(error: unknown): never {
   if (
@@ -693,24 +698,33 @@ const openAppCommand = appOption(
   ),
 );
 
-export const computerUseCommand = new Command()
-  .name("computer-use")
-  .description("Desktop app computer use through Okou CLI")
-  .addHelpText("after", COMPUTER_USE_HELP_TEXT)
-  .addCommand(listAppsCommand)
-  .addCommand(getAppStateCommand)
-  .addCommand(clickCommand)
-  .addCommand(scrollCommand)
-  .addCommand(setValueCommand)
-  .addCommand(typeTextCommand)
-  .addCommand(pressKeyCommand)
-  .addCommand(performActionCommand)
-  .addCommand(openAppCommand)
-  .addCommand(createShellCommand(), {
-    hidden: Boolean(
-      decodeSandboxTokenPayload() &&
-      !decodeSandboxTokenPayload()?.capabilities.includes(
-        "computer-use:shell:write",
-      ),
-    ),
-  });
+function createComputerUseCommand(
+  remoteDevicesEnabled?: boolean,
+  forHelp = false,
+) {
+  const token = decodeSandboxTokenPayload();
+  return new Command()
+    .name("computer-use")
+    .description("Desktop app computer use through Okou CLI")
+    .addHelpText("after", computerUseHelpText(remoteDevicesEnabled))
+    .addCommand(listAppsCommand)
+    .addCommand(getAppStateCommand)
+    .addCommand(clickCommand)
+    .addCommand(scrollCommand)
+    .addCommand(setValueCommand)
+    .addCommand(typeTextCommand)
+    .addCommand(pressKeyCommand)
+    .addCommand(performActionCommand)
+    .addCommand(openAppCommand)
+    .addCommand(createShellCommand(remoteDevicesEnabled, forHelp), {
+      hidden:
+        token !== undefined &&
+        !token.capabilities.includes("computer-use:shell:write"),
+    });
+}
+
+export const computerUseCommand = createComputerUseCommand();
+
+export async function computerUseCommandForHelp() {
+  return createComputerUseCommand(await readRemoteDevicesEnabled(), true);
+}
