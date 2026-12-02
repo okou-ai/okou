@@ -323,15 +323,16 @@ the original draft and card on return.
 Show `Reset usage and continue` only when the failure and account confirm
 eligibility with a remaining use. The confirmation names the affected
 account and consumption of one reset. Distinguish model usage, reset
-allowance, and Okou credits. After an unknown result use
-`Check original reset` for the original account and operation with at most one
-consumption. Retain the last confirmed count and `Unconfirmed`. Use
-`Checking the original request…` while retrying. When attempts are exhausted explain the
-unconfirmed result and allow checking the same reset. On confirmed
-reset, send one continuation only if the turn is still eligible and
-there is no newer pending or queued message. With a newer message,
-use `Usage reset. Sent messages will continue as usual.` on the open card. Confirmed loss
-of eligibility preserves remaining actions.
+allowance, and Okou credits. After an unknown result, `Check original reset`
+continues verification or safely retries the same reset for the same
+account. The original operation and its retries consume at most one reset
+allowance in total. Retain the last confirmed count and `Unconfirmed`.
+Use `Checking the original request…` while retrying. When attempts are
+exhausted, explain the unconfirmed result and keep the same reset available
+for verification. On confirmed reset, send one continuation only if the
+turn is still eligible and there is no newer pending or queued message.
+With a newer message, use `Usage reset. Sent messages will continue as usual.`
+on the open card. Confirmed loss of eligibility preserves remaining actions.
 
 ## Task confirmations
 
@@ -649,6 +650,7 @@ and turns are reached through Find.
   terminal identity before first reply, and late suggestions.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
+  Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
 - Select and preview a reply or conversation, change link scope and
   resource rights, and simulate a lost snapshot receipt. Verify exact

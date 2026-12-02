@@ -177,7 +177,8 @@ workspace entry.
 
 - Enable Save for valid input that differs from the latest confirmed value
   in the form actually submitted. For fields normalized at submission,
-  compare the normalized value. Use trim for chat titles, Project and
+  compare the normalized value. A name must contain at least one
+  non-whitespace character. Use trim for chat titles, Project and
   connector account names, preserving internal spacing. Use the [workflow
   editor rules](../features/workflows.md#workflow-editor) for its exact fields.
 - On readback during editing, compare against the previous confirmed value.
@@ -227,7 +228,7 @@ write budget intact.
 | [Create Project on first send](../features/composer.md#project-target)                | The Project, chat and message as one submission, preserving the unresolved attempt and any newer edit |
 | [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                   |
 | [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                               |
-| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account with one eligible consumption per attempt                         |
+| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account, consuming at most one allowance across retries                   |
 | [Connector authorization](../features/connectors.md#authorization)                    | Original OAuth or device-code attempt and its confirmed account                                       |
 
 Use actionable copy at the affected field, attachment, task card, operation

@@ -111,12 +111,12 @@ full-screen scrollable editor with reachable Save and Cancel.
 ## Model panel
 
 Use the same adaptive panel from settings and chat. Show eligible models
-for the current workspace member. Once only Auto is available and
-selected, its entry can disappear. Keep a saved specific choice
-visible so it can return to Auto. Auto lets Okou choose, with no
-advanced section. If the catalog is unknown, use a confirmed
-value or placeholder and hold the entry disabled. Keep usable choice
-content on refresh and apply shared failure rules.
+for the current workspace member. Once the catalog confirms Auto is
+the only available model and Auto is selected, hide the entry. Keep
+a saved specific choice visible so it can return to Auto. Auto lets
+Okou choose, with no advanced section. If the catalog is unknown, use a
+confirmed value or placeholder and hold the entry disabled. Keep usable
+choice content on refresh and apply shared failure rules.
 
 | Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -269,6 +269,9 @@ and direct the user to verify the account email.
 - Use models with one, two, and several effort values, and capability
   loss while Fast Mode is focused. Verify the native default slider,
   pending and refused changes, and continued draft/scroll.
+- Confirm a catalog with only Auto. Open the picker from a saved specific
+  model and select Auto. Keep the picker open after selection. After
+  dismissal, verify that the entry is hidden.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
   offset. Verify mail and tool failures in their original slots.

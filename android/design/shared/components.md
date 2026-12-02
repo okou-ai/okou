@@ -244,8 +244,9 @@ for its two-line variant.
   drag handle. Use shared side padding of 16dp, bottom padding of 22dp
   (12dp in a short window) and separate system insets. A reading or editing
   panel at compact height fills the available window with square corners
-  and the small `TopAppBar` with a `titleLarge` heading. Panel options are
-  16/24sp, at least 56dp high, with 12dp corners. Leading icons on options
+  and the small `TopAppBar`. Use `titleLarge` (22/28sp) for panel titles
+  unless the feature specifies another size. Panel options are 16/24sp,
+  at least 56dp high, with 12dp corners. Leading icons on options
   such as Move to Project are 20dp, with 12dp horizontal padding and gap.
   Panel explanations use 13/20sp supporting text unless specified.
 - Use the shared centered Material 3 confirmation dialog for delete, discard,

@@ -91,10 +91,13 @@ Position it as an overlay that follows the input and IME.
 | Existing Project | `Send to`, folder icon and Project name. This is the default when started inside that Project. |
 | Pending Project  | `Send to`, folder-add icon and chosen name. Keep it in the draft until first send.             |
 
-Open the shared selection panel titled `Send to`. Show `Outside Projects`, then
-available Projects in list order, then `New project`. Mark the selection.
-Selection closes the panel. Cancel preserves it. Selecting New Project
-opens the name editor, focused and using [Project name validation](inbox.md#project-management).
+Open the [shared selection panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+titled `Send to`. Show `Outside Projects`, then available Projects in list
+order, then `New project`. Mark the current choice with a check. Use the
+full-screen panel at compact height and let options scroll at large text
+sizes. Selection closes the panel. Cancel preserves the choice. Selecting
+New Project opens the name editor, focused and using
+[Project name validation](inbox.md#project-management).
 Use `Project name` and `Use this name`. Reopen a pending name for editing.
 Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, references and cursor or selection
@@ -293,10 +296,12 @@ with an 8dp gap and a centered 14dp indeterminate native
 name `Sending…`. Keep the same indicator during submit, result check and
 backoff. At reduced motion use a static arc. Keep the new input editable.
 
-- For an unknown result, check the same message by receipt, queue status
-  or history. Continue the shared persistent attempt schedule only for
-  a safe resend of the same snapshot. Continue checking when safe
-  resends are unavailable. A first send continues the same new chat.
+- For a first message that also creates a Project, use the
+  [bounded combined-submission recovery](#project-target).
+- For other sends with an unknown result, check the same message by
+  receipt, queue status or history. Continue the shared persistent
+  attempt schedule only for a safe resend of the same snapshot. Continue
+  checking when safe resends are unavailable. A first send continues the same new chat.
   A terminal refusal settles with its actual result on the message.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
@@ -368,7 +373,9 @@ and gesture context and return once.
   Check one-line clipped label, focus, IME and no content displacement,
   including the post-send fade. Simulate lost first-send acknowledgement,
   same-attempt safe replay and late confirmation. Verify one Project,
-  one chat and one first message and preserve the newer edit. Separately
+  one chat and one first message and preserve the newer edit. Exhaust
+  verification and confirm the original submission remains available for
+  reconciliation and the draft remains editable. Separately
   verify confirmed failure preserves the pending name and attachment.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
