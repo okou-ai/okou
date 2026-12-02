@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.161.1](https://github.com/okou-ai/okou/compare/api-v2.161.0...api-v2.161.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* reuse connector authorization for google drive picker ([#52850](https://github.com/okou-ai/okou/issues/52850)) ([f430000](https://github.com/okou-ai/okou/commit/f430000dc0dd58781e3a82f22e685cd0d36a826b))
+
+
+### Performance Improvements
+
+* keep hidden threads out of chat search and the sidebar ([#52859](https://github.com/okou-ai/okou/issues/52859)) ([9b6bf20](https://github.com/okou-ai/okou/commit/9b6bf20786e46c5423f7c5daa4b6bcae8d7be55a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.1
+    * @okouai/core bumped to 8.899.1
+    * @okouai/db bumped to 2.78.5
+    * @okouai/pi-agent-runtime bumped to 1.52.142
+
 ## [2.161.0](https://github.com/okou-ai/okou/compare/api-v2.160.0...api-v2.161.0) (2026-12-02)
 
 

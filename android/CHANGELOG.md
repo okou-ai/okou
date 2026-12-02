@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.82.1](https://github.com/okou-ai/okou/compare/android-v0.82.0...android-v0.82.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** align workspace success feedback with v523 ([#52888](https://github.com/okou-ai/okou/issues/52888)) ([a1ca481](https://github.com/okou-ai/okou/commit/a1ca481f8d6259df844e5f96337d4df5ac9afdf0))
+* **android:** preserve for you action retry across refresh feedback ([#52890](https://github.com/okou-ai/okou/issues/52890)) ([a9fccfc](https://github.com/okou-ai/okou/commit/a9fccfc6d8e8e0ed0893251b04ac9542aff016c6))
+* **android:** show for you success feedback only when needed ([#52878](https://github.com/okou-ai/okou/issues/52878)) ([5dad028](https://github.com/okou-ai/okou/commit/5dad0289dc5ece67be53d3e84b158eaf7da1a6fc))
+
 ## [0.82.0](https://github.com/okou-ai/okou/compare/android-v0.81.3...android-v0.82.0) (2026-12-02)
 
 
