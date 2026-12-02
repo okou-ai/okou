@@ -4173,6 +4173,13 @@
       "when": 1796222928480,
       "tag": "1674_backfill_chat_threads_last_terminal_at",
       "breakpoints": true
+    },
+    {
+      "idx": 1675,
+      "version": "7",
+      "when": 1796227623861,
+      "tag": "1675_drop_connector_default_enabled_for_chats",
+      "breakpoints": true
     }
   ]
 }
