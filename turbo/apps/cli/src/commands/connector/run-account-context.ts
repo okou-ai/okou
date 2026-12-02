@@ -25,8 +25,10 @@ import {
   listCustomConnectors,
   type ConnectorCatalogItem,
 } from "../../lib/api/domains/connectors";
-import { listRunConnectorAccounts } from "../../lib/api/domains/run-connector-accounts";
-import { ApiRequestError } from "../../lib/api/core/client-factory";
+import {
+  handleUnavailableRunChatAccess,
+  listRunConnectorAccounts,
+} from "../../lib/api/domains/run-connector-accounts";
 import {
   getOkouChatThreadId,
   getOkouConnectorAccountContextFile,
@@ -364,14 +366,7 @@ export async function resolveRunConnectorActionLookups(
   if (!threadId || missing.size === 0) return lookups;
 
   const chat = await (inventory ?? listRunConnectorAccounts()).catch(
-    (error: unknown) => {
-      if (
-        error instanceof ApiRequestError &&
-        (error.status === 403 || error.status === 404)
-      )
-        return null;
-      throw error;
-    },
+    handleUnavailableRunChatAccess,
   );
   if (chat?.chatThreadId.toLowerCase() !== threadId.toLowerCase())
     return lookups;

@@ -1551,7 +1551,7 @@ class ChatListModel(
         threadId: String,
         confirmation: HistoryConfirmation,
     ): (() -> Unit)? {
-        val through = confirmation.readThrough ?: return null
+        val through = confirmation.readBoundary?.watermark ?: return null
         val state = mutable.value
         val intent = ChatReadIntent(ChatRowAction.MarkRead, through)
         mutable.value =
@@ -1569,26 +1569,22 @@ class ChatListModel(
         threadId: String,
         displayed: HistoryConfirmation,
     ): Boolean {
+        val boundary = displayed.readBoundary ?: return false
         val unreadAt = mutable.value.displayUnreadAt?.get(threadId)
         // Wait for the newer history to be displayed when indicators are already ahead of it.
-        if (!displayed.covers(unreadAt)) return false
-        markReadWithReceipt(threadId, displayed)
-        return true
+        if (unreadAt != null && unreadAt > boundary.watermark) return false
+        return markReadWithReceipt(threadId, boundary.eventId)
     }
 
     private suspend fun markReadWithReceipt(
         threadId: String,
-        displayed: HistoryConfirmation? = null,
-    ) {
+        throughEventId: String? = null,
+    ): Boolean {
         requireCurrent()
         val previous = readConfirmations[threadId]
-        val lastReadAt = service.markRead(threadId).lastReadAt
+        val lastReadAt = service.markRead(threadId, throughEventId).lastReadAt
         requireCurrent()
-        val receipt = lastReadAt?.let(::chatTimestamp) ?: return
-        // The server may have acknowledged a terminal event beyond the displayed history.
-        val watermark =
-            if (displayed == null) receipt
-            else minOf(receipt, displayed.readThrough?.let(::chatTimestamp) ?: return)
+        val watermark = lastReadAt?.let(::chatTimestamp) ?: return false
         var state = mutable.value
         val undo = previous?.intent?.undoRequest
         if (previous != null && undo != null && readConfirmations[threadId] === previous) {
@@ -1614,6 +1610,7 @@ class ChatListModel(
                 val unreadAt = saved.unreadAt.acknowledgeUnread(threadId, watermark)
                 state.copy(cachedUnread = saved.copy(unreadAt = unreadAt))
             } else state
+        return true
     }
 
     private fun Indicators.acknowledgeUnread(

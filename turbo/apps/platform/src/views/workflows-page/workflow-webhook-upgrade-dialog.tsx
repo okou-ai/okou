@@ -34,7 +34,7 @@ export function WorkflowWebhookUpgradeDialog() {
 
   const upgrade = () => {
     setOpen(false);
-    openBillingPlans();
+    openBillingPlans("workflow_webhook");
     detach(
       setSettingsDialogOpen(true, pageSignal),
       Reason.DomCallback,

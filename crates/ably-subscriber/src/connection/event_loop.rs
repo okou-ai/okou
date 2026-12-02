@@ -402,14 +402,18 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                 ReceiveLoopEvent::TokenAcquired { result, deadline } => {
                     p.pending_token_renewal = None;
                     let result = match result {
-                        Ok(Ok(token)) => tokio::select! {
-                            biased;
-                            request = &mut close_rx => {
+                        Ok(Ok(token)) => match race_active_write(
+                            &mut close_rx,
+                            tokio::time::timeout_at(deadline, send_auth(&mut p, token)),
+                        )
+                        .await
+                        {
+                            ActiveWrite::CloseRequested(request) => {
                                 tracing::info!("Close requested during token renewal");
                                 complete_close_request(&mut p, request).await;
                                 return;
                             }
-                            result = tokio::time::timeout_at(deadline, send_auth(&mut p, token)) => result,
+                            ActiveWrite::Finished(result) => result,
                         },
                         Ok(Err(error)) => Ok(Err(error)),
                         Err(elapsed) => Err(elapsed),
@@ -705,6 +709,24 @@ enum ReceiveLoopEvent {
     },
 }
 
+enum ActiveWrite<T> {
+    Finished(T),
+    CloseRequested(Result<CloseRequest, oneshot::error::RecvError>),
+}
+
+async fn race_active_write<T>(
+    close_rx: &mut CloseReceiver,
+    write: impl Future<Output = T>,
+) -> ActiveWrite<T> {
+    // Keep the write inside the race so it releases its transport borrow
+    // before a caller handles close.
+    tokio::select! {
+        biased;
+        request = close_rx => ActiveWrite::CloseRequested(request),
+        result = write => ActiveWrite::Finished(result),
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum LoopAction {
     Continue,
@@ -754,17 +776,23 @@ async fn send_attach(p: &mut EventLoopState, close_rx: &mut CloseReceiver) -> Lo
             refresh_token: false,
         };
     };
-    let send_result = tokio::select! {
-        biased;
-        request = &mut *close_rx => {
+    let send_result = match race_active_write(
+        close_rx,
+        tokio::time::timeout(
+            connect_timeout,
+            transport
+                .ws_write
+                .send(tungstenite::Message::Binary(data.into())),
+        ),
+    )
+    .await
+    {
+        ActiveWrite::CloseRequested(request) => {
             tracing::info!("Close requested during channel attach");
             complete_close_request(p, request).await;
             return LoopAction::Stop;
         }
-        result = tokio::time::timeout(
-            connect_timeout,
-            transport.ws_write.send(tungstenite::Message::Binary(data.into())),
-        ) => result,
+        ActiveWrite::Finished(result) => result,
     };
     match send_result {
         Ok(Ok(())) => LoopAction::Continue,
@@ -798,13 +826,20 @@ async fn send_pong(
             refresh_token: false,
         };
     };
-    let result = tokio::select! {
-        biased;
-        request = &mut *close_rx => {
+    let result = match race_active_write(
+        close_rx,
+        tokio::time::timeout(
+            p.timing.realtime_request_timeout,
+            send_protocol_pong(&mut transport.ws_write, id),
+        ),
+    )
+    .await
+    {
+        ActiveWrite::CloseRequested(request) => {
             complete_close_request(p, request).await;
             return LoopAction::Stop;
         }
-        result = tokio::time::timeout(p.timing.realtime_request_timeout, send_protocol_pong(&mut transport.ws_write, id)) => result,
+        ActiveWrite::Finished(result) => result,
     };
     if matches!(result, Ok(Ok(()))) {
         LoopAction::Continue

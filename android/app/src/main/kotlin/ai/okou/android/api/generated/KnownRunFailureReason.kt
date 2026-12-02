@@ -23,6 +23,7 @@ internal enum class KnownRunFailureReason(val wireValue: String) {
     OUTPUT_TOKEN_LIMIT("output_token_limit"),
     PROVIDER_RATE_LIMITED("provider_rate_limited"),
     PROVIDER_OVERLOADED("provider_overloaded"),
+    PROVIDER_STREAM_ERROR("provider_stream_error"),
     PROVIDER_STREAM_TIMEOUT("provider_stream_timeout"),
     PROVIDER_REQUEST_TIMEOUT("provider_request_timeout"),
     PROVIDER_QUEUE_TIMEOUT("provider_queue_timeout"),

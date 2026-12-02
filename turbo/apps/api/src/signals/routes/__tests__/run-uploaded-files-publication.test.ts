@@ -17,6 +17,7 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -27,7 +28,7 @@ const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 interface RunUploadOptions {
   readonly orgId?: string;
   readonly switchOverride?: boolean;
-  readonly stage?: boolean;
+  readonly upload?: boolean;
   readonly filename?: string;
   readonly contentType?: string;
 }
@@ -42,6 +43,7 @@ async function executionUpload(options: RunUploadOptions = {}) {
   const run = await fixture.sendChatRun(actor, {
     prompt: "Publish an uploaded report",
   });
+  installSharedThreadStorage(context);
   return prepareRunFile(actor, run, options);
 }
 
@@ -69,29 +71,23 @@ async function prepareRunFile(
     }),
     [200],
   );
-  const storage = fixture.chatCallbacks.acceptChatObjectStorage();
-  const object = {
-    bucket: "test-user-artifacts",
-    key: `artifacts${new URL(prepared.body.url).pathname}`,
-    size: 7,
-    contentType,
-    metadata: {
-      "artifact-id": prepared.body.id,
-      filename,
-      "public-brand": "okou",
-      "user-id": encodeURIComponent(actor.userId),
-    },
+  if (!("uploadUrl" in prepared.body)) {
+    throw new Error("Expected a single-part upload");
+  }
+  const { uploadUrl, uploadHeaders } = prepared.body;
+  const put = async () => {
+    const response = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        ...uploadHeaders,
+        "Content-Type": prepared.body.contentType,
+      },
+      body: "content",
+    });
+    expect(response.status).toBe(200);
   };
-  let staged = false;
-  const stage = (size: number) => {
-    object.size = size;
-    if (!staged) {
-      storage.addObject(object);
-      staged = true;
-    }
-  };
-  if (options.stage !== false) {
-    stage(7);
+  if (options.upload !== false) {
+    await put();
   }
   return {
     actor,
@@ -99,12 +95,12 @@ async function prepareRunFile(
     bearer,
     sandboxHeaders,
     prepared: prepared.body,
-    storageKey: object.key,
-    stage,
+    storageKey: `artifacts${new URL(prepared.body.url).pathname}`,
+    put,
   };
 }
 
-test("keeps one file identity and captured owner across concurrent replay and metadata updates", async () => {
+test("keeps one file identity and captured owner across concurrent completion and replay", async () => {
   const upload = await executionUpload();
   const complete = (contentType = "text/plain") => {
     return chat.completeUploadWithBearer(
@@ -162,9 +158,8 @@ test("keeps one file identity and captured owner across concurrent replay and me
     contentType: "text/plain",
   });
 
-  upload.stage(19);
   // The public alias fixes the content type. A rejected alias change must not
-  // publish the new file metadata; a replay with the original type can update it.
+  // alter the published file metadata.
   await chat.completeUploadWithBearer(
     upload.bearer,
     { id: upload.prepared.id, contentType: "text/markdown" },
@@ -175,11 +170,7 @@ test("keeps one file identity and captured owner across concurrent replay and me
   ).resolves.toMatchObject({
     file: { size: 7, contentType: "text/plain" },
   });
-  const updated = await complete();
-  expect(updated.body).toMatchObject({
-    size: 19,
-    contentType: "text/plain",
-  });
+  expect((await complete()).body).toStrictEqual(first.body);
   const catalog = await chat.listArtifactCatalog(upload.actor, {
     chatThreadId: upload.run.threadId,
   });
@@ -192,7 +183,7 @@ test("keeps one file identity and captured owner across concurrent replay and me
   ).resolves.toMatchObject({
     file: {
       id: originalDetail.file.id,
-      size: 19,
+      size: 7,
       url: upload.prepared.url,
       previewImageUrl: null,
     },
@@ -223,7 +214,7 @@ test("records late completion through the issued token", async () => {
 });
 
 test("leaves an unavailable upload absent and permits completion after the object arrives", async () => {
-  const upload = await executionUpload({ stage: false });
+  const upload = await executionUpload({ upload: false });
   await chat.completeUploadWithBearer(
     upload.bearer,
     { id: upload.prepared.id },
@@ -232,7 +223,7 @@ test("leaves an unavailable upload absent and permits completion after the objec
   expect(
     (await chat.listArtifactCatalog(upload.actor)).artifacts,
   ).toStrictEqual([]);
-  upload.stage(7);
+  await upload.put();
   await chat.completeUploadWithBearer(
     upload.bearer,
     { id: upload.prepared.id },

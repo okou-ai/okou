@@ -43,7 +43,7 @@ import {
 } from "./banking";
 import {
   billingAutoRechargeContract as OriginalBillingAutoRechargeContract,
-  billingCheckoutContract as OriginalBillingCheckoutContract,
+  billingCheckoutCompletionContract as OriginalBillingCheckoutCompletionContract,
   billingConcurrencyCheckoutContract as OriginalBillingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract as OriginalBillingConcurrencySubscriptionContract,
   billingCreditCheckoutContract as OriginalBillingCreditCheckoutContract,
@@ -63,7 +63,7 @@ import {
 } from "../contracts/billing";
 import {
   billingAutoRechargeContract,
-  billingCheckoutContract,
+  billingCheckoutCompletionContract,
   billingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract,
   billingCreditCheckoutContract,
@@ -307,8 +307,6 @@ import {
   dataRouterHistoryContract,
   runDataRouterRequestContract,
 } from "./data-router";
-import { debugMorningBriefContract as OriginalDebugMorningBriefContract } from "../contracts/debug-morning-brief";
-import { debugMorningBriefContract } from "./debug-morning-brief";
 import { desktopShellAuthorizationContract as OriginalDesktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { desktopShellAuthorizationContract } from "./desktop-shell-authorization";
 import { desktopShellContract as OriginalDesktopShellContract } from "../contracts/desktop-shell";
@@ -828,7 +826,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [bankingPublicContract, OriginalBankingPublicContract],
   [bankingWorkspaceContract, OriginalBankingWorkspaceContract],
   [billingAutoRechargeContract, OriginalBillingAutoRechargeContract],
-  [billingCheckoutContract, OriginalBillingCheckoutContract],
+  [
+    billingCheckoutCompletionContract,
+    OriginalBillingCheckoutCompletionContract,
+  ],
   [
     billingConcurrencyCheckoutContract,
     OriginalBillingConcurrencyCheckoutContract,
@@ -1035,7 +1036,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [customConnectorsContract, OriginalCustomConnectorsContract],
   [dataRouterHistoryContract, OriginalDataRouterHistoryContract],
   [runDataRouterRequestContract, OriginalRunDataRouterRequestContract],
-  [debugMorningBriefContract, OriginalDebugMorningBriefContract],
   [
     desktopShellAuthorizationContract,
     OriginalDesktopShellAuthorizationContract,

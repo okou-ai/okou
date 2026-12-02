@@ -432,13 +432,6 @@ class DirectoryKernelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "qualification"
             capture = qualify(output, SOURCE, directory=True)
-            raw = (output / "record.json").read_bytes()
-            self.assertEqual(
-                validate(raw, SOURCE, capture, str(output), original_directory=True)[
-                    "original_cases"
-                ],
-                3,
-            )
             result = subprocess.run(
                 [
                     sys.executable,
@@ -458,6 +451,7 @@ class DirectoryKernelTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["original_cases"], 3)
             self.assertEqual((output / "original" / "payload").read_bytes(), PAYLOAD)
 
 

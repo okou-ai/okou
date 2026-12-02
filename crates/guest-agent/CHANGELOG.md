@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.116.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.3...guest-agent-v0.116.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* **antigravity:** request the ai code scope and pin agy to cloud code ([#52827](https://github.com/okou-ai/okou/issues/52827)) ([cae1a7e](https://github.com/okou-ai/okou/commit/cae1a7eceb69a540100f5d961455d348815df2a6))
+* **pi:** classify detail-free provider stream failures ([#52816](https://github.com/okou-ai/okou/issues/52816)) ([ae8c380](https://github.com/okou-ai/okou/commit/ae8c380ec8f41ce9c3220fc04a6810426d24178a))
+
 ## [0.116.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.2...guest-agent-v0.116.3) (2026-12-02)
 
 ## [0.116.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.1...guest-agent-v0.116.2) (2026-12-02)

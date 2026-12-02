@@ -188,9 +188,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
     let composer = await makeComposer(fixture, thread: true)
     defer { composer.close() }
     let chat = try open(composer)
-    try await composer.service.setCurrentAccount(
-      target: .builtin("slack"), connectionID: FixtureData.accountID, threadID: FixtureData.threadID
-    )
+    fixture.backend.state.withLock {
+      $0.seedCurrentAccount(FixtureData.accountID, threadID: FixtureData.threadID)
+    }
     await composer.refresh()
     let management = try open(composer, managesAccounts: true)
     await management.apply(.policy(FixtureData.siblingID, .deny))
@@ -296,9 +296,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
     let fixture = AccountPageFixture()
     let composer = await makeComposer(fixture, thread: true)
     defer { composer.close() }
-    try await composer.service.setCurrentAccount(
-      target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: FixtureData.threadID
-    )
+    fixture.backend.state.withLock {
+      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
+    }
     await composer.refresh()
     let selectedPath = "/api/connector-accounts/\(FixtureData.siblingID)"
     XCTAssertFalse(fixture.state.withLock { $0.requests.contains { $0.url?.path == selectedPath } })
@@ -308,9 +308,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
     XCTAssertEqual(
       fixture.state.withLock { $0.requests.filter { $0.url?.path == selectedPath }.count }, 1)
     await resources.loadMore()
-    try await composer.service.setCurrentAccount(
-      target: .builtin("slack"), connectionID: FixtureData.accountID, threadID: FixtureData.threadID
-    )
+    fixture.backend.state.withLock {
+      $0.seedCurrentAccount(FixtureData.accountID, threadID: FixtureData.threadID)
+    }
     await composer.refresh()
     let loaded = try await resources.store.get(resources.page).value
     XCTAssertEqual(loaded.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
@@ -335,9 +335,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
       composer.close()
       gate.open()
     }
-    try await composer.service.setCurrentAccount(
-      target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: FixtureData.threadID
-    )
+    fixture.backend.state.withLock {
+      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
+    }
     await composer.refresh()
     let resources = try open(composer)
     let page = try resources.store.get(resources.page)
@@ -357,8 +357,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
 
     let commands = ChatCommands(client: client, sync: ChatSync(client: client))
     let thread = try await commands.createThread(modelSelection: .init())
-    try await ChatComposerAccess(client: client).setCurrentAccount(
-      target: .builtin("slack"), connectionID: FixtureData.siblingID, threadID: thread.id)
+    fixture.backend.state.withLock {
+      $0.seedCurrentAccount(FixtureData.siblingID, threadID: thread.id)
+    }
     workspace.list.insertCreated(thread)
     let composer = try XCTUnwrap(workspace.conversation(for: thread.id)?.modelSelection?.connectors)
     await composer.refresh()

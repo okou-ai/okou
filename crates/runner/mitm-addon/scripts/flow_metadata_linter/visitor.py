@@ -424,6 +424,14 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
                 aliases.update(snapshot[scope_index])
 
     @contextmanager
+    def _metadata_alias_scope(self, aliases: set[str]) -> Iterator[None]:
+        self._metadata_alias_scopes.append(aliases)
+        try:
+            yield
+        finally:
+            self._metadata_alias_scopes.pop()
+
+    @contextmanager
     def _exception_alias_scope(self, collector: _AliasExitState | None) -> Iterator[None]:
         self._exception_alias_scopes.append(collector)
         try:
@@ -510,10 +518,9 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
 
     def _visit_branch_body(self, body: list[ast.stmt], aliases: set[str]) -> tuple[set[str], bool]:
         """Analyze a reachable branch; an empty body preserves aliases and falls through."""
-        self._metadata_alias_scopes.append(set(aliases))
-        falls_through = self._visit_current_scope_body(body)
-        result = set(self._metadata_aliases)
-        self._metadata_alias_scopes.pop()
+        with self._metadata_alias_scope(set(aliases)):
+            falls_through = self._visit_current_scope_body(body)
+            result = set(self._metadata_aliases)
         return result, falls_through
 
     def _visit_branch_body_capturing_exceptions(
@@ -575,14 +582,13 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
     def _visit_except_handler_branch(
         self, handler: ast.ExceptHandler, aliases: set[str]
     ) -> tuple[set[str], bool]:
-        self._metadata_alias_scopes.append(set(aliases))
-        if handler.type is not None:
-            self.visit(handler.type)
-        if handler.name is not None:
-            self._metadata_aliases.discard(handler.name)
-        falls_through = self._visit_current_scope_body(handler.body)
-        result = set(self._metadata_aliases)
-        self._metadata_alias_scopes.pop()
+        with self._metadata_alias_scope(set(aliases)):
+            if handler.type is not None:
+                self.visit(handler.type)
+            if handler.name is not None:
+                self._metadata_aliases.discard(handler.name)
+            falls_through = self._visit_current_scope_body(handler.body)
+            result = set(self._metadata_aliases)
         return result, falls_through
 
     def _visit_except_handler_branch_capturing_exceptions(
@@ -608,14 +614,13 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             aliases.difference_update(shadowed)
         if added is not None:
             aliases.update(added)
-        self._metadata_alias_scopes.append(aliases)
-        previous_named_expr_target_scope_indexes = self._named_expr_target_scope_indexes
-        self._named_expr_target_scope_indexes = []
-        try:
-            yield
-        finally:
-            self._named_expr_target_scope_indexes = previous_named_expr_target_scope_indexes
-            self._metadata_alias_scopes.pop()
+        with self._metadata_alias_scope(aliases):
+            previous_named_expr_target_scope_indexes = self._named_expr_target_scope_indexes
+            self._named_expr_target_scope_indexes = []
+            try:
+                yield
+            finally:
+                self._named_expr_target_scope_indexes = previous_named_expr_target_scope_indexes
 
     def _visit_scoped_body(
         self,
@@ -1193,22 +1198,21 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         item, *remaining_items = items
         self.visit(item.context_expr)
         body_aliases = set(self._metadata_aliases)
-        self._metadata_alias_scopes.append(body_aliases)
-        exception_state = _AliasExitState()
-        with self._exception_alias_scope(exception_state):
-            if item.optional_vars is not None:
-                if _target_requires_unpacking(item.optional_vars):
-                    self._record_implicit_exception_aliases()
-                self._visit_assignment_target(
-                    item.optional_vars, direct_value_is_metadata_alias=False
+        with self._metadata_alias_scope(body_aliases):
+            exception_state = _AliasExitState()
+            with self._exception_alias_scope(exception_state):
+                if item.optional_vars is not None:
+                    if _target_requires_unpacking(item.optional_vars):
+                        self._record_implicit_exception_aliases()
+                    self._visit_assignment_target(
+                        item.optional_vars, direct_value_is_metadata_alias=False
+                    )
+                protected_region_falls_through = (
+                    self._visit_with_items(remaining_items, body)
+                    if remaining_items
+                    else self._visit_current_scope_body(body)
                 )
-            protected_region_falls_through = (
-                self._visit_with_items(remaining_items, body)
-                if remaining_items
-                else self._visit_current_scope_body(body)
-            )
-        body_result_aliases = set(self._metadata_aliases)
-        self._metadata_alias_scopes.pop()
+            body_result_aliases = set(self._metadata_aliases)
         exit_aliases = body_result_aliases if protected_region_falls_through else set()
         exit_aliases.update(exception_state.collected_aliases())
         self._replace_current_aliases(exit_aliases)
@@ -1228,12 +1232,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if node.type is not None:
             self.visit(node.type)
         base_aliases = set(self._metadata_aliases)
-        self._metadata_alias_scopes.append(base_aliases)
-        if node.name is not None:
-            self._metadata_aliases.discard(node.name)
-        self._visit_current_scope_body(node.body)
-        result_aliases = set(self._metadata_aliases)
-        self._metadata_alias_scopes.pop()
+        with self._metadata_alias_scope(base_aliases):
+            if node.name is not None:
+                self._metadata_aliases.discard(node.name)
+            self._visit_current_scope_body(node.body)
+            result_aliases = set(self._metadata_aliases)
         self._replace_current_aliases(base_aliases | result_aliases)
 
     def _visit_try_statement(self, node: ast.Try) -> bool:
@@ -1396,20 +1399,19 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             aliases.difference_update(names)
             if metadata_aliases is not None:
                 aliases.update(metadata_aliases)
-            self._metadata_alias_scopes.append(aliases)
-            guard_truth: bool | None = True
-            if case.guard is not None:
-                self.visit(case.guard)
-                self._record_truth_test_exception(case.guard)
-                guard_truth = _static_truth_value(case.guard)
-            guard_aliases = set(self._metadata_aliases)
-            falls_through = (
-                self._visit_current_scope_body(case.body) if guard_truth is not False else False
-            )
-            if falls_through:
-                case_falls_through = True
-                exit_aliases.update(self._metadata_aliases)
-            self._metadata_alias_scopes.pop()
+            with self._metadata_alias_scope(aliases):
+                guard_truth: bool | None = True
+                if case.guard is not None:
+                    self.visit(case.guard)
+                    self._record_truth_test_exception(case.guard)
+                    guard_truth = _static_truth_value(case.guard)
+                guard_aliases = set(self._metadata_aliases)
+                falls_through = (
+                    self._visit_current_scope_body(case.body) if guard_truth is not False else False
+                )
+                if falls_through:
+                    case_falls_through = True
+                    exit_aliases.update(self._metadata_aliases)
             if case.guard is not None and guard_truth is not True:
                 if pattern_is_exhaustive:
                     continuing_aliases = guard_aliases
@@ -1518,17 +1520,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         local_names: set[str] = set()
         for generator in generators:
             local_names.update(_target_names(generator.target))
-        self._metadata_alias_scopes.append(self._nested_function_base_aliases())
-        self._named_expr_target_scope_indexes.append(named_expr_target_scope_index)
-        self._implicit_exception_alias_scope_projections.append((outer_scope_index, local_names))
-        with self._exception_alias_scope(None) if deferred else nullcontext():
-            creation_snapshot = self._alias_scope_snapshot() if deferred else None
-            self._visit_comprehension_iterations(generators, body_expressions)
-        if creation_snapshot is not None:
-            self._merge_alias_scope_snapshots([creation_snapshot, self._alias_scope_snapshot()])
-        self._implicit_exception_alias_scope_projections.pop()
-        self._named_expr_target_scope_indexes.pop()
-        self._metadata_alias_scopes.pop()
+        with self._metadata_alias_scope(self._nested_function_base_aliases()):
+            self._named_expr_target_scope_indexes.append(named_expr_target_scope_index)
+            self._implicit_exception_alias_scope_projections.append(
+                (outer_scope_index, local_names)
+            )
+            with self._exception_alias_scope(None) if deferred else nullcontext():
+                creation_snapshot = self._alias_scope_snapshot() if deferred else None
+                self._visit_comprehension_iterations(generators, body_expressions)
+            if creation_snapshot is not None:
+                self._merge_alias_scope_snapshots([creation_snapshot, self._alias_scope_snapshot()])
+            self._implicit_exception_alias_scope_projections.pop()
+            self._named_expr_target_scope_indexes.pop()
 
     def _visit_comprehension_iterations(
         self, generators: list[ast.comprehension], body_expressions: list[ast.AST]

@@ -30,15 +30,25 @@ export function computerUseHostDeviceAllowed(
   );
 }
 
-export function computerUseRunCommandAllowed(command: {
+interface QueuedComputerUseCommand {
   readonly runId: SQLWrapper;
   readonly hostId: SQLWrapper;
   readonly orgId: SQLWrapper;
   readonly userId: SQLWrapper;
-}) {
+}
+
+export function computerUseDeviceCommandAllowed(
+  command: QueuedComputerUseCommand,
+) {
+  return sql`${remoteDeviceRunActive(command, sql`${command.runId}::uuid`)}
+    AND ${computerUseHostDeviceAllowed(command, command.hostId)}`;
+}
+
+export function computerUseRunCommandAllowed(
+  command: QueuedComputerUseCommand,
+) {
   return sql`CASE WHEN ${command.runId} IS NULL THEN TRUE
     WHEN ${remoteDeviceMode(command)}
-    THEN ${remoteDeviceRunActive(command, sql`${command.runId}::uuid`)}
-      AND ${computerUseHostDeviceAllowed(command, command.hostId)}
+    THEN ${computerUseDeviceCommandAllowed(command)}
     ELSE TRUE END`;
 }

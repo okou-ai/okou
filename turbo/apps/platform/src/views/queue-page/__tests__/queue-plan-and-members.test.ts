@@ -1,4 +1,11 @@
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
+import {
+  billingUsagePackCheckoutContract,
+  billingUsagePackManagementContract,
+  billingUsagePackMigrationContract,
+  type MemberUsagePack,
+  type UsagePackCheckoutRequest,
+} from "@okouai/api-contracts/contracts/billing";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -11,8 +18,154 @@ import {
   queueResponse,
 } from "./queue-page-test-helpers.ts";
 import { findFastControl } from "../../okou-page/__tests__/chat-message-experience-test-helpers.ts";
+import { packages } from "../../okou-page/__tests__/workspace-billing-fixtures.ts";
 
 const context = testContext();
+
+test("A free queue upgrade purchases new Pro with one $20 member package", async () => {
+  packages(context);
+  context.mocks.data.orgMembers({
+    members: [
+      {
+        userId: "test-user-123",
+        email: "owner@example.test",
+        firstName: "Owner",
+        lastName: null,
+        imageUrl: "",
+        role: "admin",
+        joinedAt: "2026-01-01",
+      },
+    ],
+  });
+  let purchase: UsagePackCheckoutRequest | undefined;
+  context.mocks.api(
+    billingUsagePackCheckoutContract.create,
+    ({ body, respond }) => {
+      purchase = body;
+      return respond(200, {
+        status: "preview",
+        purchaseType: "usage_pack",
+        tier: "pro",
+        immediateAmountCents: 2000,
+        nextRecurringAmountCents: 2000,
+        currency: "usd",
+        expiresAt: "2030-01-01T00:00:00.000Z",
+        previewToken: "queue-pro",
+      });
+    },
+  );
+  const { drawer } = await open(plan("limited-free-1", 2), "admin");
+  await within(drawer).findByText("21,234 credits / month");
+  click(await findFastControl("button", "Upgrade to Pro", drawer));
+  await screen.findByRole("dialog", { name: "Order summary" });
+  expect(purchase).toMatchObject({
+    tier: "pro",
+    memberUsagePacks: [{ memberId: "test-user-123", usagePackUsd: 20 }],
+    successUrl: expect.stringContaining("billing_entry_point=queue_upgrade"),
+  });
+});
+
+test("A legacy Pro queue upgrade opens the explicit plan conversion flow", async () => {
+  packages(context);
+  context.mocks.api(billingUsagePackMigrationContract.get, ({ respond }) => {
+    return respond(200, {
+      tier: "pro",
+      targetTier: null,
+      status: "eligible",
+      migrationId: null,
+      effectiveAt: null,
+      hostedInvoiceUrl: null,
+    });
+  });
+  const { drawer } = await open(plan("pro", 3), "admin");
+  click(await findFastControl("button", "Upgrade to Team", drawer));
+  const chooser = await screen.findByRole("dialog", {
+    name: "Choose a plan",
+  });
+  const team = await within(chooser).findByRole("article", {
+    name: "Team plan",
+  });
+  await expect(
+    findFastControl("button", "Convert plan", team),
+  ).resolves.toBeEnabled();
+});
+
+test.each([50, 100, 200] as const)(
+  "A queue Team upgrade preserves the existing $%s package and reviews only the plan",
+  async (amount) => {
+    packages(context);
+    const current = [
+      { memberId: "test-user-123", usagePackUsd: amount },
+      { memberId: "teammate", usagePackUsd: 20 },
+    ] satisfies MemberUsagePack[];
+    context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
+      return respond(200, {
+        tier: "pro",
+        supportsFreeMembers: true,
+        currentPeriodEnd: null,
+        allocations: current.map((item) => {
+          return {
+            ...item,
+            id: context.resourceId,
+            currentPeriodEnd: null,
+            pendingChange: null,
+          };
+        }),
+      });
+    });
+    let selections: readonly MemberUsagePack[] | undefined;
+    context.mocks.api(
+      billingUsagePackManagementContract.previewSubscriptionChange,
+      ({ body, respond }) => {
+        expect(body).toMatchObject({
+          targetTier: "team",
+          returnUrl: expect.stringContaining(
+            "billing_entry_point=queue_upgrade",
+          ),
+        });
+        selections = body.memberUsagePacks;
+        return respond(200, {
+          changeId: context.resourceId,
+          sourceTier: "pro",
+          targetTier: "team",
+          immediateAmountCents: 16_000,
+          nextRecurringAmountCents: (160 + amount + 20) * 100,
+          currency: "usd",
+          effectiveAt: "2026-12-02T00:00:00.000Z",
+          prorationDate: "2026-12-02T00:00:00.000Z",
+          expiresAt: "2030-01-01T00:00:00.000Z",
+        });
+      },
+    );
+    context.mocks.api(
+      billingUsagePackManagementContract.confirmSubscriptionChange,
+      ({ respond }) => {
+        return respond(200, {
+          status: "completed",
+          effectiveAt: null,
+          hostedInvoiceUrl: null,
+        });
+      },
+    );
+    const { drawer } = await open(plan("pro", 3), "admin");
+    click(await findFastControl("button", "Upgrade to Team", drawer));
+    const review = await screen.findByRole("dialog", {
+      name: "Upgrade to Team",
+    });
+    expect(selections).toStrictEqual(current);
+    expect(
+      within(review).getByText("Keep your current member usage packs"),
+    ).toBeInTheDocument();
+    expect(within(review).getByText("$160.00")).toBeInTheDocument();
+    click(await findFastControl("button", "Upgrade to Team", review));
+    await expect(
+      screen.findByText("Subscription change confirmed."),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      return expect(review).not.toBeInTheDocument();
+    });
+  },
+);
 function plan(
   tier: ConcurrencyInfo["tier"],
   limit: number,
@@ -103,7 +256,9 @@ test("queue-007 Named members account for the active slots in the Team drawer", 
   expect(view.getByText("63 slots")).toBeInTheDocument();
 });
 test("queue-009 A full workspace offers Pro then Team as the billing tier changes", async () => {
+  packages(context);
   const { drawer, api } = await open(plan("limited-free-1", 2), "admin");
+  await within(drawer).findByText("21,234 credits / month");
   await expect(
     findFastControl("button", "Upgrade to Pro", drawer),
   ).resolves.toBeEnabled();

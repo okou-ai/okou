@@ -1341,17 +1341,14 @@ describe("POST /api/webhooks/google-calendar", () => {
     await subscribe(sharedWorkflowId, sharedCalendar);
     await subscribe(sharedWorkflowId, movedCalendar);
 
-    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
-      chatConnectorAccessContract,
-    );
     const target = {
       kind: "builtin",
       connectorSlug: "google-calendar",
     } as const;
     await accept(
-      access.setThreadCurrent({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
-        params: { threadId: originalThreadId },
+        params: { id: originalThreadId },
         body: { target, connectionId: first.id },
       }),
       [200],

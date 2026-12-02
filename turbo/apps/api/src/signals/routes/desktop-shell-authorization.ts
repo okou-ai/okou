@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import {
   desktopShellAuthorizationContract as contract,
   type DesktopShellAuthorization,
@@ -27,43 +27,44 @@ function error<T extends 400 | 403 | 404 | 409 | 410>(
 }
 
 const shellFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const shellEnabled$ = command(async ({ get }, signal: AbortSignal) => {
+const shellAuthorizationMode$ = computed(async (get) => {
   const context = await get(shellFeatures$);
-  signal.throwIfAborted();
-  return isFeatureEnabled(FeatureSwitchKey.DesktopShell, context);
+  if (!isFeatureEnabled(FeatureSwitchKey.DesktopShell, context)) {
+    return "disabled";
+  }
+  return isFeatureEnabled(FeatureSwitchKey.RemoteDevices, context)
+    ? "device"
+    : "legacy";
 });
 const disabled = error(403, "FORBIDDEN", "Desktop Shell is disabled");
 const unavailable = error(404, "NOT_FOUND", "Shell authorization not found");
+const deviceAccessRequired = error(
+  409,
+  "REMOTE_DEVICE_ACCESS_REQUIRED",
+  "Shell uses Remote Device access. Find the Desktop connection with okou remote list --json. If access is needed, run okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID as --connection-id to Shell commands.",
+);
 const createBody$ = bodyResultOf(contract.create);
 const params$ = pathParamsOf(contract.get);
 
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (!(await set(shellEnabled$, signal))) {
+  const mode = await get(shellAuthorizationMode$);
+  signal.throwIfAborted();
+  if (mode === "disabled") {
     return disabled;
+  }
+  if (mode === "device") {
+    return deviceAccessRequired;
   }
   const body = await get(createBody$);
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
   }
-  const deviceMode = isFeatureEnabled(
-    FeatureSwitchKey.RemoteDevices,
-    await get(shellFeatures$),
-  );
-  signal.throwIfAborted();
   const requestedHostId = body.data.hostId?.toLowerCase();
   const target =
-    auth.tokenType === "agent"
-      ? deviceMode
-        ? (requestedHostId ?? auth.computerUseHostId)
-        : auth.computerUseHostId
-      : undefined;
-  if (
-    !deviceMode &&
-    requestedHostId !== undefined &&
-    requestedHostId !== target
-  ) {
+    auth.tokenType === "agent" ? auth.computerUseHostId : undefined;
+  if (requestedHostId !== undefined && requestedHostId !== target) {
     return error(
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
@@ -74,9 +75,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     return error(
       403,
       "SHELL_CONTEXT_UNSUPPORTED",
-      deviceMode
-        ? "Pass the Desktop connection ID from okou remote list --json using the option shown by okou computer-use shell request-access --help"
-        : "Select a computer for this chat before starting a new Run",
+      "Select a computer for this chat before starting a new Run",
     );
   }
   const id = await set(
@@ -94,9 +93,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     return error(
       409,
       "CONFLICT",
-      deviceMode
-        ? "Request Shell access from the current Web Chat. Check that the Desktop connection belongs to a device you can access with okou remote list --json."
-        : "Request Shell access from the current Web Chat. If you changed the selected Desktop, start a new Run before requesting Shell access.",
+      "Request Shell access from the current Web Chat. If you changed the selected Desktop, start a new Run before requesting Shell access.",
     );
   }
   const result = await set(readDesktopShellAuthorization$, auth, id, signal);
@@ -109,8 +106,10 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const read$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(shellEnabled$, signal))) {
-    return disabled;
+  const mode = await get(shellAuthorizationMode$);
+  signal.throwIfAborted();
+  if (mode !== "legacy") {
+    return mode === "disabled" ? disabled : unavailable;
   }
   const result = await set(
     readDesktopShellAuthorization$,
@@ -176,8 +175,10 @@ const retireAction$ = command(
 function actionHandler(action: "approve" | "deny" | "revoke") {
   const body$ = bodyResultOf(contract[action]);
   return command(async ({ get, set }, signal: AbortSignal) => {
-    if (!(await set(shellEnabled$, signal))) {
-      return disabled;
+    const mode = await get(shellAuthorizationMode$);
+    signal.throwIfAborted();
+    if (mode !== "legacy") {
+      return mode === "disabled" ? disabled : unavailable;
     }
     const body = await get(body$);
     signal.throwIfAborted();

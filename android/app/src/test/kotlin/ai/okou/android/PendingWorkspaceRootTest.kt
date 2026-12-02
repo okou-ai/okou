@@ -186,7 +186,8 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                     } else HistoryPage(emptyList(), cursor, false)
                 }
 
-                override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
             }
         val events =
             Json.decodeFromString<ChatEvents>(

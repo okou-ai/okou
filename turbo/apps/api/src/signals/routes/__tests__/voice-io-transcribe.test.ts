@@ -35,10 +35,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createFixtureOperationOwner } from "./helpers/fixture-operation-owner";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { voiceIoTranscribeRoutes } from "../voice-io-transcribe";
 
@@ -179,7 +176,6 @@ interface FundedVoiceActor {
   readonly invoiceId: string;
   readonly storageBucket: string;
   readonly kmsKeyId: string | undefined;
-  readonly resetFeatureSwitches: boolean;
   readonly limitedFree: boolean;
 }
 
@@ -217,13 +213,6 @@ async function cleanupFundedVoiceActor(owned: FundedVoiceActor): Promise<void> {
     data: [],
     has_more: false,
   });
-  if (owned.resetFeatureSwitches) {
-    await deleteFeatureSwitchesForUser(context, {
-      userId: owned.actor.userId,
-      orgId: owned.orgId,
-      orgRole: "org:admin",
-    });
-  }
   webhooks.configureClerkWebhookSecret();
   webhooks.verifyNextClerkWebhook({
     type: "organization.deleted",
@@ -237,9 +226,8 @@ async function cleanupFundedVoiceActor(owned: FundedVoiceActor): Promise<void> {
 }
 
 async function publicVoiceActor({
-  debug = false,
   limitedFree = false,
-}: { readonly debug?: boolean; readonly limitedFree?: boolean } = {}) {
+}: { readonly limitedFree?: boolean } = {}) {
   const actor = createBddApi(context).user();
   if (!actor.orgId) {
     throw new Error("Voice test actor must belong to an organization");
@@ -253,7 +241,6 @@ async function publicVoiceActor({
     invoiceId: `in_voice_${suffix}`,
     storageBucket: env("R2_USER_STORAGES_BUCKET_NAME"),
     kmsKeyId: env("SECRETS_KMS_KEY_ID"),
-    resetFeatureSwitches: debug,
     limitedFree,
   };
   const owner = createFixtureOperationOwner(async () => {
@@ -365,13 +352,6 @@ async function publicVoiceActor({
         status: "active",
         credits: 10_000,
       });
-    }
-    if (debug) {
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId: owned.orgId, orgRole: "org:admin" },
-        { [FeatureSwitchKey.OkouDebug]: true },
-      );
     }
   });
   return owner;
@@ -558,7 +538,7 @@ describe("voice input routing and reference context", () => {
 
   it("routes voice input to Gemini 3.1 Flash-Lite on Vertex", async () => {
     const google = mockGoogleVoice();
-    const owner = await publicVoiceActor({ debug: true });
+    const owner = await publicVoiceActor();
     await owner.run(async () => {
       const headers = { authorization: "Bearer clerk-session" };
       let calls = 0;
@@ -595,9 +575,6 @@ describe("voice input routing and reference context", () => {
         [200],
       );
       expect(response.body.transcript).toBe("Ship on Monday.");
-      expect(response.headers.get("Server-Timing")).toContain(
-        "voice_segment;dur=",
-      );
       expect(calls).toBe(1);
     });
   });

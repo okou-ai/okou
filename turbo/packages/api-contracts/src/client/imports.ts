@@ -118,7 +118,7 @@ export const clientContractImportManifest = [
     module: "billing",
     contracts: [
       "billingAutoRechargeContract",
-      "billingCheckoutContract",
+      "billingCheckoutCompletionContract",
       "billingConcurrencyCheckoutContract",
       "billingConcurrencySubscriptionContract",
       "billingCreditCheckoutContract",
@@ -810,11 +810,6 @@ export const clientContractImportManifest = [
   {
     module: "data-router",
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
-    bindings: [],
-  },
-  {
-    module: "debug-morning-brief",
-    contracts: ["debugMorningBriefContract"],
     bindings: [],
   },
   {

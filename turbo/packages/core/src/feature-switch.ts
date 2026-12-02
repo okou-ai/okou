@@ -261,9 +261,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.OkouDebug]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Reveal activity debug surfaces, activity log navigation, appended system prompts, and Debug preferences",
+      "Reveal activity debug surfaces, activity log navigation, appended system prompts, Debug preferences, and Desktop Developer Tools. New runs stream every agent event for diagnostics.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.Banking]: {
     maintainer: "yuma@okou.ai",

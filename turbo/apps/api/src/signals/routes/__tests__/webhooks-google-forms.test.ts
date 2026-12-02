@@ -1504,9 +1504,9 @@ describe("Google Forms Pub/Sub webhook", () => {
       throw new Error("Expected third Google Forms account");
     }
     await accept(
-      access.setThreadCurrent({
+      chatThreadConnectorSelectionsClient().update({
         headers: authHeaders(),
-        params: { threadId: second.chatThreadId },
+        params: { id: second.chatThreadId },
         body: { target, connectionId: third.id },
       }),
       [200],

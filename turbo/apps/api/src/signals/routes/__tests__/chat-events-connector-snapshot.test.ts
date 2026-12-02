@@ -1,6 +1,7 @@
+import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { randomUUID } from "node:crypto";
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
@@ -11,7 +12,6 @@ import { buildArtifactKeyV2 } from "../../../lib/file-url";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
-import { chatConnectorAccessRoutes } from "../chat-connector-access";
 
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
@@ -193,14 +193,13 @@ describe("accepted Connector preparation", () => {
             connectorSlug: "runtime" as const,
           },
         };
-        const client = setupApp({
-          context,
-          routes: chatConnectorAccessRoutes,
-        })(chatConnectorAccessContract);
+
         await accept(
-          client.setThreadCurrent({
+          setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
+            chatThreadConnectorSelectionContract,
+          ).update({
             headers,
-            params: { threadId: thread.id },
+            params: { id: thread.id },
             body,
           }),
           [200],

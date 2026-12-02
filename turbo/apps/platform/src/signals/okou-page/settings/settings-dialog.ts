@@ -1,3 +1,7 @@
+import {
+  clearBillingEntry$,
+  type BillingEntryPoint,
+} from "../../billing-attribution.ts";
 import { finishBillingUpgrade$ } from "../../billing-feedback-flow.ts";
 import { showPendingBillingFeedback$ } from "../../billing-feedback.ts";
 import type { UsagePackManagementResponse } from "@okouai/api-contracts/contracts/billing";
@@ -155,6 +159,9 @@ export const setSettingsActiveSection$ = command(
       set(reloadConnectorCatalogRelease$);
     }
     const previous = get(internalActiveSection$);
+    if (previous === "billing" && section !== "billing") {
+      set(clearBillingEntry$);
+    }
     set(internalActiveSection$, section);
     if (section !== "billing") {
       set(clearBillingScrollTarget$);
@@ -174,24 +181,27 @@ export const setSettingsActiveSection$ = command(
   },
 );
 
-export const openSettingsBillingPlans$ = command(({ get, set }) => {
-  set(internalActiveSection$, "billing");
-  set(setBillingSubPage$, true);
-  set(clearBillingScrollTarget$);
+export const openSettingsBillingPlans$ = command(
+  ({ get, set }, entryPoint: BillingEntryPoint) => {
+    set(internalActiveSection$, "billing");
+    set(setBillingSubPage$, true, entryPoint);
+    set(clearBillingScrollTarget$);
 
-  const params = new URLSearchParams(get(searchParams$));
-  setSettingsSectionParam(params, "billing");
-  params.set("billingView", "plans");
-  set(updateSearchParams$, params);
-});
+    const params = new URLSearchParams(get(searchParams$));
+    setSettingsSectionParam(params, "billing");
+    params.set("billingView", "plans");
+    set(updateSearchParams$, params);
+  },
+);
 
 const openSettingsUsagePackPlan$ = command(
   (
     { set },
     management: UsagePackManagementResponse,
     targetTier: UsagePackManagementResponse["tier"],
+    entryPoint: BillingEntryPoint,
   ) => {
-    set(openSettingsBillingPlans$);
+    set(openSettingsBillingPlans$, entryPoint);
     set(
       setMemberUsageSelections$,
       Object.fromEntries(
@@ -208,32 +218,36 @@ const openSettingsUsagePackPlan$ = command(
 );
 
 const openSettingsMemberUsagePacks$ = command(
-  ({ set }, management: UsagePackManagementResponse) => {
-    set(openSettingsUsagePackPlan$, management, management.tier);
+  (
+    { set },
+    management: UsagePackManagementResponse,
+    entryPoint: BillingEntryPoint,
+  ) => {
+    set(openSettingsUsagePackPlan$, management, management.tier, entryPoint);
   },
 );
 
 export const openSettingsUsagePackConfiguration$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ get, set }, entryPoint: BillingEntryPoint, signal: AbortSignal) => {
     const management = await get(usagePackManagementAsync$);
     signal.throwIfAborted();
     if (!management) {
-      set(openSettingsBillingPlans$);
+      set(openSettingsBillingPlans$, entryPoint);
       return;
     }
-    set(openSettingsMemberUsagePacks$, management);
+    set(openSettingsMemberUsagePacks$, management, entryPoint);
   },
 );
 
 export const openSettingsUsagePackUpgrade$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ get, set }, entryPoint: BillingEntryPoint, signal: AbortSignal) => {
     const management = await get(usagePackManagementAsync$);
     signal.throwIfAborted();
     if (!management) {
-      set(openSettingsBillingPlans$);
+      set(openSettingsBillingPlans$, entryPoint);
       return;
     }
-    set(openSettingsUsagePackPlan$, management, "team");
+    set(openSettingsUsagePackPlan$, management, "team", entryPoint);
   },
 );
 
@@ -252,6 +266,7 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
 
 export const closeSettingsModal$ = command(({ get, set }) => {
   set(finishBillingUpgrade$);
+  set(clearBillingEntry$);
   set(resetSettingsActionSignal$);
   set(internalSettingsDialogOpen$, false);
 
@@ -351,8 +366,8 @@ export const setSettingsDialogOpen$ = command(
 );
 
 export const openSettingsBillingPlansDialog$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(openSettingsBillingPlans$);
+  async ({ set }, entryPoint: BillingEntryPoint, signal: AbortSignal) => {
+    set(openSettingsBillingPlans$, entryPoint);
     await set(setSettingsDialogOpen$, true, signal);
   },
 );
@@ -420,7 +435,11 @@ export const checkUnifiedSettingsParam$ = command(
 
     const resolved = resolveAvailableSettingsSection(section, isAdmin);
     set(internalActiveSection$, resolved);
-    set(setBillingSubPage$, opensBillingPlans && resolved === "billing");
+    set(
+      setBillingSubPage$,
+      opensBillingPlans && resolved === "billing",
+      "billing_deep_link",
+    );
     if (opensBuyCredits && resolved === "billing") {
       set(requestBuyCreditsScroll$);
     } else {

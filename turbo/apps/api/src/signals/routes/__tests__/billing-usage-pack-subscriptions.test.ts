@@ -15,7 +15,6 @@ import { createBddApi } from "./helpers/api-bdd";
 import { randomUUID } from "node:crypto";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import {
-  billingCheckoutContract,
   billingConcurrencyCheckoutContract,
   billingRestoreContract,
   billingStatusContract,
@@ -90,6 +89,7 @@ const {
   mockClerkOrganization,
   readBillingStatus,
   createSubscriptionOrg,
+  createStripeCustomerOrgForFixture,
   createPublicBillingOrg,
 } = createBillingCheckoutFixture();
 
@@ -412,31 +412,12 @@ describe("legacy subscription usage pack migration", () => {
       legacyCreditInvoiceId,
       ...(invitation ? { invitation } : {}),
     };
-    context.mocks.stripe.customers.create.mockResolvedValueOnce({
-      id: customerId,
-    });
-    const sessionId = `cs_legacy_${randomUUID()}`;
-    context.mocks.stripe.checkout.sessions.create.mockResolvedValueOnce({
-      id: sessionId,
-      url: `https://checkout.stripe.test/${sessionId}`,
-    });
-    await accept(
-      setupApp({ context, routes: billingCheckoutRoutes })(
-        billingCheckoutContract,
-      ).create({
-        headers: { authorization: "Bearer clerk-session" },
-        body: {
-          tier: args.tier,
-          successUrl: `${APP_ORIGIN}/billing?billing=success`,
-          cancelUrl: `${APP_ORIGIN}/billing?billing=canceled`,
-        },
-      }),
-      [200],
-    );
-    const checkout =
-      context.mocks.stripe.checkout.sessions.create.mock.calls.at(-1)?.[0];
-    const metadata = stripeInputMetadata(checkout);
-    expect(metadata.orgId).toBe(fixture.orgId);
+    await createStripeCustomerOrgForFixture(fixture, customerId);
+    const metadata = {
+      orgId: fixture.orgId,
+      tier: args.tier,
+      priceId: legacyPriceId,
+    };
     context.mocks.stripe.customers.retrieve.mockResolvedValue({
       id: customerId,
       metadata,

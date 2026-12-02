@@ -42,12 +42,16 @@ const USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo?alt=json";
 // The client's registered loopback redirect. Nothing listens there: the
 // member copies the address Google redirects to and pastes it back.
 const REDIRECT_URI = "http://localhost:51121/oauth-callback";
+// agy signs out a personal sign-in whose token lacks the AI Code scope, so
+// the grant must carry it like the CLI's own consumer sign-in does.
+const AICODE_SCOPE = "https://www.googleapis.com/auth/aicode";
 const SCOPES = [
   "https://www.googleapis.com/auth/cloud-platform",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile",
   "https://www.googleapis.com/auth/cclog",
   "https://www.googleapis.com/auth/experimentsandconfigs",
+  AICODE_SCOPE,
 ].join(" ");
 const SESSION_TTL_SECONDS = 15 * 60;
 const CONNECTOR_TYPE = "antigravity";
@@ -75,6 +79,7 @@ const tokenResponseSchema = object({
   access_token: string().min(1),
   refresh_token: string().min(1).optional(),
   expires_in: number().optional(),
+  scope: string(),
 });
 
 const userInfoSchema = object({
@@ -364,6 +369,11 @@ async function exchangeAuthorizationCode(
   }
   if (!tokens.data.refresh_token) {
     throw new Error("Google did not grant offline access. Sign in again.");
+  }
+  if (!tokens.data.scope.split(" ").includes(AICODE_SCOPE)) {
+    throw new Error(
+      "Google did not grant Antigravity access. Sign in again and allow every requested permission.",
+    );
   }
   return {
     accessToken: tokens.data.access_token,

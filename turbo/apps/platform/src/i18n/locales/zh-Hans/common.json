@@ -5368,12 +5368,12 @@
       "features": {
         "creditsPerMonth": "每月 {{credits}} 积分",
         "emailSupport": "邮件支持",
-        "payAsYouGo": "超出后按量付费",
+        "keepUsagePacks": "保留当前成员用量包配置",
         "prioritySupport": "优先支持"
       },
-      "proDescription": "并行运行多个任务，无需排队。",
+      "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
-      "teamDescription": "10 个并行运行和更多积分，支撑团队扩展。"
+      "teamDescription": "升级 Team，支持更多任务并行。"
     }
   },
   "remoteAccessDirectory": {
@@ -5383,6 +5383,34 @@
     "noCredentials": "还没有保存的凭据。",
     "noMatchingCredentials": "没有匹配的凭据",
     "searchCredentials": "搜索凭据"
+  },
+  "remoteAccessGuide": {
+    "accessHelp": "访问设置适用于设备的所有连接。选择「{{always}}」可持续允许访问。设为「{{off}}」时，你可以在聊天中批准一小时的访问请求。",
+    "addDevice": "添加设备",
+    "addDeviceHelp": "在「{{devices}}」中选择「{{add}}」，给设备起一个在聊天时容易辨认的名字。",
+    "askInChat": "在聊天中向 Okou 提出请求",
+    "bannerTitle": "如何使用远程访问",
+    "chatHelp": "设置设备的访问权限，然后在请求中提到设备名称。如果 Okou 请求访问，请选择「{{allow}}」。",
+    "chooseConnection": "选择连接方式",
+    "connectionHelp": "打开设备并选择「{{add}}」。用 SSH 运行命令，或用 VNC 控制屏幕。",
+    "connectionTypes": "连接类型",
+    "credentialHelp": "在设置表单中填写 SSH 或 VNC 登录信息。添加兼容的连接时可以复用这些信息。编辑已保存的登录信息会影响所有使用它的连接。",
+    "deviceAccess": "设备访问权限",
+    "done": "完成",
+    "draftSaveFailed": "草稿已打开，但未能保存。",
+    "example": "检查{{device}}的可用磁盘空间。",
+    "exampleDevice": "我的电脑",
+    "exampleLabel": "试着这样问",
+    "intro": "告诉 Okou 你想连接什么。它可以帮你配置设备和连接，以及所需的私有网络和凭据。",
+    "networkHelp": "如果设备通过 Tailscale 或 Cloudflare Access 连接，请在「{{networks}}」中选择「{{add}}」，然后在连接设置中选择保存的网络。对于可直接访问的主机，请选择「{{direct}}」。",
+    "openChatFailed": "未能打开新聊天，请重试。",
+    "openInNewChat": "在新聊天中打开",
+    "quickStart": "快速上手",
+    "reference": "参考",
+    "seeConnections": "查看所有连接类型",
+    "setupPrompt": "帮我通过 SSH 连接办公室的电脑，它在私有网络里。",
+    "setupPromptLabel": "请 Okou 帮忙配置",
+    "title": "远程访问指南"
   },
   "remoteComputerSetup": {
     "addNetwork": "设置 Tailscale",

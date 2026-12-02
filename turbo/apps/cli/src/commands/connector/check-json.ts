@@ -4,6 +4,7 @@ import {
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
+  handleUnavailableRunChatAccess,
   listRunConnectorAccounts,
   getAllowedChatConnectorTargetKeys,
 } from "../../lib/api/domains/run-connector-accounts";
@@ -172,14 +173,20 @@ function environmentPermissionName(
 async function loadCheckEvidence(
   target: ConnectorAccountTarget,
   runBound: boolean,
+  outcome: "resolved" | "target-unavailable",
 ) {
   const inventory = runBound ? listRunConnectorAccounts() : undefined;
+  const chatAccess = inventory
+    ? getAllowedChatConnectorTargetKeys(inventory)
+    : null;
   const [definition, accounts, allowedTargets, origin] = await Promise.all([
     target.kind === "custom"
       ? getCustomConnector(target.customConnectorId)
       : null,
     inventory ? resolveRunConnectorActionLookups([target], inventory) : null,
-    inventory ? getAllowedChatConnectorTargetKeys(inventory) : null,
+    outcome === "target-unavailable"
+      ? chatAccess?.catch(handleUnavailableRunChatAccess)
+      : chatAccess,
     getPlatformOrigin(),
   ]);
   const account = accounts === null ? null : accounts[0];
@@ -300,7 +307,7 @@ async function unavailableCustomConnectorEvidence(
   const evidence =
     diagnostic.reason === "not-admitted"
       ? await unadmittedChatReconnectEvidence(target)
-      : await loadCheckEvidence(target, runBound);
+      : await loadCheckEvidence(target, runBound, diagnostic.outcome);
   if (!evidence) return null;
   const label = evidence.definition?.displayName ?? target.customConnectorId;
   return {
@@ -360,7 +367,11 @@ export async function printConnectorCheckJson(
     awsContextIncomplete &&
     diagnostic.mode === "url" &&
     diagnostic.permission.kind === "unknown-endpoint";
-  const evidence = await loadCheckEvidence(target, runBound);
+  const evidence = await loadCheckEvidence(
+    target,
+    runBound,
+    diagnostic.outcome,
+  );
   const { definition, account, allowedInChat, origin } = evidence;
   const label =
     target.kind === "builtin"

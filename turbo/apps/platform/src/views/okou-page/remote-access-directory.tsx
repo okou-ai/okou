@@ -238,7 +238,7 @@ function OwnerDirectory({
     return $.connectors.catalog.remoteAccess;
   });
   return (
-    <div className="@container border-t border-divider pt-5">
+    <div className="@container">
       <div className="grid min-w-0 gap-3 @2xl:grid-cols-[11.5rem_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
         <nav
           aria-label={label}

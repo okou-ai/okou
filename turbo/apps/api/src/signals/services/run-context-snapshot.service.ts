@@ -195,15 +195,6 @@ export function recordRunContextSnapshot(args: {
     return ingestToAxiom(getDatasetName("run-context"), [
       {
         ...snapshot,
-        officialWorkflowBundles: context.officialWorkflowBundles.map(
-          (bundle) => {
-            return {
-              sha256: bundle.sha256,
-              archiveBytes: bundle.archiveBytes,
-              mountPath: bundle.mountPath,
-            };
-          },
-        ),
         seedSkillBundles: context.seedSkillBundles,
       },
     ]);

@@ -40,7 +40,10 @@ export function createHostedSiteBannerSignals(
       if (!current || current.showBanner === showBanner) {
         return;
       }
-      if (!showBanner && !(await set(passArtifactPaywall$, signal))) {
+      if (
+        !showBanner &&
+        !(await set(passArtifactPaywall$, "hosted_site_banner", signal))
+      ) {
         return;
       }
       await accept(

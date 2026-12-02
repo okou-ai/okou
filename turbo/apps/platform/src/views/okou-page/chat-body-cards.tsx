@@ -719,7 +719,7 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const billing = useLastLoadable(billingStatusAsync$);
 
   const handleClick = () => {
-    detach(open(pageSignal), Reason.DomCallback);
+    detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);
   };
 
   const pending = billing.state === "loading";

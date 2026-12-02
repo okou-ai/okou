@@ -66,7 +66,7 @@ export const clientDescriptorManifest = [
     module: "billing",
     contracts: [
       "billingAutoRechargeContract",
-      "billingCheckoutContract",
+      "billingCheckoutCompletionContract",
       "billingConcurrencyCheckoutContract",
       "billingConcurrencySubscriptionContract",
       "billingCreditCheckoutContract",
@@ -281,10 +281,6 @@ export const clientDescriptorManifest = [
   {
     module: "data-router",
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
-  },
-  {
-    module: "debug-morning-brief",
-    contracts: ["debugMorningBriefContract"],
   },
   {
     module: "desktop-shell-authorization",

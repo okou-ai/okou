@@ -638,6 +638,9 @@ export const rustTypeBindings = [
           output_token_limit: ["The provider output-token limit was reached."],
           provider_rate_limited: ["The provider rate limited the request."],
           provider_overloaded: ["The provider reported overload."],
+          provider_stream_error: [
+            "The provider declared a stream failure without a more specific reason.",
+          ],
           provider_stream_timeout: ["The provider stream timed out."],
           provider_request_timeout: ["The model request transport timed out."],
           provider_queue_timeout: [

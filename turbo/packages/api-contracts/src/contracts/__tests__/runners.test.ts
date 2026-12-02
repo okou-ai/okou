@@ -156,7 +156,6 @@ it("ignores additional dispatch metadata and validates known fields", () => {
 function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
-    officialWorkflowBundles: [],
     seedSkillBundles: [],
     templateGuidanceBundles: [],
     storageMounts: [],
@@ -1655,45 +1654,5 @@ describe("native continuation intent", () => {
       },
     ])
       expect(nativeContinuationSchema.safeParse(intent).success).toBe(false);
-  });
-});
-
-describe("pinned Official Workflow prepared metadata", () => {
-  const context = preparedExecutionContextFixture();
-  it("preserves exact descriptors through execution preparation", () => {
-    const officialWorkflowBundles = [
-      {
-        sha256: "a".repeat(64),
-        archiveBytes: 200,
-        mountPath: "/home/user/.claude/skills/morning-brief",
-      },
-    ];
-    const prepared = { ...context, officialWorkflowBundles };
-    expect(
-      preparedExecutionContextSchema.parse(prepared).officialWorkflowBundles,
-    ).toStrictEqual(officialWorkflowBundles);
-    expect(
-      preparedExecutionContextSchema.parse(context).officialWorkflowBundles,
-    ).toStrictEqual([]);
-  });
-  it("rejects unsafe destinations and incomplete bundle references", () => {
-    for (const reference of [
-      { sha256: "a".repeat(64), archiveBytes: 200, mountPath: "/tmp/escape" },
-      {
-        sha256: "a".repeat(64),
-        archiveBytes: 0,
-        mountPath: "/home/user/.codex/skills/morning-brief",
-      },
-      {
-        archiveBytes: 200,
-        mountPath: "/home/user/.codex/skills/morning-brief",
-      },
-    ])
-      expect(
-        preparedExecutionContextSchema.safeParse({
-          ...context,
-          officialWorkflowBundles: [reference],
-        }).success,
-      ).toBe(false);
   });
 });
