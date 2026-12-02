@@ -35,11 +35,7 @@ import {
   networkLogEntrySchema,
   runStorageOutputSchema,
 } from "./runs";
-import {
-  presignedUploadSchema,
-  storageChangesSchema,
-  storageManifestFilesSchema,
-} from "./storages";
+import { presignedUploadSchema, storageManifestFilesSchema } from "./storages";
 import {
   X_RESOURCE_USAGE_MAX_IDS,
   xResourceUsageEventSchema,
@@ -950,8 +946,6 @@ export const webhookStoragesPrepareContract = c.router({
       files: storageManifestFilesSchema,
       /** Request immutable inputs to recover a Memory commit conflict. */
       includeMemoryMerge: boolean().optional(),
-      baseVersion: string().optional(),
-      changes: storageChangesSchema.optional(),
     }),
     responses: {
       200: object({

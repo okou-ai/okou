@@ -1233,8 +1233,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           {
             runId: initialRun.runId,
             storageId: initialMemory.storageId,
-            baseVersion: initialMemory.versionId,
-            changes: { added: [memoryFile.path], modified: [], deleted: [] },
             files: [memoryFile],
           },
           sandboxHeaders,
@@ -1623,8 +1621,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           {
             runId: initialRun.runId,
             storageId: initialMemory.storageId,
-            baseVersion: initialMemory.versionId,
-            changes: { added: [memoryFile.path], modified: [], deleted: [] },
             files: [memoryFile],
           },
           sandboxHeaders,
@@ -1746,17 +1742,10 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           const content = "committed artifact " + randomUUID();
           const artifactFile = storageTextFile("artifact.txt", content);
           fixture.installObjects();
-          context.mocks.s3.send.mockClear();
           const prepared = await fixture.webhooks.requestAgentStoragePrepare(
             {
               runId: initial.run.runId,
               storageId: initialMemory.storageId,
-              baseVersion: initialMemoryVersionId,
-              changes: {
-                added: [artifactFile.path],
-                modified: [],
-                deleted: [],
-              },
               files: [artifactFile],
             },
             initial.headers,
@@ -1769,19 +1758,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           expect(
             prepared.body.uploads.archive.key.endsWith(suffix),
           ).toBeTruthy();
-          const memoryPrefix = prepared.body.uploads.archive.key.slice(
-            0,
-            -suffix.length,
-          );
-          const emptyBaseManifestReads =
-            context.mocks.s3.send.mock.calls.filter(([command]) => {
-              return (
-                s3CommandName(command) === "GetObjectCommand" &&
-                s3CommandKey(command) ===
-                  memoryPrefix + "/" + initialMemoryVersionId + "/manifest.json"
-              );
-            });
-          expect(emptyBaseManifestReads).toHaveLength(0);
           fixture.objects.set(
             prepared.body.uploads.archive.key,
             memoryArchive(artifactFile.path, content),
@@ -9397,8 +9373,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
             {
               runId: created.runId,
               storageId: memoryArtifact.storageId,
-              baseVersion: memoryArtifact.versionId,
-              changes: { added: [memoryFile.path], modified: [], deleted: [] },
               files: [memoryFile],
             },
             sandboxHeaders,

@@ -100,8 +100,6 @@ describe("chat agent bootstrap prefetch", () => {
       {
         runId: seed.runId,
         storageId: initialMemory.storageId,
-        baseVersion: initialMemory.versionId,
-        changes: { added: [file.path], modified: [], deleted: [] },
         files: [file],
       },
       seedExecution.sandboxHeaders,

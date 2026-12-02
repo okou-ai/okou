@@ -36,8 +36,6 @@ const prepareStorage$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       storageId: body.storageId,
       files: body.files,
-      baseVersion: body.baseVersion,
-      changes: body.changes,
       includeMemoryMerge: body.includeMemoryMerge,
       auth,
     },

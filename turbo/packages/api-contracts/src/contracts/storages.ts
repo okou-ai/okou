@@ -59,15 +59,6 @@ export const storageManifestFilesSchema = array(fileEntryWithHashSchema)
   );
 
 /**
- * Incremental changes for partial uploads.
- */
-export const storageChangesSchema = object({
-  added: array(string()),
-  modified: array(string()),
-  deleted: array(string()),
-});
-
-/**
  * Presigned upload URL.
  */
 export const presignedUploadSchema = object({

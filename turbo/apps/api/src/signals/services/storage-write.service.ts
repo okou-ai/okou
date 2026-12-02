@@ -35,7 +35,6 @@ import { nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
 import {
-  downloadManifest,
   generatePresignedGetUrl,
   generatePresignedPutUrl,
   s3ObjectExists,
@@ -55,17 +54,8 @@ import {
   totalSize,
 } from "./storage-write-publication-plan";
 
-interface StorageChanges {
-  readonly deleted?: readonly string[];
-}
-
-interface PrepareStorageUploadInput {
+interface PrepareStorageInput {
   readonly files: readonly FileEntryWithHash[];
-  readonly baseVersion?: string;
-  readonly changes?: StorageChanges;
-}
-
-interface PrepareStorageInput extends PrepareStorageUploadInput {
   readonly auth: SandboxAuth;
   readonly storageId: string;
   readonly includeMemoryMerge?: boolean;
@@ -272,47 +262,6 @@ const prepareMemoryMergeContext$ = command(
   },
 );
 
-const resolvePreparedFiles$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly bucket: string;
-      readonly storage: StorageRow;
-      readonly input: PrepareStorageUploadInput;
-    },
-    signal: AbortSignal,
-  ): Promise<readonly FileEntryWithHash[]> => {
-    const baseVersion = args.input.baseVersion;
-    const changes = args.input.changes;
-    if (!baseVersion || !changes) {
-      return args.input.files;
-    }
-    const baseVersionRecord = await set(
-      findStorageVersion$,
-      { storage: args.storage, versionId: baseVersion },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!baseVersionRecord || baseVersionRecord.fileCount === 0) {
-      return args.input.files;
-    }
-    const baseManifest = await get(
-      downloadManifest(args.bucket, baseVersionRecord.s3Key),
-    );
-    signal.throwIfAborted();
-    const currentFiles = new Map(
-      args.input.files.map((file) => {
-        return [file.path, file];
-      }),
-    );
-    const deleted = new Set(changes.deleted ?? []);
-    const baseFiles = baseManifest.files.filter((file) => {
-      return !deleted.has(file.path) && !currentFiles.has(file.path);
-    });
-    return [...baseFiles, ...args.input.files];
-  },
-);
-
 const createStorageUploadResponse$ = command(
   async (
     { get },
@@ -500,11 +449,11 @@ const commitVerifiedStorageVersion$ = command(
 const prepareStorageUploadForStorage$ = command(
   async (
     { set },
-    args: PrepareStorageUploadInput,
+    files: readonly FileEntryWithHash[],
     owner: StorageRow,
     signal: AbortSignal,
   ): Promise<PrepareStorageResponse> => {
-    const declaredSize = totalSize(args.files);
+    const declaredSize = totalSize(files);
     if (declaredSize > MAX_FILE_SIZE_BYTES) {
       return payloadTooLarge(
         "Upload rejected: total file size exceeds 100MB limit",
@@ -523,13 +472,7 @@ const prepareStorageUploadForStorage$ = command(
       return storageServiceNotConfigured();
     }
 
-    const mergedFiles = await set(
-      resolvePreparedFiles$,
-      { bucket, storage, input: args },
-      signal,
-    );
-    signal.throwIfAborted();
-    const versionId = computeContentHashFromHashes(storage.id, mergedFiles);
+    const versionId = computeContentHashFromHashes(storage.id, files);
 
     const existingVersion = await set(
       findStorageVersion$,
@@ -624,11 +567,7 @@ export const prepareMemberMemoryWriteback$ = command(
 
     const response = await set(
       prepareStorageUploadForStorage$,
-      {
-        files: args.files,
-        baseVersion: args.baseVersion,
-        changes: args.changes,
-      },
+      args.files,
       mounted.storage,
       signal,
     );
