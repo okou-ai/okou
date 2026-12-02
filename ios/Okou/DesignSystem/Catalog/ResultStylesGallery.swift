@@ -82,6 +82,12 @@
           }
         }
         group("From the user") {
+          specimen("Four photos sent together") {
+            OkouImageStack(count: 4) { index in
+              OkouResultTile(state: picture(UIImage(named: "WorkspaceDefault-\(index + 1)")))
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+          }
           specimen("An attached picture and file, on the user's side") {
             VStack(alignment: .trailing, spacing: OkouSpace.sm) {
               OkouResultTile(state: picture(UIImage(named: "WorkspaceDefault-5")))

@@ -46,6 +46,27 @@ struct MessageFilePreview: View {
   var imageNavigation: MessageImageNavigation?
 
   var body: some View {
+    if let imageNavigation {
+      content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+          ImagePreviewPan(axis: .horizontal) { pan in
+            // A bitmap has its own interactive pager. Other formats, loading and failure pages
+            // use the same one-finger direction and zoom arbitration as vertical dismissal.
+            guard pan.state == .ended else { return }
+            let dx = pan.translation(in: pan.view).x
+            let velocity = pan.velocity(in: pan.view).x
+            guard abs(dx) >= 64 || (abs(dx) >= 16 && abs(velocity) >= 650 && dx * velocity > 0)
+            else { return }
+            if dx < 0 && imageNavigation.canGoNext { imageNavigation.select(1) }
+            if dx > 0 && imageNavigation.canGoPrevious { imageNavigation.select(-1) }
+          })
+    } else {
+      content
+    }
+  }
+
+  @ViewBuilder private var content: some View {
     if let error {
       OkouEmptyState("Unable to open result", icon: "file-warning", description: Text(error)) {
         if canRetry {
