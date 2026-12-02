@@ -45,8 +45,7 @@ export class ChatEnqueueTimingCollector {
   private threadKind: "new" | "existing" | undefined;
   private outcome: "accepted" | "replayed" = "accepted";
   private attachmentDetails: Record<string, unknown> = {};
-  private readonly authorizationTiming: Record<string, string | number> = {};
-  private readonly modelCatalogTiming: Record<string, string | number> = {};
+  private readonly contextTiming: Record<string, string | number> = {};
   private readonly dependencyReadyAt: Partial<
     Record<ContextDependency, number>
   > = {};
@@ -84,7 +83,7 @@ export class ChatEnqueueTimingCollector {
   readonly recordModelCatalogTiming = (
     dimensions: Readonly<Record<string, string | number>>,
   ): void => {
-    Object.assign(this.modelCatalogTiming, dimensions);
+    Object.assign(this.contextTiming, dimensions);
   };
 
   async observeSourceRunQuery<T>(statement: PromiseLike<T>): Promise<T> {
@@ -103,7 +102,7 @@ export class ChatEnqueueTimingCollector {
           pool.acquisitions.length === 1 ? pool.acquisitions[0] : undefined;
         const query =
           client.executions.length === 1 ? client.executions[0] : undefined;
-        Object.assign(this.authorizationTiming, {
+        Object.assign(this.contextTiming, {
           context_source_run_query_ms: finishedAt - startedAt,
           context_source_run_pool_acquire_count: pool.acquisitions.length,
           context_source_run_client_call_count: client.executions.length,
@@ -122,16 +121,13 @@ export class ChatEnqueueTimingCollector {
   }
 
   recordVoiceValidationStarted(): void {
-    this.authorizationTiming.context_voice_validation_entered = 1;
+    this.contextTiming.context_voice_validation_entered = 1;
   }
 
   private contextReadyDimensions(
     startedAt: number,
   ): Record<string, string | number> {
-    const dimensions = {
-      ...this.modelCatalogTiming,
-      ...this.authorizationTiming,
-    };
+    const dimensions = { ...this.contextTiming };
     for (const [dependency, readyAt] of Object.entries(
       this.dependencyReadyAt,
     )) {
