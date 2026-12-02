@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.27](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.26...ably-subscriber-v2.0.27) (2026-12-02)
+
+
+### Refactoring
+
+* **ably-subscriber:** share ordered close result handling ([#52879](https://github.com/okou-ai/okou/issues/52879)) ([7ab662f](https://github.com/okou-ai/okou/commit/7ab662fca84a6fb5c4ee940fcbe6e868ac26295b))
+
 ## [2.0.26](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.25...ably-subscriber-v2.0.26) (2026-12-02)
 
 
