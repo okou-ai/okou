@@ -172,15 +172,15 @@ async function quietRecovery(subtype: "invalid_rapt" | undefined) {
     "original-refresh",
     "original-refresh",
   ]);
-  await expect(
+  const [firstStatus, siblingStatus] = await Promise.all([
     connections.readBuiltinConnectorAccount(actor, slug, first.id),
-  ).resolves.toMatchObject({
+    connections.readBuiltinConnectorAccount(actor, slug, sibling.id),
+  ]);
+  expect(firstStatus).toMatchObject({
     connectionStatus: "reconnect-required",
     reconnectReason: reason,
   });
-  await expect(
-    connections.readBuiltinConnectorAccount(actor, slug, sibling.id),
-  ).resolves.toMatchObject({ connectionStatus: "connected" });
+  expect(siblingStatus).toMatchObject({ connectionStatus: "connected" });
 
   refreshWith((key) => {
     expect(key).toBe("original-refresh");
@@ -326,6 +326,26 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(repairsAuthorization("invalid_rapt")).resolves.toMatchObject(
+      credential("analytics-refreshed"),
+    );
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-google-analytics-001 (1/2) marks the invalid_grant account reconnect-required while keeping its sibling working and recovers on a quiet retry",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(quietRecovery(undefined)).resolves.toMatchObject(
+      credential("analytics-recovered-without-reconnect"),
+    );
+  },
+);
+
+test(
+  "webhooks-agent-firewall-auth-google-analytics-001 (2/2) uses the newly issued Google Analytics credential after reconnecting an invalid_grant account",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(repairsAuthorization(undefined)).resolves.toMatchObject(
       credential("analytics-refreshed"),
     );
   },
