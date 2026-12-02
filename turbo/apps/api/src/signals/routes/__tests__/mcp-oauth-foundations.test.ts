@@ -109,7 +109,6 @@ async function connectMixedConnector(registration: "cimd" | "dcr") {
 describe("MCP OAuth foundations", () => {
   it("mcp-oauth-foundations-015 publishes the Okou client metadata document from configured origins", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const client = setupApp({
       context,

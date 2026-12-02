@@ -352,13 +352,8 @@ class ConversationTurnFeedbackTest {
     @Test
     fun textActionsExtendIntoTheGutterAndActivateOnRelease() {
         val prompt = "Review the checklist"
-        val completion =
-            ConversationCompletion(
-                "completed",
-                null,
-                null,
-                listOf(ConversationFollowup(prompt, ConversationFollowupKind.Talk)),
-            )
+        val completion = ConversationCompletion("completed", null, null)
+        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
         var toggles = 0
         var selected: String? = null
         compose.setContent {
@@ -374,22 +369,22 @@ class ConversationTurnFeedbackTest {
                         }
                     }
                     item {
-                        ConversationCompletionRow(completion) { selected = it }
+                        ConversationCompletionRow(completion, followup) { selected = it }
                     }
                 }
             }
         }
 
         val summary = compose.onNodeWithTag("conversation_reply_summary")
-        val followup = compose.onNodeWithTag("conversation_followup")
+        val suggestion = compose.onNodeWithTag("conversation_followup")
         val summaryBounds = summary.getUnclippedBoundsInRoot()
-        val followupBounds = followup.getUnclippedBoundsInRoot()
+        val suggestionBounds = suggestion.getUnclippedBoundsInRoot()
         assertEquals(16.dp, summaryBounds.left)
-        assertEquals(16.dp, followupBounds.left)
-        assertEquals(216.dp, followupBounds.right)
-        assertTrue(summaryBounds.right < followupBounds.right)
+        assertEquals(16.dp, suggestionBounds.left)
+        assertEquals(216.dp, suggestionBounds.right)
+        assertTrue(summaryBounds.right < suggestionBounds.right)
 
-        for (action in listOf(summary, followup)) {
+        for (action in listOf(summary, suggestion)) {
             action.assertHeightIsEqualTo(48.dp)
             action.performTouchInput { down(Offset(2f, centerY)) }
             compose.runOnIdle {
@@ -402,7 +397,7 @@ class ConversationTurnFeedbackTest {
             assertEquals(0, toggles)
             assertNull(selected)
         }
-        for (action in listOf(summary, followup)) {
+        for (action in listOf(summary, suggestion)) {
             action.performTouchInput {
                 down(Offset(2f, centerY))
                 up()
@@ -418,12 +413,14 @@ class ConversationTurnFeedbackTest {
     fun anEllipsizedSuggestionStillProvidesItsFullTextAndAction() {
         val prompt =
             "Summarize the release notes, include the deployment dates and flag follow-up tasks."
-        val followups = listOf(ConversationFollowup(prompt, ConversationFollowupKind.Talk))
-        val completion = ConversationCompletion("completed", null, null, followups)
+        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
+        val completion = ConversationCompletion("completed", null, null)
         var selected: String? = null
         compose.setContent {
             OkouTheme {
-                ConversationCompletionRow(completion, Modifier.width(160.dp)) { selected = it }
+                ConversationCompletionRow(completion, followup, Modifier.width(160.dp)) {
+                    selected = it
+                }
             }
         }
 

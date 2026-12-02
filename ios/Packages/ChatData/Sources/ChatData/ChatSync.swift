@@ -395,6 +395,12 @@ extension ChatSync {
     try await client.activitySummary(threadID: threadID, runID: runID)
   }
 
+  public func recommendedFollowup(threadID: String, userEventID: String) async throws
+    -> ChatRecommendedFollowup?
+  {
+    try await client.recommendedFollowup(threadID: threadID, userEventID: userEventID)
+  }
+
   public func history(threadID: String) async throws -> ChatHistory {
     let history = try await eventHistory(threadID: threadID)
     return try await history.withCancellationRecoveryPending(

@@ -327,7 +327,6 @@ export function createGithubBddApi(context: TestContext) {
     options: {
       readonly auth?: GithubActorAuth;
       readonly origin?: string;
-      readonly webOriginHeader?: string;
     } = {},
   ): Promise<RawRouteResponse> {
     return await rawRequest(
@@ -335,12 +334,7 @@ export function createGithubBddApi(context: TestContext) {
       {
         method: "GET",
         origin: options.origin,
-        headers: {
-          ...authenticate(options.auth ?? null),
-          ...(options.webOriginHeader
-            ? { "x-okou-web-origin": options.webOriginHeader }
-            : {}),
-        },
+        headers: { ...authenticate(options.auth ?? null) },
       },
     );
   }
@@ -424,17 +418,10 @@ export function createGithubBddApi(context: TestContext) {
 
     async requestReadInstallation<
       TStatus extends 200 | 400 | 401 | 403 | 404 | 500,
-    >(
-      auth: GithubActorAuth,
-      statuses: readonly TStatus[],
-      options: { readonly webOriginHeader?: string } = {},
-    ) {
+    >(auth: GithubActorAuth, statuses: readonly TStatus[]) {
       return await accept(
         githubClient().getInstallation({
           headers: authenticate(auth),
-          ...(options.webOriginHeader
-            ? { extraHeaders: { "x-okou-web-origin": options.webOriginHeader } }
-            : {}),
         }),
         statuses,
       );

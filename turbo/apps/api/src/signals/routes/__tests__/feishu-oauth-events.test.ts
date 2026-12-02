@@ -241,13 +241,11 @@ async function readStatus(admin: Actor) {
 const ORIGINS = {
   app: "https://app.okou-origin.test",
   api: "https://api.okou-origin.test",
-  web: "https://www.okou-origin.test",
 } as const;
 
 function useSeparateOrigins(): void {
   mockEnv("APP_URL", ORIGINS.app);
   mockEnv("OKOU_API_BACKEND_URL", ORIGINS.api);
-  mockEnv("OKOU_WEB_URL", ORIGINS.web);
 }
 
 function oauthClient() {

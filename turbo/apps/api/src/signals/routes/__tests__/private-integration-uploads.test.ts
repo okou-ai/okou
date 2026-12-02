@@ -381,7 +381,7 @@ test("private-integration-uploads-003 keeps a GitHub upload private through comp
     orgId: member.orgId,
   }).toString();
   const installRes = await oauthApp.request(
-    `http://localhost:3001/api/github/oauth/install?${installQuery}`,
+    `http://localhost:3000/api/github/oauth/install?${installQuery}`,
     { method: "GET", headers },
   );
   const installLocation = installRes.headers.get("location");
@@ -399,7 +399,7 @@ test("private-integration-uploads-003 keeps a GitHub upload private through comp
     code: oauthCode,
   }).toString();
   const callbackRes = await oauthApp.request(
-    `http://localhost:3001/api/github/app/setup/callback?${callbackQuery}`,
+    `http://localhost:3000/api/github/app/setup/callback?${callbackQuery}`,
     { method: "GET", headers },
   );
   expect(callbackRes.status).toBe(307);

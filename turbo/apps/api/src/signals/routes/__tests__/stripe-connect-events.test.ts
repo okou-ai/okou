@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { webhooksStripeConnectRoutes } from "../webhooks-stripe-connect";
@@ -25,7 +25,6 @@ const BILLING_SECRET = "whsec_stripe_billing_events";
 
 /** Stripe's Marketplace OAuth answers for the account the user authorizes. */
 function stripeAuthorizes(accountId: string) {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("STRIPE_OAUTH_CLIENT_ID", "ca_stripe_connect_events");
   mockOptionalEnv("STRIPE_OAUTH_CLIENT_SECRET", "sk_stripe_connect_events");
   server.use(

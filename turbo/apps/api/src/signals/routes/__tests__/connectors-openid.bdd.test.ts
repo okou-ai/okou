@@ -247,8 +247,7 @@ describe("Steam OpenID connector", () => {
     );
 
     expect(pendingCompletion.status).toBe(404);
-    expect(errorLocation.pathname).toBe("/connector/error");
-    expect(errorLocation.searchParams.get("connectorSlug")).toBe("steam");
+    expect(errorLocation.pathname).toBe("/connectors/steam/callback/error");
     expect(errorLocation.searchParams.get("message")).toBe(
       "OpenID authorization failed. Please try again.",
     );

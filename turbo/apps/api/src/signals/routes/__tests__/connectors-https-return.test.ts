@@ -47,7 +47,6 @@ function signIn(actor: ApiTestUser): void {
 
 /** Google exchanges codes only for the app callback registered for that connector. */
 function mockGoogleProvider(slug: NativeSlug): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
   const expectedRedirect = `${APP_ORIGIN}/connectors/${slug}/callback`;
@@ -81,7 +80,6 @@ function mockGoogleProvider(slug: NativeSlug): void {
 }
 
 function mockNotionProvider(): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("NOTION_OAUTH_CLIENT_ID", "notion-client-id");
   mockOptionalEnv("NOTION_OAUTH_CLIENT_SECRET", "notion-client-secret");
   const expectedRedirect = `${APP_ORIGIN}/connectors/notion/callback`;
@@ -363,7 +361,9 @@ describe("connector HTTPS return to iOS", () => {
     expect(directUrl.searchParams.get("message")).toBeTruthy();
 
     const unclaimedUrl = new URL(unclaimed.headers.get("location") ?? "");
-    expect(unclaimedUrl.pathname).toBe("/connector/error");
+    expect(`${unclaimedUrl.origin}${unclaimedUrl.pathname}`).toBe(
+      `${APP_ORIGIN}/connectors/github/callback/error`,
+    );
     expect(unclaimedUrl.searchParams.has("nativeAppAttemptId")).toBeFalsy();
     expect(unclaimedUrl.searchParams.has("nativeAppHttpsHost")).toBeFalsy();
   });

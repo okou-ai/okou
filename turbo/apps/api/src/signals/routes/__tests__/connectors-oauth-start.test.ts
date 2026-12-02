@@ -48,7 +48,6 @@ async function signInWithSwitch(key: FeatureSwitchKey): Promise<void> {
 
 function okouHosts(): void {
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
 }
 
@@ -113,31 +112,19 @@ async function callbackAt(
   return new URL(response.headers.get("location") ?? "");
 }
 
-/**
- * The provider returns the browser to the API callback; connectors whose
- * callback lives on the Web origin are first sent to that canonical callback,
- * which the browser follows.
- */
+/** The provider returns the browser directly to the API callback. */
 async function callback(
   connectorSlug: string,
   query: Readonly<Record<string, string>>,
 ): Promise<URL> {
-  const location = await callbackAt(
-    "https://api.okou.ai",
-    connectorSlug,
-    query,
-  );
-  if (
-    location.origin !== "https://www.okou.ai" ||
-    location.pathname !== `/api/connectors/${connectorSlug}/callback`
-  ) {
-    return location;
-  }
-  return await callbackAt(
-    "https://www.okou.ai",
-    connectorSlug,
-    Object.fromEntries(location.searchParams),
-  );
+  return await callbackAt("https://api.okou.ai", connectorSlug, query);
+}
+
+function appResult(
+  connectorSlug: string,
+  outcome: "success" | "error",
+): string {
+  return `https://app.okou.ai/connectors/${connectorSlug}/callback/${outcome}`;
 }
 
 function redirectTarget(location: URL): string {
@@ -321,7 +308,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       "google-test-client-id",
     );
     expect(started.url.searchParams.get("redirect_uri")).toBe(
-      "https://www.okou.ai/api/connectors/youtube/callback",
+      appCallback("youtube"),
     );
     expect(started.url.searchParams.get("scope")?.split(" ")).toStrictEqual([
       "https://www.googleapis.com/auth/youtube",
@@ -339,14 +326,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     configureClient("GH", "test-client-id");
     signIn();
 
-    const started = await start("github", {}, "https://www.okou.ai");
+    const started = await start("github", {});
 
     expect(`${started.url.origin}${started.url.pathname}`).toBe(
       "https://github.com/login/oauth/authorize",
     );
     expect(started.url.searchParams.get("client_id")).toBe("test-client-id");
     expect(started.url.searchParams.get("redirect_uri")).toBe(
-      "https://www.okou.ai/api/connectors/github/callback",
+      appCallback("github"),
     );
     expect(started.state).toMatch(STATE);
   });
@@ -373,7 +360,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
     expect(started.url.searchParams.get("scope")).toBe("repo project workflow");
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("github", "success"),
     );
     expectSingleTokenRedirect(requests, "github");
   });
@@ -388,7 +375,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
 
     expect(started.state).toMatch(STATE);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/error",
+      appResult("github", "error"),
     );
   });
 
@@ -452,7 +439,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     );
     expect(started.state).toMatch(STATE);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("gmail", "success"),
     );
     expectSingleTokenRedirect(requests, "gmail");
   });
@@ -478,7 +465,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "box",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("box", "success"),
     );
     expectSingleTokenRedirect(requests, "box");
   });
@@ -509,7 +496,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "hubspot",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("hubspot", "success"),
     );
     expectSingleTokenRedirect(requests, "hubspot");
   });
@@ -535,7 +522,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "meta-ads",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("meta-ads", "success"),
     );
     const withRedirect = [...posted, ...fetched].filter((request) => {
       return request.body.has("redirect_uri");
@@ -569,7 +556,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       clientIdParam: "app_id",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("tiktok-ads", "success"),
     );
     expect(requests).toHaveLength(1);
     expect(Object.fromEntries(requests[0]?.body ?? [])).toStrictEqual({
@@ -602,7 +589,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "asana",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("asana", "success"),
     );
     expectSingleTokenRedirect(requests, "asana");
   });
@@ -631,7 +618,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "gumroad",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("gumroad", "success"),
     );
     expectSingleTokenRedirect(requests, "gumroad");
   });
@@ -661,7 +648,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "linear",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("linear", "success"),
     );
     expectSingleTokenRedirect(requests, "linear");
   });
@@ -691,7 +678,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "monday",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("monday", "success"),
     );
     expectSingleTokenRedirect(requests, "monday");
   });
@@ -720,7 +707,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "quickbooks",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("quickbooks", "success"),
     );
     expectSingleTokenRedirect(requests, "quickbooks");
   });
@@ -745,7 +732,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "sentry",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("sentry", "success"),
     );
     expectSingleTokenRedirect(requests, "sentry");
   });
@@ -774,7 +761,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "todoist",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("todoist", "success"),
     );
     expectSingleTokenRedirect(requests, "todoist");
   });
@@ -800,7 +787,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "xero",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("xero", "success"),
     );
     expectSingleTokenRedirect(requests, "xero");
   });
@@ -831,7 +818,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "stripe",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("stripe", "success"),
     );
     expect(requests).toHaveLength(1);
     expect(Object.fromEntries(requests[0]?.body ?? [])).toStrictEqual({
@@ -859,7 +846,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "x",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("x", "success"),
     );
     expectSingleTokenRedirect(requests, "x");
     expectPkce(started.url, requests);
@@ -884,7 +871,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "intervals-icu",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("intervals-icu", "success"),
     );
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body.get("code")).toBe(
@@ -915,7 +902,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       connectorSlug: "strava",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("strava", "success"),
     );
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body.get("code")).toBe("strava-authorization-code");
@@ -935,7 +922,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     expect(started.url.searchParams.has("redirect_uri")).toBeFalsy();
     expect(started.state).toMatch(STATE);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("vercel", "success"),
     );
     expectSingleTokenRedirect(requests, "vercel");
   });
@@ -957,26 +944,24 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     expect(started.url.searchParams.has("redirect_uri")).toBeFalsy();
     expect(started.state).toMatch(STATE);
     expect(redirectTarget(location), location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("vercel", "success"),
     );
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.body.get("redirect_uri")).toBe(
-      "https://www.okou.ai/api/connectors/vercel/callback",
-    );
+    expect(requests[0]?.body.get("redirect_uri")).toBe(appCallback("vercel"));
   });
 
   it("connectors-oauth-start-050 reuses Notion’s App redirect URI for an explicit App target", async () => {
     const result = await authorizeNotion({ callbackTarget: "app" });
 
     expect(result.redirectUri).toBe(appCallback("notion"));
-    expect(result.destination).toBe("https://app.okou.ai/connector/success");
+    expect(result.destination).toBe(appResult("notion", "success"));
   });
 
   it("pf-288 reuses Notion’s App redirect URI when the client omits the target", async () => {
     const result = await authorizeNotion({});
 
     expect(result.redirectUri).toBe(appCallback("notion"));
-    expect(result.destination).toBe("https://app.okou.ai/connector/success");
+    expect(result.destination).toBe(appResult("notion", "success"));
   });
 });
 
@@ -1067,7 +1052,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("cal-com", "success"),
     );
     expectSingleTokenRedirect(requests, "cal-com");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1096,7 +1081,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "calendly",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("calendly", "success"),
     );
     expectSingleTokenRedirect(requests, "calendly");
     expectPkceVerifier(started.url, requests);
@@ -1124,7 +1109,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("close", "success"),
     );
     expectSingleTokenRedirect(requests, "close");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1151,7 +1136,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("copper", "success"),
     );
     expectSingleTokenRedirect(requests, "copper");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1176,7 +1161,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "datadog",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("datadog", "success"),
     );
     expectSingleTokenRedirect(requests, "datadog");
     expectPkceVerifier(started.url, requests);
@@ -1203,7 +1188,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "docusign",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("docusign", "success"),
     );
     expectSingleTokenRedirect(requests, "docusign");
     expectPkceVerifier(started.url, requests);
@@ -1231,7 +1216,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("dropbox", "success"),
     );
     expectSingleTokenRedirect(requests, "dropbox");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1259,7 +1244,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("figma", "success"),
     );
     expectSingleTokenRedirect(requests, "figma");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1293,7 +1278,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("mailchimp", "success"),
     );
     expectSingleTokenRedirect(requests, "mailchimp");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1318,7 +1303,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "mercury",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("mercury", "success"),
     );
     expectSingleTokenRedirect(requests, "mercury");
     expectPkceVerifier(started.url, requests);
@@ -1350,7 +1335,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       connectorSlug: "posthog",
     });
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("posthog", "success"),
     );
     expectSingleTokenRedirect(requests, "posthog");
     expectPkceVerifier(started.url, requests);
@@ -1383,7 +1368,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("spotify", "success"),
     );
     expectSingleTokenRedirect(requests, "spotify");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1412,7 +1397,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("webflow", "success"),
     );
     expectSingleTokenRedirect(requests, "webflow");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1437,7 +1422,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     });
     expectNoPkce(started.url);
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("zoom", "success"),
     );
     expectSingleTokenRedirect(requests, "zoom");
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
@@ -1467,7 +1452,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       "dns-firewall.read offline_access",
     );
     expect(redirectTarget(started.location), started.location.href).toBe(
-      "https://app.okou.ai/connector/success",
+      appResult("cloudflare", "success"),
     );
     expectSingleTokenRedirect(requests, "cloudflare");
   });

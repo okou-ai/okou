@@ -16,10 +16,12 @@ import { isDeepStrictEqual } from "node:util";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import {
   isPersonalSubscriptionProviderType,
+  matchingPersonalSubscriptionAccountCiphertexts,
   personalSubscriptionAccountAccessCondition,
   personalSubscriptionAccountCiphertextsReadPlan,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionCredentialValues,
+  type PersonalSubscriptionAccountCiphertexts,
   type PersonalSubscriptionCredentialScope,
   type PersonalSubscriptionCredentialBundle,
 } from "./model-provider-account.service";
@@ -6377,12 +6379,16 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
   },
 );
 
+interface ResolveCurrentPersonalSubscriptionBundleForApiArgs extends ModelProviderRuntimeSecretForApiArgs {
+  readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
+}
+
 /** Refresh once, then read token, account ID and ancillary credentials together.
  * Management and Pi callers must not pair separate secret reads across writes. */
 export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
   async function resolveCurrentPersonalSubscriptionBundleForApi(
     { get, set },
-    args: ModelProviderRuntimeSecretForApiArgs,
+    args: ResolveCurrentPersonalSubscriptionBundleForApiArgs,
     signal: AbortSignal,
   ) {
     const db = get(db$);
@@ -6410,17 +6416,26 @@ export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
         ...initialCredentialReadArgs,
         sourceId: initialCredentialReadArgs.sourceId,
       };
-      const credentialCiphertexts = await (async () => {
-        const ciphertextPlan = personalSubscriptionAccountCiphertextsReadPlan(
-          initialCiphertextReadArgs,
-        );
-        const ciphertextRows = await db
-          .select(ciphertextPlan.columns)
-          .from(ciphertextPlan.from)
-          .leftJoin(ciphertextPlan.join.table, ciphertextPlan.join.on)
-          .where(ciphertextPlan.where);
-        return personalSubscriptionAccountCiphertextsFromRows(ciphertextRows);
-      })();
+      const credentialCiphertexts =
+        args.prefetchedCiphertexts !== undefined && !args.runId
+          ? matchingPersonalSubscriptionAccountCiphertexts(
+              args.prefetchedCiphertexts,
+              initialCiphertextReadArgs,
+            )
+          : await (async () => {
+              const ciphertextPlan =
+                personalSubscriptionAccountCiphertextsReadPlan(
+                  initialCiphertextReadArgs,
+                );
+              const ciphertextRows = await db
+                .select(ciphertextPlan.columns)
+                .from(ciphertextPlan.from)
+                .leftJoin(ciphertextPlan.join.table, ciphertextPlan.join.on)
+                .where(ciphertextPlan.where);
+              return personalSubscriptionAccountCiphertextsFromRows(
+                ciphertextRows,
+              );
+            })();
       return credentialCiphertexts
         ? {
             account: credentialCiphertexts.account,

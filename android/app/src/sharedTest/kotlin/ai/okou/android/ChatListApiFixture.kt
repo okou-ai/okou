@@ -162,6 +162,13 @@ class ChatListApiFixture : Closeable {
         jsonResponse("""{"runId":${body.getValue("runId")},"status":"unavailable","messages":[]}""")
     }
     @Volatile
+    var followup: (RecordedRequest) -> MockResponse = { request ->
+        val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+        jsonResponse(
+            """{"userEventId":${body.getValue("userEventId")},"followup":null,"status":"unavailable"}""",
+        )
+    }
+    @Volatile
     var historySnapshot: () -> MockResponse = {
         jsonResponse(
                 """{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"Not archived"}}""",
@@ -265,6 +272,7 @@ class ChatListApiFixture : Closeable {
                             "event-snapshot" -> historySnapshot()
                             "event-rows" -> historyRows(request)
                             "activity-summary" -> runActivity(request)
+                            "followup" -> followup(request)
                             "relations" ->
                                 if (segments.getOrNull(4) in setOf("children", "communications")) {
                                     jsonResponse("""{"items":[]}""")

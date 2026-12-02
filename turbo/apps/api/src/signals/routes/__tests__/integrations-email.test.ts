@@ -1742,7 +1742,6 @@ describe("Email integration runs", () => {
       `whsec_${randomBytes(24).toString("base64")}`,
     );
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://app.okou.ai");
 
     const sentEmails: DetailedSentEmail[] = [];
     const createdUsers: Record<string, unknown>[] = [];

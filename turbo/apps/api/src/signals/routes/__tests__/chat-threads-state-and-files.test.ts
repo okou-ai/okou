@@ -19,6 +19,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { runsByIdContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
@@ -696,7 +697,13 @@ describe("chat messages and visible validation", () => {
     expect(events[0]).toMatchObject({
       id: clientEventId,
       eventType: "input.prompt",
-      userMessage,
+      userMessage: {
+        ...userMessage,
+        parts: [
+          ...userMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
+        ],
+      },
     });
     expect(events[1]).toMatchObject({
       eventType: "input.rejected",

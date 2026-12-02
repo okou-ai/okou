@@ -5,11 +5,8 @@ import { join } from "node:path";
 import { gzipSync, zstdDecompressSync } from "node:zlib";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
-import {
-  chatEventsContract,
-  resolveChatEventRecommendedFollowups,
-  type ChatEvent,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import {
@@ -42,6 +39,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
+import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -2064,7 +2062,7 @@ describe("chat-events-pi-lifecycle", () => {
               "Generate a short, descriptive title",
             )
               ? "title"
-              : systemText.includes("recommended follow-up messages")
+              : systemText.includes("recommended follow-up message")
                 ? "followup"
                 : "other";
             providerRequests.push({
@@ -2074,11 +2072,10 @@ describe("chat-events-pi-lifecycle", () => {
             });
             if (kind === "followup") {
               return vertexTextResponse(
-                JSON.stringify([
-                  { prompt: "Review launch checklist", kind: "talk" },
-                  { prompt: "Inspect error budget", kind: "talk" },
-                  { prompt: "Post status summary", kind: "talk" },
-                ]),
+                JSON.stringify({
+                  prompt: "Review launch checklist",
+                  kind: "talk",
+                }),
               );
             }
             return vertexTextResponse("**Quarterly** `Release` Plan");
@@ -2102,11 +2099,11 @@ describe("chat-events-pi-lifecycle", () => {
           model: "gemini-3.1-flash-lite",
           kind: "title",
         });
-        expect(providerRequests).toContainEqual({
-          authorization: "Bearer synthetic-google-token",
-          model: "gemini-3.8-flash",
-          kind: "followup",
-        });
+        expect(
+          providerRequests.filter((entry) => {
+            return entry.kind === "followup";
+          }),
+        ).toStrictEqual([]);
 
         const afterFirst = await fixture.chat.readThreadMetadata(
           actor,
@@ -2166,23 +2163,31 @@ describe("chat-events-pi-lifecycle", () => {
     );
 
     it(
-      "chat-events-history-002 (2/2) persists recommended follow-ups and enforces immutable single-winner revokes across races and replays",
+      "chat-events-history-002 (2/2) stores one on-demand follow-up across concurrent requests and replays",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
+        const followupClient = setupAppWithRoutes({
+          context,
+          routes: chatThreadFollowupRoutes,
+        })(chatThreadFollowupContract);
 
+        let followupModelCalls = 0;
         mockGoogleText();
         server.use(
           http.post(VERTEX_TEXT_URL, async ({ request }) => {
             const parsed = vertexTextRequest(await request.json(), request.url);
             if (parsed.model === "gemini-3.8-flash") {
+              followupModelCalls += 1;
               return vertexTextResponse(
-                JSON.stringify([
-                  { prompt: "Review launch checklist", kind: "talk" },
-                  { prompt: "Inspect error budget", kind: "talk" },
-                  { prompt: "Post status summary", kind: "talk" },
-                ]),
+                JSON.stringify({
+                  prompt:
+                    followupModelCalls === 1
+                      ? "Review launch checklist"
+                      : "Inspect error budget",
+                  kind: "talk",
+                }),
               );
             }
             return vertexTextResponse("Release Follow-ups");
@@ -2207,40 +2212,59 @@ describe("chat-events-pi-lifecycle", () => {
           actor,
           run1.threadId,
         );
-        const followupEvent = afterFirst.events.find(
-          (
-            event,
-          ): event is Extract<ChatEvent, { eventType: "output.followups" }> => {
-            return event.eventType === "output.followups";
-          },
-        );
-        expect(followupEvent).toBeDefined();
-        if (!followupEvent) {
-          throw new Error("Expected persisted output.followups event");
-        }
-        const chosenPrompt = "Review launch checklist";
         expect(
-          resolveChatEventRecommendedFollowups(followupEvent),
-        ).toContainEqual(expect.objectContaining({ prompt: chosenPrompt }));
-
-        const unrelatedConflict = await chatActor.run(() => {
-          return fixture.chat.requestSendEvent(
-            actor,
-            {
-              threadId: run1.threadId,
-              prompt: chosenPrompt,
-              clientEventId: firstClientEventId,
-              revokesEventId: followupEvent.id,
-            },
-            [409],
+          afterFirst.events.filter((event) => {
+            return event.eventType === "output.followups";
+          }),
+        ).toStrictEqual([]);
+        const completedInputEvent = afterFirst.events.find((event) => {
+          return (
+            event.eventType === "input.prompt" && event.runId === run1.runId
           );
         });
-        expect(unrelatedConflict.status).toBe(409);
+        expect(completedInputEvent).toBeDefined();
+        if (!completedInputEvent) {
+          throw new Error("Expected visible input.prompt event");
+        }
+        const userEventId = completedInputEvent.id;
 
-        const candidateA = randomUUID();
-        const candidateB = randomUUID();
         const headers = fixture.sessionHeaders(actor);
-        const submitFollowup = (clientEventId: string) => {
+        const requestFollowup = (eventId: string) => {
+          return accept(
+            followupClient.suggest({
+              headers,
+              params: { id: run1.threadId },
+              body: { userEventId: eventId },
+            }),
+            [200],
+          );
+        };
+
+        const [firstSuggested, concurrentSuggested] = await chatActor.run(
+          () => {
+            return Promise.all([
+              requestFollowup(userEventId),
+              requestFollowup(userEventId),
+            ]);
+          },
+        );
+        expect(firstSuggested.body).toStrictEqual({
+          userEventId,
+          status: "available",
+          followup: { prompt: "Review launch checklist", kind: "talk" },
+        });
+        expect(concurrentSuggested.body).toStrictEqual(firstSuggested.body);
+
+        const callsBeforeReplay = followupModelCalls;
+        const replayedSuggested = await chatActor.run(() => {
+          return requestFollowup(userEventId);
+        });
+        expect(replayedSuggested.body).toStrictEqual(firstSuggested.body);
+        expect(followupModelCalls).toBe(callsBeforeReplay);
+
+        const chosenPrompt = "Review launch checklist";
+        const candidateId = randomUUID();
+        const sendChosen = () => {
           return accept(
             chatEventsClient.send({
               headers,
@@ -2248,64 +2272,44 @@ describe("chat-events-pi-lifecycle", () => {
                 threadId: run1.threadId,
                 prompt: chosenPrompt,
                 hasTextContent: true,
-                clientEventId,
-                revokesEventId: followupEvent.id,
+                clientEventId: candidateId,
                 userMessage: {
                   version: 1,
                   parts: [{ type: "text", text: chosenPrompt }],
                 },
               },
             }),
-            [201, 409],
+            [201],
           );
         };
 
-        const [a1, a2, b1, b2] = await chatActor.run(() => {
-          return Promise.all([
-            submitFollowup(candidateA),
-            submitFollowup(candidateA),
-            submitFollowup(candidateB),
-            submitFollowup(candidateB),
-          ]);
+        const sentFirst = await chatActor.run(() => {
+          return sendChosen();
         });
-        const aWon = a1.status === 201;
-        const winnerId = aWon ? candidateA : candidateB;
-        const loserId = aWon ? candidateB : candidateA;
-        const [winnerFirst, winnerSecond] = aWon ? [a1, a2] : [b1, b2];
-        const [loserFirst, loserSecond] = aWon ? [b1, b2] : [a1, a2];
-
-        expect(winnerFirst.status).toBe(201);
-        expect(winnerSecond.status).toBe(201);
-        expect(winnerSecond.body).toStrictEqual(winnerFirst.body);
-        expect(loserFirst.status).toBe(409);
-        expect(loserSecond.status).toBe(409);
-
-        const winnerReplay = await chatActor.run(() => {
-          return submitFollowup(winnerId);
+        const sentReplay = await chatActor.run(() => {
+          return sendChosen();
         });
-        const loserReplay = await chatActor.run(() => {
-          return submitFollowup(loserId);
-        });
-        expect(winnerReplay.status).toBe(201);
-        expect(winnerReplay.body).toStrictEqual(winnerFirst.body);
-        expect(loserReplay.status).toBe(409);
+        expect(sentReplay.body.threadId).toBe(sentFirst.body.threadId);
 
         await flushWaitUntilForTest();
+        const staleAfterNextTurn = await chatActor.run(() => {
+          return requestFollowup(userEventId);
+        });
+        expect(staleAfterNextTurn.body).toStrictEqual({
+          userEventId,
+          followup: null,
+          status: "ineligible",
+        });
+
         const finalHistory = await fixture.chat.listThreadEvents(
           actor,
           run1.threadId,
         );
-        const revokingFollowup = finalHistory.events.filter((event) => {
-          return event.revokesEventId === followupEvent.id;
-        });
-        expect(revokingFollowup).toHaveLength(1);
-        expect(revokingFollowup[0]?.id).toBe(winnerId);
         expect(
           finalHistory.events.filter((event) => {
             return (
               event.eventType === "input.prompt" &&
-              event.revokesEventId === winnerId &&
-              event.runId !== undefined
+              event.revokesEventId === candidateId
             );
           }),
         ).toHaveLength(1);

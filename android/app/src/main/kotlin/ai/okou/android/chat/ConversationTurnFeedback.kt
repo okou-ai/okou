@@ -218,9 +218,11 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
 @Composable
 internal fun ConversationCompletionRow(
     completion: ConversationCompletion,
+    followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
     onFollowup: ((String) -> Unit)?,
 ) {
+    val suggestion = followup.takeIf { onFollowup != null }
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
     val twentyFourHours = DateFormat.is24HourFormat(LocalContext.current)
@@ -236,7 +238,7 @@ internal fun ConversationCompletionRow(
         }
     val phrases = stringArrayResource(R.array.conversation_completion_phrases)
     val label =
-        if (completion.followups.isNotEmpty()) {
+        if (suggestion != null) {
             val next = stringResource(R.string.conversation_followup_continue)
             if (time == null) next
             else stringResource(R.string.conversation_feedback_pair, next, time)
@@ -267,11 +269,9 @@ internal fun ConversationCompletionRow(
                 HorizontalDivider(Modifier.weight(1f), color = colors.outlineVariant)
             }
         }
-        if (onFollowup != null && completion.followups.isNotEmpty()) {
+        if (onFollowup != null && suggestion != null) {
             Spacer(Modifier.height(8.dp))
-            for (followup in completion.followups) {
-                ConversationFollowupRow(followup) { onFollowup(followup.prompt) }
-            }
+            ConversationFollowupRow(suggestion) { onFollowup(suggestion.prompt) }
         }
     }
 }

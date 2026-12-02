@@ -2162,7 +2162,7 @@ async function setupLinkedPhoneRun(
     readonly debug?: boolean;
     readonly push?: boolean;
     readonly media?: boolean;
-    readonly webUrl?: string;
+    readonly appUrl?: string;
   } = {},
 ) {
   const suite = setupAgentPhoneSuite();
@@ -2178,8 +2178,8 @@ async function setupLinkedPhoneRun(
   runs.acceptTelemetryIngest();
   callbacks.acceptChatObjectStorage();
   mockOptionalEnv("OPENROUTER_API_KEY", "bdd-phone-dispatch-key");
-  if (options.webUrl) {
-    mockEnv("OKOU_WEB_URL", options.webUrl);
+  if (options.appUrl) {
+    mockEnv("APP_URL", options.appUrl);
   }
   if (options.media) {
     server.use(
@@ -2394,8 +2394,8 @@ describe("AgentPhone linked Run outcomes", () => {
     "agentphone.bdd-001 links a model verification failure to the original Web conversation",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const webUrl = "https://app.okou.ai";
-      const phone = await setupLinkedPhoneRun({ link: "prompt", webUrl });
+      const appUrl = "https://app.okou.ai";
+      const phone = await setupLinkedPhoneRun({ link: "prompt", appUrl });
       const { execution } = await phone.sendPrompt("review this attachment");
       await phone.complete(execution, {
         error: "Account verification required",
@@ -2403,7 +2403,7 @@ describe("AgentPhone linked Run outcomes", () => {
       });
       const reply = phone.replies().at(-1);
       const link = firstHttpsUrl(reply?.body);
-      expect(link.origin).toBe(webUrl);
+      expect(link.origin).toBe(appUrl);
       expect(link.pathname).toMatch(/^\/chats\/[a-f0-9-]+$/u);
       expect(reply?.body).toContain(
         `Switch this conversation's model in Okou: ${link.href}`,

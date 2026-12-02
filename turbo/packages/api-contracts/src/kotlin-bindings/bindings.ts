@@ -36,6 +36,7 @@ import {
   chatNormalSendBodyShape,
 } from "../contracts/chat-event-send";
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
+import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -608,6 +609,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "RunActivityRequest",
     response: "RunActivitySummary",
     route: chatThreadActivitySummaryContract.summarize,
+  },
+  {
+    name: "suggestFollowup",
+    request: "FollowupSuggestionRequest",
+    response: "FollowupSuggestion",
+    route: chatThreadFollowupContract.suggest,
   },
   {
     name: "inputStatus",
@@ -1369,6 +1376,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "RunActivitySummary",
     schema: chatThreadActivitySummaryContract.summarize.responses[200],
+    direction: "output",
+  },
+  {
+    name: "FollowupSuggestionRequest",
+    schema: chatThreadFollowupContract.suggest.body,
+    direction: "input",
+  },
+  {
+    name: "FollowupSuggestion",
+    schema: chatThreadFollowupContract.suggest.responses[200],
     direction: "output",
   },
   {

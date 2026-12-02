@@ -284,7 +284,6 @@ function mockWorkspaceEventsApi(): WorkspaceEventsProvider {
 function mockGoogleMeetOAuthByCode(
   accountsByCode: Readonly<Record<string, MeetAccount>>,
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
 

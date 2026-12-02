@@ -892,7 +892,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("APP_URL", "https://app.example.test");
-      mockEnv("OKOU_WEB_URL", "https://app.example.test");
       mockOptionalEnv("X_OAUTH_CLIENT_ID", "x-bdd-chain-client-id");
       mockOptionalEnv("X_OAUTH_CLIENT_SECRET", "x-bdd-chain-client-secret");
       mockOptionalEnv("SLACK_OAUTH_CLIENT_ID", "slack-bdd-chain-client-id");

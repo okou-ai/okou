@@ -966,7 +966,7 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     expect(callbackResponse.status).toBe(307);
     const successUrl = new URL(callbackResponse.headers.get("location") ?? "");
     expect(`${successUrl.origin}${successUrl.pathname}`).toBe(
-      "https://app.okou.ai/connector/success",
+      "https://app.okou.ai/connectors/github/callback/success",
     );
     expect(successUrl.searchParams.has("message")).toBeFalsy();
     expect(exchangedRedirectUris).toStrictEqual([

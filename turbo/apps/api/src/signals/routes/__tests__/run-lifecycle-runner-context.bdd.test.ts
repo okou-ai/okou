@@ -668,7 +668,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       });
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", group);
       mockEnv("APP_URL", "https://app.example.test");
-      mockEnv("OKOU_WEB_URL", "https://app.example.test");
       mockOptionalEnv("SLACK_OAUTH_CLIENT_ID", "slack-bdd-client-id");
       mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", "slack-bdd-client-secret");
       mockClaudeCodeTokenEndpoint();

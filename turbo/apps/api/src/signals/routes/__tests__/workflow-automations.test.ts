@@ -23,7 +23,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -1795,7 +1795,6 @@ describe("okou workflow automations", () => {
   });
 
   it("workflow-automations-033 creates Google Calendar event-created automations with a watch and baseline", async () => {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockGoogleCalendarConnectorOAuth({ email: "calendar-user@example.com" });
     const { setupOrgWorkflow, asActor, automations } = setupClients();
     const { actor, workflowId } = await setupOrgWorkflow({ tier: "pro" });
@@ -2494,7 +2493,6 @@ describe("okou workflow automations execution", () => {
     "workflow-automations-036 preserves enabled Calendar automations while moving their watches",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockGoogleCalendarConnectorOAuth({ email: "schedule-owner@example.com" });
       const { asActor, automations } = setupClients();
       installExecutionBoundaries();

@@ -55,7 +55,6 @@ async function start(
   });
   const actor = owner.actor;
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
   const automatic = setupApp({

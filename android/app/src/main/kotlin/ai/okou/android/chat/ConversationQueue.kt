@@ -97,7 +97,11 @@ internal fun conversationContent(
     val pending = transcript?.pendingInputIds.orEmpty()
     if (pending.isEmpty() && previews.isEmpty()) {
         val turns = conversationTurns(confirmed, liveRuns)
-        return ConversationContent(turns.messages, emptyList(), turns.completion)
+        return ConversationContent(
+            turns.messages,
+            emptyList(),
+            turns.completion?.copy(followupKey = transcript?.followupKey),
+        )
     }
     val observed = previews.associateBy { it.eventId }
     val messages = mutableListOf<HistoryMessage>()
@@ -155,12 +159,16 @@ internal fun conversationContent(
         } else local += entry
     }
     val turns = conversationTurns(messages, liveRuns)
+    // A local input is newer than any confirmed key and has no completed turn yet.
+    val followupKey = transcript?.followupKey?.takeIf { local.isEmpty() }
     return ConversationContent(
         turns.messages + local,
         queue.sortedBy { it.message.queueSequence ?: Long.MAX_VALUE },
-        turns.completion.takeIf {
-            pending.isEmpty() && queue.isEmpty() && local.none { !it.message.rejected }
-        },
+        turns.completion
+            ?.takeIf {
+                pending.isEmpty() && queue.isEmpty() && local.none { !it.message.rejected }
+            }
+            ?.copy(followupKey = followupKey),
     )
 }
 

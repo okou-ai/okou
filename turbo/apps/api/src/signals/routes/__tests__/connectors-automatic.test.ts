@@ -39,7 +39,6 @@ interface Member {
 
 function member(orgId = `org_${randomUUID()}`): Member {
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   return { userId: `user_${randomUUID()}`, orgId };
 }

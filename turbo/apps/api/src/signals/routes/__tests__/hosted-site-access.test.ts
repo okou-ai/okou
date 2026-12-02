@@ -545,9 +545,12 @@ describe("hosted site access", () => {
     await expect(
       deliveryDecision(storage, site, { sessionToken: outsiderSession }),
     ).resolves.toMatchObject({ decision: "deny" });
-    await expect(
-      deliveryDecision(storage, site, { sessionToken: ownerSession }),
-    ).resolves.toMatchObject({ decision: "allow" });
+    const ownerAllowed = await accept(
+      deliveryRequest(storage, site, { sessionToken: ownerSession }),
+      [200],
+    );
+    expect(ownerAllowed.body).toMatchObject({ decision: "allow" });
+    expect(ownerAllowed.headers.get("X-Okou-Site-Viewer")).toBe("session");
     await expect(
       deliveryDecision(storage, site, { publicBrand: "vm0" }),
     ).resolves.toMatchObject({ decision: "deny" });
@@ -555,9 +558,9 @@ describe("hosted site access", () => {
     await expect(
       setVisibility(owner, site.siteId, "public"),
     ).resolves.toMatchObject({ visibility: "public" });
-    await expect(deliveryDecision(storage, site)).resolves.toMatchObject({
-      decision: "allow",
-    });
+    const publicAllowed = await accept(deliveryRequest(storage, site), [200]);
+    expect(publicAllowed.body).toMatchObject({ decision: "allow" });
+    expect(publicAllowed.headers.get("X-Okou-Site-Viewer")).toBe("anonymous");
     await expect(
       deliveryDecision(storage, site, { publicBrand: "vm0" }),
     ).resolves.toMatchObject({ decision: "deny" });

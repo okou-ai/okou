@@ -129,7 +129,6 @@ async function deliverStripeWebhook(
 
 function configureImageProviderMocks(): void {
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("FAL_KEY", "fal-test-key");
   mockEnv("OPENAI_API_KEY", "openai-test-key");
   mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", "private-artifacts-test");

@@ -15,7 +15,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -72,7 +72,6 @@ function notionPageUrl(pageId: string): string {
 function setupNotionBoundaries(
   pageTokenRules: Readonly<Record<string, readonly string[]>> = {},
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("NOTION_OAUTH_CLIENT_ID", "notion-client-id");
   mockOptionalEnv("NOTION_OAUTH_CLIENT_SECRET", "notion-client-secret");
   context.mocks.s3.send.mockResolvedValue({});

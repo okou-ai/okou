@@ -22,6 +22,9 @@ enum class HistoryReadState {
 
 internal data class RunActivityText(val runId: String, val text: String)
 
+/** A follow-up request's outcome for its key; null when none is available for that key. */
+internal data class ConversationFollowupResult(val key: String, val followup: ConversationFollowup?)
+
 internal class AutomaticReadQueue(val job: Job) {
     var submission: Job? = null
     var active: DisplayedRead? = null
@@ -88,6 +91,10 @@ internal constructor(
     internal val activityText = activity.asStateFlow()
     private var activityRunId: String? = null
     private var activityRequest: Job? = null
+    private val followupResult = MutableStateFlow<ConversationFollowupResult?>(null)
+    internal val followup = followupResult.asStateFlow()
+    private var followupKey: String? = null
+    private var followupRequest: Job? = null
     private var closed = false
     private var automaticRead = true
     private var attempted: HistoryConfirmation? = null
@@ -156,6 +163,32 @@ internal constructor(
                     delay(15_000L)
                 }
             }
+        }
+    }
+
+    /**
+     * Requests the follow-up once for each new completed user input key. A null key leaves the
+     * latest request and result in place; a view shows a result only for its current key.
+     */
+    internal fun showFollowup(key: String?) {
+        if (!current() || key == null || key == followupKey) return
+        followupKey = key
+        followupRequest?.cancel()
+        followupResult.value = null
+        followupRequest = scope.launch {
+            requireCurrent()
+            val suggestion =
+                try {
+                    service.suggestFollowup(threadId, key)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    requireCurrent()
+                    onFailure(error)
+                    null
+                }
+            requireCurrent()
+            followupResult.value = ConversationFollowupResult(key, suggestion)
         }
     }
 

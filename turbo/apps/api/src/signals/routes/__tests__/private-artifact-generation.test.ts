@@ -83,7 +83,6 @@ function toBuffer(body: unknown): Buffer {
 
 function configurePrivateImageEnv(): void {
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("FAL_KEY", "fal-test-key");
   mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", PRIVATE_BUCKET);
   context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);

@@ -58,7 +58,6 @@ async function linkedTelegram(
   mockEnv("TELEGRAM_OFFICIAL_BOT_USERNAME", "official_okou_bot");
   mockEnv("TELEGRAM_OFFICIAL_WEBHOOK_SECRET", webhookSecret);
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://app.okou.ai");
   const phone = createPublicTelegramActor(context);
   const telegramUser = randomInt(10_000, 2_000_000_000);
   const messages: unknown[] = [];

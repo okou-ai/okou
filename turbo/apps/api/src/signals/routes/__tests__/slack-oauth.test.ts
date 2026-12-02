@@ -16,7 +16,6 @@ const INVALID_STATE =
   "Invalid OAuth state. Please reconnect Slack from settings.";
 
 function configureSlackOauth(): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("APP_URL", "https://app.okou.ai");
   mockEnv("SLACK_OAUTH_CLIENT_ID", "test-slack-client-id");
   mockOptionalEnv("SLACK_OAUTH_CLIENT_SECRET", "test-slack-client-secret");

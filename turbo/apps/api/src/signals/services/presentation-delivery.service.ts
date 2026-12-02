@@ -13,7 +13,7 @@ import {
   type PresentationOutput,
 } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { writeDb$ } from "../external/db";
-import { insertRecommendedFollowupsEvent$ } from "./chat-event-shared.service";
+import { insertPresentationDeliveryEvent$ } from "./chat-event-shared.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
@@ -125,7 +125,7 @@ export const recordPresentationDelivery$ = command(
     }
 
     await set(
-      insertRecommendedFollowupsEvent$,
+      insertPresentationDeliveryEvent$,
       {
         runId: input.runId,
         threadId: run.threadId,

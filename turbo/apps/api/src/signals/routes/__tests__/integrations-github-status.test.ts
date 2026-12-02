@@ -215,7 +215,7 @@ function createGithubTestHarness() {
     fixturesByCode.set(fixture.code, fixture);
     fixturesByToken.set(fixture.accessToken, fixture);
 
-    const apiOrigin = "http://localhost:3001";
+    const apiOrigin = "http://localhost:3000";
     const installQuery = new URLSearchParams({
       userId: actor.userId,
       orgId: actor.orgId,

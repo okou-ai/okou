@@ -749,7 +749,6 @@ describe("connector catalog valid lifecycle Run flows", () => {
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       mockOptionalEnv("STEAM_WEB_API_KEY", "bdd-steam-web-api-key");
 

@@ -40,6 +40,7 @@ final class ConversationHistoryFixture: Sendable {
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
     detail: ChatHTTPFixture.Handler? = nil,
+    followup: ChatHTTPFixture.Handler? = nil,
     additional: ChatHTTPFixture.Handler? = nil,
     indicators: ChatHTTPFixture.Handler? = nil
   ) {
@@ -103,10 +104,23 @@ final class ConversationHistoryFixture: Sendable {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Delivery unavailable\"}}")
       default:
-        if let additional { return try await additional(request) }
-        throw URLError(.unsupportedURL)
+        return try await Self.fallbackResponse(
+          request, path: path, followup: followup, additional: additional)
       }
     }
+  }
+
+  /// A completed turn's follow-up has no suggestion unless the test supplies one.
+  private static func fallbackResponse(
+    _ request: URLRequest, path: String, followup: ChatHTTPFixture.Handler?,
+    additional: ChatHTTPFixture.Handler?
+  ) async throws -> ChatHTTPResponse {
+    if request.url?.path == path + "/followup" {
+      if let followup { return try await followup(request) }
+      return try unavailableFollowupResponse(request)
+    }
+    if let additional { return try await additional(request) }
+    throw URLError(.unsupportedURL)
   }
 
   private static func navigationResponse(
@@ -159,6 +173,7 @@ final class ConversationHistoryFixture: Sendable {
       "/api/chat-threads/events": "GET",
       "/api/ios-notifications/prefetch": "POST",
       path + "/activity-summary": "POST",
+      path + "/followup": "POST",
       "/api/connector-catalog/slack": "GET",
       "/api/connector-accounts/connections": "GET",
       path + "/usage": "POST",

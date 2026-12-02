@@ -1,6 +1,13 @@
+import {
+  readSiteAssetGrant,
+  setSiteAssetGrant,
+  SITE_ASSET_GRANT_MS,
+} from "./site-asset-grant";
+import { serveSiteAsset, siteByteCache } from "./site-asset-cache";
 import { HOSTED_DOMAIN_PROBE_HEADER } from "@okouai/api-contracts/contracts/hosted-site-domains";
 import {
   authorizeSiteRequest,
+  siteAccessHeaders,
   hostedSiteAuthCallback,
   hostedSiteRecoveryResponse,
   withSiteAuthHeaders,
@@ -40,7 +47,6 @@ import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-
 import { withArtifactOg } from "./artifact-og";
 import { standaloneSiteDocument, withSiteBanner } from "./site-banner";
 import { isSiteDownloadPath, siteDownloadResponse } from "./site-download";
-import type { HostedSiteAccessDecision } from "@okouai/api-contracts/contracts/hosted-site-access";
 
 interface R2ObjectBody {
   readonly size: number;
@@ -60,6 +66,7 @@ interface R2Bucket {
 }
 
 interface Env extends SiteAuthEnv {
+  readonly HOSTED_SITE_ASSET_GRANT_KEY?: string;
   readonly IMAGES?: ImagesBinding;
   readonly HOSTED_SITES_BUCKET: R2Bucket;
   readonly PRIVATE_ARTIFACTS_BUCKET?: R2Bucket;
@@ -122,9 +129,11 @@ interface ManifestFile {
 }
 
 function isHtmlManifestFile(file: ManifestFile): boolean {
+  const mediaType = file.contentType.split(";", 1)[0]!.trim().toLowerCase();
   return (
-    /\.html?$/iu.test(file.path) ||
-    file.contentType.toLowerCase().startsWith("text/html")
+    /\.x?html?$/iu.test(file.path) ||
+    mediaType === "application/xhtml+xml" ||
+    mediaType.startsWith("text/html")
   );
 }
 
@@ -469,6 +478,7 @@ function hostedDownloadToken(pathname: string): string | null {
 async function serveCustomDomainIngress(
   request: Request,
   env: Env,
+  execution: ExecutionContext,
   pathname: string,
   fileHost: boolean,
   target: HostedSiteRequestTarget | null,
@@ -521,6 +531,7 @@ async function serveCustomDomainIngress(
     return serveLegacyHostedSite(
       request,
       env,
+      execution,
       pathname,
       { publicSlug: binding.publicSlug, layouts: ["current"] },
       undefined,
@@ -554,6 +565,7 @@ async function serveHostedSite(
   const custom = await serveCustomDomainIngress(
     request,
     env,
+    execution,
     pathname,
     fileHost,
     target,
@@ -782,7 +794,14 @@ async function serveArtifactDelivery(
   if (record && record.kind !== "legacy-site")
     return privateResponse(notFoundResponse());
 
-  return serveLegacyHostedSite(request, env, pathname, target, record);
+  return serveLegacyHostedSite(
+    request,
+    env,
+    execution,
+    pathname,
+    target,
+    record,
+  );
 }
 
 async function serveLegacyArtifactFile(
@@ -853,14 +872,13 @@ interface CustomDomainBinding {
   readonly revision: string;
 }
 
-async function serveLegacyHostedSite(
+async function resolveSitePointer(
   request: Request,
   env: Env,
-  pathname: string,
   target: HostedSiteRequestTarget,
   record: Extract<ArtifactDeliveryRecord, { kind: "legacy-site" }> | undefined,
   customBinding?: CustomDomainBinding,
-): Promise<Response> {
+): Promise<ResolvedPointer | null> {
   const deploymentId = IMMUTABLE_DEPLOYMENT_HOST_PATTERN.exec(
     target.publicSlug,
   )?.[1];
@@ -902,24 +920,55 @@ async function serveLegacyHostedSite(
   ).filter((pointer): pointer is ResolvedPointer => {
     return pointer !== null;
   });
-  let resolved =
-    pointers.length === 1
-      ? pointers[0]
-      : pointers.length === 0
-        ? await resolveCurrentSiteAlias(request, env, target)
-        : null;
-  if (!resolved) {
-    return env.HOSTED_SITE_API_ORIGIN
-      ? privateResponse(notFoundResponse())
-      : notFoundResponse();
+  return pointers.length === 1
+    ? pointers[0]!
+    : pointers.length === 0
+      ? await resolveCurrentSiteAlias(request, env, target)
+      : null;
+}
+
+async function serveLegacyHostedSite(
+  request: Request,
+  env: Env,
+  execution: ExecutionContext,
+  pathname: string,
+  target: HostedSiteRequestTarget,
+  record: Extract<ArtifactDeliveryRecord, { kind: "legacy-site" }> | undefined,
+  customBinding?: CustomDomainBinding,
+): Promise<Response> {
+  let resolved = await resolveSitePointer(
+    request,
+    env,
+    target,
+    record,
+    customBinding,
+  );
+  if (!resolved) return privateResponse(notFoundResponse());
+  const enableAssets = siteAssetsEnabled(env, pathname);
+  if (enableAssets) {
+    const asset = await serveGrantedSiteAsset(
+      request,
+      env,
+      execution,
+      pathname,
+      resolved,
+      customBinding,
+    );
+    if (asset) return asset;
   }
-  let authHeaders = new Headers();
-  let presentation: Extract<
-    HostedSiteAccessDecision,
-    { allowed: true }
-  >["presentation"];
-  if (env.HOSTED_SITE_API_ORIGIN) {
-    let authorization = await authorizeHostedSiteDelivery(
+  let authorization = await authorizeHostedSiteDelivery(
+    request,
+    env,
+    target.publicSlug,
+    resolved.pointer,
+    resolved.layout,
+    customBinding,
+  );
+  if (authorization.response?.status === 404) {
+    // An old pointer can survive a rename or alias reassignment.
+    resolved = await resolveCurrentSiteAlias(request, env, target);
+    if (!resolved) return privateResponse(notFoundResponse());
+    authorization = await authorizeHostedSiteDelivery(
       request,
       env,
       target.publicSlug,
@@ -927,31 +976,12 @@ async function serveLegacyHostedSite(
       resolved.layout,
       customBinding,
     );
-    if (authorization.response?.status === 404) {
-      // An old pointer can survive a rename or alias reassignment.
-      resolved = await resolveCurrentSiteAlias(request, env, target);
-      if (!resolved) return privateResponse(notFoundResponse());
-      authorization = await authorizeHostedSiteDelivery(
-        request,
-        env,
-        target.publicSlug,
-        resolved.pointer,
-        resolved.layout,
-        customBinding,
-      );
-    }
-    if (authorization.response) return authorization.response;
-    authHeaders = authorization.headers;
-    presentation = authorization.presentation;
   }
-  const { pointer, layout } = resolved;
-  const manifest = await readJson<HostedSiteManifest>(
-    env.HOSTED_SITES_BUCKET,
-    pointer.manifestKey,
-  );
-  if (!manifest || !matchesHostedManifest(manifest, pointer, layout)) {
-    return notFoundResponse();
-  }
+  if (authorization.response) return authorization.response;
+  const { headers: authHeaders, presentation } = authorization;
+  const { pointer } = resolved;
+  const manifest = await readSiteManifest(request, env, execution, resolved);
+  if (!manifest) return privateResponse(notFoundResponse());
 
   if (isSiteDownloadPath(pathname)) {
     if (!presentation) return privateResponse(notFoundResponse());
@@ -973,27 +1003,173 @@ async function serveLegacyHostedSite(
     );
   }
 
-  const response = await serveManifestFile(
+  const filePath = resolveFilePath(request, pathname, pointer, manifest);
+  const file = filePath && manifest.files[filePath];
+  let response: Response;
+  if (enableAssets && file && !isHtmlManifestFile(file)) {
+    response = await deliverSiteAsset(
+      request,
+      env,
+      execution,
+      pathname,
+      pointer,
+      manifest,
+      authHeaders,
+    );
+  } else {
+    const original = await serveManifestFile(
+      request,
+      env,
+      pathname,
+      pointer,
+      manifest,
+    );
+    response = withSiteAuthHeaders(
+      await withSiteBanner(
+        request,
+        await withArtifactOg(request, original, env.ARTIFACT_OG_API_ORIGIN, {
+          kind: "host",
+          id: manifest.deploymentId,
+        }),
+        presentation,
+        env.HOSTED_SITE_AUTH_URL,
+      ),
+      authHeaders,
+    );
+  }
+  if (enableAssets && file && canReuseAssetResponse(response)) {
+    await setSiteAssetGrant(
+      response.headers,
+      request,
+      env,
+      assetGrantScope(resolved, customBinding),
+      authorization.session,
+      authorization.checkedAt + SITE_ASSET_GRANT_MS,
+    );
+  }
+  return response;
+}
+
+function siteAssetsEnabled(env: Env, pathname: string) {
+  return (
+    !!env.HOSTED_SITE_ASSET_GRANT_KEY &&
+    pathname !== "/.okou" &&
+    !pathname.startsWith("/.okou/")
+  );
+}
+
+function canReuseAssetResponse(response: Response) {
+  return response.ok || response.status === 304;
+}
+
+async function serveGrantedSiteAsset(
+  request: Request,
+  env: Env,
+  execution: ExecutionContext,
+  pathname: string,
+  resolved: ResolvedPointer,
+  customBinding?: CustomDomainBinding,
+) {
+  if (
+    pathname === "/" ||
+    (customBinding && customBinding.siteId !== resolved.pointer.siteId)
+  )
+    return null;
+  const grant = await readSiteAssetGrant(
     request,
     env,
-    pathname,
-    pointer,
-    manifest,
+    assetGrantScope(resolved, customBinding),
   );
-  if (env.HOSTED_SITE_API_ORIGIN) {
-    response.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL);
-  }
+  if (!grant) return null;
+  const manifest = await readSiteManifest(request, env, execution, resolved);
+  // Only an exact non-document member can reuse admission. HTML and SPA
+  // fallbacks always take the live path, regardless of browser request headers.
+  const file = manifest?.files[pathname];
+  if (
+    !manifest ||
+    !file ||
+    isHtmlManifestFile(file) ||
+    Date.now() >= grant.expiresAt
+  )
+    return null;
+  return deliverSiteAsset(
+    request,
+    env,
+    execution,
+    pathname,
+    resolved.pointer,
+    manifest,
+    siteAccessHeaders(grant.session),
+  );
+}
+
+function assetGrantScope(
+  { layout, pointer }: ResolvedPointer,
+  binding?: CustomDomainBinding,
+) {
+  return JSON.stringify([
+    layout,
+    pointer.siteId,
+    pointer.deploymentId,
+    pointer.publicSlug,
+    pointer.prefix,
+    pointer.manifestKey,
+    binding?.revision,
+  ]);
+}
+
+async function readSiteManifest(
+  request: Request,
+  env: Env,
+  execution: ExecutionContext,
+  { pointer, layout }: ResolvedPointer,
+) {
+  const entry = env.HOSTED_SITE_ASSET_GRANT_KEY
+    ? await siteByteCache(
+        request,
+        [pointer.siteId, pointer.deploymentId, "manifest", pointer.manifestKey],
+        execution,
+      )
+    : undefined;
+  const manifest = entry?.response
+    ? ((await entry.response.json()) as HostedSiteManifest)
+    : await readJson<HostedSiteManifest>(
+        env.HOSTED_SITES_BUCKET,
+        pointer.manifestKey,
+      );
+  if (!manifest || !matchesHostedManifest(manifest, pointer, layout))
+    return null;
+  if (manifest.immutableContent && entry && !entry.response)
+    entry.store(Response.json(manifest));
+  return manifest;
+}
+
+async function deliverSiteAsset(
+  request: Request,
+  env: Env,
+  execution: ExecutionContext,
+  pathname: string,
+  pointer: ActiveSitePointer,
+  manifest: HostedSiteManifest,
+  headers: Headers,
+) {
+  const response = await serveSiteAsset(
+    request,
+    pointer.siteId,
+    pointer.deploymentId,
+    pathname,
+    manifest.immutableContent === true,
+    () => {
+      return serveManifestFile(request, env, pathname, pointer, manifest);
+    },
+    execution,
+  );
   return withSiteAuthHeaders(
-    await withSiteBanner(
-      request,
-      await withArtifactOg(request, response, env.ARTIFACT_OG_API_ORIGIN, {
-        kind: "host",
-        id: manifest.deploymentId,
-      }),
-      presentation,
-      env.HOSTED_SITE_AUTH_URL,
-    ),
-    authHeaders,
+    response,
+    headers,
+    canReuseAssetResponse(response)
+      ? "private, no-cache"
+      : PRIVATE_NO_STORE_CACHE_CONTROL,
   );
 }
 
@@ -1086,10 +1262,18 @@ async function authorizeHostedSiteDelivery(
     url.searchParams.set("hostname", customBinding.hostname);
     url.searchParams.set("bindingRevision", customBinding.revision);
   }
+  const pathname = normalizeRequestPath(new URL(request.url).pathname);
+  const assetRenewal =
+    pathname &&
+    siteAssetsEnabled(env, pathname) &&
+    looksLikeAssetPath(pathname) &&
+    !/\.x?html?$/iu.test(pathname) &&
+    !standaloneSiteDocument(request);
   return authorizeSiteRequest(
     request,
     customBinding ? { ...env, customHostname: customBinding.hostname } : env,
     url,
+    assetRenewal ? "asset-renewal" : "delivery",
   );
 }
 

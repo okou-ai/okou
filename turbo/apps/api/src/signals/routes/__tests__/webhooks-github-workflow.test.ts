@@ -212,7 +212,7 @@ async function installWorkspaceGithubApp(actor: ApiTestUser) {
     orgId: actor.orgId,
   }).toString();
   const installRes = await app.request(
-    `http://localhost:3001/api/github/oauth/install?${installQuery}`,
+    `http://localhost:3000/api/github/oauth/install?${installQuery}`,
     { method: "GET", headers: authHeaders },
   );
   const installLocation = installRes.headers.get("location");
@@ -230,7 +230,7 @@ async function installWorkspaceGithubApp(actor: ApiTestUser) {
     code,
   }).toString();
   const callbackRes = await app.request(
-    `http://localhost:3001/api/github/app/setup/callback?${callbackQuery}`,
+    `http://localhost:3000/api/github/app/setup/callback?${callbackQuery}`,
     { method: "GET", headers: authHeaders },
   );
   const callbackLocation = callbackRes.headers.get("location");

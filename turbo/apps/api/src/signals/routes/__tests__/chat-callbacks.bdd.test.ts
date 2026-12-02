@@ -2,6 +2,7 @@ import { randomUUID, verify } from "node:crypto";
 import { listImageStyles } from "@okouai/core/resource-registry";
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
@@ -52,10 +53,11 @@ const logs = setupApp({ context, routes: logsRoutes })(logsByIdContract);
 type ChatOwner = Awaited<ReturnType<typeof publicChatActor>>;
 
 async function launch(owner: ChatOwner, prompt: string) {
+  const clientEventId = randomUUID();
   const sent = await accept(
     fixture.chat.requestSendEvent(
       owner.actor,
-      { model: owner.model, prompt, clientEventId: randomUUID() },
+      { model: owner.model, prompt, clientEventId },
       [201],
     ),
     [201],
@@ -65,8 +67,47 @@ async function launch(owner: ChatOwner, prompt: string) {
   return {
     runId: execution.runId,
     threadId: sent.body.threadId,
+    clientEventId,
     headers: { authorization: `Bearer ${execution.sandboxToken}` },
   };
+}
+
+async function latestInputEventId(
+  actor: ApiTestUser,
+  threadId: string,
+): Promise<string> {
+  const { events } = await fixture.chat.listThreadEvents(actor, threadId);
+  const latest = events
+    .filter((event) => {
+      return event.eventType === "input.prompt";
+    })
+    .at(-1);
+  if (!latest) {
+    throw new Error(`Expected visible input.prompt event in ${threadId}`);
+  }
+  return latest.id;
+}
+
+async function suggestFollowup(
+  actor: ApiTestUser,
+  threadId: string,
+  userEventId: string,
+) {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  return await accept(
+    setupApp({ context, routes: chatThreadRoutes })(
+      chatThreadFollowupContract,
+    ).suggest({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { id: threadId },
+      body: { userEventId },
+    }),
+    [200],
+  );
 }
 
 async function readLog(actor: ApiTestUser, runId: string) {
@@ -721,7 +762,7 @@ async function completedThenRunning(owner: ChatOwner) {
 /** Vertex text boundary: record each generated feature's user content. */
 function captureGeneratedText(replies: {
   readonly title?: string;
-  readonly followups?: readonly Readonly<Record<string, string>>[];
+  readonly followup?: Readonly<Record<string, string>>;
   readonly other?: string;
   readonly failAll?: boolean;
   readonly failStatus?: number;
@@ -753,7 +794,7 @@ function captureGeneratedText(replies: {
         })
         .join("\n");
       const isTitle = system.includes("Generate a short, descriptive title");
-      const isFollowup = system.includes("recommended follow-up messages");
+      const isFollowup = system.includes("recommended follow-up message");
       if (isTitle) {
         recorded.title.push(user);
       } else if (isFollowup) {
@@ -777,7 +818,7 @@ function captureGeneratedText(replies: {
         isTitle
           ? (replies.title ?? "Untitled")
           : isFollowup
-            ? JSON.stringify(replies.followups ?? [])
+            ? JSON.stringify(replies.followup ?? {})
             : (replies.other ?? JSON.stringify([])),
       );
     }),
@@ -1503,7 +1544,7 @@ describe("CHAT-02: generated follow-ups", () => {
       }
       const generated = captureGeneratedText({
         title: "Structured Context",
-        followups: [{ prompt: "Try a watercolor version", kind: "talk" }],
+        followup: { prompt: "Try a watercolor version", kind: "talk" },
       });
       const owner = await publicChatActor(context);
       const first = await accept(
@@ -1529,13 +1570,14 @@ describe("CHAT-02: generated follow-ups", () => {
         authorization: `Bearer ${firstRun.sandboxToken}`,
       });
       await flushWaitUntilForTest();
+      const secondEventId = randomUUID();
       await accept(
         fixture.chat.requestSendEvent(
           owner.actor,
           {
             model: owner.model,
             threadId,
-            clientEventId: randomUUID(),
+            clientEventId: secondEventId,
             ...structuredMessage(
               style,
               "second structured request",
@@ -1561,6 +1603,20 @@ describe("CHAT-02: generated follow-ups", () => {
         lastEventSequence: 0,
       });
       await flushWaitUntilForTest();
+      expect(generated.followups).toStrictEqual([]);
+      const userEventId = await latestInputEventId(owner.actor, threadId);
+      const suggested = await suggestFollowup(
+        owner.actor,
+        threadId,
+        userEventId,
+      );
+      const reused = await suggestFollowup(owner.actor, threadId, userEventId);
+      expect(suggested.body).toStrictEqual({
+        userEventId,
+        status: "available",
+        followup: { prompt: "Try a watercolor version", kind: "talk" },
+      });
+      expect(reused.body).toStrictEqual(suggested.body);
       const thread = await fixture.chat.requestReadThreadMetadata(
         owner.actor,
         threadId,
@@ -1575,12 +1631,12 @@ describe("CHAT-02: generated follow-ups", () => {
       expect(generated.followups).toHaveLength(1);
       const [followup] = generated.followups;
       for (const rule of [
-        "These are quick replies, not task briefs.",
+        "It is a quick reply, not a task brief.",
         "Usefulness is a hard requirement",
         "Express exactly one intent in one simple clause or question.",
         "Match the user's language and conversational tone.",
         "Remove every word that is not necessary.",
-        "Always return exactly 3 suggestions.",
+        "Generate exactly one follow-up message:",
       ]) {
         expect(followup?.system).toContain(rule);
       }
@@ -1988,6 +2044,18 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
           return event.eventType === "output.followups";
         }),
       ).toStrictEqual([]);
+      const userEventId = await latestInputEventId(owner.actor, run.threadId);
+      const suggested = await suggestFollowup(
+        owner.actor,
+        run.threadId,
+        userEventId,
+      );
+      expect(suggested.body).toStrictEqual({
+        userEventId,
+        followup: null,
+        status: "unavailable",
+      });
+      expect(JSON.stringify(suggested.body)).not.toContain(privateDetail);
       expect(JSON.stringify(events)).not.toContain(privateDetail);
     },
   );
@@ -2297,21 +2365,13 @@ describe("CHAT-02: workflow and email follow-ups", () => {
     "chat-callbacks.bdd-004 recommends one workflow and one email follow-up for an ordinary member",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const suggestions: readonly Readonly<Record<string, string>>[] = [
-        {
+      const generated = captureGeneratedText({
+        followup: {
           prompt: "Save invoice reconciliation as a workflow",
           kind: "workflow",
-        },
-        { prompt: "Save the vendor follow-up as a workflow", kind: "workflow" },
-        {
-          prompt: "Draft the reconciliation email",
-          kind: "email",
           generationType: "website",
         },
-        { prompt: "Draft a reminder email", kind: "email" },
-        { prompt: "Flag the unmatched invoices", kind: "talk" },
-      ];
-      const generated = captureGeneratedText({ followups: suggestions });
+      });
       const owner = await publicChatActor(context);
       const run = await launch(
         owner,
@@ -2333,29 +2393,28 @@ describe("CHAT-02: workflow and email follow-ups", () => {
         owner.actor,
         run.threadId,
       );
-      const followups = events.filter((event) => {
-        return event.eventType === "output.followups";
-      });
+      expect(
+        events.filter((event) => {
+          return event.eventType === "output.followups";
+        }),
+      ).toStrictEqual([]);
+      const userEventId = await latestInputEventId(owner.actor, run.threadId);
+      const suggested = await suggestFollowup(
+        owner.actor,
+        run.threadId,
+        userEventId,
+      );
       expect(generated.followups).toHaveLength(1);
       expect(generated.followups[0]?.system).toContain('"kind":"workflow"');
       expect(generated.followups[0]?.system).toContain('"kind":"email"');
-      expect(
-        followups.map((event) => {
-          return JSON.parse(String(event.content)) as unknown;
-        }),
-      ).toStrictEqual([
-        {
-          version: 1,
-          followups: [
-            {
-              prompt: "Save invoice reconciliation as a workflow",
-              kind: "workflow",
-            },
-            { prompt: "Draft the reconciliation email", kind: "email" },
-            { prompt: "Flag the unmatched invoices", kind: "talk" },
-          ],
+      expect(suggested.body).toStrictEqual({
+        userEventId,
+        status: "available",
+        followup: {
+          prompt: "Save invoice reconciliation as a workflow",
+          kind: "workflow",
         },
-      ]);
+      });
     },
   );
 });
@@ -2622,18 +2681,6 @@ describe("CHAT-02: completed chat callback chain", () => {
     async () => {
       const generated = captureGeneratedText({
         title: "Debugging Node Apps",
-        followups: [
-          {
-            prompt:
-              "Walk me through attaching the Node inspector to a running process and setting conditional breakpoints",
-            kind: "talk",
-          },
-          {
-            prompt: "Build a Node debugging checklist site",
-            kind: "generate",
-            generationType: "website",
-          },
-        ],
         other: "Generated summary",
       });
       const owner = await publicChatActor(context);
@@ -2725,29 +2772,8 @@ describe("CHAT-02: completed chat callback chain", () => {
       ).toStrictEqual([
         ["output.message", "final answer"],
         ["run.completed", null],
-        [
-          "output.followups",
-          JSON.stringify({
-            version: 1,
-            followups: [
-              {
-                prompt:
-                  "Walk me through attaching the Node inspector to a running process and setting conditional breakpoints",
-                kind: "talk",
-              },
-              {
-                prompt: "Build a Node debugging checklist site",
-                kind: "generate",
-                generationType: "website",
-              },
-            ],
-          }),
-        ],
       ]);
-      expect(generated.followups).toHaveLength(1);
-      expect(generated.followups[0]?.user).toContain("final answer");
-      expect(generated.followups[0]?.user).not.toContain("queued next turn");
-      expect(generated.followups[0]?.system).toContain("website");
+      expect(generated.followups).toStrictEqual([]);
       expect(
         channelsPublishedTo(context.mocks, "desktopShellAuthorizationChanged"),
       ).not.toHaveLength(0);

@@ -1,8 +1,6 @@
 import {
   chatEventSchema,
-  serializeChatFollowupsContent,
   type ChatEvent,
-  type ChatRecommendedFollowup,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -33,7 +31,6 @@ export type MockChatEventInput = OptionalUnionFields<ChatEvent> & {
   content: string | null;
   createdAt: string;
   fileParts?: readonly UserMessageFilePart[];
-  followups?: readonly ChatRecommendedFollowup[];
 };
 
 function inferredEventType(
@@ -62,9 +59,6 @@ function inferredEventType(
   }
   if (message.usage !== undefined) {
     return "usage.recorded";
-  }
-  if (message.followups !== undefined) {
-    return "output.followups";
   }
   if (message.content === null && message.error === undefined) {
     throw new Error("Mock assistant events without content need an eventType");
@@ -159,11 +153,7 @@ const mockChatEventOverrides = {
     return { error: message.error ?? "Mock output error" };
   },
   "output.followups": (message) => {
-    return {
-      content:
-        message.content ??
-        serializeChatFollowupsContent(message.followups ?? []),
-    };
+    return { content: message.content };
   },
   "run.completed": (message, id) => {
     return {
@@ -236,7 +226,6 @@ export function normalizeMockChatEvents(
           ...message,
           eventType: "output.message",
           runLifecycleEvent: undefined,
-          followups: undefined,
         },
         threadId,
         fallbackId,
@@ -249,59 +238,13 @@ export function normalizeMockChatEvents(
           content: null,
           eventType: "run.completed",
           runLifecycleEvent: "completed",
-          followups: undefined,
         },
         threadId,
         `${fallbackId}:completed`,
         seqId + 1,
       );
       nextSeqId = Math.max(nextSeqId, seqId + 2);
-      if (message.followups === undefined) {
-        return [output, terminal];
-      }
-      const followups = normalizeMockChatEvent(
-        {
-          ...message,
-          id: `${output.id}:followups`,
-          seqId: seqId + 2,
-          content: serializeChatFollowupsContent(message.followups),
-          error: undefined,
-          runLifecycleEvent: undefined,
-          eventType: "output.followups",
-        },
-        threadId,
-        `${fallbackId}:followups`,
-        seqId + 2,
-      );
-      nextSeqId = Math.max(nextSeqId, seqId + 3);
-      return [output, terminal, followups];
-    }
-    if (
-      message.followups !== undefined &&
-      message.runLifecycleEvent !== undefined
-    ) {
-      const terminal = normalizeMockChatEvent(
-        { ...message, followups: undefined },
-        threadId,
-        fallbackId,
-        seqId,
-      );
-      const followups = normalizeMockChatEvent(
-        {
-          ...message,
-          id: `${terminal.id}:followups`,
-          seqId: nextSeqId,
-          content: serializeChatFollowupsContent(message.followups),
-          error: undefined,
-          runLifecycleEvent: undefined,
-          eventType: "output.followups",
-        },
-        threadId,
-        `${fallbackId}:followups`,
-        nextSeqId,
-      );
-      nextSeqId += 1;
-      return [terminal, followups];
+      return [output, terminal];
     }
     return [normalizeMockChatEvent(message, threadId, fallbackId, seqId)];
   });

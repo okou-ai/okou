@@ -67,7 +67,6 @@ function signIn(actor: ApiTestUser): void {
 
 function configureOpenAiImageEnv(): void {
   mockEnv("OPENAI_API_KEY", "test-openai-key");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockEnv("R2_PRIVATE_ARTIFACTS_BUCKET_NAME", PRIVATE_BUCKET);
   context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
   context.mocks.ably.publish.mockResolvedValue(undefined);

@@ -122,7 +122,7 @@ function redirectLocationUrl(headers: Headers): URL {
   if (!location) {
     throw new Error("Expected Location redirect header");
   }
-  return new URL(location, "https://www.okou.ai");
+  return new URL(location, "https://app.okou.ai");
 }
 
 function expectClearedOAuthCookies(headers: Headers): void {
@@ -1871,7 +1871,7 @@ describe("connectors BDD", () => {
       state,
     });
     expect(redirectLocationUrl(completed.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/github/callback/success",
     );
 
     const account = await connectors.readDefaultBuiltinAccount(
@@ -1902,7 +1902,7 @@ describe("connectors BDD", () => {
       state,
     });
     expect(redirectLocationUrl(replay.headers).pathname).toBe(
-      "/connector/error",
+      "/connectors/github/callback/error",
     );
     const afterReplay = await connectors.readDefaultBuiltinAccount(
       firstMember,
@@ -1923,7 +1923,7 @@ describe("connectors BDD", () => {
       error: "access_denied",
     });
     expect(redirectLocationUrl(denied.headers).pathname).toBe(
-      "/connector/error",
+      "/connectors/github/callback/error",
     );
     await expect(
       connectors.listBuiltinConnectorAccounts(secondMember, "github"),
@@ -1955,7 +1955,7 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(sameReconnect.authorizationUrl),
     });
     expect(redirectLocationUrl(sameCallback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/github/callback/success",
     );
     const afterSameReconnect = await connectors.readDefaultBuiltinAccount(
       member,
@@ -1975,8 +1975,7 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(mismatchedReconnect.authorizationUrl),
     });
     const mismatchUrl = redirectLocationUrl(mismatchCallback.headers);
-    expect(mismatchUrl.pathname).toBe("/connector/error");
-    expect(mismatchUrl.searchParams.get("connectorSlug")).toBe("github");
+    expect(mismatchUrl.pathname).toBe("/connectors/github/callback/error");
     expect(mismatchUrl.searchParams.get("message")).toContain(
       "Authorized account does not match the connector account",
     );
@@ -2013,7 +2012,7 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(siblingStart.authorizationUrl),
     });
     expect(redirectLocationUrl(siblingCallback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/github/callback/success",
     );
 
     const accounts = await connectors.listBuiltinConnectorAccounts(
@@ -2045,7 +2044,7 @@ describe("connectors BDD", () => {
       domain: "us3.datadoghq.com",
     });
     expect(redirectLocationUrl(callback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/datadog/callback/success",
     );
 
     const [tokenBody] = provider.tokenBodies;
@@ -3014,7 +3013,7 @@ describe("connectors BDD", () => {
       state: ownerState,
     });
     const wrongTargetUrl = redirectLocationUrl(wrongTargetGithub.headers);
-    expect(wrongTargetUrl.pathname).toBe("/connector/error");
+    expect(wrongTargetUrl.pathname).toBe("/connectors/github/callback/error");
     expect(wrongTargetUrl.searchParams.get("message")).toBe(
       "Invalid state - please try again",
     );
@@ -3104,7 +3103,7 @@ describe("connectors BDD", () => {
       },
     );
     expect(redirectLocationUrl(peerGithubComplete.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/github/callback/success",
     );
     await expect(
       connectors.readDefaultBuiltinAccount(peer, "github"),
@@ -3223,7 +3222,6 @@ describe("connectors BDD", () => {
 
   it("connectors.bdd-032 connects an Automatic MCP OAuth account through Okou CIMD", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const admin = bdd.user({ orgRole: "org:admin" });
     const provider = automaticProvider({
@@ -3690,8 +3688,9 @@ describe("connectors BDD", () => {
       state: "any-state",
     });
     const unknownUrl = redirectLocationUrl(unknown.headers);
-    expect(unknownUrl.pathname).toBe("/connector/error");
-    expect(unknownUrl.searchParams.get("connectorSlug")).toBe("does-not-exist");
+    expect(unknownUrl.pathname).toBe(
+      "/connectors/does-not-exist/callback/error",
+    );
     expect(unknownUrl.searchParams.get("message")).toBe(
       "Unknown connector slug",
     );
@@ -3701,8 +3700,9 @@ describe("connectors BDD", () => {
         state: "any-state",
       });
       const nonAuthCodeUrl = redirectLocationUrl(nonAuthCode.headers);
-      expect(nonAuthCodeUrl.pathname).toBe("/connector/error");
-      expect(nonAuthCodeUrl.searchParams.get("connectorSlug")).toBe(slug);
+      expect(nonAuthCodeUrl.pathname).toBe(
+        `/connectors/${slug}/callback/error`,
+      );
       expect(nonAuthCodeUrl.searchParams.get("message")).toContain(
         "does not use an auth-code grant",
       );
@@ -3713,8 +3713,7 @@ describe("connectors BDD", () => {
       state: "never-stored-state",
     });
     const neverStoredUrl = redirectLocationUrl(neverStored.headers);
-    expect(neverStoredUrl.pathname).toBe("/connector/error");
-    expect(neverStoredUrl.searchParams.get("connectorSlug")).toBe("github");
+    expect(neverStoredUrl.pathname).toBe("/connectors/github/callback/error");
     expect(neverStoredUrl.searchParams.get("message")).toBe(
       "Invalid state - please try again",
     );
@@ -3724,8 +3723,7 @@ describe("connectors BDD", () => {
       code: "orphan-code",
     });
     const missingStateUrl = redirectLocationUrl(missingState.headers);
-    expect(missingStateUrl.pathname).toBe("/connector/error");
-    expect(missingStateUrl.searchParams.get("connectorSlug")).toBe("github");
+    expect(missingStateUrl.pathname).toBe("/connectors/github/callback/error");
     expect(missingStateUrl.searchParams.get("message")).toBe(
       "Missing state parameter",
     );
@@ -3738,8 +3736,7 @@ describe("connectors BDD", () => {
       state: ghState,
     });
     const crossSlugUrl = redirectLocationUrl(crossSlug.headers);
-    expect(crossSlugUrl.pathname).toBe("/connector/error");
-    expect(crossSlugUrl.searchParams.get("connectorSlug")).toBe("linear");
+    expect(crossSlugUrl.pathname).toBe("/connectors/linear/callback/error");
     expect(crossSlugUrl.searchParams.get("message")).toBe(
       "Invalid state - please try again",
     );
@@ -3749,8 +3746,7 @@ describe("connectors BDD", () => {
       state: ghState,
     });
     const validGithubUrl = redirectLocationUrl(validGithub.headers);
-    expect(validGithubUrl.pathname).toBe("/connector/success");
-    expect(validGithubUrl.searchParams.get("connectorSlug")).toBe("github");
+    expect(validGithubUrl.pathname).toBe("/connectors/github/callback/success");
     expect(validGithubUrl.searchParams.get("username")).toBe("bdd-github-user");
 
     await expect(
@@ -3775,7 +3771,7 @@ describe("connectors BDD", () => {
       state: firstState,
     });
     const codeless1Url = redirectLocationUrl(codeless1.headers);
-    expect(codeless1Url.pathname).toBe("/connector/error");
+    expect(codeless1Url.pathname).toBe("/connectors/github/callback/error");
     expect(codeless1Url.searchParams.get("message")).toBe(
       "Missing authorization code",
     );
@@ -3786,7 +3782,7 @@ describe("connectors BDD", () => {
       state: firstState,
     });
     const completedUrl = redirectLocationUrl(completed.headers);
-    expect(completedUrl.pathname).toBe("/connector/success");
+    expect(completedUrl.pathname).toBe("/connectors/github/callback/success");
     expect(completedUrl.searchParams.get("username")).toBe("bdd-github-user");
 
     const firstAccount = await connectors.readDefaultBuiltinAccount(
@@ -3870,7 +3866,7 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(firstStart.authorizationUrl),
     });
     expect(redirectLocationUrl(firstCallback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/test-oauth/callback/success",
     );
 
     const firstAccount = await connectors.readDefaultBuiltinAccount(
@@ -3913,7 +3909,7 @@ describe("connectors BDD", () => {
       },
     );
     expect(redirectLocationUrl(reconnectCallback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/test-oauth/callback/success",
     );
 
     const reconnectedAccount = await connectors.readDefaultBuiltinAccount(
@@ -3964,9 +3960,8 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(oauthStart.authorizationUrl),
     });
     const oauthCallbackUrl = redirectLocationUrl(oauthCallback.headers);
-    expect(oauthCallbackUrl.pathname).toBe("/connector/success");
-    expect(oauthCallbackUrl.searchParams.get("connectorSlug")).toBe(
-      "test-oauth",
+    expect(oauthCallbackUrl.pathname).toBe(
+      "/connectors/test-oauth/callback/success",
     );
     expect(oauthCallbackUrl.searchParams.get("username")).toBe(
       "bdd-test-oauth",
@@ -4014,7 +4009,7 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(apiStart.authorizationUrl),
     });
     expect(redirectLocationUrl(apiCallback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/test-oauth/callback/success",
     );
 
     const afterApi = await connectors.readDefaultBuiltinAccount(
@@ -4052,7 +4047,7 @@ describe("connectors BDD", () => {
       state: oauthStateFromUrl(started.authorizationUrl),
     });
     expect(redirectLocationUrl(callback.headers).pathname).toBe(
-      "/connector/success",
+      "/connectors/github/callback/success",
     );
 
     await flushWaitUntilForTest();
@@ -5359,8 +5354,6 @@ describe("connectors BDD Run flows", () => {
       mockNow(fixedMs);
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
-
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       await connectors.updateFeatureSwitches(actor, {
         [FeatureSwitchKey.TestOauthConnector]: true,
       });
@@ -5383,7 +5376,7 @@ describe("connectors BDD Run flows", () => {
         },
       );
       expect(redirectLocationUrl(firstCallback.headers).pathname).toBe(
-        "/connector/success",
+        "/connectors/test-oauth/callback/success",
       );
       const firstAccount = await connectors.readDefaultBuiltinAccount(
         actor,
@@ -5411,7 +5404,7 @@ describe("connectors BDD Run flows", () => {
         },
       );
       expect(redirectLocationUrl(reconnectCallback.headers).pathname).toBe(
-        "/connector/success",
+        "/connectors/test-oauth/callback/success",
       );
       const afterReconnect = await connectors.readDefaultBuiltinAccount(
         actor,
@@ -5457,7 +5450,7 @@ describe("connectors BDD Run flows", () => {
         state: oauthStateFromUrl(slackStart.authorizationUrl),
       });
       expect(redirectLocationUrl(slackCallback.headers).pathname).toBe(
-        "/connector/success",
+        "/connectors/slack/callback/success",
       );
       const slackAccount = await connectors.readDefaultBuiltinAccount(
         actor,
@@ -5485,7 +5478,9 @@ describe("connectors BDD Run flows", () => {
         },
       );
       const tokenFailUrl = redirectLocationUrl(tokenFailCallback.headers);
-      expect(tokenFailUrl.pathname).toBe("/connector/error");
+      expect(tokenFailUrl.pathname).toBe(
+        "/connectors/test-oauth/callback/error",
+      );
       expect(tokenFailUrl.searchParams.get("message")).toBe(
         "OAuth authorization failed. Please try again.",
       );
@@ -5506,7 +5501,9 @@ describe("connectors BDD Run flows", () => {
         },
       );
       const userinfoFailUrl = redirectLocationUrl(userinfoFailCallback.headers);
-      expect(userinfoFailUrl.pathname).toBe("/connector/error");
+      expect(userinfoFailUrl.pathname).toBe(
+        "/connectors/test-oauth/callback/error",
+      );
       expect(userinfoFailUrl.searchParams.get("message")).toBe(
         "OAuth authorization failed. Please try again.",
       );
@@ -5540,7 +5537,7 @@ describe("connectors BDD Run flows", () => {
         },
       );
       expect(redirectLocationUrl(freshCallback.headers).pathname).toBe(
-        "/connector/success",
+        "/connectors/test-oauth/callback/success",
       );
       const allAccounts = await connectors.listBuiltinConnectorAccounts(
         actor,

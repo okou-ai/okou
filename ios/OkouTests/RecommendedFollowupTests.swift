@@ -1,4 +1,7 @@
 import CCStateSwiftUI
+import ChatData
+import ChatDataTestSupport
+import ChatDomain
 import SwiftUI
 import XCTest
 
@@ -103,10 +106,145 @@ final class RecommendedFollowupTests: XCTestCase {
     XCTAssertTrue(conversation.pending.isEmpty)
   }
 
+  func testCompletedTurnRequestsItsKeyOnceAndHidesTheFollowupAfterANewMessage() async throws {
+    let run = "60000000-0000-4000-8000-0000000000a1"
+    let input = ConversationHistoryFixture.id(1)
+    let path = "/api/chat-threads/\(ConversationHistoryFixture.threadID)/followup"
+    let fixture = ConversationHistoryFixture(
+      rows: [
+        try followupRow(1, type: "input.prompt", run: run),
+        try followupRow(2, type: "output.message", run: run, content: "Here is the summary.")
+      ],
+      followup: { request in
+        let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+        XCTAssertEqual(body, ["userEventId": input])
+        return ChatHTTPResponse(
+          body: """
+            {"userEventId":"\(input)","followup":{"prompt":"Turn this into slides","kind":"generate","generationType":"presentation"},"status":"available"}
+            """)
+      })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    let followup = conversation.recommendedFollowup
+    func followupRequests() -> Int {
+      fixture.requests.values.withLock { $0.filter { $0 == "POST " + path }.count }
+    }
+
+    await conversation.refresh()
+    // The latest run is still running, so resolving the follow-up has nothing to request.
+    XCTAssertNil(conversation.currentTranscript.followupKey)
+    let running = try await conversation.graph.get(followup.value).value
+    XCTAssertNil(running)
+    XCTAssertEqual(followupRequests(), 0)
+
+    fixture.append(try followupRow(3, type: "run.completed", run: run))
+    await conversation.refresh()
+    XCTAssertEqual(conversation.currentTranscript.followupKey, input)
+    let source = try await conversation.graph.get(followup.value).value
+    let shown = ConversationRecommendedFollowup.source(
+      source, for: conversation.currentTranscript.followupKey)
+    XCTAssertEqual(
+      shown?.followups,
+      [.init(prompt: "Turn this into slides", kind: .generate, generationType: .presentation)])
+    let rows = ConversationRowProjection(
+      conversation: conversation, transcript: conversation.currentTranscript,
+      window: conversation.currentWindow, isSending: false, models: nil, followup: shown
+    ).rows
+    XCTAssertTrue(
+      rows.contains {
+        if case .finished(_, let followups, _) = $0.content { return followups == shown }
+        return false
+      })
+    // An old recommendation row still arrives in history; the same key keeps its original read.
+    fixture.append(
+      try followupRow(
+        4, type: "output.followups", run: run,
+        content: #"{"version":1,"followups":[{"prompt":"Older","kind":"talk"}]}"#))
+    await conversation.refresh()
+    XCTAssertEqual(conversation.history?.persistedEventIDs.count, 4)
+    let refreshed = try await conversation.graph.get(followup.value).value
+    XCTAssertEqual(refreshed, source)
+    XCTAssertEqual(followupRequests(), 1)
+
+    conversation.draft = "Make it shorter"
+    await conversation.send()
+    XCTAssertNil(
+      ConversationRecommendedFollowup.source(
+        source, for: conversation.currentTranscript.followupKey))
+  }
+
+  func testUpgradeRequiredReachesTheWorkspaceAndStaysInTheOriginalRead() async throws {
+    let fixture = ChatHTTPFixture { _ in
+      ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade required"}}"#)
+    }
+    let upgrades = FollowupUpgradeLog()
+    let followup = ConversationRecommendedFollowup(
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.threadID,
+      graph: makeTestWorkspaceGraph(),
+      didRequireUpgrade: { upgrades.statuses.append(($0 as? APIClientError)?.statusCode) })
+    defer { followup.close() }
+
+    followup.demand(ConversationHistoryFixture.id(1))
+    let original = try followup.store.get(followup.value)
+    guard case .failure(let error) = await original.result else {
+      return XCTFail("The original read must keep its upgrade failure")
+    }
+    XCTAssertEqual((error as? APIClientError)?.statusCode, 426)
+    XCTAssertEqual(upgrades.statuses, [426])
+  }
+
+  func testClosingCancelsTheInFlightRequestAndRetiresTheRead() async throws {
+    let gate = HTTPResponseGate()
+    defer { gate.open() }
+    let started = expectation(description: "The follow-up request reached HTTP")
+    let cancelled = expectation(description: "Closing cancelled the follow-up request")
+    let fixture = ChatHTTPFixture { _ in
+      started.fulfill()
+      await gate.wait()
+      if Task.isCancelled { cancelled.fulfill() }
+      return ChatHTTPResponse(body: #"{"userEventId":"","followup":null,"status":"ineligible"}"#)
+    }
+    let followup = ConversationRecommendedFollowup(
+      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.threadID,
+      graph: makeTestWorkspaceGraph(),
+      didRequireUpgrade: { _ in XCTFail("A cancelled read must not require an upgrade") })
+    defer { followup.close() }
+
+    followup.demand(ConversationHistoryFixture.id(1))
+    let original = try followup.store.get(followup.value)
+    await fulfillment(of: [started], timeout: 3)
+    followup.close()
+    await fulfillment(of: [cancelled], timeout: 3)
+    guard case .failure = await original.result else {
+      return XCTFail("Closing must cancel the original request Task")
+    }
+    // A closed owner neither accepts a new key nor exposes a read.
+    followup.demand(ConversationHistoryFixture.id(2))
+    XCTAssertThrowsError(try followup.store.get(followup.value))
+  }
+
+  private func followupRow(_ index: Int, type: String, run: String, content: String = "") throws
+    -> String
+  {
+    let payload: [String: Any] =
+      type == "input.prompt"
+      ? ["userMessage": ["version": 1, "parts": [["type": "text", "text": "Summarize the plan"]]]]
+      : ["content": content]
+    return try JSONSerialization.string(withJSONObject: [
+      "id": ConversationHistoryFixture.id(index),
+      "chatThreadId": ConversationHistoryFixture.threadID, "runId": run, "seqId": index,
+      "eventType": type, "createdAt": "2026-10-20T00:00:00Z", "payload": payload
+    ])
+  }
+
   private func replaceInput(_ text: String, in input: ComposerTextView) {
     input.selectedRange = NSRange(location: 0, length: input.text.utf16.count)
     if text.isEmpty { input.deleteBackward() } else { input.insertText(text) }
   }
+}
+
+@MainActor private final class FollowupUpgradeLog {
+  var statuses: [Int?] = []
 }
 
 /// Hosts the feedback composer the way `ChatComposerView` does: the draft's presentation comes
