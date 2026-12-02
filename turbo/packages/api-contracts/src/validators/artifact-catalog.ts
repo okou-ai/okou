@@ -12,3 +12,7 @@ export const artifactIdPathParamsSchema = object({
 export function chatArtifactCatalogChangedEvent(threadId: string): string {
   return `chatArtifactCatalogChanged:${threadId}`;
 }
+
+export function artifactContentEditorPath(artifactId: string): string {
+  return `/artifacts/${encodeURIComponent(artifactId)}/edit`;
+}

@@ -1,3 +1,7 @@
+import {
+  liveArtifactFile$,
+  findActiveArtifactForFile$,
+} from "./artifact-file-share-access.service";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { artifactFilenameExtension } from "@okouai/api-contracts/contracts/artifact-delivery";
@@ -32,11 +36,9 @@ import { hostedSiteDeliveryManifest } from "./hosted-site-dependencies.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import {
-  privateArtifactRecord$,
   resolvePrivateArtifactUrl$,
   type PrivateArtifactRecord,
 } from "./private-artifact-storage.service";
-import { findActiveArtifactForFile$ } from "./artifact-file-share-access.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import { signHostedSiteFiles$ } from "./hosted-site-files.service";
 import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
@@ -75,7 +77,7 @@ const ownedShareTarget$ = command(
   ): Promise<ShareCandidate | null> => {
     const { target, userId, orgId } = args;
     if (target.kind === "file") {
-      const file = await set(privateArtifactRecord$, target.id, signal);
+      const file = await set(liveArtifactFile$, target.id, signal);
       signal.throwIfAborted();
       if (
         !file ||
@@ -182,7 +184,7 @@ function publicSharePreview(policy: ArtifactSharePolicy) {
   };
 }
 
-const currentShareMember$ = command(
+export const currentShareMember$ = command(
   async (
     { get },
     orgId: string,
@@ -278,7 +280,7 @@ export const resolveArtifactShare$ = command(
     if (!policy || policy.target.kind === "html") {
       return null;
     }
-    const file = await set(privateArtifactRecord$, policy.target.id, signal);
+    const file = await set(liveArtifactFile$, policy.target.id, signal);
     signal.throwIfAborted();
     if (
       !file ||
@@ -307,7 +309,7 @@ export const resolveArtifactShare$ = command(
       resolveArtifactPreviewUrl$,
       {
         bucket: file.bucket,
-        key: policy.target.key,
+        key: file.key,
         signingDate: nowDate(),
       },
       signal,
@@ -316,7 +318,7 @@ export const resolveArtifactShare$ = command(
       resolveArtifactDownloadUrl$,
       {
         bucket: file.bucket,
-        key: policy.target.key,
+        key: file.key,
         filename: policy.target.filename,
       },
       signal,
@@ -357,7 +359,7 @@ export const resolveArtifactTargetShare$ = command(
     if (args.target.kind !== "file") {
       return null;
     }
-    const file = await set(privateArtifactRecord$, args.target.id, signal);
+    const file = await set(liveArtifactFile$, args.target.id, signal);
     signal.throwIfAborted();
     if (!file || !file.isReady) {
       return null;
@@ -403,7 +405,7 @@ const signLegacySharePolicyDownload$ = command(
   ): Promise<ArtifactDownloadResponse | null> => {
     const { policy, candidate, userId } = args;
     if (policy.target.kind === "file") {
-      const file = await set(privateArtifactRecord$, policy.target.id, signal);
+      const file = await set(liveArtifactFile$, policy.target.id, signal);
       signal.throwIfAborted();
       if (!file) {
         return null;
@@ -419,7 +421,7 @@ const signLegacySharePolicyDownload$ = command(
         resolveArtifactDownloadUrl$,
         {
           bucket: file.bucket,
-          key: policy.target.key,
+          key: file.key,
           filename: policy.target.filename,
         },
         signal,
@@ -624,6 +626,7 @@ export interface PublicArtifactLookup {
 export type ResolvedPublicArtifactSource =
   | {
       readonly kind: "live-file";
+      readonly editorArtifactId?: string;
       readonly file: PrivateArtifactRecord;
       readonly version: string;
       readonly preview: {
@@ -634,6 +637,7 @@ export type ResolvedPublicArtifactSource =
     }
   | {
       readonly kind: "legacy-policy";
+      readonly revised: boolean;
       readonly policy: ArtifactSharePolicy;
       readonly candidate: ShareCandidate;
       readonly url: string;
@@ -660,6 +664,7 @@ const resolvePublicLegacyPolicySource$ = command(
     if (!policy || policy.status !== "active" || policy.audience !== "public") {
       return null;
     }
+    let revised = false;
     if (policy.target.kind === "html") {
       const allowed = await set(
         checkHostedSiteAccess$,
@@ -670,11 +675,12 @@ const resolvePublicLegacyPolicySource$ = command(
         return null;
       }
     } else {
-      const file = await set(privateArtifactRecord$, policy.target.id, signal);
+      const file = await set(liveArtifactFile$, policy.target.id, signal);
       if (!file?.isReady) {
         return null;
       }
       const artifact = await set(findActiveArtifactForFile$, file, signal);
+      revised = !!artifact?.currentFileId;
       if (artifact?.visibility !== "public") {
         return null;
       }
@@ -690,6 +696,7 @@ const resolvePublicLegacyPolicySource$ = command(
     }
     return {
       kind: "legacy-policy",
+      revised,
       policy,
       candidate,
       ...publicSharePreview(policy),
@@ -709,7 +716,7 @@ export const resolvePublicArtifactSource$ = command(
     signal: AbortSignal,
   ): Promise<ResolvedPublicArtifactSource | null> => {
     if (args.kind === undefined || args.kind === "file") {
-      const file = await set(privateArtifactRecord$, args.id, signal);
+      const file = await set(liveArtifactFile$, args.id, signal);
       signal.throwIfAborted();
       if (file?.isReady) {
         const artifact = await set(findActiveArtifactForFile$, file, signal);
@@ -717,6 +724,7 @@ export const resolvePublicArtifactSource$ = command(
           const previewImageUrl = artifact.thumbnail?.url ?? undefined;
           return {
             kind: "live-file",
+            ...(artifact.publicEditor ? { editorArtifactId: artifact.id } : {}),
             file,
             version: `${artifact.id}:${artifact.updatedAt.toISOString()}`,
             preview: {
@@ -767,6 +775,9 @@ export const resolvePublicArtifactUrl$ = command(
         expiresAt: preview.expiresAt,
         downloadUrl,
         preview: source.preview,
+        ...(source.editorArtifactId
+          ? { editorArtifactId: source.editorArtifactId }
+          : {}),
       };
     }
     const { policy, candidate } = source;
@@ -805,11 +816,23 @@ export const resolvePublicArtifactUrl$ = command(
       resolveArtifactDownloadUrl$,
       {
         bucket: candidate.target.bucket,
-        key: policy.target.key,
+        key: source.revised ? candidate.target.key : policy.target.key,
         filename: policy.target.filename,
       },
       signal,
     );
-    return { url: source.url, preview: source.preview, downloadUrl };
+    if (!source.revised) {
+      return { url: source.url, preview: source.preview, downloadUrl };
+    }
+    const preview = await set(
+      resolveArtifactPreviewUrl$,
+      {
+        bucket: candidate.target.bucket,
+        key: candidate.target.key,
+        signingDate: nowDate(),
+      },
+      signal,
+    );
+    return { ...preview, preview: source.preview, downloadUrl };
   },
 );

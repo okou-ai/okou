@@ -1,10 +1,12 @@
-import { officialStaticTemplatePreview } from "@okouai/core/official-template-preview";
-import { inferMimetype } from "../../lib/mimetype";
-import { readableHostedSiteMetadata$ } from "../services/hosted-site-preview.service";
+import { editableFileArtifactId$ } from "../services/artifact-content-edits.service";
 import {
+  liveArtifactFile$,
   findActiveArtifactForFile$,
   resolveInvitedArtifactFile$,
 } from "../services/artifact-file-share-access.service";
+import { officialStaticTemplatePreview } from "@okouai/core/official-template-preview";
+import { inferMimetype } from "../../lib/mimetype";
+import { readableHostedSiteMetadata$ } from "../services/hosted-site-preview.service";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
@@ -28,7 +30,7 @@ import { s3ObjectHead } from "../external/s3";
 import { resolveArtifactPreviewUrl$ } from "../services/artifact-preview-url.service";
 import { appDownloadPaywalled$ } from "../services/artifact-paywall.service";
 import { resolveArtifactDownloadUrl$ } from "../services/artifact-download-url.service";
-import { privateArtifactRecord$ } from "../services/private-artifact-storage.service";
+
 import { uploadedArtifactPreviewImageUrl$ } from "../services/uploaded-artifact.service";
 import {
   resolveArtifactShare$,
@@ -74,7 +76,7 @@ const resolveFileReference$ = command(
   ) => {
     const { id, ownerKind } = args;
     const auth = get(authContext$);
-    const file = await set(privateArtifactRecord$, id, signal);
+    const file = await set(liveArtifactFile$, id, signal);
     signal.throwIfAborted();
     if (file) {
       if (ownerKind === "html") {
@@ -334,6 +336,24 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
     { reference, ownerKind: kind },
     signal,
   );
+  if (resolved.status !== 200) {
+    return resolved;
+  }
+  const auth = get(authContext$);
+  const editorArtifactId =
+    !("sharedThreadSnapshot" in resolved.body) &&
+    resolved.body.target.kind === "file"
+      ? await set(
+          editableFileArtifactId$,
+          resolved.body.target.id,
+          auth,
+          signal,
+        )
+      : undefined;
+  const body = {
+    ...resolved.body,
+    ...(editorArtifactId ? { editorArtifactId } : {}),
+  };
   // Standalone conversation snapshots retain their independent sharing authority.
   if (
     resolved.status === 200 &&
@@ -349,10 +369,10 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
     ).href;
     return {
       ...resolved,
-      body: { ...resolved.body, downloadUrl, downloadAllowed: false },
+      body: { ...body, downloadUrl, downloadAllowed: false },
     };
   }
-  return resolved;
+  return { ...resolved, body };
 });
 
 const resolvePublicReference$ = command(

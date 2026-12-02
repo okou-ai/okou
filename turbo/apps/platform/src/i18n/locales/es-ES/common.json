@@ -585,6 +585,19 @@
       "success": "Artefacto eliminado",
       "title": "¿Eliminar {{title}}?"
     },
+    "editor": {
+      "conflict": "Hay una versión más reciente. Copia tu borrador antes de volver a cargar el original.",
+      "content": "Contenido",
+      "edit": "Editar el original",
+      "failed": "No se pudo guardar. Tu borrador sigue aquí.",
+      "folder": "Carpeta de reemplazo con index.html",
+      "original": "Ver el original",
+      "replacement": "Archivo de reemplazo",
+      "revoked": "El permiso de edición ha cambiado. Tu borrador sigue aquí.",
+      "save": "Guardar cambios",
+      "saved": "Cambios guardados en el original.",
+      "unavailable": "Este artefacto no está disponible para editar."
+    },
     "favorites": {
       "add": "Añadir a favoritos",
       "added": "Añadido a favoritos",
@@ -696,15 +709,21 @@
     "people": {
       "accounts": "Miembros coincidentes del espacio de trabajo",
       "anyone": "Cualquiera",
+      "canEdit": "Puede editar",
+      "canView": "Puede ver",
       "invitationProcessed": "Invitación para compartir procesada",
+      "invitePeople": "Invitar a personas",
+      "inviteRole": "Rol de la invitación",
       "label": "Compartir con personas",
       "noAccounts": "No hay miembros que coincidan. Introduce un correo completo para invitar.",
       "owner": "Propietario",
       "placeholder": "Nombre o correo electrónico",
       "remove": "Quitar acceso a {{email}}",
+      "removeAccess": "Quitar acceso",
       "removed": "Acceso eliminado",
       "restricted": "Personas invitadas",
       "restrictedDescription": "Solo tú y las personas invitadas",
+      "scope": "Compartir con",
       "searching": "Buscando miembros del espacio de trabajo…",
       "searchUnavailable": "La búsqueda de miembros no está disponible temporalmente. Inténtalo de nuevo en unos momentos.",
       "share": "Invitar",
@@ -713,6 +732,8 @@
       "workspace": "Espacio de trabajo",
       "workspaceDescription": "Miembros de {{organization}} y personas invitadas",
       "workspaceDescriptionUnnamed": "Miembros del espacio de trabajo y personas invitadas",
+      "workspaceInherited": "Los miembros del espacio de trabajo aún pueden editar.",
+      "workspaceMembers": "Miembros de {{organization}}",
       "you": "{{name}} (tú)"
     },
     "preview": {

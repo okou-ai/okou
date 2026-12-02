@@ -1,3 +1,8 @@
+import { ShareRoleSelect } from "./share-role-select.tsx";
+import type {
+  ShareRecipientInput,
+  createSharePeopleSignals,
+} from "../../signals/share-people.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Loader2, UserRound, X } from "lucide-react";
@@ -15,7 +20,6 @@ import {
   cn,
 } from "@okouai/ui";
 import type { State } from "ccstate";
-import type { createSharePeopleSignals } from "../../signals/share-people.ts";
 import { currentUserInfo$ } from "../../signals/auth.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -27,7 +31,9 @@ interface PeopleProps {
   };
   readonly busy: boolean;
   readonly failed: boolean;
-  readonly onShare: (email: string) => void;
+  readonly roles?: boolean;
+  readonly workspaceEditors?: boolean;
+  readonly onShare: (recipient: string | ShareRecipientInput) => void;
   readonly onRemove: (userId: string) => void;
 }
 
@@ -115,27 +121,42 @@ function AccountSuggestions({
 function AccountSearch({
   session,
   busy,
-}: Pick<PeopleProps, "session" | "busy">) {
+  roles,
+}: Pick<PeopleProps, "session" | "busy" | "roles">) {
   const { t } = useTranslation();
   const open = useGet(session.people.searchOpen$);
   const setOpen = useSet(session.people.setSearchOpen$);
   const input = useGet(session.people.input$);
   const valid = useGet(session.people.validEmail$);
+  const role = useGet(session.people.inviteRole$);
+  const setRole = useSet(session.people.inviteRole$);
   const [accounts, change] = useLoadableSet(session.people.change$);
   const signal = useGet(session.signal$);
   if (!signal) {
     return null;
   }
   const choose = (value: string) => {
-    detach(change(value, signal), Reason.DomCallback);
+    detach(
+      change({ value, suggestOnFocus: !!roles }, signal),
+      Reason.DomCallback,
+    );
   };
   return (
     <>
       <Combobox
         value={input}
         filter={null}
-        open={open && input.trim().length >= 2 && !busy}
-        onOpenChange={setOpen}
+        open={
+          open &&
+          (input.trim().length >= 2 || (!!roles && !input.trim())) &&
+          !busy
+        }
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next && roles && !input.trim()) {
+            choose("");
+          }
+        }}
         openOnInputClick
         onValueChange={(value) => {
           choose(value);
@@ -156,6 +177,16 @@ function AccountSearch({
               disabled={busy}
               autoComplete="off"
             />
+            {roles && (
+              <ShareRoleSelect
+                value={role}
+                label={t(($) => {
+                  return $.artifacts.people.inviteRole;
+                })}
+                disabled={busy}
+                onChange={setRole}
+              />
+            )}
           </ComboboxInputGroup>
           {/* Matches the field's h-9; the primary fill is kept for the
               moment there is an address to commit. */}
@@ -230,7 +261,13 @@ function PeopleList({
   session,
   busy,
   onRemove,
-}: Pick<PeopleProps, "session" | "busy" | "onRemove">) {
+  roles,
+  onShare,
+  workspaceEditors,
+}: Pick<
+  PeopleProps,
+  "session" | "busy" | "onRemove" | "roles" | "onShare" | "workspaceEditors"
+>) {
   const { t } = useTranslation();
   const shares = useLoadable(session.people.shares$);
   const current = useLastResolved(session.people.shares$);
@@ -247,7 +284,7 @@ function PeopleList({
         return $.artifacts.people.viewers;
       })}
     >
-      <OwnerRow />
+      {!roles && <OwnerRow />}
       {current.map((share) => {
         return (
           <li
@@ -269,24 +306,46 @@ function PeopleList({
               >
                 {share.email}
               </span>
-            </span>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="quiet"
-              disabled={busy}
-              aria-label={t(
-                ($) => {
-                  return $.artifacts.people.remove;
-                },
-                { email: share.email },
+              {workspaceEditors && share.role === "viewer" && (
+                <span className="block text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.artifacts.people.workspaceInherited;
+                  })}
+                </span>
               )}
-              onClick={() => {
-                onRemove(share.userId);
-              }}
-            >
-              <X size={14} />
-            </Button>
+            </span>
+            {roles && (
+              <ShareRoleSelect
+                value={share.role ?? "viewer"}
+                label={share.email}
+                disabled={busy}
+                onRemove={() => {
+                  return onRemove(share.userId);
+                }}
+                onChange={(role) => {
+                  return onShare({ userId: share.userId, role });
+                }}
+              />
+            )}
+            {!roles && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="quiet"
+                disabled={busy}
+                aria-label={t(
+                  ($) => {
+                    return $.artifacts.people.remove;
+                  },
+                  { email: share.email },
+                )}
+                onClick={() => {
+                  onRemove(share.userId);
+                }}
+              >
+                <X size={14} />
+              </Button>
+            )}
           </li>
         );
       })}
@@ -298,6 +357,8 @@ export function SharePeople({
   session,
   busy,
   failed,
+  roles,
+  workspaceEditors,
   onShare,
   onRemove,
 }: PeopleProps) {
@@ -320,7 +381,7 @@ export function SharePeople({
             return $.artifacts.people.label;
           })}
         </label>
-        <AccountSearch session={session} busy={busy} />
+        <AccountSearch session={session} busy={busy} roles={roles} />
       </form>
       {failed && (
         <p className="mt-2 text-xs text-muted-foreground" role="alert">
@@ -329,7 +390,14 @@ export function SharePeople({
           })}
         </p>
       )}
-      <PeopleList session={session} busy={busy} onRemove={onRemove} />
+      <PeopleList
+        workspaceEditors={workspaceEditors}
+        session={session}
+        busy={busy}
+        roles={roles}
+        onShare={onShare}
+        onRemove={onRemove}
+      />
     </div>
   );
 }

@@ -1,3 +1,7 @@
+import {
+  artifactEditorAccess,
+  audienceRoleChanges,
+} from "./artifact-editor-access";
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import {
@@ -16,6 +20,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  not,
   notLike,
   or,
   sql,
@@ -655,7 +660,7 @@ export const upsertHostedSiteArtifact$ = command(
           .set({
             ...commonFields,
             title: existing.deletedAt ? args.title : existing.title,
-            visibility: effectiveVisibility,
+            ...(args.visibility ? audienceRoleChanges(args.visibility) : {}),
           })
           .where(eq(artifacts.id, existing.id))
           .returning({
@@ -684,7 +689,7 @@ export const upsertHostedSiteArtifact$ = command(
             set: {
               ...commonFields,
               ...(args.visibility !== undefined
-                ? { visibility: args.visibility }
+                ? audienceRoleChanges(args.visibility)
                 : {}),
             },
           })
@@ -752,6 +757,8 @@ function toArtifactSummary(row: {
 
 type ArtifactCatalogListRow = Parameters<typeof toArtifactSummary>[0] & {
   readonly cursorCreatedAt: string;
+  readonly authorUserId: string;
+  readonly orgId: string;
   readonly category?: ArtifactCatalogCategory;
   readonly sourceChatThread?: {
     readonly id: string;
@@ -857,6 +864,8 @@ function artifactLibraryOrderBy(
 function artifactCatalogSelection() {
   return {
     id: artifacts.id,
+    authorUserId: artifacts.authorUserId,
+    orgId: artifacts.orgId,
     entityId: artifacts.entityId,
     kind: artifacts.kind,
     logicalKey: artifacts.logicalKey,
@@ -881,6 +890,36 @@ function persistedArtifactCategory() {
   return sql`coalesce(${artifacts.category}, 'other')`.mapWith(
     zodEnumDriverValueDecoder(zEnum(ARTIFACT_CATALOG_CATEGORIES)),
   );
+}
+
+function librarySummary(
+  row: ArtifactCatalogListRow,
+  args: { userId: string; orgId: string },
+  includeLibraryMetadata: boolean,
+) {
+  const shared =
+    row.orgId !== args.orgId ||
+    (row.authorUserId !== args.userId &&
+      row.authorUserId !== sharedThreadArtifactAuthorUserId(args.userId));
+  const summary = {
+    ...toArtifactSummary(row),
+    ...(shared ? { accessRole: "editor" as const } : {}),
+  };
+  if (!includeLibraryMetadata || row.category === undefined) {
+    return summary;
+  }
+  return {
+    ...summary,
+    category: row.category,
+    ...(row.sourceChatThread && row.sourceChatThread.title !== null
+      ? {
+          sourceChatThread: {
+            id: row.sourceChatThread.id,
+            title: row.sourceChatThread.title,
+          },
+        }
+      : {}),
+  };
 }
 
 export const listArtifactCatalog$ = command(
@@ -913,7 +952,6 @@ export const listArtifactCatalog$ = command(
           ? or(eq(artifacts.category, "other"), isNull(artifacts.category))
           : eq(artifacts.category, args.category);
     const filters = and(
-      eq(artifacts.orgId, args.orgId),
       isNull(artifacts.deletedAt),
       args.kind ? artifactCatalogKindFilter(args.kind) : undefined,
       categoryFilter,
@@ -923,7 +961,14 @@ export const listArtifactCatalog$ = command(
       keywordFilter,
       cursorFilter,
     );
-    const libraryCatalog = (authorUserId: string) => {
+    const ownerScope = and(
+      eq(artifacts.orgId, args.orgId),
+      artifactCatalogOwnerFilter(args.userId),
+    );
+    const editorScope = args.chatThreadId
+      ? undefined
+      : and(not(ownerScope!), artifactEditorAccess(args, true));
+    const libraryCatalog = (scope: SQL | undefined) => {
       return db
         .select({
           ...selection,
@@ -946,23 +991,34 @@ export const listArtifactCatalog$ = command(
             eq(chatThreads.hidden, false),
           ),
         )
-        .where(and(filters, eq(artifacts.authorUserId, authorUserId)))
+        .where(and(filters, scope))
         .orderBy(...artifactLibraryOrderBy(direction))
         .limit(limit + 1);
     };
     // Each author namespace has its own ordered index range. Bound both before
     // merging, while keeping all filters and the cursor inside each range.
+    const authorCatalog = (author: string) => {
+      return libraryCatalog(
+        and(
+          eq(artifacts.orgId, args.orgId),
+          eq(artifacts.authorUserId, author),
+        ),
+      );
+    };
+    const ownRows = authorCatalog(args.userId).unionAll(
+      authorCatalog(sharedThreadArtifactAuthorUserId(args.userId)),
+    );
+    const libraryRows = editorScope
+      ? ownRows.unionAll(libraryCatalog(editorScope))
+      : ownRows;
     const rows: readonly ArtifactCatalogListRow[] = libraryQuery
-      ? await libraryCatalog(args.userId)
-          .unionAll(
-            libraryCatalog(sharedThreadArtifactAuthorUserId(args.userId)),
-          )
+      ? await libraryRows
           .orderBy(...artifactLibraryOrderBy(direction, true))
           .limit(limit + 1)
       : await db
           .select(selection)
           .from(artifacts)
-          .where(and(filters, artifactCatalogOwnerFilter(args.userId)))
+          .where(and(filters, or(ownerScope, editorScope)))
           .orderBy(...artifactCatalogOrderBy(direction))
           .limit(limit + 1);
     signal.throwIfAborted();
@@ -972,22 +1028,7 @@ export const listArtifactCatalog$ = command(
     const lastRow = pageRows.at(-1);
     return {
       artifacts: pageRows.map((row) => {
-        const summary = toArtifactSummary(row);
-        if (!includeLibraryMetadata || row.category === undefined) {
-          return summary;
-        }
-        return {
-          ...summary,
-          category: row.category,
-          ...(row.sourceChatThread && row.sourceChatThread.title !== null
-            ? {
-                sourceChatThread: {
-                  id: row.sourceChatThread.id,
-                  title: row.sourceChatThread.title,
-                },
-              }
-            : {}),
-        };
+        return librarySummary(row, args, includeLibraryMetadata);
       }),
       nextCursor:
         hasMore && lastRow
@@ -1009,6 +1050,7 @@ export const listArtifactCatalog$ = command(
 );
 
 interface GetArtifactCatalogEntryArgs {
+  readonly includeEditors?: boolean;
   readonly artifactId: string;
   readonly sourceKind?: "file" | "html" | "shared-thread" | "site";
   readonly orgId: string;
@@ -1145,6 +1187,7 @@ const fileDetail$ = command(
     { get },
     args: {
       readonly fileId: string;
+      readonly currentFileId?: string | null;
       readonly sourceUrl: string | null;
       readonly thumbnail: ArtifactThumbnail | null;
     },
@@ -1167,7 +1210,7 @@ const fileDetail$ = command(
         sizeBytes: files.sizeBytes,
       })
       .from(files)
-      .where(eq(files.id, args.fileId))
+      .where(eq(files.id, args.currentFileId ?? args.fileId))
       .limit(1);
     signal.throwIfAborted();
     if (!row?.storageKey || !row.filename) {
@@ -1176,11 +1219,13 @@ const fileDetail$ = command(
     const url =
       args.sourceUrl ??
       (row.storageKey.startsWith("private-artifacts/")
-        ? new URL(artifactReferencePath(row.id, row.filename), env("APP_URL"))
-            .href
+        ? new URL(
+            artifactReferencePath(args.fileId, row.filename),
+            env("APP_URL"),
+          ).href
         : buildFileUrlFromKey(row.storageKey, "current"));
     return {
-      id: row.id,
+      id: args.fileId,
       filename: row.filename,
       contentType: row.contentType || inferMimetype(row.filename),
       size: row.sizeBytes ?? 0,
@@ -1317,6 +1362,9 @@ function selectArtifactCatalogEntry(
   return db
     .select({
       id: artifacts.id,
+      authorUserId: artifacts.authorUserId,
+      orgId: artifacts.orgId,
+      currentFileId: artifacts.currentFileId,
       kind: artifacts.kind,
       logicalKey: artifacts.logicalKey,
       entityId: artifacts.entityId,
@@ -1343,8 +1391,13 @@ function selectArtifactCatalogEntry(
     .where(
       and(
         artifactCatalogIdentityFilter(args),
-        eq(artifacts.orgId, args.orgId),
-        artifactCatalogOwnerFilter(args.userId),
+        or(
+          and(
+            eq(artifacts.orgId, args.orgId),
+            artifactCatalogOwnerFilter(args.userId),
+          ),
+          args.includeEditors ? artifactEditorAccess(args, true) : undefined,
+        ),
         isNull(artifacts.deletedAt),
       ),
     )
@@ -1368,7 +1421,13 @@ export const getArtifactCatalogEntry$ = command(
       return null;
     }
 
+    const owner = { userId: row.authorUserId, orgId: row.orgId };
+    const shared =
+      row.orgId !== args.orgId ||
+      (row.authorUserId !== args.userId &&
+        row.authorUserId !== sharedThreadArtifactAuthorUserId(args.userId));
     const summary = {
+      ...(shared ? { accessRole: "editor" as const } : {}),
       ...toArtifactSummary(row),
       ...(row.sourceChatThreadId
         ? { sourceChatThreadId: row.sourceChatThreadId }
@@ -1390,6 +1449,7 @@ export const getArtifactCatalogEntry$ = command(
         fileDetail$,
         {
           fileId: row.entityId,
+          currentFileId: row.currentFileId,
           sourceUrl: row.sourceUrl,
           thumbnail: row.thumbnail,
         },
@@ -1411,6 +1471,7 @@ export const getArtifactCatalogEntry$ = command(
         fileDetail$,
         {
           fileId: row.entityId,
+          currentFileId: row.currentFileId,
           sourceUrl: row.sourceUrl,
           thumbnail: row.thumbnail,
         },
@@ -1437,6 +1498,7 @@ export const getArtifactCatalogEntry$ = command(
         fileDetail$,
         {
           fileId: entity.fileId,
+          currentFileId: row.currentFileId,
           sourceUrl: row.sourceUrl,
           thumbnail: row.thumbnail,
         },
@@ -1454,10 +1516,10 @@ export const getArtifactCatalogEntry$ = command(
     }
 
     if (row.kind === "hosted-site") {
-      const site = await set(hostedSiteDetail$, row.entityId, args, signal);
+      const site = await set(hostedSiteDetail$, row.entityId, owner, signal);
       return site ? { ...summary, kind: "hosted-site", site } : null;
     }
 
-    return await set(presentationDetail$, summary, row.entityId, args, signal);
+    return await set(presentationDetail$, summary, row.entityId, owner, signal);
   },
 );

@@ -120,6 +120,7 @@ export const artifactReferencesContract = c.router({
         expiresAt: string().optional(),
         downloadUrl: zUrl(),
         sharedThreadSnapshot: literal(true).optional(),
+        editorArtifactId: uuid().optional(),
         preview: object({
           filename: string(),
           contentType: string(),
@@ -153,6 +154,7 @@ export const artifactReferencesContract = c.router({
         // A denied App action retains a guarded URL for installed native readers.
         downloadAllowed: boolean().optional(),
         sharedThreadSnapshot: literal(true).optional(),
+        editorArtifactId: uuid().optional(),
         filename: string(),
         contentType: string(),
         previewImageUrl: artifactUrlSchema.optional(),

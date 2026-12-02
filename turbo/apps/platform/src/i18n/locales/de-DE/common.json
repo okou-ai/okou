@@ -570,6 +570,19 @@
       "success": "Artefakt gelöscht",
       "title": "{{title}} löschen?"
     },
+    "editor": {
+      "conflict": "Eine neuere Version ist verfügbar. Kopiere deinen Entwurf, bevor du das Original neu lädst.",
+      "content": "Inhalt",
+      "edit": "Original bearbeiten",
+      "failed": "Speichern fehlgeschlagen. Dein Entwurf ist noch hier.",
+      "folder": "Ersatzordner mit index.html",
+      "original": "Original ansehen",
+      "replacement": "Ersatzdatei",
+      "revoked": "Dein Bearbeitungszugriff hat sich geändert. Dein Entwurf ist noch hier.",
+      "save": "Änderungen speichern",
+      "saved": "Im Original gespeichert.",
+      "unavailable": "Dieses Artefakt kann derzeit nicht bearbeitet werden."
+    },
     "favorites": {
       "add": "Zu den Favoriten hinzufügen",
       "added": "Zu den Favoriten hinzugefügt",
@@ -680,15 +693,21 @@
     "people": {
       "accounts": "Passende Workspace-Mitglieder",
       "anyone": "Alle",
+      "canEdit": "Darf bearbeiten",
+      "canView": "Darf ansehen",
       "invitationProcessed": "Freigabeeinladung verarbeitet",
+      "invitePeople": "Personen einladen",
+      "inviteRole": "Rolle für die Einladung",
       "label": "Mit Personen teilen",
       "noAccounts": "Keine passenden Mitglieder. Gib eine vollständige E-Mail-Adresse zum Einladen ein.",
       "owner": "Inhaber",
       "placeholder": "Name oder E-Mail-Adresse",
       "remove": "Zugriff für {{email}} entfernen",
+      "removeAccess": "Zugriff entfernen",
       "removed": "Zugriff entfernt",
       "restricted": "Eingeladene",
       "restrictedDescription": "Nur du und eingeladene Personen",
+      "scope": "Freigeben für",
       "searching": "Workspace-Mitglieder werden gesucht…",
       "searchUnavailable": "Die Mitgliedersuche ist vorübergehend nicht verfügbar. Versuche es in Kürze erneut.",
       "share": "Einladen",
@@ -697,6 +716,8 @@
       "workspace": "Arbeitsbereich",
       "workspaceDescription": "Mitglieder von {{organization}} und eingeladene Personen",
       "workspaceDescriptionUnnamed": "Mitglieder des Arbeitsbereichs und eingeladene Personen",
+      "workspaceInherited": "Workspace-Mitglieder können weiterhin bearbeiten.",
+      "workspaceMembers": "Mitglieder von {{organization}}",
       "you": "{{name}} (du)"
     },
     "preview": {

@@ -370,6 +370,7 @@
     "src/lib/presigned-url-redaction.ts",
     "src/lib/shared-thread-artifact.ts",
     "src/signals/services/artifact-catalog.service.ts",
+    "src/signals/services/artifact-editor-access.ts",
     "src/signals/services/artifact-delivery.service.ts",
     "src/signals/services/artifact-preview-url.service.ts",
     "src/signals/services/artifact-reference.service.ts",

@@ -1,3 +1,6 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
@@ -73,6 +76,7 @@ function app(user: ApiTestUser) {
     context,
     routes: [
       ...artifactAccessRoutes,
+      ...featureSwitchesRoutes,
       ...artifactCatalogRoutes,
       ...artifactReferenceRoutes,
       ...hostRoutes,
@@ -1135,3 +1139,294 @@ test("run-scoped private artifact upload completes cleanly and exposes unified v
   });
   expect(updatedItem?.visibility).toBe("public");
 });
+
+async function editorSwitch(owner: ApiTestUser, enabled: boolean) {
+  await accept(
+    app(owner)(featureSwitchesContract).update({
+      headers,
+      body: { switches: { [FeatureSwitchKey.ArtifactSharingRoles]: enabled } },
+    }),
+    [200],
+  );
+}
+
+test("editor roles follow the recipient, disappear on revocation and cannot grant management", async () => {
+  const bdd = createBddApi(context);
+  const owner = bdd.user();
+  const editor = { ...bdd.user(), orgId: owner.orgId };
+  const other = { ...bdd.user(), orgId: owner.orgId };
+  const external = bdd.user();
+  directory(
+    [profile(owner), profile(editor), profile(other)],
+    [owner, editor, other],
+  );
+  const { artifactId, fileId, reference } = await createFileArtifact(
+    owner,
+    "brief.md",
+    "text/markdown",
+  );
+  const params = { artifactId };
+  const api = (u: ApiTestUser) => {
+    return app(u)(artifactAccessContract);
+  };
+  const visible = async (u: ApiTestUser) => {
+    return (
+      await accept(
+        app(u)(artifactCatalogContract).list({ headers, query: {} }),
+        [200],
+      )
+    ).body.artifacts;
+  };
+  const access = (u: ApiTestUser, role: "editor" | "viewer") => {
+    return api(owner).addShare({
+      headers,
+      params,
+      body: { userId: u.userId, role },
+    });
+  };
+  const changeRole = (u: ApiTestUser, role: "editor" | "viewer") => {
+    return api(owner).updateShareRole({
+      headers,
+      params: { ...params, userId: u.userId },
+      body: { role },
+    });
+  };
+  const scope = (
+    visibility: ArtifactVisibilityValue,
+    audienceRole?: "editor" | "viewer",
+  ) => {
+    return api(owner).updateVisibility({
+      headers,
+      params,
+      body: { visibility, audienceRole },
+    });
+  };
+  await accept(access(editor, "editor"), [404]);
+  await accept(api(editor).getEditableContent({ headers, params }), [404]);
+  await editorSwitch(owner, true);
+  expect((await accept(access(editor, "editor"), [200])).body.share.role).toBe(
+    "editor",
+  );
+  await expect(visible(editor)).resolves.toStrictEqual([
+    expect.objectContaining({ id: artifactId, accessRole: "editor" }),
+  ]);
+  await expect(visible(other)).resolves.toStrictEqual([]);
+  const info = await accept(
+    api(editor).getEditableContent({ headers, params }),
+    [200],
+  );
+  expect(info.body.revision).toBe(fileId);
+  await accept(api(editor).getVisibility({ headers, params }), [404]);
+  await accept(
+    app(editor)(artifactCatalogContract).delete({ headers, params }),
+    [404],
+  );
+  const fileEdit = {
+    baseRevision: fileId,
+    content: {
+      kind: "file" as const,
+      size: 13,
+      sha256: createHash("sha256").update("updated bytes").digest("hex"),
+    },
+  };
+  const stage = async (u: ApiTestUser) => {
+    return (
+      await accept(
+        api(u).prepareContentEdit({ headers, params, body: fileEdit }),
+        [200],
+      )
+    ).body;
+  };
+  const first = await stage(editor);
+  const rival = await stage(editor);
+  expect(first.uploads[0]?.headers).toMatchObject({
+    "if-none-match": "*",
+    "content-type": "text/markdown",
+  });
+  await accept(changeRole(editor, "viewer"), [200]);
+  await expect(visible(editor)).resolves.toStrictEqual([]);
+  const commit = (editId: string) => {
+    return api(editor).commitContentEdit({
+      headers,
+      params: { ...params, editId },
+      body: undefined,
+    });
+  };
+  await accept(commit(first.editId), [404]);
+  await accept(changeRole(editor, "editor"), [200]);
+  const saved = await accept(commit(first.editId), [200]);
+  expect(saved.body.revision).not.toBe(fileId);
+  expect((await accept(commit(first.editId), [200])).body).toStrictEqual(
+    saved.body,
+  );
+  await accept(commit(rival.editId), [409]);
+  const updated = await accept(
+    app(owner)(artifactReferencesContract).resolve({
+      headers,
+      params: { reference },
+    }),
+    [200],
+  );
+  expect(updated.body.url).toContain(saved.body.revision);
+  await accept(scope("organization", "editor"), [200]);
+  await expect(visible(other)).resolves.toStrictEqual([
+    expect.objectContaining({ id: artifactId }),
+  ]);
+  expect(
+    (await accept(scope("public", "editor"), [200])).body.audienceRole,
+  ).toBe("viewer");
+  await expect(visible(editor)).resolves.toStrictEqual([]);
+  await accept(api(editor).getEditableContent({ headers, params }), [404]);
+  await accept(changeRole(editor, "editor"), [404]);
+  await accept(scope("public", "editor"), [200]);
+  await expect(visible(external)).resolves.toStrictEqual([]);
+  await accept(api(external).getEditableContent({ params }), [200]);
+  await accept(
+    api(external).visitEditorLink({ headers, params, body: undefined }),
+    [200],
+  );
+  await expect(visible(external)).resolves.toStrictEqual([
+    expect.objectContaining({ id: artifactId, accessRole: "editor" }),
+  ]);
+  const publicInfo = await accept(
+    app(external)(artifactReferencesContract).publicUrl({
+      params: { reference },
+    }),
+    [200],
+  );
+  expect(publicInfo.body.editorArtifactId).toBe(artifactId);
+  const anon = await accept(
+    api(external).prepareContentEdit({
+      params,
+      body: { ...fileEdit, baseRevision: saved.body.revision },
+    }),
+    [200],
+  );
+  await accept(
+    api(external).commitContentEdit({
+      params: { ...params, editId: anon.body.editId },
+      body: undefined,
+    }),
+    [200],
+  );
+  await accept(scope("private"), [200]);
+  await expect(visible(external)).resolves.toStrictEqual([]);
+  await expect(visible(editor)).resolves.toStrictEqual([
+    expect.objectContaining({ id: artifactId }),
+  ]);
+  await editorSwitch(owner, false);
+  await expect(visible(editor)).resolves.toStrictEqual([]);
+  await accept(api(editor).getEditableContent({ params, headers }), [404]);
+});
+
+test.each(["hosted-site", "presentation-html"] as const)(
+  "an invited editor publishes a new version on the same %s site",
+  async (kind) => {
+    const bdd = createBddApi(context);
+    const owner = bdd.user();
+    const editor = { ...bdd.user(), orgId: owner.orgId };
+    const source = await createHostedArtifact(owner, kind);
+    directory([profile(owner), profile(editor)], [owner, editor]);
+    await editorSwitch(owner, true);
+    const params = { artifactId: source.artifactId };
+    await accept(
+      app(owner)(artifactAccessContract).addShare({
+        headers,
+        params,
+        body: { userId: editor.userId, role: "editor" },
+      }),
+      [200],
+    );
+    const api = () => {
+      return app(editor)(artifactAccessContract);
+    };
+    const initial = await accept(
+      api().getEditableContent({ headers, params }),
+      [200],
+    );
+    expect(initial.body).toMatchObject({
+      kind: "site",
+      revision: source.deploymentId,
+    });
+    const bundle = {
+      kind: "site" as const,
+      files: [
+        hostedTextFile("/index.html", "Updated site"),
+        hostedTextFile("/styles.css", "body{}"),
+      ],
+    };
+    const prepare = () => {
+      return accept(
+        api().prepareContentEdit({
+          headers,
+          params,
+          body: { baseRevision: source.deploymentId, content: bundle },
+        }),
+        [200],
+      );
+    };
+    const commitEdit = (editId: string) => {
+      return api().commitContentEdit({
+        headers,
+        params: { ...params, editId },
+        body: undefined,
+      });
+    };
+    const stage = await prepare();
+    const rival = await prepare();
+    const grant = (role: "viewer" | "editor") => {
+      return app(owner)(artifactAccessContract).updateShareRole({
+        headers,
+        params: { ...params, userId: editor.userId },
+        body: { role },
+      });
+    };
+    await accept(grant("viewer"), [200]);
+    await accept(commitEdit(stage.body.editId), [404]);
+    await accept(grant("editor"), [200]);
+    const commit = await accept(commitEdit(stage.body.editId), [200]);
+    expect(commit.body.revision).not.toBe(source.deploymentId);
+    expect(
+      (await accept(commitEdit(stage.body.editId), [200])).body,
+    ).toStrictEqual(commit.body);
+    await accept(commitEdit(rival.body.editId), [409]);
+    const final = await accept(
+      api().getEditableContent({ headers, params }),
+      [200],
+    );
+    expect(final.body).toMatchObject({
+      revision: commit.body.revision,
+      viewUrl: initial.body.viewUrl,
+    });
+    const entry = hostedTextFile("/index.html", "Edited HTML");
+    const inline = await accept(
+      api().prepareContentEdit({
+        headers,
+        params,
+        body: {
+          baseRevision: final.body.revision,
+          content: {
+            kind: "site-entry",
+            size: entry.size,
+            sha256: entry.sha256,
+          },
+        },
+      }),
+      [200],
+    );
+    expect(
+      inline.body.uploads.map((upload) => {
+        return upload.path;
+      }),
+    ).toStrictEqual(["/index.html"]);
+    await accept(commitEdit(inline.body.editId), [200]);
+    await accept(
+      api().updateVisibility({
+        headers,
+        params,
+        body: { visibility: "public" },
+      }),
+      [404],
+    );
+  },
+);

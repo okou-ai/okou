@@ -1034,6 +1034,7 @@ export function generatePresignedPutUrl(
     readonly contentLength?: number;
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
+    readonly immutableChecksum?: string;
   },
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1248,6 +1249,7 @@ function generatePresignedPutUrlWithClient(
     readonly metadata?: Readonly<Record<string, string>>;
     readonly contentLength?: number;
     readonly expiresInSeconds?: number;
+    readonly immutableChecksum?: string;
   },
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1270,15 +1272,26 @@ function generatePresignedPutUrlWithClient(
       ContentType: contentType,
       Metadata: options.metadata,
       ContentLength: options.contentLength,
+      ...(options.immutableChecksum
+        ? { IfNoneMatch: "*", ChecksumSHA256: options.immutableChecksum }
+        : {}),
     });
     return getSignedUrl(client, command, {
       expiresIn: options.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
       ...(options.contentLength === undefined
         ? {}
-        : { signableHeaders: new Set(["content-length"]) }),
-      ...(metadataHeaders
-        ? { unhoistableHeaders: new Set(Object.keys(metadataHeaders)) }
-        : {}),
+        : {
+            signableHeaders: new Set([
+              "content-length",
+              ...(options.immutableChecksum
+                ? ["if-none-match", "content-type"]
+                : []),
+            ]),
+          }),
+      unhoistableHeaders: new Set([
+        ...Object.keys(metadataHeaders ?? {}),
+        ...(options.immutableChecksum ? ["x-amz-checksum-sha256"] : []),
+      ]),
     });
   });
 }
@@ -1288,6 +1301,10 @@ export function generateHostedSitesPresignedPutUrl(
   key: string,
   contentType: string,
   usePublicEndpoint = false,
+  immutable?: {
+    readonly contentLength: number;
+    readonly immutableChecksum: string;
+  },
 ): Computed<Promise<string>> {
   return generatePresignedPutUrlWithClient(
     usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
@@ -1295,6 +1312,7 @@ export function generateHostedSitesPresignedPutUrl(
       bucket,
       key,
       contentType,
+      ...immutable,
     },
   );
 }

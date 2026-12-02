@@ -569,6 +569,19 @@
       "success": "作品を削除しました",
       "title": "{{title}}を削除しますか？"
     },
+    "editor": {
+      "conflict": "新しいバージョンがあります。元のファイルを再読み込みする前に下書きをコピーしてください。",
+      "content": "内容",
+      "edit": "元のファイルを編集",
+      "failed": "保存できませんでした。下書きはこのページに残っています。",
+      "folder": "index.html を含む差し替え用フォルダー",
+      "original": "元のファイルを表示",
+      "replacement": "差し替え用ファイル",
+      "revoked": "編集権限が変更されました。下書きはこのページに残っています。",
+      "save": "変更を保存",
+      "saved": "元のファイルに保存しました。",
+      "unavailable": "この成果物は編集できません。"
+    },
     "favorites": {
       "add": "お気に入りに追加",
       "added": "お気に入りに追加しました",
@@ -679,15 +692,21 @@
     "people": {
       "accounts": "一致するワークスペースメンバー",
       "anyone": "全員",
+      "canEdit": "編集可",
+      "canView": "閲覧可",
       "invitationProcessed": "共有の招待を処理しました",
+      "invitePeople": "個別に招待",
+      "inviteRole": "招待時の権限",
       "label": "ユーザーに共有",
       "noAccounts": "一致するメンバーがいません。完全なメールアドレスで招待できます。",
       "owner": "オーナー",
       "placeholder": "名前またはメールアドレス",
       "remove": "{{email}} のアクセス権を削除",
+      "removeAccess": "アクセス権を削除",
       "removed": "アクセス権を削除しました",
       "restricted": "招待した人",
       "restrictedDescription": "あなたと招待した人のみ",
+      "scope": "共有範囲",
       "searching": "ワークスペースメンバーを検索中…",
       "searchUnavailable": "メンバー検索を一時的に利用できません。しばらくしてからもう一度お試しください。",
       "share": "招待",
@@ -696,6 +715,8 @@
       "workspace": "ワークスペース",
       "workspaceDescription": "{{organization}}のメンバーと招待した人",
       "workspaceDescriptionUnnamed": "ワークスペースのメンバーと招待した人",
+      "workspaceInherited": "ワークスペースのメンバーは引き続き編集できます。",
+      "workspaceMembers": "{{organization}} のメンバー",
       "you": "{{name}}（あなた）"
     },
     "preview": {

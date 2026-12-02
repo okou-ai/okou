@@ -1,3 +1,4 @@
+import { artifactContentEditorPath } from "@okouai/api-contracts/validators/artifact-catalog";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -117,6 +118,7 @@ type ArtifactSidebarProps = {
 
 type ArtifactSidebarContentProps = {
   readonly viewerOnly?: boolean;
+  readonly editorArtifactId?: string;
   actionsPending?: boolean;
   artifactId?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
@@ -236,6 +238,7 @@ function useMarkdownArtifactSelection(
 
 export function ArtifactSidebarContent({
   viewerOnly = false,
+  editorArtifactId,
   actionsPending = false,
   artifactId,
   artifactKind,
@@ -322,12 +325,24 @@ export function ArtifactSidebarContent({
         viewerOnly ? undefined : (artifactId ?? syncTarget?.artifactId)
       }
       managementAction={
-        <ArtifactDeleteButton
-          artifactId={artifactId ?? syncTarget?.artifactId}
-          favoriteUrl={artifactRef.url}
-          origin={deletionOrigin}
-          menu
-        />
+        <>
+          {editorArtifactId && (
+            <a
+              href={artifactContentEditorPath(editorArtifactId)}
+              className="whitespace-nowrap rounded-md px-2 py-1 text-sm font-medium hover:bg-state-hover"
+            >
+              {t(($) => {
+                return $.artifacts.editor.edit;
+              })}
+            </a>
+          )}
+          <ArtifactDeleteButton
+            artifactId={artifactId ?? syncTarget?.artifactId}
+            favoriteUrl={artifactRef.url}
+            origin={deletionOrigin}
+            menu
+          />
+        </>
       }
       recovery={recovery}
       resourceUrl={resourceUrl}

@@ -569,6 +569,19 @@
       "success": "작업물이 삭제되었습니다",
       "title": "{{title}}을(를) 삭제할까요?"
     },
+    "editor": {
+      "conflict": "새 버전이 있습니다. 원본을 다시 불러오기 전에 초안을 복사하세요.",
+      "content": "내용",
+      "edit": "원본 편집",
+      "failed": "저장할 수 없습니다. 초안은 이 페이지에 남아 있습니다.",
+      "folder": "index.html이 포함된 교체용 폴더",
+      "original": "원본 보기",
+      "replacement": "교체용 파일",
+      "revoked": "편집 권한이 변경되었습니다. 초안은 이 페이지에 남아 있습니다.",
+      "save": "변경 사항 저장",
+      "saved": "원본에 저장했습니다.",
+      "unavailable": "이 결과물을 편집할 수 없습니다."
+    },
     "favorites": {
       "add": "즐겨찾기에 추가",
       "added": "즐겨찾기에 추가되었습니다",
@@ -679,15 +692,21 @@
     "people": {
       "accounts": "일치하는 워크스페이스 멤버",
       "anyone": "모든 사람",
+      "canEdit": "편집 가능",
+      "canView": "보기 가능",
       "invitationProcessed": "공유 초대를 처리했습니다",
+      "invitePeople": "개별 초대",
+      "inviteRole": "초대 권한",
       "label": "사용자와 공유",
       "noAccounts": "일치하는 멤버가 없습니다. 전체 이메일 주소로 초대하세요.",
       "owner": "소유자",
       "placeholder": "이름 또는 이메일 주소",
       "remove": "{{email}}의 액세스 권한 삭제",
+      "removeAccess": "액세스 권한 삭제",
       "removed": "액세스 권한을 삭제했습니다",
       "restricted": "초대받은 사람",
       "restrictedDescription": "나와 초대받은 사람만",
+      "scope": "공유 범위",
       "searching": "워크스페이스 멤버 검색 중…",
       "searchUnavailable": "멤버 검색을 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
       "share": "초대",
@@ -696,6 +715,8 @@
       "workspace": "워크스페이스",
       "workspaceDescription": "{{organization}} 멤버와 초대받은 사람",
       "workspaceDescriptionUnnamed": "워크스페이스 멤버와 초대받은 사람",
+      "workspaceInherited": "워크스페이스 멤버는 계속 수정할 수 있습니다.",
+      "workspaceMembers": "{{organization}} 멤버",
       "you": "{{name}}(나)"
     },
     "preview": {

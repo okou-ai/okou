@@ -1,3 +1,7 @@
+import {
+  liveArtifactFile$,
+  resolveInvitedArtifactFile$,
+} from "./artifact-file-share-access.service";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { uuid } from "zod";
@@ -31,11 +35,7 @@ import { readArtifactDeliveryRecord$ } from "./artifact-delivery.service";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import { publicArtifactKeyFromUrl } from "./artifact-storage.service";
 import { messageArtifactAddress } from "./message-artifact.service";
-import {
-  privateArtifactRecord$,
-  resolveFileUrl$,
-} from "./private-artifact-storage.service";
-import { resolveInvitedArtifactFile$ } from "./artifact-file-share-access.service";
+import { resolveFileUrl$ } from "./private-artifact-storage.service";
 import {
   resolveArtifactTargetShare$,
   resolvePublicArtifactUrl$,
@@ -390,7 +390,7 @@ const favoriteFileLocation$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const file = await set(privateArtifactRecord$, args.fileId, signal);
+    const file = await set(liveArtifactFile$, args.fileId, signal);
     // Private records always take precedence over a historical public URL.
     const publicKey = file ? null : publicArtifactKeyFromUrl(args.sourceUrl);
     const isOwner =

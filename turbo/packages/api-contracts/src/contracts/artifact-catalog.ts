@@ -70,6 +70,7 @@ interface ArtifactSummaryBase {
   kind: ArtifactCatalogKind;
   title: string;
   thumbnail: ArtifactThumbnail | null;
+  accessRole?: "editor";
   /** Lightweight projection URL for resource-link deduplication. */
   sourceUrl?: string;
   aliasUrl?: string;
@@ -306,6 +307,7 @@ const artifactThumbnailSchema = object({
  * detail request.
  */
 const artifactSummaryBaseSchema = object({
+  accessRole: zEnum(["editor"]).optional(),
   id: uuid(),
   kind: artifactKindSchema,
   title: string(),

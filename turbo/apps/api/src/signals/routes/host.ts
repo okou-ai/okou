@@ -127,6 +127,7 @@ const deliveryAuthorization$ = command(
         body: { allowed: false as const, decision: "deny" as const },
       };
     }
+    let viewerUserId: string | undefined;
     let body = await set(authorizeHostedSiteDelivery$, args, signal);
     if (body.decision === "authenticate") {
       const userId = await set(
@@ -144,6 +145,7 @@ const deliveryAuthorization$ = command(
       );
       signal.throwIfAborted();
       if (userId) {
+        viewerUserId = userId;
         body = await set(
           authorizeHostedSiteDelivery$,
           { ...args, viewerUserId: userId },
@@ -155,6 +157,7 @@ const deliveryAuthorization$ = command(
       const presentation = await set(
         hostedSitePresentation$,
         args.siteId,
+        { alias: args.alias, viewerUserId },
         signal,
       );
       return {

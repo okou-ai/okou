@@ -66,13 +66,23 @@ export function ArtifactBanner({
 /** Small native actions that can run on a publisher origin without App state. */
 export function HostedSiteBannerActions({
   continueUrl,
+  editUrl,
   downloadAllowed = true,
 }: {
   readonly continueUrl: string;
+  readonly editUrl?: string;
   readonly downloadAllowed?: boolean;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {editUrl && (
+        <a
+          className={buttonVariants({ variant: "neutral", size: "sm" })}
+          href={editUrl}
+        >
+          Edit original
+        </a>
+      )}
       <button
         type="button"
         data-okou-banner-share=""

@@ -585,6 +585,19 @@
       "success": "Artefact supprimé",
       "title": "Supprimer {{title}} ?"
     },
+    "editor": {
+      "conflict": "Une version plus récente est disponible. Copiez votre brouillon avant de recharger l’original.",
+      "content": "Contenu",
+      "edit": "Modifier l’original",
+      "failed": "Échec de l’enregistrement. Votre brouillon est conservé ici.",
+      "folder": "Dossier de remplacement contenant index.html",
+      "original": "Afficher l’original",
+      "replacement": "Fichier de remplacement",
+      "revoked": "Le droit de modification a changé. Votre brouillon est conservé ici.",
+      "save": "Enregistrer les modifications",
+      "saved": "Modifications enregistrées dans l’original.",
+      "unavailable": "La modification de cet artefact est indisponible."
+    },
     "favorites": {
       "add": "Ajouter aux favoris",
       "added": "Ajouté aux favoris",
@@ -696,15 +709,21 @@
     "people": {
       "accounts": "Membres correspondants de l’espace de travail",
       "anyone": "Tout le monde",
+      "canEdit": "Peut modifier",
+      "canView": "Peut consulter",
       "invitationProcessed": "Invitation de partage traitée",
+      "invitePeople": "Inviter des personnes",
+      "inviteRole": "Rôle de l’invitation",
       "label": "Partager avec des personnes",
       "noAccounts": "Aucun membre correspondant. Saisissez une adresse e-mail complète pour inviter.",
       "owner": "Propriétaire",
       "placeholder": "Nom ou adresse e-mail",
       "remove": "Retirer l’accès de {{email}}",
+      "removeAccess": "Retirer l’accès",
       "removed": "Accès retiré",
       "restricted": "Personnes invitées",
       "restrictedDescription": "Vous et les personnes invitées uniquement",
+      "scope": "Partager avec",
       "searching": "Recherche de membres de l’espace de travail…",
       "searchUnavailable": "La recherche de membres est temporairement indisponible. Réessayez dans un instant.",
       "share": "Inviter",
@@ -713,6 +732,8 @@
       "workspace": "Espace de travail",
       "workspaceDescription": "Membres de {{organization}} et personnes invitées",
       "workspaceDescriptionUnnamed": "Membres de l’espace de travail et personnes invitées",
+      "workspaceInherited": "Les membres de l’espace de travail peuvent toujours modifier le contenu.",
+      "workspaceMembers": "Membres de {{organization}}",
       "you": "{{name}} (vous)"
     },
     "preview": {

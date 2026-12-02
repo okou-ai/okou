@@ -116,6 +116,7 @@ import {
   setupLegacySettingsRedirect$,
 } from "./okou-page/settings/legacy-settings-redirect.ts";
 import { NotFoundPage } from "../views/not-found-page.tsx";
+import { setupArtifactContentEditor$ } from "./artifact-content-editor.ts";
 import { setupSharedArtifact$ } from "./shared-artifact.ts";
 import { setupSharedThreadPage$ } from "./shared-thread-page/shared-thread-page-setup.ts";
 
@@ -203,6 +204,11 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const ROUTE_CONFIG = [
+  {
+    path: ROUTES.artifactContentEditor,
+    setup: setupPageWrapper(setupArtifactContentEditor$),
+    analytics: false,
+  },
   {
     path: ROUTES.sharedArtifact,
     setup: setupPageWrapper(setupSharedArtifact$),

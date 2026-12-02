@@ -748,6 +748,9 @@ importers:
       '@formatjs/intl-segmenter':
         specifier: 12.3.1
         version: 12.3.1
+      '@noble/hashes':
+        specifier: 2.4.0
+        version: 2.4.0
       '@okouai/api-contracts':
         specifier: workspace:*
         version: link:../../packages/api-contracts
