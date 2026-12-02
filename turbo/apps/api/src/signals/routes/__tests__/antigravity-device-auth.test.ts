@@ -25,6 +25,15 @@ const USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo";
 // MSW reads ":name" in a path string as a parameter; match by expression.
 const CLOUD_CODE_METHOD =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:(loadCodeAssist|fetchAvailableModels)$/;
+const AICODE_SCOPE = "https://www.googleapis.com/auth/aicode";
+const GRANTED_SCOPES = [
+  "https://www.googleapis.com/auth/cloud-platform",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/userinfo.profile",
+  "https://www.googleapis.com/auth/cclog",
+  "https://www.googleapis.com/auth/experimentsandconfigs",
+  AICODE_SCOPE,
+].join(" ");
 
 function app() {
   return setupApp({
@@ -57,6 +66,7 @@ function mockGoogle(
       refresh_token: "test-google-refresh-token",
       expires_in: 3599,
       token_type: "Bearer",
+      scope: GRANTED_SCOPES,
     });
   },
 ) {
@@ -151,8 +161,8 @@ describe("Antigravity Google sign-in", () => {
     expect(params.get("access_type")).toBe("offline");
     expect(params.get("prompt")).toBe("consent");
     expect(params.get("code_challenge_method")).toBe("S256");
-    expect(params.get("scope")?.split(" ")).toContain(
-      "https://www.googleapis.com/auth/cloud-platform",
+    expect(params.get("scope")?.split(" ")).toStrictEqual(
+      GRANTED_SCOPES.split(" "),
     );
     const state = params.get("state");
     expect(state).toBeTruthy();
@@ -296,7 +306,10 @@ describe("Antigravity Google sign-in", () => {
     await enrolledMember();
     configureClient();
     mockGoogle(() => {
-      return HttpResponse.json({ access_token: "test-google-access-token" });
+      return HttpResponse.json({
+        access_token: "test-google-access-token",
+        scope: GRANTED_SCOPES,
+      });
     });
     const { sessionToken, browserUrl } = await start();
 
@@ -310,6 +323,35 @@ describe("Antigravity Google sign-in", () => {
     expect(failed.body.error.message).toBe(
       "Google did not grant offline access. Sign in again.",
     );
+  });
+
+  it("requires the AI Code scope that agy needs to keep the sign-in", async () => {
+    await enrolledMember();
+    configureClient();
+    mockGoogle(() => {
+      return HttpResponse.json({
+        access_token: "test-google-access-token",
+        refresh_token: "test-google-refresh-token",
+        scope: GRANTED_SCOPES.replace(` ${AICODE_SCOPE}`, ""),
+      });
+    });
+    const { sessionToken, browserUrl } = await start();
+
+    const failed = await accept(
+      complete(
+        sessionToken,
+        redirectAddress(browserUrl.searchParams.get("state")),
+      ),
+      [503],
+    );
+    expect(failed.body.error.message).toBe(
+      "Google did not grant Antigravity access. Sign in again and allow every requested permission.",
+    );
+    const listed = await accept(
+      app()(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    expect(listed.body.modelProviders).toStrictEqual([]);
   });
 
   it("cancels the pending sign-in and supersedes an earlier one", async () => {
