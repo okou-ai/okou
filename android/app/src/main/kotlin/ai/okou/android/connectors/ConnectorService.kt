@@ -86,6 +86,7 @@ import ai.okou.android.api.generated.ConnectorOverviewItem
 import ai.okou.android.api.generated.ConnectorOverviewItemTargetVariant1
 import ai.okou.android.api.generated.connectorAccount
 import ai.okou.android.api.generated.connectorAccountImpact
+import ai.okou.android.api.generated.connectorAccountInspect
 import ai.okou.android.api.generated.connectorAccountPolicies
 import ai.okou.android.api.generated.connectorAccounts
 import ai.okou.android.api.generated.connectorOauthCompletion
