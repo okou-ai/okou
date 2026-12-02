@@ -33,6 +33,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var beforeDismiss: () -> Unit = {}
     @Volatile var firstSuggestionTitle = FIRST_SUGGESTION_TITLE
+    @Volatile var nextSuggestionTitle = NEXT_SUGGESTION_TITLE
     @Volatile var firstDirectionThread: String? = CHAT_PERSONAL
     @Volatile var firstPresetThread: String? = CHAT_PERSONAL
     @Volatile var presetSource: JsonObject? = null
@@ -80,7 +81,7 @@ internal class ForYouApiFixture : Closeable {
                                             firstPresetThread,
                                             presetSource,
                                         )
-                                    NEXT_SUGGESTION -> suggestion(id, NEXT_SUGGESTION_TITLE, null)
+                                    NEXT_SUGGESTION -> suggestion(id, nextSuggestionTitle, null)
                                     else -> automation()
                                 }
                             }

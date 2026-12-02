@@ -559,8 +559,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             ):
                 previous_state_only = self._state_only
                 self._state_only = True
-                result_aliases, falls_through = self._visit_branch_body(body, aliases)
-                self._state_only = previous_state_only
+                try:
+                    result_aliases, falls_through = self._visit_branch_body(body, aliases)
+                finally:
+                    self._state_only = previous_state_only
             transfer = _FinallyTransfer(
                 aliases=frozenset(result_aliases),
                 falls_through=falls_through,
@@ -720,8 +722,12 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         class_exception_state = _AliasExitState()
         with self._exception_alias_scope(class_exception_state):
             self._class_nested_scope_alias_scopes.append(outer_aliases)
-            body_falls_through = self._visit_scoped_body(node.body, base_aliases=class_body_aliases)
-            self._class_nested_scope_alias_scopes.pop()
+            try:
+                body_falls_through = self._visit_scoped_body(
+                    node.body, base_aliases=class_body_aliases
+                )
+            finally:
+                self._class_nested_scope_alias_scopes.pop()
         if class_exception_state.aliases is not None:
             outer_visible_names = (
                 (class_failure_aliases | class_exception_state.aliases)

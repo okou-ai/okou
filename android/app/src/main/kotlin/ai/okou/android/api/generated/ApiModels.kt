@@ -2609,6 +2609,11 @@ data class ConnectorExternalCompleteRequest(
 sealed interface ArtifactCatalogArtifactsItem
 
 @Serializable
+enum class ArtifactCatalogArtifactsItemVariant1AccessRole {
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
 enum class ArtifactCatalogArtifactsItemVariant1Kind {
     @SerialName("shared-thread") SHARED_THREAD,
 }
@@ -2645,6 +2650,7 @@ data class ArtifactCatalogArtifactsItemVariant1SourceChatThread(
 
 @Serializable
 data class ArtifactCatalogArtifactsItemVariant1(
+    val `accessRole`: ArtifactCatalogArtifactsItemVariant1AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactCatalogArtifactsItemVariant1Kind,
     val `title`: String,
@@ -2658,6 +2664,11 @@ data class ArtifactCatalogArtifactsItemVariant1(
     val `category`: ArtifactCatalogArtifactsItemVariant1Category? = null,
     val `sourceChatThread`: ArtifactCatalogArtifactsItemVariant1SourceChatThread? = null,
 ) : ArtifactCatalogArtifactsItem
+
+@Serializable
+enum class ArtifactCatalogArtifactsItemVariant2AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactCatalogArtifactsItemVariant2Kind {
@@ -2700,6 +2711,7 @@ data class ArtifactCatalogArtifactsItemVariant2SourceChatThread(
 
 @Serializable
 data class ArtifactCatalogArtifactsItemVariant2(
+    val `accessRole`: ArtifactCatalogArtifactsItemVariant2AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactCatalogArtifactsItemVariant2Kind,
     val `title`: String,
@@ -2780,6 +2792,11 @@ data class ArtifactCatalog(
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant1AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant1Kind {
@@ -3067,6 +3084,7 @@ data class ArtifactDetailVariant1File(
 
 @Serializable
 data class ArtifactDetailVariant1(
+    val `accessRole`: ArtifactDetailVariant1AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant1Kind,
     val `title`: String,
@@ -3082,6 +3100,11 @@ data class ArtifactDetailVariant1(
     val `googleDriveSync`: ArtifactDetailVariant1GoogleDriveSync? = null,
     val `file`: ArtifactDetailVariant1File,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant2AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant2Kind {
@@ -3369,6 +3392,7 @@ data class ArtifactDetailVariant2File(
 
 @Serializable
 data class ArtifactDetailVariant2(
+    val `accessRole`: ArtifactDetailVariant2AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant2Kind,
     val `title`: String,
@@ -3386,6 +3410,11 @@ data class ArtifactDetailVariant2(
     val `model`: String?,
     val `provider`: String?,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant3AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant3Kind {
@@ -3673,6 +3702,7 @@ data class ArtifactDetailVariant3File(
 
 @Serializable
 data class ArtifactDetailVariant3(
+    val `accessRole`: ArtifactDetailVariant3AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant3Kind,
     val `title`: String,
@@ -3690,6 +3720,11 @@ data class ArtifactDetailVariant3(
     val `model`: String?,
     val `durationSeconds`: Double?,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant4AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant4Kind {
@@ -3978,6 +4013,7 @@ data class ArtifactDetailVariant4Site(
 
 @Serializable
 data class ArtifactDetailVariant4(
+    val `accessRole`: ArtifactDetailVariant4AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant4Kind,
     val `title`: String,
@@ -3993,6 +4029,11 @@ data class ArtifactDetailVariant4(
     val `googleDriveSync`: ArtifactDetailVariant4GoogleDriveSync? = null,
     val `site`: ArtifactDetailVariant4Site,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant5AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant5Kind {
@@ -4281,6 +4322,7 @@ data class ArtifactDetailVariant5Site(
 
 @Serializable
 data class ArtifactDetailVariant5(
+    val `accessRole`: ArtifactDetailVariant5AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant5Kind,
     val `title`: String,
@@ -4296,6 +4338,11 @@ data class ArtifactDetailVariant5(
     val `googleDriveSync`: ArtifactDetailVariant5GoogleDriveSync? = null,
     val `site`: ArtifactDetailVariant5Site,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant6AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant6Kind {
@@ -4578,6 +4625,7 @@ data class ArtifactDetailVariant6SharedThread(
 
 @Serializable
 data class ArtifactDetailVariant6(
+    val `accessRole`: ArtifactDetailVariant6AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant6Kind,
     val `title`: String,
@@ -4676,6 +4724,7 @@ data class ArtifactReference(
     val `downloadUrl`: String,
     val `downloadAllowed`: Boolean? = null,
     val `sharedThreadSnapshot`: CanonicalTrue? = null,
+    val `editorArtifactId`: String? = null,
     val `filename`: String,
     val `contentType`: String,
     val `previewImageUrl`: String? = null,
@@ -4797,6 +4846,12 @@ enum class ArtifactVisibilityVisibility {
 }
 
 @Serializable
+enum class ArtifactVisibilityAudienceRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
 data class ArtifactVisibilityOrganization(
     val `id`: String,
     val `name`: String,
@@ -4807,6 +4862,7 @@ data class ArtifactVisibility(
     val `artifactId`: String,
     val `kind`: ArtifactVisibilityKind,
     val `visibility`: ArtifactVisibilityVisibility,
+    val `audienceRole`: ArtifactVisibilityAudienceRole? = null,
     val `ownerUrl`: String,
     val `shareUrl`: String?,
     val `shortUrl`: String?,
@@ -4822,8 +4878,23 @@ enum class ArtifactVisibilityUpdateVisibility {
 }
 
 @Serializable
+enum class ArtifactVisibilityUpdateAudienceRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+enum class ArtifactVisibilityUpdateExpectedVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
 data class ArtifactVisibilityUpdate(
     val `visibility`: ArtifactVisibilityUpdateVisibility,
+    val `audienceRole`: ArtifactVisibilityUpdateAudienceRole? = null,
+    val `expectedVisibility`: ArtifactVisibilityUpdateExpectedVisibility? = null,
 )
 
 @Serializable

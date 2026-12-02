@@ -27,6 +27,7 @@ import {
   hasChannelSubscriptionOnChannel,
   hasSubscription,
   hasSubscriptionOnChannel,
+  rejectAblyPresence,
   rejectAblySubscribe,
   rejectNextAblySubscribe,
   triggerAblyChannelEvent,
@@ -773,6 +774,9 @@ export function createTestMocks(getSignal: () => AbortSignal) {
         return rejectAblySubscribe(topic, message, getSignal());
       },
       rejectNextSubscribe: rejectNextAblySubscribe,
+      rejectPresence: (message: string) => {
+        return rejectAblyPresence(message, getSignal());
+      },
       hasChannelSubscription,
       hasChannelSubscriptionOnChannel,
       hasSubscription,
