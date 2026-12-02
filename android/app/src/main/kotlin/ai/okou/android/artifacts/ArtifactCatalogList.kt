@@ -12,7 +12,7 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -246,7 +246,7 @@ internal fun ArtifactCatalogList(
         val showSkeleton =
             page == null &&
                 key(query) {
-                    rememberArtifactCatalogSkeleton(current, waitingForWorkspace = model == null)
+                    rememberArtifactCatalogSkeleton(current, preparing = model == null)
                 }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
@@ -395,10 +395,10 @@ internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNo
 @Composable
 internal fun rememberArtifactCatalogSkeleton(
     state: ArtifactCatalogState?,
-    waitingForWorkspace: Boolean = false,
+    preparing: Boolean = false,
 ): Boolean {
     val round = state?.initialReadRound?.takeIf { state.catalog == null }
-    return rememberContentReadSkeleton(round?.startedAt, waitingForWorkspace, readScope = round)
+    return rememberContentPresentationSkeleton(round?.startedAt, preparing, readScope = round)
 }
 
 @Composable

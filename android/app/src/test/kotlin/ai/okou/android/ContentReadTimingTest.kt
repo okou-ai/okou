@@ -107,7 +107,9 @@ class ContentReadTimingTest {
         compose.setContent {
             if (
                 pending.value &&
-                    key(destination.value) { rememberContentPresentationSkeleton(startedAt.value) }
+                    key(destination.value) {
+                        rememberContentPresentationSkeleton(startedAt.value, readScope = Unit)
+                    }
             ) {
                 Box(Modifier.size(24.dp).testTag("skeleton"))
             }
@@ -139,6 +141,49 @@ class ContentReadTimingTest {
             destination.value = "second"
             startedAt.value = clock.markNow()
         }
+        skeleton.assertDoesNotExist()
+    }
+
+    @Test
+    fun preparationKeepsItsDeadlineUntilTheAdoptedReadEndsOrIsReplaced() {
+        val start = TestTimeSource().markNow()
+        val preparing = mutableStateOf(true)
+        val readScope = mutableStateOf<Any?>(null)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val scope = readScope.value
+            if (
+                rememberContentPresentationSkeleton(
+                    start.takeIf { scope != null },
+                    preparing = preparing.value,
+                    readScope = scope,
+                )
+            ) {
+                Box(Modifier.size(24.dp).testTag("skeleton"))
+            }
+        }
+
+        val skeleton = compose.onNodeWithTag("skeleton")
+        compose.mainClock.advanceTimeBy(128)
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(192)
+        skeleton.assertExists()
+
+        updateRead { preparing.value = false }
+        skeleton.assertExists()
+        updateRead { readScope.value = Any() }
+        skeleton.assertExists()
+
+        updateRead { readScope.value = null }
+        skeleton.assertDoesNotExist()
+
+        updateRead { readScope.value = Any() }
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(304)
+        skeleton.assertExists()
+
+        // Both rounds have the same start time, so the scope must reset visible feedback.
+        updateRead { readScope.value = Any() }
         skeleton.assertDoesNotExist()
     }
 
