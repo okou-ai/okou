@@ -326,8 +326,9 @@ async function resolveDecision(
   token: string | undefined,
   delivery: boolean,
 ) {
-  // Existing readers ignore the viewer header. During an API rollback the
-  // anonymous decision still distinguishes a missing target from a denied viewer.
+  // A headerless delivery API needs an anonymous lookup to distinguish missing
+  // targets from denied viewers. Remove that lookup after headerless APIs have
+  // drained and are excluded from production rollback (#52928).
   const credentialed =
     token && delivery ? await decision(endpoint, signal, token) : undefined;
   if (
