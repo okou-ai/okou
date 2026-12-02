@@ -338,6 +338,19 @@ class ForYouRootTest {
     fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
         openFeed()
         val fixture = feed
+        val refreshFailure = label(R.string.for_you_read_failed)
+        fixture.cardsFailureStatus = 400
+        reloadFeed()
+        awaitText(refreshFailure)
+        compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
+
+        val refreshedTitle = "Updated interview next steps"
+        fixture.firstSuggestionTitle = refreshedTitle
+        fixture.cardsFailureStatus = null
+        reloadFeed()
+        awaitText(refreshedTitle)
+        compose.onNodeWithText(refreshFailure).assertDoesNotExist()
+
         val refreshStarted = CountDownLatch(1)
         val releaseRefresh = CountDownLatch(1)
         fixture.beforeCards = {
@@ -463,6 +476,16 @@ class ForYouRootTest {
             .performScrollTo()
             .performClick()
         awaitText(label(R.string.for_you_action_failed))
+        fixture.cardsFailureStatus = 400
+        reloadFeed()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                session.uiState.value.ready?.forYou?.state?.value?.refreshFailure != null
+            }
+        }
+        compose.onNodeWithText(label(R.string.for_you_action_failed)).assertIsDisplayed()
+        fixture.cardsFailureStatus = null
         fixture.failFeedback = false
         compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
