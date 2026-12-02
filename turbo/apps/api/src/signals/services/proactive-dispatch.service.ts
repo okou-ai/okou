@@ -33,7 +33,7 @@ import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { platformScheduleOwnerIsActive$ } from "./platform-schedule-activity.service";
+import { platformScheduleOwnerLastActiveAt$ } from "./platform-schedule-activity.service";
 import {
   nextProactiveSlot,
   scheduleOwner,
@@ -68,6 +68,25 @@ function observedSlot(row: Schedule, anchor: Date) {
     eq(proactiveSchedules.intendedEnabled, true),
     eq(proactiveSchedules.nextRunAt, anchor),
     noOutstanding,
+  );
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+// Cron lag can delay a dispatch by minutes. Without this margin, the daily
+// occurrence could slip to the following hourly slot.
+const DAILY_SLOT_MARGIN_MS = 30 * 60_000;
+
+/**
+ * Suggestions are hourly while the owner has used Okou in the past day. A
+ * quieter owner, still inside the platform activity window, receives at most
+ * one Suggestions occurrence a day; the next manual Run restores the hourly cadence.
+ */
+function suggestionsResting(row: Schedule, lastActiveAt: Date, at: Date) {
+  return (
+    row.task === "suggestions" &&
+    lastActiveAt.getTime() < at.getTime() - DAY_MS &&
+    row.lastRunAt !== null &&
+    at.getTime() - row.lastRunAt.getTime() < DAY_MS - DAILY_SLOT_MARGIN_MS
   );
 }
 
@@ -164,8 +183,11 @@ const dispatchSlot$ = command(
     const db = set(writeDb$);
     const next = nextProactiveSlot(row, row.task, row.timezone, at);
     const expired = row.task === "morning-brief" && scheduleExpired(anchor, at);
+    const lastActiveAt = expired
+      ? null
+      : await set(platformScheduleOwnerLastActiveAt$, row, at, signal);
     const active =
-      !expired && (await set(platformScheduleOwnerIsActive$, row, at, signal));
+      lastActiveAt !== null && !suggestionsResting(row, lastActiveAt, at);
     const cursor = {
       nextRunAt: next,
       deferredAnchorAt: null,

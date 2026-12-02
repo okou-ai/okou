@@ -1,7 +1,7 @@
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
@@ -53,19 +53,38 @@ export function activePlatformScheduleOwnerQuery(
     .limit(1);
 }
 
-export const platformScheduleOwnerIsActive$ = command(
+/** The owner's latest manual Run in the window, or null when the owner is inactive. */
+export const platformScheduleOwnerLastActiveAt$ = command(
   async (
     { get },
     owner: { readonly orgId: string; readonly userId: string },
     at: Date,
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<Date | null> => {
     const [manualRun] = await get(db$)
-      .select({ id: agentRuns.id })
+      .select({ createdAt: agentRuns.createdAt })
       .from(agentRuns)
       .where(platformOwnerActivityCondition(owner, at))
+      .orderBy(desc(agentRuns.createdAt))
       .limit(1);
     signal.throwIfAborted();
-    return manualRun !== undefined;
+    return manualRun?.createdAt ?? null;
+  },
+);
+
+export const platformScheduleOwnerIsActive$ = command(
+  async (
+    { set },
+    owner: { readonly orgId: string; readonly userId: string },
+    at: Date,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const lastActiveAt = await set(
+      platformScheduleOwnerLastActiveAt$,
+      owner,
+      at,
+      signal,
+    );
+    return lastActiveAt !== null;
   },
 );
