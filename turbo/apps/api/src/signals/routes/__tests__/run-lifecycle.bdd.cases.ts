@@ -10830,7 +10830,13 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          {
+            syncThroughSeqId: Math.max(
+              ...persisted.map((message) => {
+                return message.seqId;
+              }),
+            ),
+          },
         );
 
         // Codex item.completed batches persist non-blank agent_message text as
@@ -11178,7 +11184,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         expect(assistantContent[0]?.content).toBe("First real Codex output");
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          { syncThroughSeqId: assistantContent[0]?.seqId },
         );
 
         await api.requestCancelRun(actor, runId, [200]);
@@ -11268,16 +11274,17 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         await flushWaitUntilForTest();
 
         const messages = await chat.listThreadEvents(actor, threadId);
-        expect(messages.events).toContainEqual(
-          expect.objectContaining({
-            eventType: "output.message",
-            runId,
-            content: "Mixed-version visible text",
-          }),
-        );
+        const assistantMessage = messages.events.find((message) => {
+          return (
+            message.eventType === "output.message" &&
+            message.runId === runId &&
+            message.content === "Mixed-version visible text"
+          );
+        });
+        expect(assistantMessage).toBeDefined();
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          { syncThroughSeqId: assistantMessage?.seqId },
         );
 
         await api.requestCancelRun(actor, runId, [200]);

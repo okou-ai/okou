@@ -14,6 +14,7 @@ import type { ChatEventDataKey } from "../chat-database/types.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { reloadBillingStatus$ } from "../okou-page/billing.ts";
 import { notifyChatEventsChanged$ } from "./chat-event-change-registry.ts";
+import type { SyncChatEventsOptions } from "./chat-event-signal-registry.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import {
   deriveServerRunStateFromChatEvents,
@@ -284,15 +285,27 @@ function createChatDatabaseEventSignals({
     await set(notifyChatEventsChanged$, chatEvents$, signal);
   });
   const sync$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async (
+      { get, set },
+      options: SyncChatEventsOptions | undefined,
+      signal: AbortSignal,
+    ): Promise<void> => {
       signal.throwIfAborted();
       const afterSeqId = get(persistentChatEvents$).at(-1)?.seqId ?? null;
       // An earlier refresh can populate the local cache before this page
       // receives its result. Cached rows alone do not cover a newer realtime
-      // notification, so every sync must catch up to the server's event tail.
+      // notification, so every sync must catch up to the server's event tail
+      // unless its sequence watermark is already cached locally.
       const rows = await set(
         queryChatEventDatabase$,
-        { dataKey, afterSeqId, consistency: "catch-up" },
+        {
+          dataKey,
+          afterSeqId,
+          consistency: "catch-up",
+          ...(options?.syncThroughSeqId !== undefined
+            ? { syncThroughSeqId: options.syncThroughSeqId }
+            : {}),
+        },
         signal,
       );
       signal.throwIfAborted();

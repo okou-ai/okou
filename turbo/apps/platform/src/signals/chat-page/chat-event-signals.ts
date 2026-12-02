@@ -21,7 +21,10 @@ import {
   optimisticChatThreadCreateUnsettled,
   touchOptimisticChatThreadSort$,
 } from "./chat-thread-event-sourcing.ts";
-import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
+import {
+  registerActiveChatEventSignals$,
+  type SyncChatEventsOptions,
+} from "./chat-event-signal-registry.ts";
 import { withSelectedModelAnnotation } from "./model-selection-request.ts";
 
 export interface ChatRunSource {
@@ -267,7 +270,10 @@ function createChatEventSetup({
 }: {
   readonly threadId: string;
   readonly initializeIndexedDbEvents$: Command<Promise<void>, [AbortSignal]>;
-  readonly syncRemoteEvents$: Command<Promise<void>, [AbortSignal]>;
+  readonly syncRemoteEvents$: Command<
+    Promise<void>,
+    [SyncChatEventsOptions | undefined, AbortSignal]
+  >;
 }): {
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
@@ -288,7 +294,7 @@ function createChatEventSetup({
       if (get(optimisticCreateUnsettled$)) {
         return;
       }
-      await set(syncRemoteEvents$, signal);
+      await set(syncRemoteEvents$, undefined, signal);
     },
   );
 

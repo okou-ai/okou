@@ -3654,7 +3654,7 @@ describe("CHAT-02: failed chat callbacks", () => {
       await flushWaitUntilForTest();
       expect(context.mocks.ably.publish).toHaveBeenCalledWith(
         `chatThreadMessageCreated:${run.threadId}`,
-        null,
+        { syncThroughSeqId: expect.any(Number) },
       );
       if (round.failureReason !== undefined) {
         await webhooks.requestAgentComplete(

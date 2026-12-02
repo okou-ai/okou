@@ -469,6 +469,7 @@ export const touchSentChatThreadSort$ = command(
 
 interface AppendAssistantEventRowsResult {
   readonly insertedRowCount: number;
+  readonly syncThroughSeqId: number | undefined;
   readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
@@ -483,6 +484,7 @@ export const appendAssistantEventRows$ = command(
     if (args.items.length === 0) {
       return {
         insertedRowCount: 0,
+        syncThroughSeqId: undefined,
         shouldAttemptFirstAssistantEventClaim: false,
       };
     }
@@ -531,8 +533,16 @@ export const appendAssistantEventRows$ = command(
     );
     signal.throwIfAborted();
 
+    const syncThroughSeqId = insertedRows.reduce<number | undefined>(
+      (max, row) => {
+        return max === undefined || row.seqId > max ? row.seqId : max;
+      },
+      undefined,
+    );
+
     return {
       insertedRowCount: insertedRows.length,
+      syncThroughSeqId,
       shouldAttemptFirstAssistantEventClaim:
         run !== undefined &&
         run.apiStartedAt !== null &&
@@ -557,6 +567,9 @@ export const insertAssistantEvents$ = command(
             userId: args.userId,
             threadId: args.threadId,
             runId: args.runId,
+            ...(result.syncThroughSeqId !== undefined
+              ? { syncThroughSeqId: result.syncThroughSeqId }
+              : {}),
           },
           signal,
         );
@@ -567,6 +580,9 @@ export const insertAssistantEvents$ = command(
             userId: args.userId,
             orgId: args.orgId,
             threadId: args.threadId,
+            ...(result.syncThroughSeqId !== undefined
+              ? { syncThroughSeqId: result.syncThroughSeqId }
+              : {}),
           },
           signal,
         );

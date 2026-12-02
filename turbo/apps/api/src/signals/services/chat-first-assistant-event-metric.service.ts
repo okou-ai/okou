@@ -104,6 +104,7 @@ export const publishFirstAssistantEventCreatedSafely$ = command(
       readonly threadId: string;
       readonly userId: string;
       readonly runId: string;
+      readonly syncThroughSeqId?: number;
     },
     signal: AbortSignal,
   ): Promise<void> => {
