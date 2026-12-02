@@ -48,8 +48,9 @@ const completedCheckin$ = state<{
 } | null>(null);
 const observedCheckin$ = computed(async (get) => {
   get(reloadVersion$);
-  if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins])
+  if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
     return null;
+  }
   await get(authenticatedIdentity$);
   const response = await accept(
     get(apiClient$)(getStartedContract).dailyCheckin(),
@@ -67,8 +68,9 @@ export const dailyCheckin$ = computed(async (get) => {
     latest.userId === (await get(authenticatedIdentity$)).userId &&
     observed &&
     latest.receipt.utcDay >= observed.utcDay
-  )
+  ) {
     return latest.receipt;
+  }
   return observed;
 });
 

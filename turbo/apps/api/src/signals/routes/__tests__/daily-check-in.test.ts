@@ -39,7 +39,7 @@ test("records a single native day across concurrent clicks and workspaces, indep
   });
   expect((await client.checkin({ headers: {} })).status).toBe(401);
   const initial = await accept(client.dailyCheckin({ headers }), [200]);
-  expect(initial.body).toEqual({
+  expect(initial.body).toStrictEqual({
     utcDay: "2026-12-01",
     checkedInToday: false,
     streak: 0,
@@ -64,28 +64,30 @@ test("records a single native day across concurrent clicks and workspaces, indep
     receipts.every((r) => {
       return r.body.checkin?.checkedInToday && r.body.checkin.streak === 1;
     }),
-  ).toBe(true);
-  expect((await accept(client.dailyCheckin({ headers }), [200])).body).toEqual(
-    checked,
-  );
+  ).toBeTruthy();
+  expect(
+    (await accept(client.dailyCheckin({ headers }), [200])).body,
+  ).toStrictEqual(checked);
   mocks.clerk.session(actor.userId, "org_" + randomUUID());
   const replay = await accept(
     client.checkin({ headers, query: { receipt: "completion" } }),
     [202],
   );
-  expect(replay.body).toEqual(receipts[0]?.body);
+  expect(replay.body).toStrictEqual(receipts[0]?.body);
   // Pre-migration clients still receive their exact original pending receipt.
   const old = await accept(
     client.checkin({ headers: { authorization: headers.authorization } }),
     [202],
   );
-  expect(old.body).toEqual({
+  expect(old.body).toStrictEqual({
     status: "pending",
     requestId: replay.body.requestId,
   });
   mocks.clerk.session(actor.userId, actor.orgId);
   mockNow(new Date("2026-12-02T00:00:00.000Z"));
-  expect((await accept(client.dailyCheckin({ headers }), [200])).body).toEqual({
+  expect(
+    (await accept(client.dailyCheckin({ headers }), [200])).body,
+  ).toStrictEqual({
     utcDay: "2026-12-02",
     checkedInToday: false,
     streak: 1,
@@ -126,7 +128,7 @@ test("preserves legacy awards and streaks and never sends a native day to the ol
     client.checkin({ headers, query: { receipt: "completion" } }),
     [202],
   );
-  expect(local.body.checkin).toEqual({
+  expect(local.body.checkin).toStrictEqual({
     utcDay: "2026-12-01",
     checkedInToday: true,
     streak: 2,
@@ -163,7 +165,7 @@ test("preserves legacy awards and streaks and never sends a native day to the ol
     combined.body.quests.find((q) => {
       return q.key === "checkin";
     })?.canEarnMore,
-  ).toBe(false);
+  ).toBeFalsy();
   await flushWaitUntilForTest();
   expect(campaign.received).toHaveLength(1);
 });

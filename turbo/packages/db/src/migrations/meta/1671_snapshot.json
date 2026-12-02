@@ -1,5 +1,5 @@
 {
-  "id": "358c3be3-63e6-4321-89a6-a6632456ffbf",
+  "id": "7011f1c7-02bc-4c74-ae68-aa56fd47ea51",
   "prevId": "0b6fa9cd-24f5-4e7c-b4e6-db4aeebeda38",
   "version": "7",
   "dialect": "postgresql",
@@ -12199,6 +12199,12 @@
           "name": "id",
           "type": "bigserial",
           "primaryKey": true,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
           "notNull": true
         },
         "user_id": {

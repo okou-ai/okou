@@ -18,10 +18,11 @@ export const reserveDailyCheckin$ = command(
   async ({ set }, input: CheckinDay, useApp: boolean, signal: AbortSignal) => {
     const { userId, orgId, day } = input;
     const db = set(writeDb$);
+    const requestId = checkinRequestId(userId, day);
     const oldRequest = db
       .select({ orgId: backgroundJobs.orgId })
       .from(backgroundJobs)
-      .where(eq(backgroundJobs.id, checkinRequestId(userId, day)));
+      .where(eq(backgroundJobs.id, requestId));
     const oldClaim = db
       .select({ orgId: getStartedClaims.orgId })
       .from(getStartedClaims)
@@ -35,6 +36,7 @@ export const reserveDailyCheckin$ = command(
     const [owner] = await db
       .insert(dailyCheckIns)
       .values({
+        requestId,
         userId,
         orgId: sql`COALESCE((${oldRequest}), (${oldClaim}), ${orgId})`,
         utcDay: day,
@@ -48,7 +50,9 @@ export const reserveDailyCheckin$ = command(
       })
       .returning({ source: dailyCheckIns.source, orgId: dailyCheckIns.orgId });
     signal.throwIfAborted();
-    if (!owner) throw new Error("Missing daily check-in");
+    if (!owner) {
+      throw new Error("Missing daily check-in");
+    }
     return owner;
   },
 );
@@ -112,10 +116,14 @@ export const dailyCheckinStatus$ = command(
     signal.throwIfAborted();
     const checkedInToday = rows[0]?.day === day;
     const cursor = new Date(day + "T00:00:00Z");
-    if (!checkedInToday) cursor.setUTCDate(cursor.getUTCDate() - 1);
+    if (!checkedInToday) {
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    }
     let streak = 0;
     for (const row of rows) {
-      if (row.day !== cursor.toISOString().slice(0, 10)) break;
+      if (row.day !== cursor.toISOString().slice(0, 10)) {
+        break;
+      }
       streak++;
       cursor.setUTCDate(cursor.getUTCDate() - 1);
     }

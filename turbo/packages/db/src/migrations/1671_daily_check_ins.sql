@@ -1,5 +1,6 @@
 CREATE TABLE "daily_check_ins" (
 	"id" bigserial PRIMARY KEY NOT NULL,
+	"request_id" uuid NOT NULL,
 	"user_id" text NOT NULL,
 	"org_id" text NOT NULL,
 	"utc_day" date NOT NULL,

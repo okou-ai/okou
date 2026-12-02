@@ -846,6 +846,6 @@ test("native check-in updates the row and streak with Marketing unavailable and 
   click(await quest("checkin"));
   const done = await screen.findByText("Checked in", { exact: true });
   expect(done).toBeVisible();
-  expect(await screen.findByText("5-day streak")).toBeVisible();
+  await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
 });

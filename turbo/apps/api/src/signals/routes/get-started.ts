@@ -81,7 +81,9 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
     ),
   );
   signal.throwIfAborted();
-  if (!result.ok) return unavailable();
+  if (!result.ok) {
+    return unavailable();
+  }
   // Older clients still use the combined endpoint after signing in on a newer client.
   if (await set(hasAppCheckins$, auth.userId, signal)) {
     const day = getStartedUtcDay(nowDate());

@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 /** The first authenticated click owns the UTC day across all of a user's workspaces. */
@@ -14,6 +15,7 @@ export const dailyCheckIns = pgTable(
   "daily_check_ins",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
+    requestId: uuid("request_id").notNull(),
     userId: text("user_id").notNull(),
     orgId: text("org_id").notNull(),
     utcDay: date("utc_day").notNull(),

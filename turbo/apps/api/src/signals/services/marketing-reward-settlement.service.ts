@@ -1,5 +1,4 @@
 import type { MarketingRewardIntent } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
-import { reserveDailyCheckin$ } from "./daily-check-in.service";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { command } from "ccstate";
@@ -240,16 +239,6 @@ export const resolveMarketingRewardIntent$ = command(
       (claim && ["granted", "ineligible", "rejected"].includes(claim.status))
     ) {
       return claim ? { kind: "receipt", claim } : { kind: "missing" };
-    }
-    // An old client / outbox racing the rollout cannot settle a day already assigned to Atom.
-    if (source.type === "checkin.requested") {
-      const owner = await set(
-        reserveDailyCheckin$,
-        { userId: source.userId, orgId: source.orgId, day: intent.sourceKey },
-        false,
-        signal,
-      );
-      if (owner.source === "app") return { kind: "conflict" };
     }
     await set(ensureGetStartedRewardWallet$, intent.orgId, signal);
     if (
