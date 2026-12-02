@@ -1,10 +1,11 @@
-import type { KeyboardEvent, UIEvent } from "react";
+import type { KeyboardEvent, ReactNode, UIEvent } from "react";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   useGet,
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import {
@@ -42,12 +43,12 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
-import { resolvedAppLocale } from "../../i18n/format.ts";
 import { now } from "../../lib/time.ts";
 import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   artifactCatalog$,
+  artifactCatalogContentRef$,
   artifactCatalogPagingState$,
   artifactCatalogSearch$,
   artifactCatalogDirection$,
@@ -76,7 +77,11 @@ import type {
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
-import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
+import {
+  artifactDateFormatters$,
+  defaultArtifactDateFormatters$,
+  type ArtifactDateFormatters,
+} from "../../signals/artifacts-page/artifact-library-format.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
@@ -158,25 +163,17 @@ function useCategoryOptions() {
 
 function ArtifactTimestamp({
   value,
-  timezone,
+  formatters,
 }: {
   readonly value: string;
-  readonly timezone: string;
+  readonly formatters: ArtifactDateFormatters;
 }) {
   const date = new Date(value);
-  const locale = resolvedAppLocale();
-  const exact = new Intl.DateTimeFormat(locale, {
-    timeZone: timezone,
-    dateStyle: "medium",
-    timeStyle: "long",
-  }).format(date);
+  const exact = formatters.exactDate.format(date);
   return (
     <Tooltip>
       <TooltipTrigger render={<time dateTime={value} title={exact} />}>
-        {new Intl.DateTimeFormat(locale, {
-          timeZone: timezone,
-          dateStyle: "medium",
-        }).format(date)}
+        {formatters.date.format(date)}
       </TooltipTrigger>
       <TooltipContent>{exact}</TooltipContent>
     </Tooltip>
@@ -233,12 +230,12 @@ function ArtifactLibraryCard({
   artifact,
   selected,
   scrollIntoView,
-  timezone,
+  formatters,
 }: {
   readonly artifact: CatalogArtifact;
   readonly selected: boolean;
   readonly scrollIntoView: boolean;
-  readonly timezone: string;
+  readonly formatters: ArtifactDateFormatters;
 }) {
   const preview = useArtifactPreview(artifact);
   const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
@@ -252,7 +249,9 @@ function ArtifactLibraryCard({
       <span
         className={cn(
           "mt-3 flex h-8 min-w-0 items-center pl-4 text-sm font-medium text-foreground",
-          artifact.favorited !== undefined ? "pr-24" : "pr-16",
+          artifact.favorited !== undefined || artifact.favoriteStatus$
+            ? "pr-24"
+            : "pr-16",
         )}
       >
         <span className="truncate">{artifact.title}</span>
@@ -306,7 +305,7 @@ function ArtifactLibraryCard({
         <span className="shrink-0">
           <ArtifactTimestamp
             value={artifact.favoritedAt ?? artifact.createdAt}
-            timezone={timezone}
+            formatters={formatters}
           />
         </span>
       </div>
@@ -318,12 +317,12 @@ function ArtifactLibraryRow({
   artifact,
   selected,
   scrollIntoView,
-  timezone,
+  formatters,
 }: {
   readonly artifact: CatalogArtifact;
   readonly selected: boolean;
   readonly scrollIntoView: boolean;
-  readonly timezone: string;
+  readonly formatters: ArtifactDateFormatters;
 }) {
   const preview = useArtifactPreview(artifact);
   const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
@@ -395,7 +394,7 @@ function ArtifactLibraryRow({
       <TableCell className="hidden px-3 py-3 text-xs text-muted-foreground @3xl:table-cell">
         <ArtifactTimestamp
           value={artifact.favoritedAt ?? artifact.createdAt}
-          timezone={timezone}
+          formatters={formatters}
         />
       </TableCell>
       <TableCell className="hidden truncate px-3 py-3 text-xs text-muted-foreground @4xl:table-cell">
@@ -417,8 +416,9 @@ function ArtifactLibraryRow({
   );
 }
 
-function ArtifactLibrarySearch({ loading }: { readonly loading: boolean }) {
+function ArtifactLibrarySearch() {
   const { t } = useTranslation();
+  const loading = useLoadableState(artifactCatalog$) === "loading";
   const search = useGet(artifactCatalogSearch$);
   const setSearch = useSet(setArtifactCatalogSearch$);
   const signal = useGet(pageSignal$);
@@ -638,13 +638,7 @@ function UnavailableFavorite({
   );
 }
 
-function ArtifactLibraryToolbar({
-  loading,
-  view,
-}: {
-  readonly loading: boolean;
-  readonly view: LibraryView;
-}) {
+function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   const { t } = useTranslation();
   const options = useCategoryOptions();
   const legacyKind = useGet(selectedArtifactCatalogKind$);
@@ -660,7 +654,7 @@ function ArtifactLibraryToolbar({
             return $.artifacts.title;
           })}
         </h1>
-        <ArtifactLibrarySearch loading={loading} />
+        <ArtifactLibrarySearch />
         <ArtifactLibraryViewToggle view={view} />
         {collection !== "favorites" && <ArtifactLibrarySort />}
       </div>
@@ -700,13 +694,13 @@ function ArtifactLibraryTable({
   favorites,
   selectedId,
   scrollTargetId,
-  timezone,
+  formatters,
 }: {
   readonly artifacts: readonly CatalogArtifact[];
   readonly favorites?: readonly CatalogFavorite[];
   readonly selectedId: string | null;
   readonly scrollTargetId?: string | null;
-  readonly timezone: string;
+  readonly formatters: ArtifactDateFormatters;
 }) {
   const { t } = useTranslation();
   const direction = useGet(artifactCatalogDirection$);
@@ -719,7 +713,10 @@ function ArtifactLibraryTable({
         <col
           className={
             artifacts.some((artifact) => {
-              return artifact.favorited !== undefined;
+              return (
+                artifact.favorited !== undefined ||
+                artifact.favoriteStatus$ !== undefined
+              );
             })
               ? "w-24"
               : "w-12"
@@ -790,7 +787,7 @@ function ArtifactLibraryTable({
               artifact={artifact}
               selected={selectedId === artifact.id}
               scrollIntoView={scrollTargetId === artifact.id}
-              timezone={timezone}
+              formatters={formatters}
             />
           );
         })}
@@ -926,28 +923,18 @@ function ArtifactLibraryDateGroups({
   selectedId,
   scrollTargetId,
   view,
-  timezone,
+  formatters,
 }: {
   readonly artifacts: readonly CatalogArtifact[];
   readonly selectedId: string | null;
   readonly scrollTargetId?: string | null;
   readonly view: LibraryView;
-  readonly timezone: string;
+  readonly formatters: ArtifactDateFormatters;
 }) {
   const { t } = useTranslation();
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    calendar: "gregory",
-    numberingSystem: "latn",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  });
+  const formatter = formatters.calendarDay;
   const today = calendarDay(new Date(now()), formatter);
-  const dateLabel = new Intl.DateTimeFormat(resolvedAppLocale(), {
-    timeZone: timezone,
-    dateStyle: "long",
-  });
+  const dateLabel = formatters.heading;
   // The catalog already accumulates pages in server order for this query.
   const groups = groupArtifactsByDate(artifacts, formatter);
   return (
@@ -978,7 +965,7 @@ function ArtifactLibraryDateGroups({
                         artifact={artifact}
                         selected={selectedId === artifact.id}
                         scrollIntoView={scrollTargetId === artifact.id}
-                        timezone={timezone}
+                        formatters={formatters}
                       />
                     );
                   })}
@@ -988,7 +975,7 @@ function ArtifactLibraryDateGroups({
                   artifacts={group.artifacts}
                   selectedId={selectedId}
                   scrollTargetId={scrollTargetId}
-                  timezone={timezone}
+                  formatters={formatters}
                 />
               )}
             </section>
@@ -1011,10 +998,9 @@ function ArtifactLibraryResults({
   const reload = useSet(reloadArtifactCatalog$);
   const open = useGet(artifactCatalogSidebar.open$);
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
-  const preferences = useLastResolved(userPreferences$);
-  const timezone =
-    preferences?.timezone ??
-    new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const defaultFormatters = useGet(defaultArtifactDateFormatters$);
+  const formatters =
+    useLastResolved(artifactDateFormatters$) ?? defaultFormatters;
   if (catalog.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
@@ -1071,7 +1057,7 @@ function ArtifactLibraryResults({
                     artifact={favorite.artifact}
                     selected={selectedId === favorite.artifactId}
                     scrollIntoView={scrollTargetId === favorite.artifactId}
-                    timezone={timezone}
+                    formatters={formatters}
                   />
                 ) : (
                   <UnavailableFavorite
@@ -1088,7 +1074,7 @@ function ArtifactLibraryResults({
               favorites={catalog.data.favorites}
               selectedId={selectedId}
               scrollTargetId={scrollTargetId}
-              timezone={timezone}
+              formatters={formatters}
             />
           )}
         </div>
@@ -1101,7 +1087,7 @@ function ArtifactLibraryResults({
       selectedId={selectedId}
       scrollTargetId={scrollTargetId}
       view={view}
-      timezone={timezone}
+      formatters={formatters}
     />
   );
 }
@@ -1141,24 +1127,20 @@ function ArtifactLibraryPaging() {
   );
 }
 
-export function ArtifactLibraryPage({
-  animateEntry = true,
-  scrollTargetId,
+function ArtifactLibraryScrollArea({
+  category,
+  children,
 }: {
-  readonly animateEntry?: boolean;
-  readonly scrollTargetId?: string | null;
+  readonly category: ArtifactCatalogCategory | null;
+  readonly children: ReactNode;
 }) {
-  const open = useGet(artifactCatalogSidebar.open$);
-  const catalogRequest = useLoadable(artifactCatalog$);
+  const catalogState = useLoadableState(artifactCatalog$);
   const catalog = useLastLoadable(artifactCatalog$);
   const viewportRef = useSet(artifactCatalogViewportRef$);
+  const contentRef = useSet(useGet(artifactCatalogContentRef$));
   const signal = useGet(pageSignal$);
   const pagingState = useGet(artifactCatalogPagingState$);
   const loadMore = useSet(loadMoreArtifactCatalog$);
-  const category = useGet(selectedArtifactCatalogCategory$);
-  const setCategory = useSet(setArtifactCatalogCategory$);
-  const categoryOptions = useCategoryOptions();
-  const view = useLastResolved(artifactLibraryView$) ?? "grid";
   const onScroll = (event: UIEvent<HTMLElement>) => {
     const viewport = event.currentTarget;
     if (
@@ -1175,6 +1157,36 @@ export function ArtifactLibraryPage({
       );
     }
   };
+  return (
+    <PageScrollArea
+      viewportRef={viewportRef}
+      tabIndex={-1}
+      onScroll={onScroll}
+      busy={catalogState === "loading"}
+      className="px-4 pb-8 pt-4 md:px-8"
+    >
+      <TabsContent
+        value={category ?? "all"}
+        ref={catalogState === "hasData" ? contentRef : undefined}
+      >
+        {children}
+      </TabsContent>
+    </PageScrollArea>
+  );
+}
+
+export function ArtifactLibraryPage({
+  animateEntry = true,
+  scrollTargetId,
+}: {
+  readonly animateEntry?: boolean;
+  readonly scrollTargetId?: string | null;
+}) {
+  const open = useGet(artifactCatalogSidebar.open$);
+  const category = useGet(selectedArtifactCatalogCategory$);
+  const setCategory = useSet(setArtifactCatalogCategory$);
+  const categoryOptions = useCategoryOptions();
+  const view = useLastResolved(artifactLibraryView$) ?? "grid";
   return (
     <ChatThreadSidebarShell
       animateEntry={animateEntry}
@@ -1195,25 +1207,14 @@ export function ArtifactLibraryPage({
           }}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <ArtifactLibraryToolbar
-            loading={catalogRequest.state === "loading"}
-            view={view}
-          />
-          <PageScrollArea
-            viewportRef={viewportRef}
-            tabIndex={-1}
-            onScroll={onScroll}
-            busy={catalogRequest.state === "loading"}
-            className="px-4 pb-8 pt-4 md:px-8"
-          >
-            <TabsContent value={category ?? "all"}>
-              <ArtifactLibraryResults
-                scrollTargetId={scrollTargetId}
-                view={view}
-              />
-              <ArtifactLibraryPaging />
-            </TabsContent>
-          </PageScrollArea>
+          <ArtifactLibraryToolbar view={view} />
+          <ArtifactLibraryScrollArea category={category}>
+            <ArtifactLibraryResults
+              scrollTargetId={scrollTargetId}
+              view={view}
+            />
+            <ArtifactLibraryPaging />
+          </ArtifactLibraryScrollArea>
         </Tabs>
         <ArtifactCatalogRowDeleteDialog />
       </main>

@@ -49,6 +49,17 @@ function collection(name: string): HTMLElement {
   );
 }
 
+function libraryItem(title: string): HTMLElement {
+  const item = getButtonByName(
+    `Preview ${title}`,
+    getCatalogViewport(),
+  ).closest<HTMLElement>("article, tr");
+  if (!item) {
+    throw new Error(`Expected the Library item "${title}"`);
+  }
+  return item;
+}
+
 function favorite(
   artifactId: string,
   title: string | null,
@@ -60,6 +71,117 @@ function favorite(
     artifact: title ? artifact({ id: artifactId, title }) : null,
   };
 }
+
+test.each(["Grid view", "List view"])(
+  "Library shows initial and appended cards while favorite status is pending in %s",
+  async (view) => {
+    const firstStatus = context.mocks.deferred<void>();
+    const appendedStatus = context.mocks.deferred<void>();
+    const firstPage = artifact({ id: OWN_ID, title: "Launch brief.txt" });
+    const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
+    const unknown = artifact({ id: UNAVAILABLE_ID, title: "Launch notes.txt" });
+    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+      return respond(200, {
+        artifacts: query.cursor ? [nextPage, unknown] : [firstPage],
+        nextCursor: query.cursor ? null : "launch-plan-page",
+      });
+    });
+    context.mocks.api(
+      artifactFavoritesContract.status,
+      async ({ query, respond }) => {
+        const ids = query.artifactIds.split(",");
+        await (ids.includes(OWN_ID)
+          ? firstStatus.promise
+          : appendedStatus.promise);
+        return respond(200, {
+          favorites: Object.fromEntries(
+            ids
+              .filter((id) => {
+                return id !== UNAVAILABLE_ID;
+              })
+              .map((id) => {
+                return [id, id === OWN_ID];
+              }),
+          ),
+        });
+      },
+    );
+
+    await setupPage({ context, path: "/artifacts", featureSwitches: features });
+    await expect(
+      findArtifactAction(firstPage.title),
+    ).resolves.toBeInTheDocument();
+    if (view === "List view") {
+      click(getButtonByName(view, getCatalogMain()));
+    }
+    await waitFor(() => {
+      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+    const trigger = getButtonByName(
+      "More artifact actions",
+      libraryItem(firstPage.title),
+    );
+    click(trigger);
+    const menu = await screen.findByRole("menu");
+    expect(menuItem("Favorites", menu)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(menuItem("Favorites", menu)).toHaveAttribute("aria-busy", "true");
+    expect(menuItem("Delete", menu)).toBeInTheDocument();
+    click(trigger);
+    click(getButtonByName("Load more", getCatalogViewport()));
+
+    await expect(
+      findArtifactAction(nextPage.title),
+    ).resolves.toBeInTheDocument();
+    for (const artifact of [firstPage, nextPage, unknown]) {
+      const item = libraryItem(artifact.title);
+      const pending = getButtonByName("Favorites", item);
+      expect(pending).toBeDisabled();
+      expect(pending).toHaveAttribute("aria-busy", "true");
+      expect(pending).not.toHaveAttribute("aria-pressed");
+      expect(queryButtonByName("Add to favorites", item)).toBeUndefined();
+      expect(queryButtonByName("Remove from favorites", item)).toBeUndefined();
+      expect(getButtonByName(`Preview ${artifact.title}`, item)).toBeEnabled();
+    }
+
+    firstStatus.resolve();
+    await waitFor(() => {
+      const star = getButtonByName(
+        "Remove from favorites",
+        libraryItem(firstPage.title),
+      );
+      expect(star).toBeEnabled();
+      expect(star).toHaveAttribute("aria-pressed", "true");
+    });
+    expect(
+      getButtonByName("Favorites", libraryItem(nextPage.title)),
+    ).toBeDisabled();
+    appendedStatus.resolve();
+    await waitFor(() => {
+      const star = getButtonByName(
+        "Add to favorites",
+        libraryItem(nextPage.title),
+      );
+      expect(star).toBeEnabled();
+      expect(star).toHaveAttribute("aria-pressed", "false");
+    });
+    const unknownItem = libraryItem(unknown.title);
+    expect(queryButtonByName("Favorites", unknownItem)).toBeUndefined();
+    expect(queryButtonByName("Add to favorites", unknownItem)).toBeUndefined();
+    expect(
+      queryButtonByName("Remove from favorites", unknownItem),
+    ).toBeUndefined();
+    expect(getButtonByName("More artifact actions", unknownItem)).toBeEnabled();
+    expect(
+      getButtonByName("Remove from favorites", libraryItem(firstPage.title)),
+    ).toHaveAttribute("aria-pressed", "true");
+  },
+);
 
 test.each(["Grid view", "List view"])(
   "Library direct stars toggle favorites in %s while preserving loaded pages, preview, and collection",
@@ -137,6 +259,9 @@ test.each(["Grid view", "List view"])(
       if (!item) {
         throw new Error("Expected the appended Library item");
       }
+      await waitFor(() => {
+        expect(getButtonByName(action, item)).toBeEnabled();
+      });
       const star = getButtonByName(action, item);
       expect(star).toHaveAttribute(
         "aria-pressed",
@@ -176,50 +301,103 @@ test.each(["Grid view", "List view"])(
   },
 );
 
-test("Library preserves earlier rows and retries a later page when its favorite status fails", async () => {
+test("Library appends a page despite favorite status failure and recovers only its favorite actions", async () => {
   const firstPage = artifact({ id: OWN_ID, title: "Launch brief.txt" });
   const nextPage = artifact({ id: SHARED_ID, title: "Launch plan.txt" });
-  let failNextStatus = true;
+  const recoveredStatus = context.mocks.deferred<void>();
+  let statusUnavailable = true;
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     return respond(200, {
       artifacts: query.cursor ? [nextPage] : [firstPage],
       nextCursor: query.cursor ? null : "launch-plan-page",
     });
   });
-  context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
-    if (query.artifactIds === SHARED_ID && failNextStatus) {
-      failNextStatus = false;
-      return respond(503, {
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Favorite status unavailable",
-        },
+  context.mocks.api(
+    artifactFavoritesContract.status,
+    async ({ query, respond }) => {
+      const ids = query.artifactIds.split(",");
+      if (ids.includes(SHARED_ID)) {
+        if (statusUnavailable) {
+          return respond(503, {
+            error: {
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Favorite status unavailable",
+            },
+          });
+        }
+        await recoveredStatus.promise;
+      }
+      return respond(200, {
+        favorites: Object.fromEntries(
+          ids.map((id) => {
+            return [id, id === SHARED_ID];
+          }),
+        ),
       });
-    }
-    return respond(200, {
-      favorites: { [query.artifactIds]: false },
-    });
-  });
+    },
+  );
 
   await setupPage({ context, path: "/artifacts", featureSwitches: features });
   await expect(
     findArtifactAction(firstPage.title),
   ).resolves.toBeInTheDocument();
-  const viewport = getCatalogViewport();
-  click(getButtonByName("Load more", viewport));
-
   await waitFor(() => {
-    expect(getButtonByName("Try again", viewport)).toBeEnabled();
+    expect(
+      getButtonByName("Add to favorites", libraryItem(firstPage.title)),
+    ).toBeEnabled();
   });
-  expect(
-    getButtonByName(`Preview ${firstPage.title}`, viewport),
-  ).toBeInTheDocument();
-  click(getButtonByName("Try again", viewport));
+  click(getButtonByName("Load more", getCatalogViewport()));
 
   await expect(findArtifactAction(nextPage.title)).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      getButtonByName("Try again", libraryItem(nextPage.title)),
+    ).toBeEnabled();
+  });
   expect(
-    getButtonByName(`Preview ${firstPage.title}`, viewport),
-  ).toBeInTheDocument();
+    getButtonByName("Add to favorites", libraryItem(firstPage.title)),
+  ).toBeEnabled();
+  const nextItem = libraryItem(nextPage.title);
+  expect(queryButtonByName("Add to favorites", nextItem)).toBeUndefined();
+  expect(queryButtonByName("Remove from favorites", nextItem)).toBeUndefined();
+  expect(getButtonByName(`Preview ${nextPage.title}`, nextItem)).toBeEnabled();
+  click(getButtonByName("More artifact actions", nextItem));
+  const menu = await screen.findByRole("menu");
+  expect(menuItem("Try again", menu)).toBeInTheDocument();
+  click(menuItem("Delete", menu));
+  const confirmation = await screen.findByRole("dialog", {
+    name: `Delete ${nextPage.title}?`,
+  });
+  click(getButtonByName("Cancel", confirmation));
+  await waitFor(() => {
+    expect(confirmation).not.toBeInTheDocument();
+  });
+
+  statusUnavailable = false;
+  click(getButtonByName("Try again", libraryItem(nextPage.title)));
+  await waitFor(() => {
+    expect(
+      getButtonByName("Favorites", libraryItem(nextPage.title)),
+    ).toBeDisabled();
+  });
+  expect(
+    getButtonByName(`Preview ${firstPage.title}`, getCatalogViewport()),
+  ).toBeEnabled();
+  expect(
+    getButtonByName(`Preview ${nextPage.title}`, getCatalogViewport()),
+  ).toBeEnabled();
+  recoveredStatus.resolve();
+  await waitFor(() => {
+    const star = getButtonByName(
+      "Remove from favorites",
+      libraryItem(nextPage.title),
+    );
+    expect(star).toBeEnabled();
+    expect(star).toHaveAttribute("aria-pressed", "true");
+  });
+  expect(
+    getButtonByName("Add to favorites", libraryItem(firstPage.title)),
+  ).toBeEnabled();
 });
 
 test("Library menus toggle a favorite and only the toast action opens Favorites", async () => {
@@ -258,6 +436,12 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
   const card = screen.getByRole("article", { name: document.title });
   click(getButtonByName("More artifact actions", card));
   let menu = await screen.findByRole("menu");
+  await waitFor(() => {
+    expect(menuItem("Add to favorites", menu)).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
   click(menuItem("Add to favorites", menu));
   await expect(
     screen.findByText("Added to favorites"),
