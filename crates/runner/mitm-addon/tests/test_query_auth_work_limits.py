@@ -28,6 +28,7 @@ from tests.requestheaders_helpers import await_requestheaders_result
 _HOST = "api.example.com"
 _RESOLVED_HEADERS = {"Authorization": "Bearer synthetic-resolved"}
 _RESOLVED_QUERY = {"api_key": "synthetic-resolved"}
+_AUTH_WAIT_TIMEOUT_SECONDS = 2.0
 
 
 def _query_registry(tmp_path: Path, *, query_auth: bool = True) -> Path:
@@ -317,34 +318,62 @@ async def test_cancelled_header_auth_restores_raw_non_ascii_target(
         flow.request.data.path,
     )
     original_headers = flow.request.headers.fields
-    started = asyncio.Event()
+    admitted_before = firewall_auth_cache.admitted_firewall_auth_fetches_for_tests()
+    fetch_started: asyncio.Future[asyncio.Task[object]] = asyncio.get_running_loop().create_future()
+    release_fetch = asyncio.Event()
 
     async def blocked_fetch(*_args, **_kwargs):
-        started.set()
-        await asyncio.Future()
+        fetch_task = asyncio.current_task()
+        assert fetch_task is not None
+        fetch_started.set_result(fetch_task)
+        await release_fetch.wait()
+        return firewall_auth_success(headers=_RESOLVED_HEADERS, query=_RESOLVED_QUERY)
+
+    async def run_requestheaders() -> None:
+        continuation = mitm_addon.requestheaders(flow)
+        if continuation is not None:
+            await continuation
 
     with (
         mitm_ctx(registry_path=str(registry_path)),
         patch.object(firewall_auth_cache, "fetch_firewall_headers", blocked_fetch),
     ):
-        task = asyncio.create_task(await_requestheaders_result(mitm_addon.requestheaders(flow)))
+        request_task = asyncio.create_task(run_requestheaders())
         try:
-            await started.wait()
-        finally:
-            task.cancel()
+            done, _ = await asyncio.wait(
+                (fetch_started, request_task),
+                timeout=_AUTH_WAIT_TIMEOUT_SECONDS,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if request_task in done:
+                await request_task
+                pytest.fail("requestheaders completed before waiting for firewall authentication")
+            assert fetch_started in done, "firewall auth fetch did not start before timeout"
+
+            request_task.cancel()
+            done, _ = await asyncio.wait((request_task,), timeout=_AUTH_WAIT_TIMEOUT_SECONDS)
+            assert request_task in done, "requestheaders did not finish after cancellation"
             with pytest.raises(asyncio.CancelledError):
-                await task
-        assert (
-            flow.request.data.scheme,
-            flow.request.data.host,
-            flow.request.data.port,
-            flow.request.data.authority,
-            flow.request.data.path,
-        ) == original_target
-        assert flow.request.headers.fields == original_headers
-        assert flow.response is None
-        assert flow.request.stream is False
-        assert query_io == [0, 0]
+                await request_task
+            assert (
+                flow.request.data.scheme,
+                flow.request.data.host,
+                flow.request.data.port,
+                flow.request.data.authority,
+                flow.request.data.path,
+            ) == original_target
+            assert flow.request.headers.fields == original_headers
+            assert flow.response is None
+            assert flow.request.stream is False
+            assert query_io == [0, 0]
+        finally:
+            request_task.cancel()
+            # The cache shields the fetch from request cancellation.
+            release_fetch.set()
+            await asyncio.gather(request_task, return_exceptions=True)
+            if fetch_started.done():
+                await fetch_started.result()
+            assert firewall_auth_cache.admitted_firewall_auth_fetches_for_tests() == admitted_before
 
 
 @pytest.mark.parametrize("hook_phase", ["requestheaders", "request"])
