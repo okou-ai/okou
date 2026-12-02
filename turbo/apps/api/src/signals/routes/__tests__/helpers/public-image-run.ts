@@ -194,7 +194,6 @@ export async function createImageRun(
   };
   const environmentNames = [
     "OKOU_API_BACKEND_URL",
-    "OKOU_WEB_URL",
     "OPENAI_API_KEY",
     "FAL_KEY",
     "R2_USER_STORAGES_BUCKET_NAME",

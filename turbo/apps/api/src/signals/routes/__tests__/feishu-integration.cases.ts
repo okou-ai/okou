@@ -890,7 +890,6 @@ function createFeishuIntegrationFixture(platform: FeishuPlatform) {
     fixtureState.oauthUserOpenId = "ou_oauth_user";
     mockEnv("APP_URL", APP_ORIGIN);
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.test");
     mockEnv("FEISHU_CALLBACK_BASE_URL", FEISHU_CALLBACK_ORIGIN);
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", "vm0/test");
@@ -3531,7 +3530,6 @@ export function registerFeishuIntegrationTests(
         const apiOrigin = "https://api.okou.ai";
         mockEnv("APP_URL", "https://app.okou.ai");
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-        mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
         mockEnv("FEISHU_CALLBACK_BASE_URL", "https://api.okou.ai");
 
         const fixture = await setupFeishuRunFixture();
@@ -3650,7 +3648,6 @@ export function registerFeishuIntegrationTests(
       it("uses the configured Okou origins for Feishu message-link OAuth", async () => {
         mockEnv("APP_URL", "https://app.okou.ai");
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-        mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
         mockEnv("FEISHU_CALLBACK_BASE_URL", "https://api.okou.ai");
 
         const fixture = await setupFeishuRunFixture();

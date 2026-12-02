@@ -30,7 +30,6 @@ async function fixture(
 ) {
   mockEnv("APP_URL", "https://app.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   const provider = mockAutomaticMcpOAuthProvider(context, {
     registration,
     ...(endpoint === undefined ? {} : { endpoint }),

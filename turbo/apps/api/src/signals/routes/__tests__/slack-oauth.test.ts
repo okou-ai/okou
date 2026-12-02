@@ -9,7 +9,6 @@ import { uniqueSlackUserId } from "./helpers/slack-public-install";
 
 const context = testContext();
 const API_ORIGIN = "https://api.okou.ai";
-const WEB_ORIGIN = "https://www.okou.ai";
 const APP_ORIGIN = "https://app.okou.ai";
 const OAUTH_STATE_SIGNING_KEY = randomBytes(32).toString("hex");
 interface SignedOAuthStatePayload {
@@ -110,8 +109,7 @@ function unseededIdentity() {
 }
 
 function applyOAuthTestEnv(): void {
-  mockEnv("OKOU_WEB_URL", WEB_ORIGIN);
-  mockEnv("OKOU_API_BACKEND_URL", undefined);
+  mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
   mockEnv("APP_URL", APP_ORIGIN);
   mockEnv("SECRETS_ENCRYPTION_KEY", OAUTH_STATE_SIGNING_KEY);
   mockSlackEnv();
@@ -188,77 +186,6 @@ describe("GET /api/slack/oauth/install", () => {
       redirectUri: `${API_ORIGIN}/api/integrations/slack/oauth/callback`,
     });
     expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("uses the configured API origin with production web baselines", async () => {
-    const response = await appRequest("/api/slack/oauth/install", {
-      origin: API_ORIGIN,
-      headers: { "x-okou-web-origin": WEB_ORIGIN },
-    });
-
-    expect(response.status).toBe(307);
-    const redirectUrl = new URL(response.headers.get("location")!);
-    expect(redirectUrl.searchParams.get("redirect_uri")).toBe(
-      `${API_ORIGIN}/api/integrations/slack/oauth/callback`,
-    );
-  });
-
-  it("accepts the exact okou.ai web origin for a shared Okou start", async () => {
-    const response = await appRequest("/api/slack/oauth/install", {
-      origin: API_ORIGIN,
-      headers: { "x-okou-web-origin": "https://okou.ai" },
-    });
-
-    expect(response.status).toBe(307);
-    const redirectUrl = new URL(response.headers.get("location")!);
-    expect(redirectUrl.origin).toBe("https://slack.com");
-    expect(redirectUrl.searchParams.get("redirect_uri")).toBe(
-      `${API_ORIGIN}/api/integrations/slack/oauth/callback`,
-    );
-  });
-
-  it("trusts okou.ai subdomains for shared Okou starts", async () => {
-    const response = await appRequest("/api/slack/oauth/install", {
-      origin: API_ORIGIN,
-      headers: { "x-okou-web-origin": "https://console.okou.ai" },
-    });
-
-    expect(response.status).toBe(307);
-    const redirectUrl = new URL(response.headers.get("location")!);
-    expect(redirectUrl.origin).toBe("https://slack.com");
-    expect(redirectUrl.searchParams.get("redirect_uri")).toBe(
-      `${API_ORIGIN}/api/integrations/slack/oauth/callback`,
-    );
-  });
-
-  it("does not accept a callback host from untrusted request headers", async () => {
-    const response = await appRequest("/api/slack/oauth/install", {
-      origin: API_ORIGIN,
-      headers: { "x-okou-web-origin": "https://evil.example" },
-    });
-
-    expect(response.status).toBe(307);
-    const redirectUrl = new URL(response.headers.get("location")!);
-    expect(redirectUrl.origin).toBe("https://slack.com");
-    expect(redirectUrl.searchParams.get("redirect_uri")).toBe(
-      `${API_ORIGIN}/api/integrations/slack/oauth/callback`,
-    );
-  });
-
-  it("does not trust lookalike okou.ai web origins", async () => {
-    const response = await appRequest("/api/slack/oauth/install", {
-      origin: API_ORIGIN,
-      headers: {
-        "x-okou-web-origin": "https://okou.ai.evil.example",
-      },
-    });
-
-    expect(response.status).toBe(307);
-    const redirectUrl = new URL(response.headers.get("location")!);
-    expect(redirectUrl.origin).toBe("https://slack.com");
-    expect(redirectUrl.searchParams.get("redirect_uri")).toBe(
-      `${API_ORIGIN}/api/integrations/slack/oauth/callback`,
-    );
   });
 });
 
@@ -358,7 +285,6 @@ describe("GET /api/integrations/slack/oauth/callback", () => {
   it("keeps preview OAuth start and callback handling on the preview API", async () => {
     const previewApiOrigin = "https://pr-22539-api.vm6.ai";
     const previewAppOrigin = "https://pr-22539-app.omby.ai";
-    mockEnv("OKOU_WEB_URL", previewApiOrigin);
     mockEnv("OKOU_API_BACKEND_URL", previewApiOrigin);
     mockEnv("APP_URL", previewAppOrigin);
 

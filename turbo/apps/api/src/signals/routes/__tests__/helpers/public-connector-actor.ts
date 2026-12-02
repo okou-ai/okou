@@ -38,7 +38,6 @@ export function captureConnectorExternalState(
   const names = [
     "APP_URL",
     "OKOU_API_BACKEND_URL",
-    "OKOU_WEB_URL",
     "R2_USER_STORAGES_BUCKET_NAME",
     "SECRETS_KMS_KEY_ID",
   ] as const;

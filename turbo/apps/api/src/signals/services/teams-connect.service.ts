@@ -9,7 +9,7 @@ import type { TeamsInboundActivity } from "@okouai/api-contracts/contracts/teams
 import { and, eq, isNull, sql, or } from "drizzle-orm";
 
 import { env } from "../../lib/env";
-import { internalApiBaseUrl } from "../../lib/internal-api-url";
+import { apiBackendUrl } from "../../lib/api-backend-url";
 import { logger } from "../../lib/log";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
 import { db$, writeDb$ } from "../external/db";
@@ -130,7 +130,7 @@ export function buildTeamsOauthConnectUrl(args: {
   readonly userId: string;
   readonly flow?: "connect" | "install";
 }): string {
-  const url = new URL("/api/teams/oauth/connect", internalApiBaseUrl());
+  const url = new URL("/api/teams/oauth/connect", apiBackendUrl());
   url.searchParams.set("orgId", args.orgId);
   url.searchParams.set("userId", args.userId);
   if (args.flow) {

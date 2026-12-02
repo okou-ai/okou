@@ -17,7 +17,6 @@ import { recordLastEventToComplete$ } from "./internal-chat-run-output-timing.se
 import { clearCanonicalSlackThreadStatusIfIdle$ } from "./canonical-slack-thread-status.service";
 import {
   insertAssistantEvents$,
-  insertRecommendedFollowupsEvent$,
   touchChatThreadLastMessageAtIndependently$,
 } from "./chat-event-shared.service";
 import {
@@ -64,7 +63,6 @@ import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { v5 as uuidv5 } from "uuid";
 
-import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
 import { publicProviderBalanceFailureReason } from "@okouai/api-contracts/contracts/run-balance-errors";
 import {
   normalizeRunFailureReason,
@@ -125,9 +123,6 @@ import {
 } from "./chat-run-state-read.service";
 import {
   generateChatNotificationSummary,
-  generateChatThreadRecommendedFollowupsFromContext,
-  type ChatCompletionContextMessage,
-  loadChatThreadRecommendedFollowupContext$,
   generateAndPersistChatThreadTitle$,
 } from "./chat-title.service";
 import {
@@ -194,7 +189,6 @@ type CompletedChatCallbackResult =
   | {
       readonly outcome: "written" | "replayed";
       readonly lastResultText: string | null;
-      readonly followupContext: readonly ChatCompletionContextMessage[];
       readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
     }
   | DuplicateTerminalCallback;
@@ -219,7 +213,6 @@ type TerminalChatCallbackWork =
             readonly status: "completed";
             readonly run: ChatRunInfo;
             readonly lastResultText: string | null;
-            readonly followupContext: readonly ChatCompletionContextMessage[];
           }
         | {
             readonly status: "failed";
@@ -1123,45 +1116,6 @@ const insertRunLifecycleMarker$ = command(
   },
 );
 
-async function generateRecommendedFollowupsForCompletedRun(
-  args: {
-    readonly followupContext: readonly ChatCompletionContextMessage[];
-    readonly threadId: string;
-  },
-  signal: AbortSignal,
-): Promise<readonly ChatRecommendedFollowup[] | undefined> {
-  signal.throwIfAborted();
-  const suggestions = await generateChatThreadRecommendedFollowupsFromContext(
-    {
-      messages: args.followupContext,
-      threadId: args.threadId,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  return suggestions.length > 0 ? suggestions : undefined;
-}
-
-const loadRecommendedFollowupContextForCompletedRun$ = command(
-  async (
-    { set },
-    args: { readonly threadId: string },
-    signal: AbortSignal,
-  ): Promise<readonly ChatCompletionContextMessage[]> => {
-    const result = await tapError(
-      set(loadChatThreadRecommendedFollowupContext$, args, signal),
-      (err) => {
-        log.warn("Recommended follow-up context load failed", {
-          threadId: args.threadId,
-          err,
-        });
-      },
-    );
-    signal.throwIfAborted();
-    return result ?? [];
-  },
-);
-
 const materializeCompletedChatResult$ = command(
   async (
     { set },
@@ -1322,16 +1276,8 @@ const handleCompletedChatCallback$ = command(
       return inserted;
     }
 
-    const followupContext = await set(
-      loadRecommendedFollowupContextForCompletedRun$,
-      { threadId: args.chatThread.chatThreadId },
-      signal,
-    );
-    signal.throwIfAborted();
-
     return {
       lastResultText,
-      followupContext,
       outcome: inserted.outcome,
       deliveryReceipts: inserted.deliveryReceipts,
     };
@@ -1340,7 +1286,7 @@ const handleCompletedChatCallback$ = command(
 
 /** Child errors can contain private provider responses, SQL and parameters. */
 function completedChatCallbackFailure(
-  operation: "save_summary" | "followups" | "push",
+  operation: "save_summary" | "push",
   error: unknown,
 ) {
   const sqlState =
@@ -1370,12 +1316,11 @@ const runCompletedChatCallbackSideEffects$ = command(
       readonly run: ChatRunInfo;
       readonly chatThread: ChatThreadForRunRow;
       readonly lastResultText: string | null;
-      readonly followupContext: readonly ChatCompletionContextMessage[];
       readonly sendClientPush: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    // Summary, follow-ups, and push run independently in the background.
+    // Summary and push run independently in the background.
     const saveSummaryStep = set(
       saveRunSummary$,
       {
@@ -1386,44 +1331,6 @@ const runCompletedChatCallbackSideEffects$ = command(
       },
       signal,
     );
-
-    const followupsStep = (async () => {
-      signal.throwIfAborted();
-      const followups = await generateRecommendedFollowupsForCompletedRun(
-        {
-          followupContext: args.followupContext,
-          threadId: args.chatThread.chatThreadId,
-        },
-        signal,
-      );
-      if (followups) {
-        const inserted = await set(
-          insertRecommendedFollowupsEvent$,
-          {
-            runId: args.runId,
-            threadId: args.chatThread.chatThreadId,
-            userId: args.chatThread.userId,
-            orgId: args.chatThread.orgId,
-            followups,
-            markRead: !args.sendClientPush,
-          },
-          signal,
-        );
-        if (inserted) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: args.chatThread.userId,
-                orgId: args.chatThread.orgId,
-                threadId: args.chatThread.chatThreadId,
-              },
-              signal,
-            ),
-          );
-        }
-      }
-    })();
 
     const pushStep = (async () => {
       if (!args.sendClientPush) {
@@ -1465,16 +1372,11 @@ const runCompletedChatCallbackSideEffects$ = command(
       );
     })();
 
-    const results = await Promise.allSettled([
-      saveSummaryStep,
-      followupsStep,
-      pushStep,
-    ]);
+    const results = await Promise.allSettled([saveSummaryStep, pushStep]);
     signal.throwIfAborted();
     const operations = [
       ["save_summary", results[0]],
-      ["followups", results[1]],
-      ["push", results[2]],
+      ["push", results[1]],
     ] as const;
     const failures = operations.flatMap(([operation, result]) => {
       if (result.status === "fulfilled") {
@@ -2066,7 +1968,6 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
         status: "completed",
         run: args.run,
         lastResultText: completed.lastResultText,
-        followupContext: completed.followupContext,
       },
     };
   },
@@ -2532,7 +2433,6 @@ const finishTerminalChatCallbackAfterProjection$ = command(
                   chatThread: args.chatThread,
                   run: deferredSideEffects.run,
                   lastResultText: deferredSideEffects.lastResultText,
-                  followupContext: deferredSideEffects.followupContext,
                   sendClientPush,
                 },
                 backgroundSignal,

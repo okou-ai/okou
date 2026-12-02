@@ -1569,7 +1569,6 @@ jobs:
           app: api
           environment: production
           database-url: ${{ steps.get-db-url.outputs.database-url }}
-          web-url: https://www.okou.ai
           app-url: https://app.okou.ai
           api-backend-url: ${{ vars.OKOU_API_BACKEND_URL }}
           browser-extension-release-created: ${{ needs.release-please.outputs.browser_extension_release_created == 'true' }}

@@ -2,6 +2,7 @@ import { chatThreadEventRows } from "../services/chat-event-row-read.service";
 import { chatThreadUsageRoutes } from "./chat-threads-usage";
 import { chatRelationsRoutes } from "./chat-relations";
 import { chatThreadActivitySummaryRoutes } from "./chat-threads-activity-summary";
+import { chatThreadFollowupRoutes } from "./chat-threads-followup";
 import { chatInputStatusRoutes } from "./chat-input-status";
 import { command, computed } from "ccstate";
 import {
@@ -469,6 +470,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
   },
   ...chatThreadUsageRoutes,
   ...chatThreadActivitySummaryRoutes,
+  ...chatThreadFollowupRoutes,
   ...chatInputStatusRoutes,
   ...chatThreadArchiveRoutes,
   ...chatThreadMuteRoutes,

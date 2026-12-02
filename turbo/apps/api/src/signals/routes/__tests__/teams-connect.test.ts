@@ -1,7 +1,6 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 
-import { mockEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createFixtureTracker, createRouteMocks } from "./helpers/route-test";
@@ -62,18 +61,6 @@ describe("GET /api/integrations/teams/connect", () => {
         "https://api.okou.test/api/teams/oauth/connect?connectState=teams-start.",
       ),
     });
-  });
-
-  it("uses the web origin when the API backend URL is unset", async () => {
-    mockEnv("OKOU_API_BACKEND_URL", undefined);
-    const fixture = teamsConnectFixture();
-    mocks.clerk.session(fixture.userId, fixture.orgId, "org:admin");
-    const response = await accept(client().getStatus({ headers }), [200]);
-    expect(response.body.connectUrl).toStrictEqual(
-      expect.stringContaining(
-        "https://app.okou.test/api/teams/oauth/connect?connectState=teams-start.",
-      ),
-    );
   });
 
   it("returns installed but disconnected status for an unlinked user", async () => {

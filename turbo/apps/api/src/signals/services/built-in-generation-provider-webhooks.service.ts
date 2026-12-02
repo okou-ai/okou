@@ -3,7 +3,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
-import { webUrl } from "../../lib/web-url";
 
 type BuiltInGenerationProviderWebhookProvider = "fal";
 
@@ -56,7 +55,7 @@ export function falBuiltInGenerationWebhookUrl(args: {
 }): string {
   const baseUrl = new URL(
     `/api/webhooks/built-in-generations/fal/${args.generationId}`,
-    apiBackendUrl() ?? webUrl(),
+    apiBackendUrl(),
   );
   baseUrl.searchParams.set(
     "token",

@@ -3,7 +3,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 
 import type { TestContext } from "../../../../__tests__/test-context";
-import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -120,7 +120,6 @@ export function createPublicFirewallConnections(context: TestContext) {
     slug: "gmail" | "google-ads" | "google-sheets",
     token: ProviderToken,
   ) {
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
     mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
     server.use(
