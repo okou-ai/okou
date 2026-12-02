@@ -22,10 +22,7 @@
     <string name="for_you_chat_failed">यह चैट नहीं खुल सकी</string>
     <string name="for_you_action_failed">यह कार्रवाई पूरी नहीं हो सकी</string>
     <string name="for_you_pending_action">नतीजे की पुष्टि करने के लिए पिछली कार्रवाई फिर से आज़माएँ</string>
-    <string name="for_you_draft_ready">ड्राफ़्ट तैयार है</string>
-    <string name="for_you_feedback_saved">फ़ीडबैक सेव हो गया</string>
     <string name="for_you_automation_enabled">ऑटोमेशन चालू हो गया</string>
-    <string name="for_you_reminder_dismissed">रिमाइंडर हटा दिया गया</string>
     <string name="for_you_empty_detail">नए सुझाव और ऑटोमेशन के अपडेट यहाँ दिखेंगे।</string>
     <string name="for_you_source">स्रोत देखें</string>
     <string name="for_you_source_named">स्रोत देखें · %1$s</string>

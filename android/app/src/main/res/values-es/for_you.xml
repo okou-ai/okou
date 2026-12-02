@@ -22,10 +22,7 @@
     <string name="for_you_chat_failed">No se pudo abrir este chat</string>
     <string name="for_you_action_failed">No se pudo completar la acción</string>
     <string name="for_you_pending_action">Vuelve a intentar la acción anterior para confirmar su resultado</string>
-    <string name="for_you_draft_ready">Borrador preparado</string>
-    <string name="for_you_feedback_saved">Comentarios guardados</string>
     <string name="for_you_automation_enabled">Automatización activada</string>
-    <string name="for_you_reminder_dismissed">Aviso descartado</string>
     <string name="for_you_empty_detail">Las nuevas sugerencias y noticias de automatización aparecerán aquí.</string>
     <string name="for_you_source">Ver origen</string>
     <string name="for_you_source_named">Ver origen · %1$s</string>

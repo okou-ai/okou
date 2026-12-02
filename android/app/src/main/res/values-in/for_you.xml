@@ -22,10 +22,7 @@
     <string name="for_you_chat_failed">Tidak dapat membuka chat ini</string>
     <string name="for_you_action_failed">Tidak dapat menyelesaikan tindakan ini</string>
     <string name="for_you_pending_action">Coba lagi tindakan sebelumnya untuk mengonfirmasi hasilnya</string>
-    <string name="for_you_draft_ready">Draf disiapkan</string>
-    <string name="for_you_feedback_saved">Masukan disimpan</string>
     <string name="for_you_automation_enabled">Otomatisasi diaktifkan</string>
-    <string name="for_you_reminder_dismissed">Pengingat diabaikan</string>
     <string name="for_you_empty_detail">Saran baru dan pembaruan otomatisasi akan muncul di sini.</string>
     <string name="for_you_source">Lihat sumber</string>
     <string name="for_you_source_named">Lihat sumber · %1$s</string>

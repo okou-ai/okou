@@ -22,10 +22,7 @@
     <string name="for_you_chat_failed">Impossible d’ouvrir cette conversation</string>
     <string name="for_you_action_failed">Impossible de terminer cette action</string>
     <string name="for_you_pending_action">Réessayez la dernière action pour confirmer son résultat</string>
-    <string name="for_you_draft_ready">Brouillon préparé</string>
-    <string name="for_you_feedback_saved">Avis enregistré</string>
     <string name="for_you_automation_enabled">Automatisation activée</string>
-    <string name="for_you_reminder_dismissed">Notification ignorée</string>
     <string name="for_you_empty_detail">Les nouvelles suggestions et actualités des automatisations s’afficheront ici.</string>
     <string name="for_you_source">Voir la source</string>
     <string name="for_you_source_named">Voir la source · %1$s</string>
