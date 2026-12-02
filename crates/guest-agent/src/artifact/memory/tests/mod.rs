@@ -96,7 +96,8 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
             ],
         ];
         let base_version = version(&base_files);
-        let original_version = version(&entries(&ours));
+        let original_files = entries(&ours);
+        let original_version = version(&original_files);
         let expected = [
             ("shared.md", "candidate wins"),
             ("inherited.md", "second head"),
@@ -142,6 +143,7 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
         let refreshes = Arc::new(AtomicUsize::new(0));
         let prepare_count = Arc::clone(&refreshes);
         let prepared_original = original_version.clone();
+        let expected_original_files = serde_json::to_value(&original_files).unwrap();
         server.mock(|when, then| {
             when.method(POST).path("/api/webhooks/run/storages/prepare");
             then.respond_with(move |request| {
@@ -149,6 +151,12 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
                 let files: Vec<FileEntry> = serde_json::from_value(body["files"].clone()).unwrap();
                 let id = version(&files);
                 let response = if body["includeMemoryMerge"] == true {
+                    if body["files"] != expected_original_files {
+                        return HttpMockResponse::builder()
+                            .status(400)
+                            .body("merge context must describe the original candidate")
+                            .build();
+                    }
                     let index = prepare_count.fetch_add(1, Ordering::SeqCst).min(1);
                     json!({"versionId": id, "existing": true, "memoryMerge": {"base": base_descriptor, "head": heads[index]}})
                 } else if existing && id == prepared_original {
@@ -216,7 +224,7 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
             &http,
             CreateSnapshotRequest {
                 mount_path: mount.path().to_str().unwrap(),
-                files: entries(&ours),
+                files: original_files,
                 storage_id: STORAGE,
                 run_id: "merge-run",
                 message: "Memory changes",

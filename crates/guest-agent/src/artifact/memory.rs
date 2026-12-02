@@ -3,8 +3,8 @@
 use super::api::{PrepareSnapshotRequest, prepare_snapshot};
 use super::archive::{ARTIFACT_TRAVERSAL_MAX_DEPTH, ARTIFACT_TRAVERSAL_MAX_PATH_BYTES};
 use super::{
-    CreateSnapshotRequest, FileEntry, SnapshotPublication, SnapshotResult, create_archive_bundle,
-    create_snapshot,
+    CreateSnapshotRequest, FileEntry, SnapshotPublication, SnapshotRequest, SnapshotResult,
+    create_archive_bundle, create_snapshot, publish_snapshot,
 };
 use crate::content_hash::compute_content_hash;
 use crate::error::AgentError;
@@ -46,14 +46,8 @@ pub(crate) async fn create_memory_snapshot(
     http: &HttpClient,
     request: CreateSnapshotRequest<'_>,
 ) -> Result<SnapshotResult, AgentError> {
-    let original = create_snapshot(
-        http,
-        CreateSnapshotRequest {
-            files: request.files.clone(),
-            ..request
-        },
-    )
-    .await?;
+    let request = SnapshotRequest::from(request);
+    let original = publish_snapshot(http, &request).await?;
     if matches!(original.publication, SnapshotPublication::Published) {
         return Ok(original);
     }
@@ -72,14 +66,14 @@ pub(crate) async fn create_memory_snapshot(
 
 async fn merge_context(
     http: &HttpClient,
-    request: &CreateSnapshotRequest<'_>,
+    request: &SnapshotRequest<'_>,
 ) -> Result<ResponseMemoryMerge, AgentError> {
     let prepared = prepare_snapshot(
         http,
         PrepareSnapshotRequest {
             run_id: request.run_id,
             storage_id: request.storage_id,
-            files: &request.files,
+            files: request.files.as_ref(),
             include_memory_merge: true,
         },
     )
@@ -92,7 +86,7 @@ async fn merge_context(
 
 async fn recover_memory(
     http: &HttpClient,
-    request: &CreateSnapshotRequest<'_>,
+    request: &SnapshotRequest<'_>,
     mut original: SnapshotResult,
 ) -> Result<SnapshotResult, AgentError> {
     let mut context = merge_context(http, request).await?;
@@ -104,7 +98,7 @@ async fn recover_memory(
     let ours = validate_files(
         request.storage_id,
         &original.version_id,
-        request.files.clone(),
+        request.files.to_vec(),
     )?;
     let base = download_manifest(
         http,
