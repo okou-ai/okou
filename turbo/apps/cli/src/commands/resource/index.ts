@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { Command } from "commander";
@@ -143,21 +142,12 @@ Presentation template guide:
           }
 
           const outputDir = path.resolve(options.dir);
-          const tmpDir = await mkdtemp(path.join(tmpdir(), "resource-"));
-          const archivePath = path.join(tmpDir, "resource.tar.gz");
           await mkdir(outputDir, { recursive: true });
-          await writeFile(archivePath, buffer);
-
-          try {
-            await tar.extract({
-              file: archivePath,
-              cwd: outputDir,
-              gzip: true,
-              filter: isSafeTarPath,
-            });
-          } finally {
-            await rm(tmpDir, { recursive: true, force: true });
-          }
+          await tar.extract({
+            input: buffer,
+            cwd: outputDir,
+            filter: isSafeTarPath,
+          });
 
           console.log(chalk.green(`✓ Pulled ${entry.id}`));
           console.log(chalk.dim(`  Extracted to: ${outputDir}`));

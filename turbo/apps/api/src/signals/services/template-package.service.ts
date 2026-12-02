@@ -1,9 +1,9 @@
 import { command } from "ccstate";
 import { gunzipSync } from "node:zlib";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import { validateTemplateGuidanceFiles } from "@okouai/core/template-guidance-bundle";
 
-import { createDeferredPromise, safeSync, settle } from "../utils";
+import { safeSync } from "../utils";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
 import { uploadedArtifactObject$ } from "./uploaded-artifact.service";
 
@@ -136,42 +136,14 @@ function unsafePackagePath(path: string): boolean {
   );
 }
 
-function readPackageEntries(
-  archive: Buffer,
-  signal: AbortSignal,
-): Promise<readonly PackageFile[]> {
+function readPackageEntries(archive: Buffer): readonly PackageFile[] {
   const files: PackageFile[] = [];
-  const deferred = createDeferredPromise<readonly PackageFile[]>(signal);
-  const parser = new Parser({
-    onReadEntry: (entry) => {
-      if (entry.type !== "File") {
-        // Directories carry no content, and links are how an archive escapes
-        // its root; neither belongs in a guidance package.
-        entry.resume();
-        return;
-      }
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      entry.on("end", () => {
-        files.push({ path: entry.path, content: Buffer.concat(chunks) });
-      });
-    },
-  });
-  parser.on("end", () => {
-    if (!deferred.settled()) {
-      deferred.resolve(files);
+  for (const entry of entriesSync(archive)) {
+    if (entry.type === "File") {
+      files.push({ path: entry.path, content: Buffer.from(entry.bytes()) });
     }
-  });
-  parser.on("error", (error) => {
-    if (!deferred.settled()) {
-      deferred.reject(error);
-    }
-  });
-  parser.write(archive);
-  parser.end();
-  return deferred.promise;
+  }
+  return files;
 }
 
 export interface TemplatePackageLimits {
@@ -279,23 +251,22 @@ export const loadTemplatePackage$ = command(
           : "The package archive could not be read as a .tar.gz",
       };
     }
-    const read = await settle(
-      readPackageEntries(decompressed.ok, signal),
-      signal,
-    );
+    const read = safeSync(() => {
+      return readPackageEntries(decompressed.ok);
+    });
     signal.throwIfAborted();
-    if (!read.ok) {
+    if ("error" in read) {
       return {
         kind: "rejected",
         message: "The package archive could not be read as a .tar.gz",
       };
     }
-    const packageError = checkPackage(read.value, limits);
+    const packageError = checkPackage(read.ok, limits);
     if (packageError !== null) {
       return { kind: "rejected", message: packageError };
     }
     const validated = safeSync(() => {
-      return validateTemplateGuidanceFiles(read.value);
+      return validateTemplateGuidanceFiles(read.ok);
     });
     return "error" in validated
       ? { kind: "rejected", message: "Invalid template guidance package" }

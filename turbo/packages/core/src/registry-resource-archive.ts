@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const MAX_CONTENT_BYTES = 32 * 1024 * 1024;
@@ -67,60 +67,46 @@ export function inspectRegistryResourceArchive(
   const paths = new Map<string, boolean>();
   let fileCount = 0;
   let totalBytes = 0;
-  let failure: unknown;
-  const parser = new Parser({
-    strict: true,
-    onReadEntry(entry) {
-      try {
-        const directory = entry.type === "Directory";
-        if (!directory && !["File", "OldFile"].includes(entry.type)) {
-          throw new RegistryArchiveValidationError(
-            "Unsupported registry archive entry",
-          );
-        }
-        if (
-          !Number.isSafeInteger(entry.size) ||
-          entry.size < 0 ||
-          (directory && entry.size !== 0)
-        ) {
-          throw new RegistryArchiveValidationError(
-            "Invalid registry archive entry size",
-          );
-        }
-        const path = archivePath(entry.path, directory);
-        const packageMember = path === root || path.startsWith(`${root}/`);
-        const parentDirectory = directory && root.startsWith(`${path}/`);
-        if (!packageMember && !parentDirectory) {
-          throw new RegistryArchiveValidationError(
-            "Registry archive path is outside its package",
-          );
-        }
-        if (paths.has(path)) {
-          throw new RegistryArchiveValidationError(
-            "Registry archive has a duplicated path",
-          );
-        }
-        paths.set(path, directory);
-        if (!directory) {
-          fileCount += 1;
-          totalBytes += entry.size;
-          if (fileCount > MAX_FILES || totalBytes > MAX_CONTENT_BYTES) {
-            throw new RegistryArchiveValidationError(
-              "Registry archive exceeds file or expanded byte limit",
-            );
-          }
-        }
-      } catch (error) {
-        failure ??= error;
+  for (const entry of entriesSync(bytes, { strict: true })) {
+    const directory = entry.type === "Directory";
+    if (!directory && !["File", "OldFile"].includes(entry.type)) {
+      throw new RegistryArchiveValidationError(
+        "Unsupported registry archive entry",
+      );
+    }
+    if (
+      !Number.isSafeInteger(entry.size) ||
+      entry.size < 0 ||
+      (directory && entry.size !== 0)
+    ) {
+      throw new RegistryArchiveValidationError(
+        "Invalid registry archive entry size",
+      );
+    }
+    const path = archivePath(entry.path, directory);
+    const packageMember = path === root || path.startsWith(`${root}/`);
+    const parentDirectory = directory && root.startsWith(`${path}/`);
+    if (!packageMember && !parentDirectory) {
+      throw new RegistryArchiveValidationError(
+        "Registry archive path is outside its package",
+      );
+    }
+    if (paths.has(path)) {
+      throw new RegistryArchiveValidationError(
+        "Registry archive has a duplicated path",
+      );
+    }
+    paths.set(path, directory);
+    if (!directory) {
+      fileCount += 1;
+      totalBytes += entry.size;
+      if (fileCount > MAX_FILES || totalBytes > MAX_CONTENT_BYTES) {
+        throw new RegistryArchiveValidationError(
+          "Registry archive exceeds file or expanded byte limit",
+        );
       }
-      entry.resume();
-    },
-  });
-  parser.on("error", (error) => {
-    failure ??= error;
-  });
-  parser.end(bytes);
-  if (failure) throw failure;
+    }
+  }
   if (fileCount === 0)
     throw new RegistryArchiveValidationError(
       "Registry archive contains no files",

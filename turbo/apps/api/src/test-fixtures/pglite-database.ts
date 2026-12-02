@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { readFile, readdir, writeFile } from "node:fs/promises";
@@ -11,7 +10,7 @@ import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { drizzle as nativeDrizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import {
   array,
   boolean,
@@ -191,7 +190,7 @@ async function createPgliteSnapshot(): Promise<Blob> {
       // Checkpoint the seeded baseline to reduce WAL recovery when restoring cases.
       await engine.exec("CHECKPOINT");
       const image = await engine.dumpDataDir("none");
-      const snapshot = await readSnapshotFiles(
+      const snapshot = readSnapshotFiles(
         Buffer.from(await image.arrayBuffer()),
       );
       // Decode the physical archive once for the run. Workers only read the
@@ -245,65 +244,37 @@ const postgresModule = singleton(async () => {
   return await WebAssembly.compile(new Uint8Array(bytes));
 });
 
-async function readSnapshotFiles(bytes: Buffer): Promise<SnapshotFiles> {
+function readSnapshotFiles(bytes: Buffer): SnapshotFiles {
   const directories: string[] = [];
   const files: SnapshotFile[] = [];
-  const parser = new Parser({
-    strict: true,
-    onReadEntry(entry) {
-      const relativePath = entry.path.replace(/^\/+/, "");
-      if (relativePath.split("/").includes("..")) {
-        parser.abort(new Error(`Invalid snapshot path: ${entry.path}`));
-        return;
-      }
-      const target = `/pglite/data/${relativePath}`;
-      if (entry.type === "Directory") {
-        directories.push(target);
-        entry.resume();
-        return;
-      }
-      if (entry.type !== "File") {
-        parser.abort(new Error(`Unsupported snapshot entry: ${entry.type}`));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      entry.on("error", (error: unknown) => {
-        parser.abort(
-          new Error(`Cannot read snapshot entry: ${entry.path}`, {
-            cause: error,
-          }),
-        );
-      });
-      entry.on("end", () => {
-        if (!entry.mtime) {
-          parser.abort(
-            new Error(`Missing snapshot modification time: ${entry.path}`),
-          );
-          return;
-        }
-        const [singleChunk] = chunks;
-        files.push({
-          path: target,
-          // These image views stay immutable. Each engine still copies them
-          // before taking writable ownership in SnapshotMemoryFS.
-          data:
-            chunks.length === 1 && singleChunk
-              ? singleChunk
-              : Buffer.concat(chunks),
-          modifiedAt: Math.floor(entry.mtime.getTime() / 1000),
-        });
-      });
-    },
-  });
-  parser.on("error", (error: Error) => {
-    parser.abort(error);
-  });
-  const completed = once(parser, "end");
-  parser.end(bytes);
-  await completed;
+  for (const entry of entriesSync(bytes, { strict: true })) {
+    const relativePath = entry.path.replace(/^\/+/, "");
+    if (relativePath.split("/").includes("..")) {
+      throw new Error(`Invalid snapshot path: ${entry.path}`);
+    }
+    const target = `/pglite/data/${relativePath}`;
+    if (entry.type === "Directory") {
+      directories.push(target);
+      continue;
+    }
+    if (entry.type !== "File") {
+      throw new Error(`Unsupported snapshot entry: ${entry.type}`);
+    }
+    if (!entry.mtime) {
+      throw new Error(`Missing snapshot modification time: ${entry.path}`);
+    }
+    const chunks = [...entry.body];
+    const [singleChunk] = chunks;
+    files.push({
+      path: target,
+      // SnapshotMemoryFS copies these views before taking writable ownership.
+      data:
+        chunks.length === 1 && singleChunk
+          ? singleChunk
+          : Buffer.concat(chunks),
+      modifiedAt: Math.floor(entry.mtime.getTime() / 1000),
+    });
+  }
   return { directories, files };
 }
 

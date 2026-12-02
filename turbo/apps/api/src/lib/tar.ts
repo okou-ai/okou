@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 
 const TAR_BLOCK_SIZE = 512;
 const TAR_END_BLOCK_COUNT = 2;
@@ -72,41 +72,20 @@ function parseTarGz(
     return [];
   }
   const entries: TarTargetOccurrence[] = [];
-  let parseError: unknown;
-  const parser = new Parser({
-    strict: true,
-    onReadEntry(entry) {
-      const path = normalizeTarPath(entry.path);
-      const regular = isRegularTarEntry(entry.type);
-      if (
-        (!regular && !includeNonRegular) ||
-        (normalizedTargets !== null && !normalizedTargets.has(path))
-      ) {
-        entry.resume();
-        return;
-      }
-      if (!regular) {
-        // A symlink or a directory has no body to read, and following either
-        // one is exactly what this must not do: record the claim and move on.
-        entries.push({ path, content: null });
-        entry.resume();
-        return;
-      }
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      entry.on("end", () => {
-        entries.push({ path, content: Buffer.concat(chunks) });
-      });
-    },
-  });
-  parser.on("error", (error) => {
-    parseError = error;
-  });
-  parser.end(tarBuffer);
-  if (parseError !== undefined) {
-    throw parseError;
+  for (const entry of entriesSync(tarBuffer, { strict: true })) {
+    const path = normalizeTarPath(entry.path);
+    const regular = isRegularTarEntry(entry.type);
+    if (
+      (!regular && !includeNonRegular) ||
+      (normalizedTargets !== null && !normalizedTargets.has(path))
+    ) {
+      continue;
+    }
+    // Keep the path claim without following links or reading nonregular bodies.
+    entries.push({
+      path,
+      content: regular ? Buffer.from(entry.bytes()) : null,
+    });
   }
   return entries;
 }

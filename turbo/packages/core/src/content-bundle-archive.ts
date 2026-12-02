@@ -29,7 +29,7 @@ export async function prepareCanonicalBundleArchive(
       {
         cwd: directory,
         file: archivePath,
-        gzip: { portable: true },
+        gzip: true,
         portable: true,
         mtime: new Date(0),
         noDirRecurse: true,
