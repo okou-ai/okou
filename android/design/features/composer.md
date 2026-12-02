@@ -290,9 +290,13 @@ with an 8dp gap and a centered 14dp indeterminate native
 name `Sending…`. Keep the same indicator during submit, result check and
 backoff. At reduced motion use a static arc. Keep the new input editable.
 
+Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries)
+without a fixed attempt count. Safe resends reuse the original submission
+within its replay window.
+
 - In an existing chat, check unknown results by receipt, queue status
-  or history. Use the shared send backoff while the same pending message
-  can be safely resent. Continue checking when safe resends are unavailable.
+  or history. When the replay window ends, continue checking the original
+  message on the same backoff while the send remains active.
   A terminal refusal settles with its actual result on the message.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
@@ -310,23 +314,20 @@ backoff. At reduced motion use a static arc. Keep the new input editable.
 
 ### First-send confirmation
 
-For a new chat started from this composer, persist the exact first-message
-submission before the first write. Check an unknown result by the original chat and
-message identities. When the send also creates a Project, keep its original
-identity in that same submission. Use the
-[shared send backoff](../shared/state-and-feedback.md#automatic-retries)
-for safe replays of the exact submission. A replay requires confirmed
-nonexecution or a guarantee that the original submission produces at most
-one result.
+Persist the exact first-message submission before the first write, whether
+the chat starts outside a Project, inside an existing Project, or with a
+new Project. Check an unknown result by the original chat and message
+identities. A resend requires the original chat identity to remain eligible
+for replay. When the submission creates a Project, its original identity
+must remain eligible too.
 
-When automatic verification ends without a confirmed result, retain the
-original submission across restart and keep the draft editable. Once the
-safe replay window ends, use readback only. A replay conflict that could
-indicate expiry also leaves the outcome unconfirmed. Offer `Check delivery`
-from the original composer. Check the original status on startup and let
-late history or receipts resolve the same submission. Keep newer draft
-edits. Confirmation establishes acceptance, and subsequent chat state
-reports delivery and run completion.
+When the safe replay window ends or a replay conflict leaves the outcome
+unconfirmed, stop the automatic send loop. Retain the original submission
+across restart and keep the draft editable. At startup or when the user
+taps `Check delivery` in the original composer, query that submission's
+status. Late history or receipts can resolve the same submission. Keep
+newer draft edits. Confirmation establishes acceptance, and subsequent chat
+state reports delivery and run completion.
 
 ### Queue and Stop
 
@@ -390,6 +391,9 @@ and gesture context and return once.
   original submission without resending. Accept a late receipt and verify
   one Project, one chat and one first message, with newer edits retained.
   Verify confirmed failure preserves the pending name and attachments.
+- In an existing chat, lose the send receipt and advance past the safe replay window.
+  Verify that scheduled status checks continue for the original message
+  and the client sends no further writes for it.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
