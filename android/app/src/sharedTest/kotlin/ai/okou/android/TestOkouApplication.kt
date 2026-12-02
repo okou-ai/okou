@@ -102,6 +102,7 @@ open class TestOkouApplication : OkouApplication() {
         }
     var workspaceRole = OrganizationRole.MEMBER
     var connectorService: ConnectorService? = null
+    var builtInToolsService: ai.okou.android.settings.BuiltInToolsService? = null
     var searchService: ai.okou.android.chat.WorkspaceSearchService = EmptyWorkspaceSearchService
     var realtimeService: RealtimeService = TestRealtimeService()
     var composerService: ChatComposerService = TestChatComposerService()
@@ -153,6 +154,7 @@ open class TestOkouApplication : OkouApplication() {
             override val workflowService = workflows
             override val connectors = connectorService
             override val proactivePreferences = proactivePreferencesService
+            override val builtInTools = builtInToolsService
 
             override suspend fun usagePackCredits() =
                 (fixture ?: canonical.value).usagePackCredits()
