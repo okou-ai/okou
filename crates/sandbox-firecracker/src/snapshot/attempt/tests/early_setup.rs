@@ -1,5 +1,6 @@
 use std::future::{Future, pending};
 use std::path::PathBuf;
+use std::pin::pin;
 use std::time::Duration;
 
 use nbd_cow::KeptCow;
@@ -90,6 +91,117 @@ async fn bounded<T>(future: impl Future<Output = T>) -> T {
 fn assert_backing_files(cow_file: &std::path::Path, bitmap_file: &std::path::Path) {
     assert_eq!(std::fs::read(cow_file).unwrap(), b"cow");
     assert_eq!(std::fs::read(bitmap_file).unwrap(), b"bitmap");
+}
+
+fn gate_blocking_worker() -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+    let (started_tx, started) = oneshot::channel();
+    let (release, release_rx) = oneshot::channel();
+    tokio::task::spawn_blocking(move || {
+        if started_tx.send(()).is_ok() {
+            let _ = release_rx.blocking_recv();
+        }
+    });
+    (started, release)
+}
+
+#[test]
+fn cancellation_during_home_image_creation_cleans_the_attempt() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(async {
+            for (create_first, safe_to_delete) in [(true, true), (false, true), (false, false)] {
+                let EarlyAttempt {
+                    _dir,
+                    mut attempt,
+                    cow_file,
+                    bitmap_file,
+                    sock_dir,
+                    destroy_started,
+                    release_destroy,
+                    cow_cleanup_complete,
+                } = EarlyAttempt::new().await;
+                let attempt_dir = cow_file.parent().unwrap();
+                let home_image = attempt_dir.join("home.ext4");
+                let config = SnapshotCreateConfig {
+                    id: "early".into(),
+                    binary_path: _dir.path().join("firecracker"),
+                    kernel_path: _dir.path().join("vmlinux"),
+                    rootfs_path: _dir.path().join("rootfs.ext4"),
+                    output_dir: attempt.output().dir().to_owned(),
+                    vcpu_count: 2,
+                    memory_mb: 512,
+                    home_disk_mb: 8,
+                };
+                let (done_tx, done_rx) = oneshot::channel();
+                attempt.notify_cleanup_complete_for_test(done_tx);
+
+                let (busy, mut release) = gate_blocking_worker();
+                bounded(busy).await.unwrap();
+                let mut prepare = Box::pin(attempt.prepare_firecracker_files(&config));
+                // Advance over each blocking operation preceding the open. The
+                // next gate sits behind that operation on the sole worker.
+                for stage in ["root bind", "home bind", "home directory", "headroom"] {
+                    assert!(
+                        futures_util::poll!(prepare.as_mut()).is_pending(),
+                        "{stage}"
+                    );
+                    let (next_busy, next_release) = gate_blocking_worker();
+                    release.send(()).unwrap();
+                    bounded(next_busy).await.unwrap();
+                    release = next_release;
+                }
+                assert!(futures_util::poll!(prepare.as_mut()).is_pending());
+                assert!(!home_image.try_exists().unwrap());
+
+                let (open_completed, allow_followup) = gate_blocking_worker();
+                let mut finish_open = Some(async {
+                    release.send(()).unwrap();
+                    bounded(open_completed).await.unwrap();
+                    assert_eq!(std::fs::metadata(&home_image).unwrap().len(), 0);
+                });
+                if create_first {
+                    finish_open.take().unwrap().await;
+                }
+
+                drop(prepare);
+                // Drive the same finalizer Drop uses. Poll it while the worker
+                // is still gated so cleanup cannot accidentally win or lose
+                // the race based on when the runtime schedules the finalizer.
+                let mut cleanup = pin!(attempt.take_cleanup_finalizer().unwrap().run());
+                assert!(futures_util::poll!(cleanup.as_mut()).is_pending());
+                if let Some(finish_open) = finish_open {
+                    finish_open.await;
+                }
+                allow_followup.send(()).unwrap();
+
+                bounded(async {
+                    tokio::join!(cleanup, async {
+                        destroy_started.await.unwrap();
+                        assert_backing_files(&cow_file, &bitmap_file);
+                        release_destroy.send(safe_to_delete).unwrap();
+                    });
+                })
+                .await;
+                bounded(cow_cleanup_complete).await.unwrap();
+                let report = bounded(done_rx).await.unwrap();
+                assert!(report.home_image_cleaned);
+                assert_eq!(report.cow_destroyed, safe_to_delete);
+                assert!(
+                    !home_image.try_exists().unwrap(),
+                    "home image survived cleanup with create_first={create_first}, size={:?}",
+                    std::fs::metadata(&home_image).map(|metadata| metadata.len()),
+                );
+                assert!(sock_dir.try_exists().unwrap());
+                if safe_to_delete {
+                    assert!(!attempt_dir.try_exists().unwrap());
+                } else {
+                    assert_backing_files(&cow_file, &bitmap_file);
+                }
+            }
+        });
 }
 
 #[tokio::test]
