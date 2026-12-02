@@ -3,11 +3,15 @@ package ai.okou.android
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
@@ -332,6 +336,51 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         awaitText(fixture.prompt)
         compose.onNodeWithTag("chat-message-attachments").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun openingSettingsRetiresTheChatFileSaveConfirmation() {
+        val fixture = ChatFilePreviewFixture(app.fixture)
+        openChatFile(fixture)
+        val downloadStarted = CountDownLatch(1)
+        val finishDownload = CountDownLatch(1)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/chat-file/download") {
+                downloadStarted.countDown()
+                check(finishDownload.await(10, TimeUnit.SECONDS))
+            }
+            respond(request)
+        }
+        val (destination, uri) = saveDestination()
+        try {
+            pickDocument(Activity.RESULT_OK, Intent().setData(uri))
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                downloadStarted.count == 0L
+            }
+            compose
+                .onNode(
+                    hasContentDescription("More actions") and
+                        !hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                )
+                .performClick()
+            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithText("Settings").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitText(fixture.preview)
+            awaitFileAction("Save file")
+            compose.onNodeWithText("Save file").assertIsNotEnabled()
+
+            finishDownload.countDown()
+            compose.waitUntilExactlyOneExists(hasText("Save file") and isEnabled(), 10_000)
+            assertEquals(fixture.original, destination.readText())
+            compose.onNodeWithText("File saved").assertDoesNotExist()
+        } finally {
+            finishDownload.countDown()
+            destination.delete()
+        }
     }
 
     @Test

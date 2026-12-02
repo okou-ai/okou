@@ -431,6 +431,11 @@ internal fun OkouApp(
                 resourcesId == null &&
                 (listWidth != null || !searchActive)
         }
+    val showChatArtifactPane =
+        !showingConnectors && (inlineArtifactLink != null || resourcesId != null)
+    if (chatArtifacts != null && !showChatArtifactPane) {
+        LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
+    }
     val conversationSnackbar = remember(chats) { SnackbarHostState() }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
