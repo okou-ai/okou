@@ -17,6 +17,7 @@ import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { addRemoteConnectionOption } from "../remote-connection-option";
+import { readRemoteDevicesEnabled } from "./device-access";
 import { waitForComputerUseCommand } from "./wait-for-command";
 
 interface ShellOptions {
@@ -32,21 +33,41 @@ interface ShellOptions {
   json?: boolean;
 }
 
-const SHELL_CAPABILITY_REQUIRED_MESSAGE = [
-  "Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
-  "With Remote Devices enabled, find the Desktop connection with `okou remote list --json` and request device access if needed with `okou remote request-access <device-id> --reason <purpose>`. Pass the Desktop `--connection-id` to Shell commands.",
-  "Use a Web Chat in legacy mode. Run `okou connector permission-request computer-use --permission computer-use:write`, share the authorization link, and ask the user to select an Okou Desktop host.",
-  "Existing run tokens cannot gain computer-use:shell:write in place. Start a new run to get the capability. In legacy mode, use `okou computer-use shell request-access` in that run.",
-].join("\n");
+const deviceAccessHelp =
+  "Find the Desktop connection with okou remote list --json and pass its --connection-id to Shell commands. Request device access if needed with okou remote request-access <device-id> --reason <purpose>.";
 
-function throwShellAuthorizationGuidanceError(error: unknown): never {
+async function shellCapabilityError(): Promise<Error> {
+  const deviceAccess = await readRemoteDevicesEnabled();
+  const guidance = [
+    "Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
+  ];
+  if (deviceAccess === true) {
+    guidance.push(deviceAccessHelp);
+  }
+  if (deviceAccess === false) {
+    guidance.push(
+      "Use a Web Chat. Run okou connector permission-request computer-use --permission computer-use:write, share the authorization link, and ask the user to select an Okou Desktop host.",
+    );
+  }
+  guidance.push(
+    "Start a new run to get the computer-use:shell:write capability.",
+  );
+  if (deviceAccess === false) {
+    guidance.push("Use okou computer-use shell request-access in the new run.");
+  }
+  return new Error(guidance.join("\n"));
+}
+
+async function throwShellAuthorizationGuidanceError(
+  error: unknown,
+): Promise<never> {
   if (
     error instanceof ApiRequestError &&
     error.status === 403 &&
     error.code === "FORBIDDEN" &&
     error.message === "Missing required capability: computer-use:shell:write"
   ) {
-    throw new Error(SHELL_CAPABILITY_REQUIRED_MESSAGE);
+    throw await shellCapabilityError();
   }
   throw error;
 }
@@ -66,7 +87,7 @@ async function run(
 ): Promise<void> {
   const token = decodeSandboxTokenPayload();
   if (token && !token.capabilities.includes("computer-use:shell:write")) {
-    throw new Error(SHELL_CAPABILITY_REQUIRED_MESSAGE);
+    throw await shellCapabilityError();
   }
   const parsed = desktopShellRequestSchema.safeParse({
     kind,
@@ -100,7 +121,7 @@ async function run(
         !mutation ||
         (cause instanceof ApiRequestError && cause.status < 500)
       ) {
-        throwShellAuthorizationGuidanceError(cause);
+        return throwShellAuthorizationGuidanceError(cause);
       }
       throw new Error(
         "Shell submission outcome is unknown; input may have been delivered. Use shell list and observe the existing session before deciding what to do. Do not replay input.",
@@ -143,8 +164,18 @@ async function run(
   );
 }
 
-export function createShellCommand(): Command {
-  const cmd = addRemoteConnectionOption(new Command("cmd"), "Desktop")
+export function createShellCommand(
+  remoteDevicesEnabled?: boolean,
+  forHelp = false,
+): Command {
+  const target = (name: string) => {
+    return addRemoteConnectionOption(
+      new Command(name),
+      "Desktop",
+      remoteDevicesEnabled !== true,
+    );
+  };
+  const cmd = target("cmd")
     .description(
       "Run a command, send interactive input, or observe without sending input",
     )
@@ -184,7 +215,7 @@ export function createShellCommand(): Command {
       ),
     );
 
-  return new Command("shell")
+  const shell = new Command("shell")
     .description(
       "Interactive terminal sessions on the computer authorized for this run",
     )
@@ -196,9 +227,14 @@ No session + a command creates one. One live session is reused; multiple require
 An observation returning running is not command completion. Never replay uncertain input.
 Use the returned nextCursor to observe more output. list/status do not renew the 15-minute idle timer.
 Output and background jobs do not prevent idle closure. Desktop Stop, logout and Shell Access off close sessions.
-With Remote Devices enabled, Shell uses the device's access policy. Pass the Desktop --connection-id from okou remote list --json to Shell commands. Use okou remote request-access if the device needs approval.
-In legacy mode, use request-access for one-hour approval for this chat and computer. Share the link and end this Run. Add --callback-prompt only when Shell approval is the only access action in this turn. Approval then starts the next round.
 Expiry or revocation blocks new operations without closing PTYs; existing idle cleanup still applies.
+${
+  remoteDevicesEnabled === true
+    ? "\n" + deviceAccessHelp + "\n"
+    : remoteDevicesEnabled === false
+      ? "\nUse request-access for one-hour approval for this chat and computer. Share the link and end this Run. Add --callback-prompt when Shell approval is the only access action in this turn. Approval then starts the next round.\n"
+      : ""
+}
 
 Examples:
   okou computer-use shell cmd 'pwd'
@@ -209,12 +245,12 @@ Examples:
   okou computer-use shell cmd --session <id> --key Ctrl+C
   okou computer-use shell list
   okou computer-use shell close --all`,
-    )
-    .addCommand(
-      addRemoteConnectionOption(new Command("request-access"), "Desktop")
-        .description(
-          "Ask for one-hour Shell access for this chat and computer in legacy mode",
-        )
+    );
+
+  if (!forHelp || remoteDevicesEnabled === false) {
+    shell.addCommand(
+      target("request-access")
+        .description("Ask for one-hour Shell access for this chat and computer")
         .requiredOption(
           "--reason <text>",
           "Why the current task needs terminal access",
@@ -279,10 +315,14 @@ Examples:
             },
           ),
         ),
-    )
+      { hidden: remoteDevicesEnabled !== false },
+    );
+  }
+
+  return shell
     .addCommand(cmd)
     .addCommand(
-      addRemoteConnectionOption(new Command("list"), "Desktop")
+      target("list")
         .description(
           "List this computer's live Okou shell sessions across runs",
         )
@@ -294,7 +334,7 @@ Examples:
         ),
     )
     .addCommand(
-      addRemoteConnectionOption(new Command("status"), "Desktop")
+      target("status")
         .description("Inspect a session without renewing its idle timer")
         .argument("<session-id>", "Session ID")
         .option("--json", "Compact JSON")
@@ -305,7 +345,7 @@ Examples:
         ),
     )
     .addCommand(
-      addRemoteConnectionOption(new Command("close"), "Desktop")
+      target("close")
         .description("Close a session or all sessions on this computer")
         .argument("[session-id]", "Session ID, or use --all")
         .option("--all", "Close all sessions for this account and workspace")

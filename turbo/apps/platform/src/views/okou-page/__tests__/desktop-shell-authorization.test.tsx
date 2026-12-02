@@ -2,6 +2,8 @@ import {
   desktopShellAuthorizationContract as contract,
   type DesktopShellAuthorization,
 } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import {
@@ -114,7 +116,7 @@ async function visit(
     chatEvents: [
       {
         role: "assistant",
-        content: "[Review shell request](" + url.href + ")",
+        content: "Terminal access\n\n[Review shell request](" + url.href + ")",
         createdAt: "2026-09-10T00:00:00Z",
       },
     ],
@@ -157,6 +159,15 @@ async function label(text: string) {
     expect(screen.queryAllByText(text).length).toBeGreaterThan(0);
   });
 }
+test("hides the chat's Shell approval card when device access is enabled", async () => {
+  const switches = { [FeatureSwitchKey.RemoteDevices]: true };
+  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+    return respond(200, { switches, effectiveSwitches: switches });
+  });
+  await visit();
+  await screen.findByText("Terminal access");
+  expect(screen.queryByTestId("desktop-shell-authorization-card")).toBeNull();
+});
 test("desktop-shell-authorization-001 the chat grants Work Mac access and then revokes it", async () => {
   await visit();
   await screen.findByText(reason);

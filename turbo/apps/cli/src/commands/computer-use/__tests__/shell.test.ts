@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Command } from "commander";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
+import { registerRequestedCommand } from "../../../okou";
 import { createShellCommand } from "../shell";
 
 const base = "http://localhost:3000/api/computer-use";
@@ -37,7 +39,52 @@ afterEach(() => {
   return vi.unstubAllEnvs();
 });
 
+function mockRemoteDeviceSwitch(enabled: boolean) {
+  server.use(
+    http.get("http://localhost:3000/api/feature-switches", () => {
+      return HttpResponse.json({
+        switches: {},
+        effectiveSwitches: { remoteDevices: enabled },
+      });
+    }),
+  );
+}
+
 describe("computer-use shell", () => {
+  it.each([true, false])(
+    "shows the applicable Shell help with device access set to %s",
+    async (enabled) => {
+      mockRemoteDeviceSwitch(enabled);
+      const cli = new Command();
+      const argv = ["node", "okou", "computer-use", "shell", "--help"];
+      const output: string[] = [];
+      await registerRequestedCommand(cli, argv);
+      const shell = cli.commands
+        .find((command) => {
+          return command.name() === "computer-use";
+        })
+        ?.commands.find((command) => {
+          return command.name() === "shell";
+        });
+      if (!shell) {
+        throw new Error("Expected the Shell command to be registered");
+      }
+      shell
+        .configureOutput({
+          writeOut: (value) => {
+            output.push(value);
+          },
+        })
+        .exitOverride();
+      await expect(cli.parseAsync(argv)).rejects.toMatchObject({
+        code: "commander.helpDisplayed",
+      });
+      const help = output.join("");
+      expect(help.includes("Ask for one-hour Shell access")).toBe(!enabled);
+      expect(help.includes("okou remote request-access")).toBe(enabled);
+    },
+  );
+
   it.each([
     ["cmd", "pwd"],
     ["list"],
@@ -46,6 +93,7 @@ describe("computer-use shell", () => {
   ])(
     "guides a run without Shell capability to computer authorization for %j",
     async (...args) => {
+      mockRemoteDeviceSwitch(false);
       const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
         "base64url",
       );
@@ -65,25 +113,24 @@ describe("computer-use shell", () => {
       expect(output).toContain("share the authorization link");
       expect(output).toContain("select an Okou Desktop host");
       expect(output).toContain("Use a Web Chat");
-      expect(output).toContain("okou remote request-access <device-id>");
-      expect(output).toContain(
-        "Pass the Desktop `--connection-id` to Shell commands",
-      );
+      expect(output).not.toContain("okou remote");
       expect(output).not.toContain("Slack");
       expect(output).toContain("Shell Access in Desktop Developer Tools");
-      expect(output).toContain("Start a new run to get the capability");
+      expect(output).toContain("Start a new run");
     },
   );
 
   it.each([
-    { args: ["cmd", "pwd"], endpoint: "commands" },
+    { args: ["cmd", "pwd"], endpoint: "commands", enabled: true },
     {
       args: ["request-access", "--reason", "Read the project", "--json"],
       endpoint: "authorizations",
+      enabled: false,
     },
   ])(
     "guides missing Shell capability responses to computer authorization for $endpoint",
-    async ({ args, endpoint }) => {
+    async ({ args, endpoint, enabled }) => {
+      mockRemoteDeviceSwitch(enabled);
       server.use(
         http.post(`${base}/shell/${endpoint}`, () => {
           return HttpResponse.json(
@@ -104,13 +151,15 @@ describe("computer-use shell", () => {
       ).rejects.toThrow("process.exit called");
 
       const output = error.mock.calls.flat().join("\n");
-      expect(output).toContain(
-        "okou connector permission-request computer-use --permission computer-use:write",
+      expect(
+        output.includes("okou connector permission-request computer-use"),
+      ).toBe(!enabled);
+      expect(output.includes("okou computer-use shell request-access")).toBe(
+        !enabled,
       );
+      expect(output.includes("okou remote request-access")).toBe(enabled);
       expect(output).toContain("Enable Desktop Shell for the workspace");
-      expect(output).toContain(
-        "Existing run tokens cannot gain computer-use:shell:write in place",
-      );
+      expect(output).toContain("Start a new run");
     },
   );
 
