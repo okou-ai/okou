@@ -2357,6 +2357,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Tout réduire",
+        "collapseEmail": "Réduire {{subject}}",
+        "discard": "Supprimer",
+        "discarded": "Supprimé",
+        "discarding": "Suppression…",
+        "discardTitle": "Supprimer {{quantity}} brouillons ?",
+        "expandAll": "Tout développer",
+        "expandEmail": "Développer {{subject}}",
+        "failed": "Échec",
+        "review": "Vérifier le lot d’e-mails",
+        "selectEmail": "Sélectionner {{subject}}",
+        "selectReady": "Sélectionner tous les e-mails prêts",
+        "sendAllReady": "Tout envoyer ({{quantity}})",
+        "sendSelected": "Envoyer la sélection ({{quantity}})",
+        "sendTitle": "Envoyer {{quantity}} e-mails ?",
+        "summary": "{{quantity}} e-mails · {{drafts}} brouillons · {{sent}} envoyés",
+        "unknown": "Résultat inconnu",
+        "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",

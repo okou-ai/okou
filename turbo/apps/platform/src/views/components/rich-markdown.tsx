@@ -34,7 +34,10 @@ import {
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import { openThreadMailDraft$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import {
+  openThreadMailBatch$,
+  openThreadMailDraft$,
+} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
@@ -278,6 +281,7 @@ function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
+  const openMailBatch = useSet(openThreadMailBatch$);
   const card = rest.node?.data?.card;
   return (
     <PlainLink
@@ -295,6 +299,12 @@ function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
         if (card?.kind === "mail-draft") {
           event.preventDefault();
           openMailDraft(card.signals);
+        } else if (card?.kind === "mail-draft-batch") {
+          event.preventDefault();
+          detach(
+            openMailBatch({ signals: card.signals }, pageSignal),
+            Reason.DomCallback,
+          );
         } else if (card?.kind === "artifact") {
           event.preventDefault();
           detach(openArtifact(card, pageSignal), Reason.DomCallback);

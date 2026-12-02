@@ -1,8 +1,11 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use nbd_cow::KeptCow;
 use nbd_cow::pool::DevicePoolHandle;
 
+use crate::home_drive_image::prepare_home_drive_image;
 use crate::network::{NetnsLease, NetnsPool};
 
 use super::super::SnapshotError;
@@ -30,11 +33,15 @@ async fn destroy_snapshot_cow_after_workflow_error(cow_device: SnapshotCowDevice
     }
 }
 
-// The path is known at attempt construction; cleanup is required only after
-// image creation starts.
+// Preparation stays owned by the attempt across cancellation. Tokio can
+// complete already submitted filesystem operations after their waiter drops.
 #[derive(Default)]
 pub(super) enum AttemptHomeImage {
     NotCreated(PathBuf),
+    Preparing {
+        path: PathBuf,
+        future: Pin<Box<dyn Future<Output = sandbox::Result<()>> + Send>>,
+    },
     Owned(PathBuf),
     #[default]
     Cleaned,
@@ -45,29 +52,55 @@ impl AttemptHomeImage {
         Self::NotCreated(path)
     }
 
-    pub(super) fn mark_create_started(&mut self) -> Result<PathBuf, SnapshotError> {
-        match std::mem::replace(self, Self::Cleaned) {
-            Self::NotCreated(path) => {
-                let prepare_path = path.clone();
-                *self = Self::Owned(path);
-                Ok(prepare_path)
-            }
-            Self::Owned(path) => {
-                *self = Self::Owned(path);
-                Err(SnapshotError::Setup(
+    pub(super) async fn prepare(&mut self, size_mb: u32) -> Result<(), SnapshotError> {
+        let path = match self {
+            Self::NotCreated(path) => std::mem::take(path),
+            Self::Preparing { .. } | Self::Owned(_) => {
+                return Err(SnapshotError::Setup(
                     "snapshot attempt home image creation already started".into(),
-                ))
+                ));
             }
-            Self::Cleaned => Err(SnapshotError::Setup(
-                "snapshot attempt home image already cleaned before prepare".into(),
-            )),
-        }
+            Self::Cleaned => {
+                return Err(SnapshotError::Setup(
+                    "snapshot attempt home image already cleaned before prepare".into(),
+                ));
+            }
+        };
+        let prepare_path = path.clone();
+        *self = Self::Preparing {
+            path,
+            future: Box::pin(async move {
+                prepare_home_drive_image(
+                    &prepare_path,
+                    &sandbox::HomeDriveConfig {
+                        space_reserve: sandbox::HomeDriveSpaceReserve::default(),
+                        size_mb,
+                        seed_image: None,
+                    },
+                    None,
+                    None,
+                )
+                .await
+            }),
+        };
+        self.finish_preparation()
+            .await
+            .map_err(|e| SnapshotError::Setup(format!("prepare home image: {e}")))
+    }
+
+    async fn finish_preparation(&mut self) -> sandbox::Result<()> {
+        let Self::Preparing { path, future } = self else {
+            return Ok(());
+        };
+        let result = future.as_mut().await;
+        *self = Self::Owned(std::mem::take(path));
+        result
     }
 
     pub(super) fn path_for_spawn(&self) -> Result<&Path, SnapshotError> {
         match self {
             Self::Owned(path) => Ok(path),
-            Self::NotCreated(_) => Err(SnapshotError::Setup(
+            Self::Preparing { .. } | Self::NotCreated(_) => Err(SnapshotError::Setup(
                 "snapshot attempt home image not prepared before spawn".into(),
             )),
             Self::Cleaned => Err(SnapshotError::Setup(
@@ -77,10 +110,12 @@ impl AttemptHomeImage {
     }
 
     fn has_cleanup_work(&self) -> bool {
-        matches!(self, Self::Owned(_))
+        matches!(self, Self::Preparing { .. } | Self::Owned(_))
     }
 
-    fn cleanup(&mut self, warning: &'static str) -> bool {
+    async fn cleanup(&mut self, warning: &'static str) -> bool {
+        // Even a failed preparation may have created a partial image.
+        let _ = self.finish_preparation().await;
         let Self::Owned(path) = self else {
             return true;
         };
@@ -177,7 +212,8 @@ impl SnapshotCleanupResources {
     }
 
     pub(super) async fn destroy_cow_after_setup_error(&mut self, context: &'static str) {
-        self.cleanup_home_image("failed to cleanup snapshot home image after setup error");
+        self.cleanup_home_image("failed to cleanup snapshot home image after setup error")
+            .await;
         if let Some(cow_device) = self.cow_device.take() {
             destroy_snapshot_cow_after_error(context, cow_device).await;
         }
@@ -209,11 +245,13 @@ impl SnapshotCleanupResources {
             Err(err) => {
                 self.cleanup_home_image(
                     "failed to cleanup snapshot home image after publish preparation error",
-                );
+                )
+                .await;
                 return Err(err);
             }
         };
-        self.cleanup_home_image("failed to cleanup snapshot home image after success");
+        self.cleanup_home_image("failed to cleanup snapshot home image after success")
+            .await;
         Ok(kept_cow)
     }
 
@@ -227,15 +265,16 @@ impl SnapshotCleanupResources {
     }
 
     pub(super) async fn cleanup_failure(&mut self) {
-        self.cleanup_home_image("failed to cleanup snapshot home image after workflow error");
+        self.cleanup_home_image("failed to cleanup snapshot home image after workflow error")
+            .await;
         if let Some(cow_device) = self.cow_device.take() {
             destroy_snapshot_cow_after_workflow_error(cow_device).await;
         }
         self.cleanup_publish_attempt().await;
     }
 
-    pub(super) fn cleanup_home_image(&mut self, warning: &'static str) -> bool {
-        self.home_image.cleanup(warning)
+    pub(super) async fn cleanup_home_image(&mut self, warning: &'static str) -> bool {
+        self.home_image.cleanup(warning).await
     }
 
     pub(super) async fn cleanup_publish_attempt(&mut self) -> bool {
@@ -322,7 +361,7 @@ impl SnapshotCleanupFinalizer {
     pub(super) async fn run(mut self) {
         let process = self.finalize_process().await;
         let network_released = self.release_network().await;
-        let home_image_cleaned = self.cleanup_home_image();
+        let home_image_cleaned = self.cleanup_home_image().await;
         let publish_cleaned = self.cleanup_publish_attempt().await;
         let cow_destroyed = self.resources.destroy_cow_during_cancellation().await;
         let device_pool_cleaned = self.cleanup_device_pool().await;
@@ -402,7 +441,7 @@ impl SnapshotCleanupFinalizer {
         self.resources.cleanup_publish_attempt().await
     }
 
-    fn cleanup_home_image(&mut self) -> bool {
+    async fn cleanup_home_image(&mut self) -> bool {
         if !self.resources.home_image.has_cleanup_work() {
             return true;
         }
@@ -410,6 +449,7 @@ impl SnapshotCleanupFinalizer {
         self.cleanup_events.push("home_image");
         self.resources
             .cleanup_home_image("failed to cleanup snapshot home image during cancellation cleanup")
+            .await
     }
 
     async fn cleanup_device_pool(&mut self) -> bool {

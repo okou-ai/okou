@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.255.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.10...runner-rs-v0.255.11) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** return completed responses from retired HTTP pools ([#52997](https://github.com/okou-ai/okou/issues/52997)) ([b054bf2](https://github.com/okou-ai/okou/commit/b054bf204d3d7d7352ab593625717f865ffe2c19))
+* **runner:** skip gc accounting for logs already removed ([#53008](https://github.com/okou-ai/okou/issues/53008)) ([3c8d85c](https://github.com/okou-ai/okou/commit/3c8d85c6d34dc8136805db40a70d5ed98ddbbf20))
+
+
+### Refactoring
+
+* **python:** keep model json transport selection in the response dispatcher ([#52994](https://github.com/okou-ai/okou/issues/52994)) ([616862c](https://github.com/okou-ai/okou/commit/616862c927bc6c17e7a00c073513e18f58283d8d))
+* **python:** read content encoding once during usage inspector setup ([#52999](https://github.com/okou-ai/okou/issues/52999)) ([5fd88f4](https://github.com/okou-ai/okou/commit/5fd88f424716fa05e4956d21505676f67c6158bc))
+* **python:** reuse validated firewall rule paths during proof compilation ([#53004](https://github.com/okou-ai/okou/issues/53004)) ([ffbd238](https://github.com/okou-ai/okou/commit/ffbd238d004a00642b0de6ced13c255a5c45f381))
+
+
+### Performance Improvements
+
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+* **runner:** skip exact depth scans for shallow codex model catalogs ([#53000](https://github.com/okou-ai/okou/issues/53000)) ([302c8d9](https://github.com/okou-ai/okou/commit/302c8d943da55879d4d010fdbd349b76c8f46cc9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.9...runner-rs-v0.255.10) (2026-12-02)
 
 

@@ -1,10 +1,13 @@
 import { command, computed } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-pane-state.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
+import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
 import type {
   ArtifactRefInput,
   ThreadSidebarOpenTarget,
@@ -34,6 +37,7 @@ import {
   updateSearchParams$,
 } from "../route.ts";
 import {
+  THREAD_MAIL_SEARCH_PARAMS,
   threadMailLocation$,
   threadMailParams,
   type ThreadMailDestination,
@@ -133,7 +137,7 @@ const restoreSidebarHistory$ = command(
     const previous = get(searchParams$);
     if (
       window.location.pathname !== get(pathname$) ||
-      ["mailThread", "mailView", "mailId"].every((key) => {
+      THREAD_MAIL_SEARCH_PARAMS.every((key) => {
         return next.get(key) === previous.get(key);
       })
     ) {
@@ -296,8 +300,8 @@ export const openThreadCatalogArtifact$ = command(
   },
 );
 
-/** Mail navigation changes URL state without waiting for rendering or data. */
-export const navigateThreadMail$ = command(
+/** Publish the prepared destination before waiting for its row reads. */
+const navigatePreparedThreadMail$ = command(
   (
     { get, set },
     thread: ChatPanelSignals,
@@ -318,8 +322,10 @@ export const navigateThreadMail$ = command(
         set(pane.sidebar.dismiss$);
       }
     }
-    if (destination.view === "detail") {
+    if (destination.view === "detail" || destination.view === "batch") {
       set(prepareNarrowSidebarScroll$);
+    }
+    if (destination.view === "detail") {
       set(thread.mail.prepareDraft$, destination.mailDraftId, signal);
     }
     set(updateSearchParams$, params, {}, get(hash$));
@@ -331,9 +337,71 @@ export const navigateThreadMail$ = command(
   },
 );
 
+/** Batch opening is flag-checked and initializes selection without sending. */
+export const navigateThreadMail$ = command(
+  async (
+    { get, set },
+    thread: ChatPanelSignals,
+    destination: ThreadMailDestination,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    signal.throwIfAborted();
+    if (
+      destination.view !== "batch" &&
+      !(destination.view === "detail" && destination.fromBatch)
+    ) {
+      set(navigatePreparedThreadMail$, thread, destination, signal);
+      return;
+    }
+    const features = await get(featureSwitches$);
+    signal.throwIfAborted();
+    if (!features[FeatureSwitchKey.MailBatchSend]) {
+      return;
+    }
+    if (destination.view !== "batch") {
+      set(navigatePreparedThreadMail$, thread, destination, signal);
+      return;
+    }
+    const signals = set(thread.mailDraftBatch.register$, destination.batch);
+    set(thread.mailDraftBatch.subscribe$, signal);
+    set(signals.refresh$);
+    set(navigatePreparedThreadMail$, thread, destination, signal);
+    await set(signals.initializeSelection$, signal);
+    signal.throwIfAborted();
+  },
+);
+
 export const openThreadMailList$ = command(
   ({ get, set }, thread: ChatPanelSignals) => {
-    set(navigateThreadMail$, thread, { view: "list" }, get(pageSignal$));
+    set(
+      navigatePreparedThreadMail$,
+      thread,
+      { view: "list" },
+      get(pageSignal$),
+    );
+  },
+);
+
+/** A batch card opens its exact URL-backed subset, never the whole thread list. */
+export const openThreadMailBatch$ = command(
+  async (
+    { get, set },
+    { signals }: { readonly signals: MailDraftBatchSignals },
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
+      (candidate) => {
+        return candidate?.threadId === signals.threadId;
+      },
+    );
+    if (thread) {
+      await set(
+        navigateThreadMail$,
+        thread,
+        { view: "batch", batch: signals },
+        signal ?? get(pageSignal$),
+      );
+    }
   },
 );
 
@@ -346,10 +414,25 @@ export const openThreadMailDraft$ = command(
       },
     );
     if (thread) {
+      const location = get(threadMailLocation$);
+      const batch =
+        location?.threadId === thread.threadId
+          ? location.view === "batch"
+            ? location.batch
+            : location.view === "detail"
+              ? location.fromBatch
+              : undefined
+          : undefined;
       set(
-        navigateThreadMail$,
+        navigatePreparedThreadMail$,
         thread,
-        { view: "detail", mailDraftId: signals.mailDraftId },
+        {
+          view: "detail",
+          mailDraftId: signals.mailDraftId,
+          ...(batch?.mailDraftIds.includes(signals.mailDraftId)
+            ? { fromBatch: batch }
+            : {}),
+        },
         get(pageSignal$),
       );
     }

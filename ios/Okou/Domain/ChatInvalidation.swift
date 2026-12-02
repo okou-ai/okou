@@ -8,6 +8,8 @@ enum ChatInvalidation: Hashable, Sendable {
   case realtimeResume
   case realtimeGap
   case computerAccess
+  case connectorAccounts
+  case mailDraft(id: String)
   case remoteDevices
   case runModels
   case modelPreference
@@ -38,8 +40,9 @@ enum ChatInvalidation: Hashable, Sendable {
     case "computerUseHostsChanged", "desktopShellAuthorizationChanged", "sshAuthorizationChanged",
       "vncAuthorizationChanged", "ssh:changed", "cloudflare-access:changed", "tailscale:changed",
       "browserSessionChanged", "browserUserActionChanged", "bankingAccessChanged", "wallet:changed",
-      "connectorPermissionUpdated", "connector:changed":
+      "connectorPermissionUpdated":
       self = .computerAccess
+    case "connector:changed": self = .connectorAccounts
     case "runModelsChanged": self = .runModels
     case "remoteDevicesChanged": self = .remoteDevices
     case "userPreferenceChanged": self = .modelPreference
@@ -48,6 +51,13 @@ enum ChatInvalidation: Hashable, Sendable {
     case "chatIndicatorsChanged": self = .indicators
     case "chatThreadReadCursorUpdated": self = .readCursor
     default:
+      let mailPrefix = "mailDraftChanged:"
+      if notification.hasPrefix(mailPrefix) {
+        let id = String(notification.dropFirst(mailPrefix.count))
+        guard UUID(uuidString: id) != nil else { return nil }
+        self = .mailDraft(id: id.lowercased())
+        return
+      }
       let prefixes = ["chatThreadMessageCreated:", "chatThreadDetailChanged:"]
       guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
       let id = String(notification.dropFirst(prefix.count))

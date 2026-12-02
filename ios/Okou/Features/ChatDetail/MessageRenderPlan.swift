@@ -41,6 +41,7 @@ struct MessageRenderPlan: Sendable {
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission
     case mailDraft(String)
+    case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
     case sshAuthorization(ChatSSHAuthorizationAction)
     case vncAuthorization(ChatVNCAuthorizationAction)
@@ -64,6 +65,7 @@ struct MessageRenderPlan: Sendable {
         // Artifact cards reserve the preview and information sizes before loading metadata.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
+        .mailDraftBatch,
         .computerAuthorization, .sshAuthorization, .vncAuthorization, .browserSession,
         .browserUserAction, .bankingAction, .walletAction, .subscriptionReset, .planUpgrade,
         .remoteDeviceApproval, .diagram:
@@ -105,7 +107,7 @@ struct MessageRenderPlan: Sendable {
     if let action = context.action {
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember
+        permissionMember: context.permissionMember, allowsMailBatch: !action.isStreaming
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
@@ -116,6 +118,7 @@ struct MessageRenderPlan: Sendable {
         case .permissionBatch(let action): return .permissionBatch(action)
         case .unavailablePermission: return .unavailablePermission
         case .mailDraft(let id): return .mailDraft(id)
+        case .mailDraftBatch(let action): return .mailDraftBatch(action)
         case .computerAuthorization(let action): return .computerAuthorization(action)
         case .sshAuthorization(let action): return .sshAuthorization(action)
         case .vncAuthorization(let action): return .vncAuthorization(action)

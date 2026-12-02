@@ -2312,6 +2312,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "모두 접기",
+        "collapseEmail": "{{subject}} 접기",
+        "discard": "삭제",
+        "discarded": "삭제됨",
+        "discarding": "삭제 중…",
+        "discardTitle": "초안 {{quantity}}개를 삭제할까요?",
+        "expandAll": "모두 펼치기",
+        "expandEmail": "{{subject}} 펼치기",
+        "failed": "실패",
+        "review": "일괄 이메일 검토",
+        "selectEmail": "{{subject}} 선택",
+        "selectReady": "발송 가능한 이메일 모두 선택",
+        "sendAllReady": "{{quantity}}개 모두 보내기",
+        "sendSelected": "선택한 {{quantity}}개 보내기",
+        "sendTitle": "이메일 {{quantity}}개를 보낼까요?",
+        "summary": "이메일 {{quantity}}개 · 초안 {{drafts}}개 · 발송됨 {{sent}}개",
+        "unknown": "결과 알 수 없음",
+        "unknownDescription": "재시도하기 전에 메일 서비스에서 상태를 확인하세요. 이 이메일은 자동으로 다시 발송되지 않습니다."
+      },
       "bcc": "숨은 참조",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",

@@ -2321,6 +2321,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Collapse all",
+        "collapseEmail": "Collapse {{subject}}",
+        "discard": "Discard",
+        "discarded": "Discarded",
+        "discarding": "Discarding…",
+        "discardTitle": "Discard {{quantity}} drafts?",
+        "expandAll": "Expand all",
+        "expandEmail": "Expand {{subject}}",
+        "failed": "Failed",
+        "review": "Review batch emails",
+        "selectEmail": "Select {{subject}}",
+        "selectReady": "Select all ready emails",
+        "sendAllReady": "Send all {{quantity}}",
+        "sendSelected": "Send {{quantity}} selected",
+        "sendTitle": "Send {{quantity}} emails?",
+        "summary": "{{quantity}} emails · {{drafts}} draft · {{sent}} sent",
+        "unknown": "Outcome unknown",
+        "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Close email details",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.34](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.33...runner-remote-v0.33.34) (2026-12-02)
+
+
+### Performance Improvements
+
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+
 ## [0.33.33](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.32...runner-remote-v0.33.33) (2026-12-02)
 
 ## [0.33.32](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.31...runner-remote-v0.33.32) (2026-12-02)

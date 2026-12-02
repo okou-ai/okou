@@ -1,6 +1,6 @@
 //! Retain an incident's useful finite summary when completed detail exceeds budget.
 
-use super::{Report, trace::Progress};
+use super::{Operation, Report, trace::Progress};
 use crate::tailscale::evidence::{Snapshot, Stage, Status};
 
 impl Report {
@@ -25,19 +25,22 @@ impl Report {
                     .retain(|step| !matches!(step.status, Progress::Passed | Progress::Reused));
             }
             if let Some(vnc) = &mut self.vnc {
+                let startup_native =
+                    self.operation == Operation::Native && self.session_id.is_none();
                 vnc.steps.retain(|step| {
                     use crate::vnc::evidence::Stage as V;
                     !matches!(
                         step.status,
                         Progress::Passed | Progress::Reused | Progress::NotReached
-                    ) || matches!(
-                        step.stage,
-                        V::Authentication
-                            | V::Initialization
-                            | V::KdcTransport
-                            | V::KdcExchange
-                            | V::Retirement
-                    )
+                    ) || (startup_native && step.stage.is_session_operation())
+                        || matches!(
+                            step.stage,
+                            V::Authentication
+                                | V::Initialization
+                                | V::KdcTransport
+                                | V::KdcExchange
+                                | V::Retirement
+                        )
                 });
                 for carrier in vnc.carriers_mut() {
                     if let Some(access) = &mut carrier.access {

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -239,6 +240,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val app = compose.activity.application as ProjectComposerRootApplication
         val fixture = app.fixture
         val releaseList = CountDownLatch(1)
+        val releaseRetryCheck = CountDownLatch(1)
         val sends = AtomicInteger()
         val checks = CopyOnWriteArrayList<String>()
         val commandResponse = fixture.chats.commandResponse
@@ -256,8 +258,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                                 """{"error":{"code":"CONFLICT","message":"First input identity is invalid or expired"}}""",
                             )
                             .setResponseCode(409)
+                            .setHeader("Retry-After", "0")
                 path.endsWith("/status") && "/inputs/" in path -> {
                     checks += path
+                    if (checks.size == 2) releaseRetryCheck.await()
                     jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Chat not found"}}""")
                         .setResponseCode(404)
                 }
@@ -280,8 +284,15 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             val send = compose.onNodeWithContentDescription("Send")
             send.assertIsEnabled().performClick()
 
-            val unconfirmed = hasText(app.getString(R.string.composer_unconfirmed))
-            compose.waitUntilExactlyOneExists(unconfirmed, 10_000)
+            awaitConversation {
+                editor
+                    ?.uiState
+                    ?.value
+                    ?.entry(ComposerTarget())
+                    ?.pending
+                    ?.firstInput
+                    ?.confirmationOnly == true
+            }
             val created = fixture.created.single()
             val threadId = created.getValue("clientThreadId").jsonPrimitive.content
             val projectId = created.getValue("projectId").jsonPrimitive.content
@@ -290,14 +301,13 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             assertDestination("Interviews")
             hint.assertIsNotEnabled()
             send.assertIsNotEnabled()
+            messageDelivery(eventId, "Sending…").assertIsDisplayed()
             input.assertIsEnabled().performTextReplacement("Newer draft")
-            compose.onNodeWithText(app.getString(R.string.composer_retry)).assertDoesNotExist()
-            compose
-                .onNodeWithText(app.getString(R.string.composer_check))
-                .assertIsDisplayed()
-                .performTouchInput { click() }
             awaitConversation { checks.size == 2 }
-            compose.waitUntilExactlyOneExists(unconfirmed, 10_000)
+            messageDelivery(eventId, "Sending…").assertIsDisplayed()
+            compose
+                .onAllNodes(hasText("Original first message"), useUnmergedTree = true)
+                .assertCountEquals(1)
             assertEquals(List(2) { "/api/chat-threads/$threadId/inputs/$eventId/status" }, checks)
             compose.onNodeWithTag("chat_$threadId").assertDoesNotExist()
 
@@ -321,7 +331,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
             input.assertTextContains("Newer draft")
             send.assertIsEnabled()
-            compose.onNode(unconfirmed).assertDoesNotExist()
+            messageDelivery(eventId, "Sending…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
             compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
@@ -329,6 +339,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             assertEquals(2, sends.get())
         } finally {
             releaseList.countDown()
+            releaseRetryCheck.countDown()
         }
     }
 

@@ -2,7 +2,6 @@ import { Command, Option } from "commander";
 
 import { linkMailDraft } from "../../lib/api/domains/mail";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { getOkouChatThreadId } from "../../lib/okou-env";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
@@ -10,17 +9,7 @@ import {
   finalizeActionUrl,
   printCallbackTurnInstruction,
 } from "../connector/action-url";
-import { parseMailProvider } from "./shared";
-
-function currentChatThreadId(): string {
-  const threadId = getOkouChatThreadId()?.trim();
-  if (!threadId) {
-    throw new Error("OKOU_CHAT_THREAD_ID is not set", {
-      cause: new Error("Run this command from a web chat thread"),
-    });
-  }
-  return threadId;
-}
+import { currentChatThreadId, parseMailProvider } from "./shared";
 
 const callbackPromptOption = new Option(
   "--callback-prompt <prompt>",

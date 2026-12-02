@@ -2312,6 +2312,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "全部收起",
+        "collapseEmail": "收起 {{subject}}",
+        "discard": "丢弃",
+        "discarded": "已丢弃",
+        "discarding": "正在丢弃…",
+        "discardTitle": "丢弃 {{quantity}} 封草稿？",
+        "expandAll": "全部展开",
+        "expandEmail": "展开 {{subject}}",
+        "failed": "失败",
+        "review": "查看批量邮件",
+        "selectEmail": "选择 {{subject}}",
+        "selectReady": "选择所有可发送邮件",
+        "sendAllReady": "发送全部 {{quantity}} 封邮件",
+        "sendSelected": "发送所选 {{quantity}} 封邮件",
+        "sendTitle": "发送 {{quantity}} 封邮件？",
+        "summary": "{{quantity}} 封邮件 · {{drafts}} 封草稿 · {{sent}} 封已发送",
+        "unknown": "结果未知",
+        "unknownDescription": "请先在邮件服务中确认状态，再决定是否重试。此邮件不会自动重新发送。"
+      },
       "bcc": "密送",
       "cc": "抄送",
       "closeDetails": "关闭邮件详情",

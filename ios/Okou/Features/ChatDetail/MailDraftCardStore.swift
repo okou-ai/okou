@@ -19,6 +19,24 @@ final class MailDraftCardStore {
     var requiresReadback = false
     var error: String?
     var sentCount = 0
+    var failureStatus: Int?
+    // A definite non-send rejection still requires a fresh read before explicit retry.
+    var sendWasRejected = false
+  }
+
+  /// A confirmed decision snapshot for batch selection, never a replacement for the read Task.
+  struct Review: Equatable {
+    let draft: ChatMailDraft?
+    let attempt: Attempt
+    let isActive: Bool
+    let isCurrent: Bool
+
+    var isReady: Bool {
+      guard isActive, isCurrent, !attempt.isWorking, !attempt.requiresReadback, let draft
+      else { return false }
+      return draft.status == .draft && draft.detailAvailable && !draft.needsReconnect
+        && !(draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty)
+    }
   }
 
   /// What the card shows besides the draft: whether its row is active, and the attempt.
@@ -34,6 +52,10 @@ final class MailDraftCardStore {
   let stateStore: CCState.Store
   let requested: Computed<Bool>
   let presentation: Computed<Presentation>
+  let review: Computed<Review>
+  private let reviewedDraft = CCState.State<ChatMailDraft?>(nil)
+  // A refresh preserves the reviewed row while immediately revoking send/selection admission.
+  private let reviewIsCurrent = CCState.State(false)
   private let attempt = CCState.State(Attempt())
   private let activation = CCState.State(0)
   private let available = CCState.State(false)
@@ -46,35 +68,50 @@ final class MailDraftCardStore {
   private let client: APIClient
   private let didFail: @MainActor (Error) -> Void
   private let didBeginMutation: @MainActor (MailDraftCardStore) -> Void
+  private let batchReadAdmission: @MainActor () -> Bool
+  // Caller-lifetime bookkeeping: legacy cards remain usable independently of the batch flag.
+  private var hasStandaloneDemand = false
   private var current: Task<ChatMailDraft?, Error>?
   private var pending: UUID?
   private var operation: Task<Void, Never>?
   private var generation = UUID()
   private var closed = false
+  private var refreshAfterMutation = false
 
   /// Activation is the read's `available` input.
   var isActive: Bool { snapshot(of: available) }
+  var hasDemand: Bool { snapshot(of: requested) }
   var isWorking: Bool { snapshot(of: attempt).isWorking }
   var requiresReadback: Bool { snapshot(of: attempt).requiresReadback }
   var error: String? { snapshot(of: attempt).error }
   var sentCount: Int { snapshot(of: attempt).sentCount }
+  var failureStatus: Int? { snapshot(of: attempt).failureStatus }
 
   init(
     id: String, client: APIClient, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
-    didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void
+    didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void,
+    batchReadAdmission: @escaping @MainActor () -> Bool = { true }
   ) {
     self.id = id
     stateStore = graph
     self.client = client
     self.didFail = didFail
     self.didBeginMutation = didBeginMutation
+    self.batchReadAdmission = batchReadAdmission
     let available = available
     let demand = demand
     let revision = revision
     let source = source
     let attempt = attempt
     let activation = activation
+    let reviewedDraft = reviewedDraft
+    let reviewIsCurrent = reviewIsCurrent
+    review = Computed { get in
+      try Review(
+        draft: get(reviewedDraft), attempt: get(attempt), isActive: get(available),
+        isCurrent: get(reviewIsCurrent))
+    }
     requested = Computed { get in try get(available) && get(demand) }
     presentation = Computed { get in
       let isActive = try get(available)
@@ -86,6 +123,7 @@ final class MailDraftCardStore {
       guard try context.get(available) else { throw CancellationError() }
       if try !context.get(demand) { try context.set(demand, true) }
       if refresh {
+        try context.set(reviewIsCurrent, false)
         try context.set(source, .remote)
         try context.set(revision, update: { $0 + 1 })
       }
@@ -96,17 +134,23 @@ final class MailDraftCardStore {
         try context.set(activation, update: { $0 + 1 })
       } else {
         try context.set(demand, false)
+        try context.set(reviewedDraft, nil)
+        try context.set(reviewIsCurrent, false)
         try context.set(source, .remote)
       }
     }
-    confirm = Command { context, draft in try context.set(source, .confirmed(draft)) }
+    confirm = Command { context, draft in
+      try context.set(reviewedDraft, draft)
+      try context.set(reviewIsCurrent, true)
+      try context.set(source, .confirmed(draft))
+    }
   }
 
   lazy var value = makeValue()
 
   private func makeValue() -> Computed<Task<ChatMailDraft?, Error>> {
     Computed { [weak self] get, options in
-      guard let self, !closed, try get(available), try get(demand) else {
+      guard let self, !closed, permitsRead, try get(available), try get(demand) else {
         throw CancellationError()
       }
       _ = try get(revision)
@@ -126,9 +170,15 @@ final class MailDraftCardStore {
           try Task.checkCancellation()
           try signal.checkCancellation()
           guard isActive, !closed else { throw CancellationError() }
+          try stateStore.set(reviewedDraft, draft)
+          try stateStore.set(reviewIsCurrent, true)
           return draft
         } catch {
-          if isActive, !closed, !Task.isCancelled, !signal.isCancelled { didFail(error) }
+          if isActive, !closed, !Task.isCancelled, !signal.isCancelled {
+            try stateStore.set(reviewedDraft, nil)
+            try stateStore.set(reviewIsCurrent, false)
+            didFail(error)
+          }
           throw error
         }
       }
@@ -138,9 +188,13 @@ final class MailDraftCardStore {
     }
   }
 
+  func retainStandaloneDemand() { hasStandaloneDemand = true }
+
+  private var permitsRead: Bool { hasStandaloneDemand || batchReadAdmission() }
+
   /// A cancelled row waiter detaches; only invalidation or owner retirement cancels HTTP.
   func read(refresh: Bool = false) async throws -> ChatMailDraft? {
-    guard isActive, !closed, !Task.isCancelled else { throw CancellationError() }
+    guard isActive, !closed, permitsRead, !Task.isCancelled else { throw CancellationError() }
     let generation = generation
     // A pending confirmed-result presentation is not an HTTP read to coalesce with.
     let replacingConfirmation = try stateStore.get(source) != .remote
@@ -158,12 +212,38 @@ final class MailDraftCardStore {
     }
   }
 
+  /// An authoritative invalidation/preflight cannot join a GET begun before that event.
+  func readFresh() async throws -> ChatMailDraft? {
+    guard isActive, !closed, permitsRead, !Task.isCancelled else { throw CancellationError() }
+    // The initial mutation read is still replaceable. Freeze only once a write may be submitted.
+    let canReplaceRead = !isWorking || !requiresReadback
+    if canReplaceRead {
+      current?.cancel()
+      pending = nil
+    }
+    return try await read(refresh: canReplaceRead)
+  }
+
+  func invalidate() async {
+    guard !isWorking || !requiresReadback else {
+      refreshAfterMutation = true
+      return
+    }
+    do {
+      let draft = try await readFresh()
+      guard !isWorking, case .remote = try stateStore.get(source) else { return }
+      reconcileAttempt(with: draft)
+    } catch {
+      // The original resource Task owns the error; invalidation is never a mutation retry.
+    }
+  }
+
   func load() async {
     guard !isWorking else { return }
     do {
-      _ = try await read()
+      let draft = try await read()
       if !isWorking, case .remote = try stateStore.get(source) {
-        update { $0.requiresReadback = false }
+        reconcileAttempt(with: draft)
       }
     } catch {
       // The original Task retains the failure and the native card offers explicit retry.
@@ -171,27 +251,51 @@ final class MailDraftCardStore {
   }
 
   func refresh() async {
-    guard !isWorking else { return }
+    guard !isWorking else {
+      refreshAfterMutation = true
+      return
+    }
     do {
-      _ = try await read(refresh: true)
+      let draft = try await read(refresh: true)
       guard !isWorking, case .remote = try stateStore.get(source) else { return }
-      update {
-        $0.requiresReadback = false
-        $0.error = nil
-      }
+      reconcileAttempt(with: draft)
     } catch {
       // Read retry never submits Send or Discard; its original Task presents any failure.
     }
   }
 
-  func send() async { await mutate(sending: true) }
-  func discard() async { await mutate(sending: false) }
+  private func reconcileAttempt(with draft: ChatMailDraft?, clearError: Bool = true) {
+    let rejected = snapshot(of: attempt).sendWasRejected
+    // Observing an in-progress send supersedes even an earlier definite rejection.
+    if rejected, draft?.status == .sending {
+      update { $0.sendWasRejected = false }
+      return
+    }
+    // A surviving draft releases only a known rejection, never an ambiguous send.
+    guard !requiresReadback || rejected || draft?.status == .sent || draft?.status == .deleted
+    else { return }
+    update {
+      $0.requiresReadback = false
+      $0.sendWasRejected = false
+      if clearError { $0.error = nil }
+    }
+  }
 
-  private func mutate(sending: Bool) async {
-    guard isActive, !closed, operation == nil, !requiresReadback, !Task.isCancelled else { return }
+  func send(admission: @escaping @MainActor () -> Bool = { true }) async {
+    await mutate(sending: true, admission: admission)
+  }
+  func discard(admission: @escaping @MainActor () -> Bool = { true }) async {
+    await mutate(sending: false, admission: admission)
+  }
+
+  private func mutate(sending: Bool, admission: @escaping @MainActor () -> Bool) async {
+    guard isActive, !closed, operation == nil, !requiresReadback, !Task.isCancelled, admission()
+    else { return }
     update {
       $0.isWorking = true
       $0.error = nil
+      $0.failureStatus = nil
+      $0.sendWasRejected = false
     }
     let generation = generation
     let task = Task { @MainActor [weak self] in
@@ -208,9 +312,13 @@ final class MailDraftCardStore {
         guard let draft, draft.status == .draft, draft.detailAvailable else {
           throw ChatError.invalidContract("This draft is no longer available.")
         }
-        if sending && (draft.needsReconnect || draft.to.isEmpty) {
+        if sending
+          && (draft.needsReconnect || (draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty))
+        {
           throw ChatError.invalidContract("Reconnect your mail account and check the recipients.")
         }
+        // A batch may have been dismissed or disabled while this per-ID read was suspended.
+        guard admission() else { throw CancellationError() }
         didBeginMutation(self)
         // Freeze the reviewed baseline while the explicit write owns the transition.
         // A late read cannot replace either this baseline or the confirmed response.
@@ -225,7 +333,7 @@ final class MailDraftCardStore {
           pending = nil
           try stateStore.set(confirm, result)
           update {
-            $0.requiresReadback = false
+            $0.requiresReadback = result.status != .sent && result.status != .deleted
             if result.status == .sent { $0.sentCount += 1 }
           }
         } else {
@@ -247,7 +355,12 @@ final class MailDraftCardStore {
         } else {
           message = ChatRequestFailure.message(for: error)
         }
-        update { $0.error = message }
+        let status = (error as? APIClientError)?.statusCode
+        update {
+          $0.error = message
+          $0.failureStatus = status
+          $0.sendWasRejected = sending && [400, 401, 403, 404, 426].contains(status ?? 0)
+        }
         didFail(error)
         // Known provider rejection reconciles with a read, never another write.
         if let failure = error as? APIClientError, sending,
@@ -256,13 +369,33 @@ final class MailDraftCardStore {
           do {
             try await readbackAfterMutation()
             try checkOwner(generation)
-            update { $0.requiresReadback = false }
+            let reconciled = try await read()
+            reconcileAttempt(with: reconciled, clearError: false)
           } catch {}
         }
       }
+      await drainInvalidations(generation: generation)
     }
     operation = task
     await task.value
+  }
+
+  private func drainInvalidations(generation: UUID) async {
+    // The per-ID operation owns this drain, not its possibly dismissed/cancelled batch waiter.
+    while refreshAfterMutation, !closed, isActive, self.generation == generation,
+      !Task.isCancelled
+    {
+      refreshAfterMutation = false
+      do {
+        try await readbackAfterMutation()
+        try checkOwner(generation)
+        let draft = try await read()
+        try checkOwner(generation)
+        reconcileAttempt(with: draft)
+      } catch {
+        // The original read Task presents the error; only another invalidation starts a new read.
+      }
+    }
   }
 
   private func readbackAfterMutation() async throws {
@@ -283,6 +416,7 @@ final class MailDraftCardStore {
   }
 
   func deactivate() {
+    refreshAfterMutation = false
     generation = UUID()
     current?.cancel()
     current = nil

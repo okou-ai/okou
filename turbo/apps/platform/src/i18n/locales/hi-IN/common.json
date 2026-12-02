@@ -2321,6 +2321,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "सभी समेटें",
+        "collapseEmail": "{{subject}} समेटें",
+        "discard": "हटाएँ",
+        "discarded": "हटाया गया",
+        "discarding": "हटाया जा रहा है…",
+        "discardTitle": "{{quantity}} ड्राफ़्ट हटाएँ?",
+        "expandAll": "सभी खोलें",
+        "expandEmail": "{{subject}} खोलें",
+        "failed": "विफल",
+        "review": "ईमेल समूह की समीक्षा करें",
+        "selectEmail": "{{subject}} चुनें",
+        "selectReady": "सभी तैयार ईमेल चुनें",
+        "sendAllReady": "सभी {{quantity}} भेजें",
+        "sendSelected": "{{quantity}} चुने हुए भेजें",
+        "sendTitle": "{{quantity}} ईमेल भेजें?",
+        "summary": "{{quantity}} ईमेल · {{drafts}} ड्राफ़्ट · {{sent}} भेजे गए",
+        "unknown": "परिणाम अज्ञात",
+        "unknownDescription": "दोबारा कोशिश करने से पहले ईमेल सेवा में स्थिति जाँचें। यह ईमेल अपने आप दोबारा नहीं भेजा जाएगा।"
+      },
       "bcc": "गुप्त प्रतिलिपि",
       "cc": "प्रतिलिपि",
       "closeDetails": "ईमेल विवरण बंद करें",

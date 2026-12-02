@@ -111,8 +111,6 @@ impl FinalIdentityReason {
         match error {
             SessionHistoryIdentityError::MetadataTooLarge => Self::UnverifiableMetadata,
             SessionHistoryIdentityError::InvalidJson
-            | SessionHistoryIdentityError::InvalidFramework
-            | SessionHistoryIdentityError::InvalidHistoryRefKind
             | SessionHistoryIdentityError::InvalidSessionIdHash
             | SessionHistoryIdentityError::InvalidHistoryHash
             | SessionHistoryIdentityError::InvalidHistorySize
