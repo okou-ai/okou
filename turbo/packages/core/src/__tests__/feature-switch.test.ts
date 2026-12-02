@@ -51,6 +51,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.ComposerVoiceMessages,
+    FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.FollowupPlaceholder,
@@ -442,6 +443,9 @@ describe("getFeatureSwitchMetadata", () => {
     expect(
       metadata[FeatureSwitchKey.PresentationOutputFormat].rolloutStage,
     ).toBe("beta");
+    expect(metadata[FeatureSwitchKey.ChatResponseFeedback].rolloutStage).toBe(
+      "beta",
+    );
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
   });
 });
