@@ -1005,6 +1005,35 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
     });
   });
 
+  it("billing-checkout-015 gives an opted-in admin without a saved card hosted Checkout instead of a preview", async () => {
+    const { admin, customerId, checkout } = setup();
+    context.mocks.stripe.customers.retrieve.mockResolvedValue({
+      id: customerId,
+      metadata: { orgId: admin.orgId },
+      invoice_settings: { default_payment_method: null },
+      default_source: null,
+    });
+    const sessions = trackedCheckoutSessions();
+
+    const response = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          supportsInAppPreview: true,
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      }),
+      [200],
+    );
+
+    expect(sessions).toHaveLength(1);
+    expect(response.body).toMatchObject({ url: sessions[0]?.url });
+    expect(response.body).not.toHaveProperty("previewToken");
+    expect(context.mocks.stripe.invoices.createPreview).not.toHaveBeenCalled();
+  });
+
   it("billing-checkout-022 refuses a success URL outside the platform origin", async () => {
     const { admin, checkout } = setup();
 
