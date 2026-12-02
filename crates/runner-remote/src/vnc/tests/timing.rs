@@ -329,6 +329,11 @@ async fn pending_report_and_native_watch_freeze_at_their_own_capture_boundaries(
         .unwrap();
     assert_eq!(init["status"], "unknown");
     assert!(init.get("elapsed_ms").is_none());
+    for stage in ["capture", "input", "status", "retirement"] {
+        let step = stages.iter().find(|step| step["stage"] == stage).unwrap();
+        assert_eq!(step["status"], "not_reached", "{stage}");
+        assert!(step.get("elapsed_ms").is_none(), "{stage}");
+    }
     vnc.begin(Stage::Initialization);
     tokio::time::advance(Duration::from_secs(30)).await;
     assert_eq!(captured.message().unwrap(), original);
