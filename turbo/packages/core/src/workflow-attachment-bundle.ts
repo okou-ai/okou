@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { create, Parser } from "tar";
+import { create, entriesSync } from "tar";
 import {
   WORKFLOW_ATTACHMENT_MAX_BYTES,
   WORKFLOW_ATTACHMENT_MAX_FILES,
@@ -138,7 +138,7 @@ export async function prepareWorkflowAttachmentBundle(
       {
         cwd: join(root, "files"),
         file: archivePath,
-        gzip: { portable: true },
+        gzip: true,
         portable: true,
         mtime: new Date(0),
       },
@@ -188,43 +188,22 @@ function readArchiveFiles(archive: Buffer): readonly WorkflowAttachmentFile[] {
   const bytes = gunzipSync(archive, { maxOutputLength: 32 * 1024 * 1024 });
   const files: WorkflowAttachmentFile[] = [];
   const paths = new Set<string>();
-  let failure: unknown;
-  const parser = new Parser({
-    strict: true,
-    onReadEntry(entry) {
-      if (entry.type === "Directory") {
-        entry.resume();
-        return;
-      }
-      const path = workflowAttachmentPath(entry.path);
-      if (
-        paths.has(path) ||
-        !["File", "OldFile", "ContiguousFile"].includes(entry.type)
-      ) {
-        failure = new Error("Ambiguous or nonregular Workflow archive entry");
-        entry.resume();
-        return;
-      }
-      paths.add(path);
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      entry.on("end", () => {
-        const content = Buffer.concat(chunks);
-        files.push({
-          path,
-          content,
-          ...(entry.mode === 0o755 ? { mode: 0o755 } : {}),
-        });
-      });
-    },
-  });
-  parser.on("error", (error) => {
-    failure = error;
-  });
-  parser.end(bytes);
-  if (failure) throw failure;
+  for (const entry of entriesSync(bytes, { strict: true })) {
+    if (entry.type === "Directory") continue;
+    const path = workflowAttachmentPath(entry.path);
+    if (
+      paths.has(path) ||
+      !["File", "OldFile", "ContiguousFile"].includes(entry.type)
+    ) {
+      throw new Error("Ambiguous or nonregular Workflow archive entry");
+    }
+    paths.add(path);
+    files.push({
+      path,
+      content: Buffer.from(entry.bytes()),
+      ...(entry.mode === 0o755 ? { mode: 0o755 } : {}),
+    });
+  }
   if (paths.has("SKILL.md"))
     throw new Error("Attachment-only archive contains SKILL.md");
   return normalizeWorkflowAttachmentFiles(files);

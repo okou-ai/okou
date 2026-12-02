@@ -3,14 +3,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::error::{self, Result};
-use crate::{
-    BLOCK_SIZE, DEFAULT_FLUSH_THRESHOLD, NUM_CONNECTIONS, cow, cow_io, netlink, pool, server,
-};
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
+use crate::{BLOCK_SIZE, DEFAULT_FLUSH_THRESHOLD, NUM_CONNECTIONS, cow, cow_io, netlink, pool};
 use uuid::Uuid;
 
-use super::NbdCowDevice;
 use super::connection::{
     ConnectedDevice, DeferredCreateCleanup, OwnedDisconnectState,
     connect_device_with_state_critical_section, disconnect_connected_if_owned_result_with_kernel,
@@ -20,6 +15,7 @@ use super::create_timing::{
     NbdCowCreateObserver, NbdCowCreateStage, NbdCowCreateTiming, NbdNetlinkConnectTiming,
 };
 use super::kernel::{CreateKernel, NativeKernel};
+use super::{DispatchTasks, NbdCowDevice};
 
 const MAX_SIZE_RETRIES: u32 = 5;
 const MAX_EBUSY_RETRIES: u32 = 16;
@@ -29,8 +25,7 @@ struct CreateAttemptGuard<K: CreateKernel = NativeKernel> {
     pool: pool::DevicePoolHandle,
     device_index: u32,
     lease: Option<pool::DeviceLease>,
-    shutdown: CancellationToken,
-    server_handles: Vec<JoinHandle<()>>,
+    dispatch: DispatchTasks,
     connected: Option<ConnectedDevice>,
     kernel: K,
     runtime: tokio::runtime::Handle,
@@ -258,14 +253,7 @@ impl<'a, 'observer, K: CreateKernel> CreateContext<'a, 'observer, K> {
             let (client_fd, server_fd) = netlink::create_socketpair()?;
             client_fds.push(client_fd);
 
-            let cow = self.cow.clone();
-            let token = attempt.shutdown_token();
-            let handle = tokio::spawn(async move {
-                if let Err(e) = server::dispatch(server_fd, cow, token).await {
-                    tracing::error!("NBD dispatch error: {e}");
-                }
-            });
-            attempt.push_server_handle(handle);
+            attempt.dispatch.spawn(server_fd, self.cow.clone());
         }
 
         Ok(client_fds)
@@ -328,8 +316,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
             pool,
             device_index,
             lease: Some(lease),
-            shutdown: CancellationToken::new(),
-            server_handles: Vec::with_capacity(NUM_CONNECTIONS),
+            dispatch: DispatchTasks::new(),
             connected: None,
             kernel,
             runtime: tokio::runtime::Handle::current(),
@@ -338,14 +325,6 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
 
     fn device_index(&self) -> u32 {
         self.device_index
-    }
-
-    fn shutdown_token(&self) -> CancellationToken {
-        self.shutdown.clone()
-    }
-
-    fn push_server_handle(&mut self, handle: JoinHandle<()>) {
-        self.server_handles.push(handle);
     }
 
     fn mark_connected(&mut self, connection_id: Uuid) {
@@ -363,27 +342,22 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
         self.lease = Some(lease);
     }
 
-    async fn abort_servers(&mut self) {
-        self.shutdown.cancel();
-        abort_server_handles(std::mem::take(&mut self.server_handles)).await;
-    }
-
     async fn release_clean(mut self) {
-        self.abort_servers().await;
+        self.dispatch.abort_and_join().await;
         if let Some(lease) = self.lease.take() {
             self.pool.release_clean(lease).await;
         }
     }
 
     async fn discard(mut self) {
-        self.abort_servers().await;
+        self.dispatch.abort_and_join().await;
         if let Some(lease) = self.lease.take() {
             self.pool.discard(lease).await;
         }
     }
 
     async fn retire_uncertain(mut self) {
-        self.abort_servers().await;
+        self.dispatch.abort_and_join().await;
         if let Some(lease) = self.lease.take() {
             self.pool.retire_uncertain(lease).await;
         }
@@ -403,7 +377,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
         mut self,
         mode: CreateDisconnectCleanupMode,
     ) -> bool {
-        self.abort_servers().await;
+        self.dispatch.abort_and_join().await;
         let status = match self.connected.take() {
             Some(connected) => self.disconnect_current_for_cleanup(mode, connected).await,
             None => CreateDisconnectStatus::Uncertain,
@@ -509,8 +483,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
             )));
         };
         self.connected = None;
-        let shutdown = std::mem::replace(&mut self.shutdown, CancellationToken::new());
-        let server_handles = std::mem::take(&mut self.server_handles);
+        let dispatch = std::mem::take(&mut self.dispatch);
 
         Ok((
             NbdCowDevice {
@@ -518,8 +491,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
                 device_path: PathBuf::from(format!("/dev/nbd{}", connected.index)),
                 cow_file: cow_file.to_path_buf(),
                 cow,
-                server_handles,
-                shutdown,
+                dispatch,
                 disconnected: false,
                 connection_id: connected.connection_id,
             },
@@ -616,10 +588,7 @@ fn log_owned_disconnect_foreign(mode: CreateDisconnectCleanupMode, connected: Co
 
 impl<K: CreateKernel> Drop for CreateAttemptGuard<K> {
     fn drop(&mut self) {
-        self.shutdown.cancel();
-        for handle in self.server_handles.drain(..) {
-            handle.abort();
-        }
+        self.dispatch.abort();
         if let Some(connected) = self.connected.take() {
             DeferredCreateCleanup::new(connected, self.pool.clone(), self.lease.take())
                 .dispatch(&self.runtime, self.kernel.clone());
@@ -708,15 +677,6 @@ impl NbdCowDevice {
 mod cancellation_tests;
 #[cfg(test)]
 mod size_retry_tests;
-
-async fn abort_server_handles(handles: Vec<JoinHandle<()>>) {
-    for handle in &handles {
-        handle.abort();
-    }
-    for handle in handles {
-        let _ = handle.await;
-    }
-}
 
 #[cfg(test)]
 mod tests;

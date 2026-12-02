@@ -27,7 +27,7 @@ fn create_disconnect_status_maps_owned_results() {
 }
 
 #[tokio::test]
-async fn abort_server_handles_waits_for_task_cleanup() {
+async fn abort_and_join_waits_for_dispatch_task_cleanup() {
     struct DropNotify(Option<tokio::sync::oneshot::Sender<()>>);
 
     impl Drop for DropNotify {
@@ -38,21 +38,22 @@ async fn abort_server_handles_waits_for_task_cleanup() {
         }
     }
 
-    let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel();
+    let (dropped_tx, mut dropped_rx) = tokio::sync::oneshot::channel();
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
-    let handle = tokio::spawn(async move {
+    let mut dispatch = DispatchTasks::default();
+    dispatch.handles.push(tokio::spawn(async move {
         let _notify = DropNotify(Some(dropped_tx));
         let _ = started_tx.send(());
         std::future::pending::<()>().await;
-    });
+    }));
 
     started_rx.await.unwrap();
-    abort_server_handles(vec![handle]).await;
-
-    tokio::time::timeout(std::time::Duration::from_secs(1), dropped_rx)
+    tokio::time::timeout(Duration::from_secs(1), dispatch.abort_and_join())
         .await
-        .unwrap()
-        .unwrap();
+        .expect("aborting and joining dispatch timed out");
+    dropped_rx
+        .try_recv()
+        .expect("dispatch task must be destroyed before abort_and_join returns");
 }
 
 #[tokio::test]
@@ -87,14 +88,14 @@ async fn create_attempt_guard_drop_aborts_dispatch_and_preserves_lease_cooldown(
     assert!(snapshot.cooldown.is_empty());
 
     let mut guard = CreateAttemptGuard::new(pool.clone(), lease);
-    let token = guard.shutdown_token();
+    let shutdown = guard.dispatch.shutdown.clone();
     let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel();
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
 
-    guard.push_server_handle(tokio::spawn(async move {
+    guard.dispatch.handles.push(tokio::spawn(async move {
         let _notify = DropNotify(Some(dropped_tx));
         let _ = started_tx.send(());
-        token.cancelled().await;
+        std::future::pending::<()>().await;
     }));
 
     tokio::time::timeout(Duration::from_secs(1), started_rx)
@@ -102,6 +103,7 @@ async fn create_attempt_guard_drop_aborts_dispatch_and_preserves_lease_cooldown(
         .expect("dispatch task startup timed out")
         .expect("dispatch task exited before startup notification");
     drop(guard);
+    assert!(shutdown.is_cancelled());
 
     tokio::time::timeout(Duration::from_secs(1), dropped_rx)
         .await

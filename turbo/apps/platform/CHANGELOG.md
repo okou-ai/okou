@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1210.1](https://github.com/okou-ai/okou/compare/app-v0.1210.0...app-v0.1210.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **app:** continue sign-in with registration for new emails ([#52747](https://github.com/okou-ai/okou/issues/52747)) ([8270aec](https://github.com/okou-ai/okou/commit/8270aecdcc4d17854354066258684584c9db9503))
+
 ## [0.1210.0](https://github.com/okou-ai/okou/compare/app-v0.1209.0...app-v0.1210.0) (2026-12-02)
 
 

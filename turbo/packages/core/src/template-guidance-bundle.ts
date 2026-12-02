@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import {
   MAX_TEMPLATE_GUIDANCE_CONTENT_BYTES,
   MAX_TEMPLATE_GUIDANCE_FILES,
@@ -97,42 +97,24 @@ export function readTemplateGuidanceBundle(
     maxOutputLength: MAX_TEMPLATE_GUIDANCE_TAR_BYTES,
   });
   const files: ContentBundleFile[] = [];
-  let failure: Error | undefined;
   let expanded = 0;
-  const parser = new Parser({
-    strict: true,
-    onReadEntry(entry) {
-      if (
-        !["File", "OldFile"].includes(entry.type) ||
-        entry.size > MAX_TEMPLATE_GUIDANCE_FILE_BYTES ||
-        files.length >= MAX_TEMPLATE_GUIDANCE_FILES ||
-        entry.mode === undefined ||
-        (entry.mode & 0o7777) !== 0o644
-      ) {
-        failure = new Error("Invalid template guidance entry");
-        entry.resume();
-        return;
-      }
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        expanded += chunk.length;
-        if (expanded > MAX_TEMPLATE_GUIDANCE_CONTENT_BYTES)
-          failure = new Error("Template guidance exceeds content limit");
-        else chunks.push(chunk);
-      });
-      entry.on("end", () => {
-        return files.push({
-          path: entry.path,
-          content: Buffer.concat(chunks),
-          mode: 0o644,
-        });
-      });
-    },
-  });
-  parser.on("error", (error) => {
-    failure = error;
-  });
-  parser.end(bytes);
-  if (failure) throw failure;
+  for (const entry of entriesSync(bytes, { strict: true })) {
+    if (
+      !["File", "OldFile"].includes(entry.type) ||
+      entry.size > MAX_TEMPLATE_GUIDANCE_FILE_BYTES ||
+      files.length >= MAX_TEMPLATE_GUIDANCE_FILES ||
+      entry.mode !== 0o644
+    ) {
+      throw new Error("Invalid template guidance entry");
+    }
+    expanded += entry.size;
+    if (expanded > MAX_TEMPLATE_GUIDANCE_CONTENT_BYTES)
+      throw new Error("Template guidance exceeds content limit");
+    files.push({
+      path: entry.path,
+      content: Buffer.from(entry.bytes()),
+      mode: 0o644,
+    });
+  }
   return validateTemplateGuidanceFiles(files);
 }

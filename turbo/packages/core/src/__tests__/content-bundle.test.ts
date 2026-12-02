@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gunzipSync } from "node:zlib";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import {
   prepareContentBundle,
   readContentBundle,
@@ -19,13 +18,9 @@ describe("content-addressed input bundles", () => {
       },
     ]);
     const modes = new Map<string, number | undefined>();
-    const parser = new Parser({
-      onReadEntry(entry) {
-        modes.set(entry.path, entry.mode);
-        entry.resume();
-      },
-    });
-    parser.end(gunzipSync(prepared.archive));
+    for (const entry of entriesSync(prepared.archive, { strict: true })) {
+      modes.set(entry.path, entry.mode);
+    }
     expect(modes).toEqual(
       new Map([
         ["SKILL.md", 0o644],

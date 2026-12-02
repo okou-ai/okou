@@ -14,12 +14,11 @@ import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { builtInSkills } from "@okouai/db/schema/built-in-skill";
 import { command } from "ccstate";
 import { eq, inArray } from "drizzle-orm";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { createDeferredPromise, safeSync } from "../utils";
 import { publishContentBundle$ } from "./content-bundle.service";
 
 interface SyncSkillsResult {
@@ -88,80 +87,44 @@ async function fetchHeadCommitSha(_signal: AbortSignal): Promise<string> {
 function extractSkillsFromTarball(
   gzipped: Buffer,
   signal: AbortSignal,
-): Promise<ExtractedSkill[]> {
+): ExtractedSkill[] {
+  signal.throwIfAborted();
   const decompressed = gunzipSync(gzipped);
   const filesBySkill = new Map<string, ExtractedFile[]>();
-  const deferred = createDeferredPromise<ExtractedSkill[]>(signal);
-
-  const parser = new Parser({
-    onReadEntry: (entry) => {
-      if (entry.type !== "File") {
-        entry.resume();
-        return;
-      }
-
-      const parts = entry.path.split("/");
-      if (parts.length < 3) {
-        entry.resume();
-        return;
-      }
-
-      const skillName = parts[1]!;
-      if (!BUILT_IN_SKILLS.includes(skillName)) {
-        entry.resume();
-        return;
-      }
-      const relativePath = parts.slice(2).join("/");
-      const chunks: Buffer[] = [];
-      entry.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-      });
-      entry.on("end", () => {
-        const content = Buffer.concat(chunks);
-        const hash = createHash("sha256").update(content).digest("hex");
-        const files = filesBySkill.get(skillName) ?? [];
-        files.push({
-          path: relativePath,
-          content,
-          hash,
-          size: content.length,
-        });
-        filesBySkill.set(skillName, files);
-      });
-    },
-  });
-
-  parser.on("end", () => {
-    if (deferred.settled()) {
-      return;
+  for (const entry of entriesSync(decompressed)) {
+    if (entry.type !== "File") {
+      continue;
     }
-
-    const extracted: ExtractedSkill[] = [];
-    for (const [skillName, files] of filesBySkill) {
-      if (
-        files.some((file) => {
-          return file.path === "SKILL.md";
-        })
-      ) {
-        extracted.push({ skillName, files });
-      }
+    const parts = entry.path.split("/");
+    if (parts.length < 3) {
+      continue;
     }
-    deferred.resolve(extracted);
-  });
-  parser.on("error", (error) => {
-    if (!deferred.settled()) {
-      deferred.reject(error);
+    const skillName = parts[1]!;
+    if (!BUILT_IN_SKILLS.includes(skillName)) {
+      continue;
     }
-  });
-  const parseResult = safeSync(() => {
-    parser.write(decompressed);
-    parser.end();
-  });
-  if ("error" in parseResult && !deferred.settled()) {
-    deferred.reject(parseResult.error);
+    const content = Buffer.from(entry.bytes());
+    const files = filesBySkill.get(skillName) ?? [];
+    files.push({
+      path: parts.slice(2).join("/"),
+      content,
+      hash: createHash("sha256").update(content).digest("hex"),
+      size: content.length,
+    });
+    filesBySkill.set(skillName, files);
   }
 
-  return deferred.promise;
+  const extracted: ExtractedSkill[] = [];
+  for (const [skillName, files] of filesBySkill) {
+    if (
+      files.some((file) => {
+        return file.path === "SKILL.md";
+      })
+    ) {
+      extracted.push({ skillName, files });
+    }
+  }
+  return extracted;
 }
 
 async function downloadAndExtractSkills(
@@ -169,7 +132,7 @@ async function downloadAndExtractSkills(
 ): Promise<ExtractedSkill[]> {
   const response = await accept(fetch(TARBALL_URL), [200]);
 
-  return await extractSkillsFromTarball(
+  return extractSkillsFromTarball(
     Buffer.from(await response.arrayBuffer()),
     signal,
   );
