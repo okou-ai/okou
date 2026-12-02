@@ -204,13 +204,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open each chat reply with the agent's avatar and name inside the reading column, and pick messages to share from a checkbox column beside them.",
     enabled: false,
   },
-  [FeatureSwitchKey.CustomConnectorReconnectCards]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Offer a chat reconnect card for the custom connector account used by a Run.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.CloudBrowserPanel]: {
     maintainer: "tongx@okou.ai",
     description:
