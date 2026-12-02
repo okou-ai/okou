@@ -266,3 +266,94 @@ test(
     ]);
   },
 );
+
+test(
+  "marketing-reward-workflows-002 delivers only input-queued and run-created for a failed event automation Run and never run-completed across a completed ordinary chat Run",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context, { tier: "team" });
+    const { actor } = owner;
+    const marketing = destination("marketing");
+    const atom = destination("atom");
+    const event = await createEventWorkflow(actor);
+    const failedRunId = await triggerEvent(actor, event);
+    const failedExecution = await runs.executionInput(failedRunId);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      {
+        runId: failedRunId,
+        exitCode: 1,
+        error: "Automation step failed",
+      },
+      { authorization: `Bearer ${failedExecution.sandboxToken}` },
+      [200],
+    );
+
+    const chatRun = await owner.sendChatRun(actor, {
+      prompt: "Summarize today's ordinary chat notes.",
+    });
+    const chatExecution = await owner.executionInput(chatRun.runId);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      {
+        runId: chatRun.runId,
+        exitCode: 0,
+        completion: {
+          cliAgentType: "claude-code",
+          cliAgentSessionId: `ordinary-chat-${chatRun.runId}`,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      { authorization: `Bearer ${chatExecution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    await expect(runs.readRun(actor, failedRunId)).resolves.toMatchObject({
+      status: "failed",
+    });
+    await expect(runs.readRun(actor, chatRun.runId)).resolves.toMatchObject({
+      status: "completed",
+    });
+
+    expect(marketing).toHaveLength(2);
+    const queued = marketing[0];
+    expect(queued).toMatchObject({
+      version: 4,
+      type: "workflow.input-queued",
+      orgId: actor.orgId,
+      userId: actor.userId,
+      workflowId: event.workflowId,
+      creatorUserId: actor.userId,
+      sourceEventId: expect.any(String),
+    });
+    if (queued?.type !== "workflow.input-queued") {
+      throw new Error("Expected the queued Workflow event");
+    }
+    expect(marketing).toMatchObject([
+      {
+        version: 4,
+        type: "workflow.input-queued",
+        orgId: actor.orgId,
+        userId: actor.userId,
+        workflowId: event.workflowId,
+        creatorUserId: actor.userId,
+        sourceEventId: queued.sourceEventId,
+      },
+      {
+        version: 4,
+        type: "workflow.run-created",
+        orgId: actor.orgId,
+        userId: actor.userId,
+        workflowId: event.workflowId,
+        creatorUserId: actor.userId,
+        sourceEventId: queued.sourceEventId,
+        runId: failedRunId,
+      },
+    ]);
+    expect(
+      marketing.some((entry) => {
+        return entry.type === "workflow.run-completed";
+      }),
+    ).toBeFalsy();
+    expect(atom).toStrictEqual([]);
+  },
+);
