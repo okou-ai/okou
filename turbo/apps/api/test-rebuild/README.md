@@ -1088,7 +1088,7 @@ All 48 previously accepted evidence rows and every earlier hold match the handof
 
 Round 82 continues in [Round 82 evidence](round-82-evidence.tsv). The dependency audit, file size and Knip records above still apply.
 
-### Round 82 public API journeys (in progress, 19 of 50 verified)
+### Round 82 public API journeys (in progress, 20 of 50 verified)
 
 Round 82 started after the Round 81 seal at `600db2b0`. This segment accepted and pushed 3 distinct IDs, with 47 to go. The frozen inventory gained 3 rewrites and records 3,226. [Round 82 evidence](round-82-evidence.tsv)
 
@@ -1171,18 +1171,19 @@ The remaining first-sweep inventory has 125 revisit and 186 skipped IDs, grouped
 
 #### Round 82 continuation from d8bc6e57
 
-This continuation accepted and pushed 2 distinct IDs. Round 82 has 19 of 50, with 31 to go. The frozen inventory records 3,242 rewrites. [Round 82 evidence](round-82-evidence.tsv)
+This continuation accepted and pushed 3 distinct IDs. Round 82 has 20 of 50, with 30 to go. The frozen inventory records 3,242 rewrites, and one post-freeze ID was added. [Round 82 evidence](round-82-evidence.tsv)
 
 | Newly accepted ID                      | Local tier | Verification               |
 | -------------------------------------- | ---------: | -------------------------- |
 | `integration-model-recovery-slack-003` |    1000 ms | 917.8 ms passing cold peak |
 | `integration-model-recovery-slack-012` |    1000 ms | 969.1 ms passing cold peak |
+| `pf-336`                               |     200 ms | 28.6 ms non-first median   |
 
 The shared Slack recovery inbox now proves the Claude subscription concurrently with the independent Slack installation. All existing cases in that file still pass. Only independent Given steps overlap. Each When step still follows the step the frozen BDD puts before it.
 
 That review corrected two accepted rows. `integration-model-recovery-slack-003` first started the reconnect while the failure was being reported. `integration-model-recovery-telegram-001` first sent the other sender's press concurrently with the owner's open. Both now follow the frozen order and still qualify, at 917.8 ms and 843.1 ms cold peaks. `internal-callbacks-teams-008` is held. Its order-preserving shape measured 1011.5/1021.4/1049.0 ms, and the faster shape sent the fork follow-up before both Runs finished.
 
-Main is synchronized at `fb83bc6c`. #52831 changed the Domain Connect return address, which the rebuilt hosted site domain test now expects. The API production source diff is empty, and the inherited non-test API differences are unchanged. #52832 removed official workflow bundles from execution preparation, and every rebuilt file that asserts execution bundles passed after the merge. Main synchronization kept every rebuilt test over the deleted baselines and recorded each upstream test edit in [upstream changes](upstream-changes.tsv). #52821 ended the standalone proactive Pi thread-ID callback window, and no rebuilt test completes a proactive Pi Run with a thread ID. #52824 now sends the prepared Content-Type on the rebuilt artifact upload. #52827 requires the AI Code scope, which the rebuilt Antigravity Google fixture now grants. #52817 removed debug-only behavior that no rebuilt test exercised. #52813 and #52827 each added one upstream case, recorded as post-freeze candidates.
+Main is synchronized at `fb83bc6c`. #52831 changed the Domain Connect return address, which the rebuilt hosted site domain test now expects. The API production source diff is empty, and the inherited non-test API differences are unchanged. #52832 removed official workflow bundles from execution preparation, and every rebuilt file that asserts execution bundles passed after the merge. Main synchronization kept every rebuilt test over the deleted baselines and recorded each upstream test edit in [upstream changes](upstream-changes.tsv). #52821 ended the standalone proactive Pi thread-ID callback window, and no rebuilt test completes a proactive Pi Run with a thread ID. #52824 now sends the prepared Content-Type on the rebuilt artifact upload. #52827 requires the AI Code scope, which the rebuilt Antigravity Google fixture now grants. #52817 removed debug-only behavior that no rebuilt test exercised. #52813 and #52827 each added one upstream case. The #52827 AI Code scope rejection was selected and independently rewritten as `pf-336`. The #52813 Suggestions schedule case remains a post-freeze candidate.
 
 The repository allowlist now records the provider-failure warnings for `browser-expiry-010`, `browser-reclaim-005` and `webhooks-google-calendar-009`. Each Given deliberately makes the provider lookup, stop or channel stop fail, as the `runner-ssh-011` precedent does. Both local gates pass with the repository file, so the Round 81 acceptance of `webhooks-google-calendar-009` stands.
 

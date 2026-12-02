@@ -62,7 +62,15 @@ interface GoogleReceipts {
   readonly lookups: string[];
 }
 
-function googleAccount(email: string): GoogleReceipts {
+const GRANTED_SCOPES = Object.freeze([
+  "https://www.googleapis.com/auth/cloud-platform",
+  "https://www.googleapis.com/auth/aicode",
+]);
+
+function googleAccount(
+  email: string,
+  grantedScopes: readonly string[] = GRANTED_SCOPES,
+): GoogleReceipts {
   const receipts: GoogleReceipts = { exchanges: [], lookups: [] };
   server.use(
     http.post(TOKEN_URL, async ({ request }) => {
@@ -71,10 +79,7 @@ function googleAccount(email: string): GoogleReceipts {
         access_token: "google-access-token",
         refresh_token: "google-refresh-token",
         expires_in: 3600,
-        scope: [
-          "https://www.googleapis.com/auth/cloud-platform",
-          "https://www.googleapis.com/auth/aicode",
-        ].join(" "),
+        scope: grantedScopes.join(" "),
       });
     }),
     http.get(USERINFO_URL, ({ request }) => {
@@ -316,5 +321,40 @@ describe("Antigravity Google sign-in", () => {
       [200],
     );
     expect(receipts.exchanges).toHaveLength(1);
+  });
+
+  it("pf-336 rejects a Google grant without the AI Code scope and keeps no Antigravity account", async () => {
+    configureClient();
+    await optedInStaffMember();
+    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`, [
+      "https://www.googleapis.com/auth/cloud-platform",
+    ]);
+    const api = deviceAuthClient();
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const state =
+      new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+
+    const rejected = await accept(
+      api.complete({
+        headers,
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: redirectAddress({ state, code: "auth-code-3" }),
+        },
+      }),
+      [503],
+    );
+    const listed = await accept(
+      setupApp({ context, routes: meModelProvidersListRoutes })(
+        personalModelProvidersMainContract,
+      ).list({ headers }),
+      [200],
+    );
+
+    expect(rejected.body.error.message).toBe(
+      "Google did not grant Antigravity access. Sign in again and allow every requested permission.",
+    );
+    expect(receipts.exchanges).toHaveLength(1);
+    expect(listed.body.modelProviders).toStrictEqual([]);
   });
 });
