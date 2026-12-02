@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.10.76](https://github.com/okou-ai/okou/compare/host-worker-v1.10.75...host-worker-v1.10.76) (2026-12-02)
+
+
+### Performance Improvements
+
+* **host:** reuse deployment-scoped asset grants for one hour ([#52921](https://github.com/okou-ai/okou/issues/52921)) ([938efaa](https://github.com/okou-ai/okou/commit/938efaa06afd3267cdefe4b1bd3745a5abb95b6f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.0
+    * @okouai/core bumped to 8.900.0
+    * @okouai/ui bumped to 1.23.6
+
 ## [1.10.75](https://github.com/okou-ai/okou/compare/host-worker-v1.10.74...host-worker-v1.10.75) (2026-12-02)
 
 
