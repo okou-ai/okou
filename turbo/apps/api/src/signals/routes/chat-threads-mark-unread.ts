@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
@@ -24,7 +23,7 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const [cleared] = await writeDb
     .update(chatThreads)
-    .set({ lastReadAt: null, unreadRevision: randomUUID() })
+    .set({ lastReadAt: null })
     .where(
       and(
         eq(chatThreads.id, params.id),

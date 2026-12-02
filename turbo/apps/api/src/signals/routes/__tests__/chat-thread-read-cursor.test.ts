@@ -132,12 +132,12 @@ function readClient() {
 function confirmDisplayed(
   actor: ApiTestUser,
   threadId: string,
-  query: { readonly throughEventId?: string; readonly unreadRevision?: string },
+  throughEventId: string,
 ) {
   return readClient().markRead({
     headers: headers(actor),
     params: { id: threadId },
-    query,
+    query: { throughEventId },
   });
 }
 
@@ -407,18 +407,13 @@ describe("displayed chat read boundary", () => {
     const displayedA = await finishReply(actor, replyA, "A");
     const replyB = await startReply(actor, threadId, "B");
     await chat.markThreadUnread(actor, threadId);
-    const detail = await chat.readThread(actor, threadId);
-    const query = {
-      throughEventId: displayedA.id,
-      unreadRevision: detail.unreadRevision,
-    };
     expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
       displayedA.createdAt,
     );
 
     const [response, completedB] = await duringAuthentication(
       () => {
-        return confirmDisplayed(actor, threadId, query);
+        return confirmDisplayed(actor, threadId, displayedA.id);
       },
       async () => {
         const result = await finishReply(actor, replyB, "B");
@@ -461,7 +456,7 @@ describe("displayed chat read boundary", () => {
 
     context.mocks.ably.publish.mockClear();
     const repeat = await accept(
-      confirmDisplayed(actor, threadId, query),
+      confirmDisplayed(actor, threadId, displayedA.id),
       [200],
     );
     expect(repeat.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
@@ -477,7 +472,7 @@ describe("displayed chat read boundary", () => {
       readClient().markRead({
         headers: { authorization: `Bearer ${token}` },
         params: { id: threadId },
-        query: { ...query, throughEventId: completedB.id },
+        query: { throughEventId: completedB.id },
       }),
       [200],
     );
@@ -488,61 +483,16 @@ describe("displayed chat read boundary", () => {
     );
 
     context.mocks.ably.publish.mockClear();
-    const lateA = await accept(confirmDisplayed(actor, threadId, query), [200]);
+    const lateA = await accept(
+      confirmDisplayed(actor, threadId, displayedA.id),
+      [200],
+    );
     expect(lateA.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
     expect(context.mocks.ably.publish).not.toHaveBeenCalled();
     await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
       lastReadAt: completedB.createdAt,
     });
     expect((await readIndicators(actor)).unreadAt[threadId]).toBeUndefined();
-  });
-
-  it("rejects a delayed confirmation after a newer mark-unread on an already-unread thread", async () => {
-    const { actor, threadId } = await createUnreadCursorFixture();
-    const history = await chat.listThreadEventRows(actor, threadId);
-    const terminal = history.find((row) => {
-      return row.eventType === "run.cancelled";
-    })!;
-    await chat.markThreadUnread(actor, threadId);
-    const before = await chat.readThread(actor, threadId);
-    const query = {
-      throughEventId: terminal.id,
-      unreadRevision: before.unreadRevision,
-    };
-    expect(before.lastReadAt).toBeNull();
-    const [response, detail] = await duringAuthentication(
-      () => {
-        return confirmDisplayed(actor, threadId, query);
-      },
-      async () => {
-        await chat.markThreadUnread(actor, threadId);
-        context.mocks.ably.publish.mockClear();
-        return await chat.readThread(actor, threadId);
-      },
-    );
-    expect(detail.unreadRevision).not.toBe(before.unreadRevision);
-    expect(response.status).toBe(400);
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
-    const retry = await accept(confirmDisplayed(actor, threadId, query), [400]);
-    expect(retry.body.error.message).toBe(
-      "The thread was marked unread after this confirmation",
-    );
-    await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
-      lastReadAt: null,
-      unreadRevision: detail.unreadRevision,
-    });
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
-      terminal.createdAt,
-    );
-
-    const fresh = await accept(
-      confirmDisplayed(actor, threadId, {
-        ...query,
-        unreadRevision: detail.unreadRevision,
-      }),
-      [200],
-    );
-    expect(fresh.body.lastReadAt).toBe(terminal.createdAt);
   });
 
   it("rejects an older displayed terminal when its timestamp also covers a later terminal", async () => {
@@ -561,13 +511,8 @@ describe("displayed chat read boundary", () => {
     expect(b.createdAt).toBe(a.createdAt);
     expect(b.seqId).toBeGreaterThan(a.seqId);
     await chat.markThreadUnread(actor, threadId);
-    const { unreadRevision } = await chat.readThread(actor, threadId);
-
     const rejected = await accept(
-      confirmDisplayed(actor, threadId, {
-        throughEventId: a.id,
-        unreadRevision,
-      }),
+      confirmDisplayed(actor, threadId, a.id),
       [400],
     );
     expect(rejected.body.error.message).toBe(
@@ -576,17 +521,14 @@ describe("displayed chat read boundary", () => {
     expect((await readIndicators(actor)).unreadAt[threadId]).toBe(b.createdAt);
     expect((await chat.readThread(actor, threadId)).lastReadAt).toBeNull();
     const accepted = await accept(
-      confirmDisplayed(actor, threadId, {
-        throughEventId: b.id,
-        unreadRevision,
-      }),
+      confirmDisplayed(actor, threadId, b.id),
       [200],
     );
     expect(accepted.body.lastReadAt).toBe(b.createdAt);
     expect((await readIndicators(actor)).unreadAt[threadId]).toBeUndefined();
   });
 
-  it("validates both parameters and rejects unavailable, nonterminal and unowned events without an advance", async () => {
+  it("rejects malformed, unavailable, nonterminal and unowned event IDs without an advance", async () => {
     const { actor, threadId, orgId } = await createUnreadCursorFixture();
     const history = await chat.listThreadEventRows(actor, threadId);
     const terminal = history.find((row) => {
@@ -596,10 +538,6 @@ describe("displayed chat read boundary", () => {
       return row.eventType === "input.prompt";
     })!;
     const detail = await chat.readThread(actor, threadId);
-    const query = {
-      throughEventId: terminal.id,
-      unreadRevision: detail.unreadRevision,
-    };
     const otherThread = await chat.createThread(actor, {
       title: "Another chat",
     });
@@ -607,44 +545,15 @@ describe("displayed chat read boundary", () => {
     const otherWorkspace = bdd.user({ userId: actor.userId });
     context.mocks.ably.publish.mockClear();
 
+    await accept(confirmDisplayed(actor, threadId, "not-a-uuid"), [400]);
+    await accept(confirmDisplayed(actor, threadId, randomUUID()), [404]);
+    await accept(confirmDisplayed(actor, threadId, input.id), [404]);
+    await accept(confirmDisplayed(actor, otherThread.id, terminal.id), [404]);
+    await accept(confirmDisplayed(otherOwner, threadId, terminal.id), [404]);
     await accept(
-      confirmDisplayed(actor, threadId, { throughEventId: terminal.id }),
-      [400],
-    );
-    await accept(
-      confirmDisplayed(actor, threadId, {
-        unreadRevision: detail.unreadRevision,
-      }),
-      [400],
-    );
-    await accept(
-      confirmDisplayed(actor, threadId, {
-        ...query,
-        throughEventId: "not-a-uuid",
-      }),
-      [400],
-    );
-    await accept(
-      confirmDisplayed(actor, threadId, {
-        ...query,
-        unreadRevision: "not-a-uuid",
-      }),
-      [400],
-    );
-    await accept(
-      confirmDisplayed(actor, threadId, {
-        ...query,
-        throughEventId: randomUUID(),
-      }),
+      confirmDisplayed(otherWorkspace, threadId, terminal.id),
       [404],
     );
-    await accept(
-      confirmDisplayed(actor, threadId, { ...query, throughEventId: input.id }),
-      [404],
-    );
-    await accept(confirmDisplayed(actor, otherThread.id, query), [404]);
-    await accept(confirmDisplayed(otherOwner, threadId, query), [404]);
-    await accept(confirmDisplayed(otherWorkspace, threadId, query), [404]);
     expect(context.mocks.ably.publish).not.toHaveBeenCalled();
     await expect(chat.readThread(actor, threadId)).resolves.toStrictEqual(
       detail,

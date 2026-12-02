@@ -48,7 +48,6 @@ describe("CHAT-01 chat thread lifecycle", () => {
     expect(detail).toStrictEqual({
       lastReadAt: expect.any(String),
       cancellationRecoveryPending: false,
-      unreadRevision: expect.any(String),
     });
     await expect(api.readThreadDraft(actor, created.id)).resolves.toStrictEqual(
       {

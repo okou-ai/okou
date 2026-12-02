@@ -24,42 +24,16 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-
-/** Unread candidates read per request: the newest threads within the lookback. */
-export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
-export const INDICATOR_UNREAD_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+import {
+  INDICATOR_UNREAD_CANDIDATE_LIMIT,
+  INDICATOR_UNREAD_LOOKBACK_MS,
+} from "./chat-thread.service";
 
 function terminalWatermarkCondition(threadIds: readonly string[]) {
   return and(
     inArray(chatEvents.chatThreadId, [...threadIds]),
     chatEventTerminalPredicate(chatEvents.eventType),
   );
-}
-
-interface ChatThreadReadScope {
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly userId: string;
-}
-
-export function createChatThreadReadCursor(args: ChatThreadReadScope) {
-  return computed(async (get) => {
-    const [thread] = await get(db$)
-      .select({
-        lastReadAt: chatThreads.lastReadAt,
-        unreadRevision: chatThreads.unreadRevision,
-      })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          chatThreadOrganizationPredicate(args.orgId),
-          eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    return thread;
-  });
 }
 
 function latestTerminalWatermark(threadId: string) {
@@ -124,10 +98,28 @@ function displayedTerminalWatermark(threadId: string, throughEventId: string) {
   });
 }
 
-export function createChatThreadReadPreparation(
-  args: ChatThreadReadScope & { readonly throughEventId?: string },
-) {
-  const thread$ = createChatThreadReadCursor(args);
+export function createChatThreadReadPreparation(args: {
+  readonly orgId: string;
+  readonly threadId: string;
+  readonly userId: string;
+  readonly throughEventId?: string;
+}) {
+  const thread$ = computed(async (get) => {
+    const [thread] = await get(db$)
+      .select({
+        lastReadAt: chatThreads.lastReadAt,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, args.threadId),
+          chatThreadOrganizationPredicate(args.orgId),
+          eq(chatThreads.userId, args.userId),
+        ),
+      )
+      .limit(1);
+    return thread;
+  });
   const terminal$ =
     args.throughEventId === undefined
       ? latestTerminalWatermark(args.threadId)
@@ -140,7 +132,10 @@ export function createChatThreadReadPreparation(
     }
     const terminal = await get(terminal$);
     return {
-      ...thread,
+      threadId: args.threadId,
+      userId: args.userId,
+      orgId: args.orgId,
+      lastReadAt: thread.lastReadAt,
       ...terminal,
     };
   });
@@ -231,7 +226,6 @@ export const advanceChatThreadReadCursors$ = command(
       }[];
       /** Bulk unread actions must not consume a concurrently muted thread. */
       readonly unmutedOnly?: boolean;
-      readonly unreadRevision?: string;
     },
     signal: AbortSignal,
   ): Promise<string[]> => {
@@ -261,9 +255,6 @@ export const advanceChatThreadReadCursors$ = command(
           eq(chatThreads.userId, args.userId),
           chatThreadOrganizationPredicate(args.orgId),
           args.unmutedOnly ? eq(chatThreads.muted, false) : undefined,
-          args.unreadRevision === undefined
-            ? undefined
-            : eq(chatThreads.unreadRevision, args.unreadRevision),
           or(
             isNull(chatThreads.lastReadAt),
             lt(chatThreads.lastReadAt, watermark),

@@ -4124,13 +4124,6 @@
       "when": 1796167723708,
       "tag": "1667_drop_retired_run_activity_and_output_columns",
       "breakpoints": true
-    },
-    {
-      "idx": 1668,
-      "version": "7",
-      "when": 1796180108159,
-      "tag": "1668_chat_thread_unread_revision",
-      "breakpoints": true
     }
   ]
 }

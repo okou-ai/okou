@@ -392,8 +392,6 @@ const chatThreadDetailSchema = object({
   lastReadAt: string().nullable(),
   /** A cancelled run is still preserving its resumable session. */
   cancellationRecoveryPending: boolean(),
-  /** Opaque revision rotated by explicit mark-unread. Capture it with a displayed terminal. */
-  unreadRevision: uuid().optional(),
 });
 
 const chatThreadMetadataSchema = object({
@@ -707,11 +705,10 @@ const chatThreadReadStateResponseSchema = object({
 });
 
 /**
- * Confirm the displayed terminal from private history using its event ID and
- * the thread detail's unread revision. Repeat the same pair on retry.
- * Without either parameter, mark read through the current latest terminal.
- * A bounded success returns the request's watermark even if another read
- * advanced the stored cursor farther.
+ * Confirm through the displayed terminal event from private thread history.
+ * Reuse that event ID on retry. A bounded success returns its own watermark
+ * even if another acknowledgement advanced the stored cursor farther.
+ * Without an event ID, mark read through the current latest terminal.
  */
 export const chatThreadMarkReadContract = c.router({
   markRead: {
@@ -725,21 +722,7 @@ export const chatThreadMarkReadContract = c.router({
         .describe(
           "ID of the displayed terminal Run event from thread history.",
         ),
-      unreadRevision: uuid()
-        .optional()
-        .describe(
-          "Unread revision observed before admitting the confirmation.",
-        ),
-    }).refine(
-      ({ throughEventId, unreadRevision }) => {
-        return (
-          (throughEventId === undefined) === (unreadRevision === undefined)
-        );
-      },
-      {
-        message: "throughEventId and unreadRevision must be supplied together",
-      },
-    ),
+    }),
     body: c.noBody(),
     responses: {
       200: chatThreadReadStateResponseSchema,

@@ -68,11 +68,10 @@ import {
   createdChatThreadFromRow,
 } from "./chat-thread-create.service";
 import { initialRemoteAccessOwnershipPredicate } from "./chat-remote-access.service";
-import {
-  createChatThreadReadCursor,
-  INDICATOR_UNREAD_CANDIDATE_LIMIT,
-  INDICATOR_UNREAD_LOOKBACK_MS,
-} from "./chat-thread-read-state-query";
+
+type ChatThreadDetailRow = {
+  readonly lastReadAt: Date | null;
+};
 
 export function chatThreadDraft(args: {
   readonly legacyMemberDraft?: boolean;
@@ -124,13 +123,46 @@ export function chatThreadDraft(args: {
 
 const ACTIVE_RUN_STATUSES = ["pending", "running"] as const;
 const INDICATOR_UNREAD_LIMIT = 50;
+/** Unread candidates read per request: the newest threads within the lookback. */
+export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
+export const INDICATOR_UNREAD_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function ownedChatThreadDetail(
+  orgId: string,
+  threadId: string,
+  userId: string,
+): Computed<Promise<ChatThreadDetailRow | null>> {
+  return computed(async (get): Promise<ChatThreadDetailRow | null> => {
+    const [thread] = await get(db$)
+      .select({
+        lastReadAt: chatThreads.lastReadAt,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          eq(chatThreads.userId, userId),
+          chatThreadOrganizationPredicate(orgId),
+        ),
+      )
+      .limit(1);
+
+    if (!thread) {
+      return null;
+    }
+
+    return {
+      lastReadAt: thread.lastReadAt,
+    };
+  });
+}
 
 export function chatThreadDetail(args: {
   readonly orgId: string;
   readonly threadId: string;
   readonly userId: string;
 }): Computed<Promise<ChatThreadDetail | null>> {
-  const thread$ = createChatThreadReadCursor(args);
+  const thread$ = ownedChatThreadDetail(args.orgId, args.threadId, args.userId);
   const recoveryPending$ = cancellationRecoveryPendingForThread(args);
   return computed(async (get): Promise<ChatThreadDetail | null> => {
     const thread = await get(thread$);
@@ -142,7 +174,6 @@ export function chatThreadDetail(args: {
     return {
       lastReadAt: thread.lastReadAt?.toISOString() ?? null,
       cancellationRecoveryPending,
-      unreadRevision: thread.unreadRevision,
     };
   });
 }
