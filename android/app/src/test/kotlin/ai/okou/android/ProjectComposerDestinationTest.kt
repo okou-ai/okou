@@ -353,39 +353,21 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private fun sendNamedProjectWithChangedChild(kind: String): String {
         val app = compose.activity.application as ProjectComposerRootApplication
         val fixture = app.fixture
-        val originalEvents = fixture.chats.events
         val originalResponses = fixture.chats.commandResponse
         val eventId = UUID.randomUUID().toString()
-        fixture.chats.events = { request ->
-            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()
-            val created = fixture.created.singleOrNull()
-            if (since == null || created == null) originalEvents(request)
-            else {
-                val threadId = created.getValue("clientThreadId").jsonPrimitive.content
-                val events = buildList {
-                    if (since < 30)
-                        add(
-                            chatEventWire(
-                                id = created.getValue("eventId").jsonPrimitive.content,
-                                seq = 30,
-                                thread = threadId,
-                                extra = ",\"projectId\":${created.getValue("projectId")}",
-                            ),
-                        )
-                    if (since < 31)
-                        add(
-                            chatEventWire(
-                                id = eventId,
-                                seq = 31,
-                                thread = threadId,
-                                kind = kind,
-                                extra =
-                                    if (kind == "project_updated") ",\"projectId\":null" else "",
-                            ),
-                        )
-                }
-                jsonResponse("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
-            }
+        val changeSequence = 31L
+        // The change is already in the chat feed when the fixture records the send.
+        fixture.additionalCreatedChatListEvent = { createdChats, since ->
+            val created = createdChats.singleOrNull()
+            if (created == null || since >= changeSequence) null
+            else
+                chatEventWire(
+                    id = eventId,
+                    seq = changeSequence,
+                    thread = created.getValue("clientThreadId").jsonPrimitive.content,
+                    kind = kind,
+                    extra = if (kind == "project_updated") ",\"projectId\":null" else "",
+                )
         }
         if (kind == "deleted") {
             fixture.chats.commandResponse = { request ->
