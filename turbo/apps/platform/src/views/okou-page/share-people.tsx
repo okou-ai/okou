@@ -176,17 +176,19 @@ function AccountSearch({
               maxLength={254}
               disabled={busy}
               autoComplete="off"
+              suffix={
+                roles ? (
+                  <ShareRoleSelect
+                    value={role}
+                    label={t(($) => {
+                      return $.artifacts.people.inviteRole;
+                    })}
+                    disabled={busy}
+                    onChange={setRole}
+                  />
+                ) : undefined
+              }
             />
-            {roles && (
-              <ShareRoleSelect
-                value={role}
-                label={t(($) => {
-                  return $.artifacts.people.inviteRole;
-                })}
-                disabled={busy}
-                onChange={setRole}
-              />
-            )}
           </ComboboxInputGroup>
           {/* Matches the field's h-9; the primary fill is kept for the
               moment there is an address to commit. */}

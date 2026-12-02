@@ -174,7 +174,11 @@ test("public links have one role and switching back restores the invitation cont
   await expect(
     screen.findByLabelText("Invitation role"),
   ).resolves.toBeVisible();
-  expect(screen.getByLabelText("Share with people")).toBeVisible();
+  const recipient = screen.getByLabelText("Share with people");
+  expect(recipient).toBeVisible();
+  expect(
+    recipient.closest('[data-slot="command-input-wrapper"]'),
+  ).toContainElement(screen.getByLabelText("Invitation role"));
   await expect(
     screen.findByLabelText("invitee@example.test"),
   ).resolves.toHaveValue("editor");
