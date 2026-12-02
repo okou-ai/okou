@@ -480,6 +480,46 @@ test("each guide example opens a separate editable chat draft without sending a 
   expect(created).toHaveBeenCalledTimes(2);
 });
 
+test("a failed initial guide draft save leaves the example editable in the new chat", async () => {
+  mockDeviceGuide();
+  const send = vi.fn<() => void>();
+  mockChatLifecycle(context, {
+    onRunCreate: send,
+    onSendRequest: send,
+    onQueuedEventAppend: send,
+  });
+  const prompt = "Check free disk space on Build Mac.";
+  context.mocks.api(chatThreadByIdContract.patch, ({ body, respond }) => {
+    if (
+      body.draftUserMessage?.parts.some((part) => {
+        return part.type === "text" && part.text === prompt;
+      })
+    ) {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Draft rejected" },
+      });
+    }
+    return respond(204);
+  });
+  const user = userEvent.setup({ delay: null });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await findFastControl("button", guideLabel));
+  const example = await screen.findByRole("group", { name: "Try asking" });
+  await within(example).findByText(prompt);
+  await user.click(
+    await findFastControl("button", "Open in new chat", example),
+  );
+
+  await screen.findByText("Your draft is open, but it couldn’t be saved.");
+  const editor = await findComposer();
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent(prompt);
+  });
+  expect(window.location.pathname).toMatch(/^\/chats\/[^/]+$/u);
+  await fillComposer(editor, "Check the backup drive instead.");
+  expect(send).not.toHaveBeenCalled();
+});
+
 test("switching credential protocols keeps one dialog, keyboard focus and each draft until dismissal", async () => {
   mockRemoteInventory(context);
   await setupPage({
