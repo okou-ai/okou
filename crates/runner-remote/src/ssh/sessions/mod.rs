@@ -111,6 +111,11 @@ impl Entry {
 }
 
 impl Manager {
+    #[cfg(test)]
+    pub(super) fn available_read_waits_for_test(&self) -> usize {
+        self.waiting_readers.available_permits()
+    }
+
     pub(super) fn new(
         runtime: Arc<SshRuntime>,
         run: RunId,
