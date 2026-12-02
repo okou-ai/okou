@@ -1,4 +1,5 @@
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -105,6 +106,7 @@ test(
       annotatedPart,
       base,
       { type: "text", text: "Compare the selected area with the diagram" },
+      presentationPreferenceContextPart({ format: null }),
       { type: "model", selectedModel: owner.model },
     ]);
     const metadata = context.mocks.s3.send.mock.calls
