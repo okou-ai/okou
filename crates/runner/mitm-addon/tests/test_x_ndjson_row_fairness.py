@@ -3,6 +3,7 @@
 import asyncio
 import gzip
 import uuid
+from functools import lru_cache
 
 import pytest
 from mitmproxy.flow import Error
@@ -33,6 +34,15 @@ def _costly_row(repetitions: int, *, prefix: bytes = b"", suffix: bytes = b"") -
     )
 
 
+def _fairness_body(repetitions: int, terminated: bool) -> bytes:
+    return _costly_row(repetitions, suffix=b'\n{"data":{"id":"2"}}\n' if terminated else b"")
+
+
+@lru_cache(maxsize=4)
+def _compressed_fairness_body(repetitions: int, terminated: bool) -> bytes:
+    return gzip.compress(_fairness_body(repetitions, terminated))
+
+
 @pytest.mark.parametrize("repetitions", [250_000, 350_000], ids=["accepted", "over-budget"])
 @pytest.mark.parametrize("terminated", [False, True], ids=["eof", "newline"])
 @pytest.mark.parametrize("encoding", ["", "gzip"], ids=["identity", "gzip"])
@@ -47,8 +57,11 @@ async def test_costly_row_yields_before_completion_and_preserves_billing(
         sandbox_run_id=str(uuid.uuid4()),
         content_encoding=encoding,
     )
-    body = _costly_row(repetitions, suffix=b'\n{"data":{"id":"2"}}\n' if terminated else b"")
-    wire = gzip.compress(body) if encoding else body
+    wire = (
+        _compressed_fairness_body(repetitions, terminated)
+        if encoding
+        else _fairness_body(repetitions, terminated)
+    )
     chunk_size = chunk_size or len(wire)
     yielded_while_pending = False
 
