@@ -171,14 +171,19 @@ async function slackInbox(proveAccount = false) {
   const owner = await publicChatActor(context, {
     restoreEnvironment: mockProvider,
   });
-  const primaryId = proveAccount
-    ? await authorizeClaude(owner.actor, { primary: true })
-    : owner.providerId;
-  if (proveAccount) {
-    await activate(owner.actor, primaryId);
+  async function proveSubscription() {
+    if (!proveAccount) {
+      return owner.providerId;
+    }
+    const id = await authorizeClaude(owner.actor, { primary: true });
+    await activate(owner.actor, id);
+    return id;
   }
   slack.configureSlackAppMocks();
-  const home = await slack.installSlackWorkspace(owner.actor);
+  const [primaryId, home] = await Promise.all([
+    proveSubscription(),
+    slack.installSlackWorkspace(owner.actor),
+  ]);
   const user = home.installerSlackUserId;
   mockProvider();
   mockSlackIdentityLookup(context, {
@@ -424,6 +429,46 @@ test(
       }),
     ).resolves.toBe(inbox.primaryId);
     await expect(inbox.runIds()).resolves.toStrictEqual([inbox.first.runId]);
+  },
+);
+
+test(
+  "integration-model-recovery-slack-003 reauthorizing the failed Slack subscription continues the Chat once",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await slackInbox(true);
+    const { actor } = inbox.owner;
+    mockClaudeCodeTokenEndpoint({
+      accountEmail: "primary-recovery@example.test",
+    });
+    const [started] = await Promise.all([
+      auth.requestClaudeCodeStart(actor, "personal", [200], {
+        mode: "reconnect",
+        modelProviderId: inbox.primaryId,
+      }),
+      complete(inbox.first, "invalid_credentials"),
+    ]);
+    if (started.status !== 200) {
+      throw new Error("Expected the member's Claude reconnect session");
+    }
+    const authorized = await auth.requestClaudeCodeComplete(
+      actor,
+      started.body.sessionToken,
+      "claude-recovery-authorization",
+      [200],
+    );
+    if (authorized.status !== 200) {
+      throw new Error("Expected the member to grant Claude access");
+    }
+    await flushWaitUntilForTest();
+    const reconnected = authorized.body.provider.id;
+    const continued = await inbox.next();
+    const [runIds] = await Promise.all([inbox.runIds(), complete(continued)]);
+
+    expect(reconnected).toBe(inbox.primaryId);
+    expect(continued.prompt).toContain("continue");
+    expect(threadOf(continued)).toBe(inbox.threadId);
+    expect(runIds).toStrictEqual([inbox.first.runId, continued.runId].sort());
   },
 );
 
