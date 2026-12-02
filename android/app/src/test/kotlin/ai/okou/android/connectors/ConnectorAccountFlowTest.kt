@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -654,19 +655,58 @@ class ConnectorAccountFlowTest {
         }
 
     @Test
-    fun disconnectChecksImpactBeforeSubmitting() = withCalendar { _, _ ->
-        compose.waitUntilAtLeastOneExists(hasText("Add account") and isEnabled(), 10_000)
-        compose.onNodeWithText("工作日历").performClick()
-        compose.onNodeWithText("Disconnect account").assertIsEnabled().performClick()
+    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            withCalendar { fixture, _ ->
+                compose.waitUntilAtLeastOneExists(hasText("Add account") and isEnabled(), 10_000)
+                compose.onNodeWithText("工作日历").performClick()
+                val inSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+                val inConfirmation = hasAnyAncestor(isDialog()) and !inSheet
+                val disconnect = hasText("Disconnect account")
+                val trigger = compose.onNode(disconnect and inSheet)
+                val confirm = compose.onNode(disconnect and inConfirmation)
+                val cancel = compose.onNode(hasText("Cancel") and inConfirmation)
+                val impact = "2 chats have explicitly selected this account."
+                trigger.assertIsEnabled().performClick()
+                awaitText(impact)
 
-        val confirm =
-            hasText("Disconnect account") and
-                hasAnyAncestor(isDialog()) and
-                !hasAnyAncestor(hasTestTag("connector-sheet"))
-        awaitText("2 chats have explicitly selected this account.")
-        compose.onNode(confirm).assertIsEnabled().performClick()
-        compose.waitUntilDoesNotExist(hasText("工作日历"), 10_000)
-        compose.onNodeWithText("协作日历").assertIsDisplayed()
+                fixture.rejectConnection = true
+                confirm.assertIsEnabled().performClick()
+                awaitText(NETWORK_ACTION_FAILURE)
+                compose.onAllNodes(hasText(NETWORK_ACTION_FAILURE)).assertCountEquals(1)
+                compose
+                    .onNode(hasText(NETWORK_ACTION_FAILURE) and inConfirmation)
+                    .assertIsDisplayed()
+                cancel.assertIsEnabled().performClick()
+                trigger.assertIsEnabled().assertIsFocused()
+                compose.onNodeWithText(NETWORK_ACTION_FAILURE).assertDoesNotExist()
+                assertEquals(0, fixture.disconnectRequests.get())
+
+                fixture.rejectConnection = false
+                trigger.performClick()
+                awaitText(impact)
+                val reply = CountDownLatch(1)
+                fixture.disconnectReplyGate = reply
+                try {
+                    confirm.assertIsEnabled().performClick()
+                    val submitting = "Submitting…"
+                    awaitText(submitting)
+                    compose.onAllNodes(hasText(submitting)).assertCountEquals(1)
+                    compose.onNode(hasText(submitting) and inConfirmation).assertIsNotEnabled()
+                    cancel.assertIsNotEnabled()
+                    compose.onNode(hasText("工作日历") and inConfirmation).assertIsDisplayed()
+                } finally {
+                    reply.countDown()
+                }
+                compose.waitUntilDoesNotExist(hasText("工作日历"), 10_000)
+                compose.onNodeWithText("协作日历").assertIsDisplayed()
+                assertEquals(1, fixture.disconnectRequests.get())
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     private fun withCalendar(exercise: (ConnectorApiFixture, ConnectorModel) -> Unit) =

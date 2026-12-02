@@ -107,6 +107,7 @@ internal class ConnectorApiFixture(
     @Volatile var loseDisconnectReply = false
     @Volatile var deferRenameCommit = false
     @Volatile var renameReplyGate: CountDownLatch? = null
+    @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     @Volatile var failOauthCompletion = false
     @Volatile var oauthCompletion: String? = null
@@ -316,6 +317,11 @@ internal class ConnectorApiFixture(
                             url.pathSegments.getOrNull(1) == "connector-accounts"
                     )
                         renameReplyGate?.await()
+                    if (
+                        request.method == "DELETE" &&
+                            url.pathSegments.getOrNull(1) == "connector-accounts"
+                    )
+                        disconnectReplyGate?.await()
                     if (
                         request.method == "PUT" &&
                             url.pathSegments.getOrNull(1) == "connector-account-access" &&
@@ -778,6 +784,7 @@ internal class ConnectorApiFixture(
         manualReplyGate?.countDown()
         manualAccountReplyGate?.countDown()
         renameReplyGate?.countDown()
+        disconnectReplyGate?.countDown()
         https.use { api.close() }
     }
 
