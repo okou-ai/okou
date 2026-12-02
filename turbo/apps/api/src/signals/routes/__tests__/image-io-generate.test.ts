@@ -1528,3 +1528,50 @@ describe("POST /api/image-io/generate", () => {
     await expect(readBalance(admin)).resolves.toBe(1000);
   });
 });
+
+describe("GET /api/built-in-generations/:generationId", () => {
+  it("built-in-generation-001 times out an image accepted 16 minutes ago when its status is read", async () => {
+    mockNow(new Date("2026-05-15T12:00:00Z"));
+    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-1" });
+    const fal = installFalSuccessFixture({
+      endpointPath: "fal-ai/gpt-image-1/text-to-image",
+      imageUrl: "https://fal.media/stale-image.png",
+      contentType: "image/png",
+    });
+    const accepted = await accept(
+      generateClient(admin).post({
+        headers,
+        body: { prompt: "a lighthouse at dusk" },
+      }),
+      [202],
+    );
+    const { generationId } = accepted.body;
+    expect(fal.requests).toHaveLength(1);
+    context.mocks.ably.publish.mockClear();
+    const readAt = new Date("2026-05-15T12:16:00Z");
+    mockNow(readAt);
+
+    const status = await readGeneration(admin, generationId);
+
+    expect(status).toMatchObject({
+      generationId,
+      type: "image",
+      status: "failed",
+      completedAt: readAt.toISOString(),
+      error: {
+        code: "GENERATION_TIMEOUT",
+        message: "Generation timed out. Please try again.",
+      },
+    });
+    expect(readRealtimeGenerationEvents()).toStrictEqual([
+      {
+        eventName: `built-in-generation:${generationId}`,
+        payload: expect.objectContaining({
+          generationId,
+          type: "image",
+          status: "failed",
+        }),
+      },
+    ]);
+  });
+});
