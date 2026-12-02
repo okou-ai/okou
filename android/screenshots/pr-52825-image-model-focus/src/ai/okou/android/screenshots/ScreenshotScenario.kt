@@ -16,6 +16,7 @@ import ai.okou.android.settings.DataToolFamily
 import ai.okou.android.settings.imageGenerationTool
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
+import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
@@ -24,6 +25,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.util.UUID
@@ -65,8 +68,8 @@ class ScreenshotScenario {
                     val picker = label(title)
                     val generationSwitch = label(generation).checkable(true)
                     val saved = label("GPT Image 2.5 Flare")
-                    val bounds = await(By.copy(picker).enabled(true)).visibleBounds
                     instrumentation.setInTouchMode(false)
+                    val bounds = awaitBounds(By.copy(picker).enabled(true))
                     focus(title)
                     check(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
                     device.awaitKeyboardFocus(saved)
@@ -75,9 +78,8 @@ class ScreenshotScenario {
                     scenario.moveToState(Lifecycle.State.STARTED)
                     tools.imageEnabled = false
                     scenario.moveToState(Lifecycle.State.RESUMED)
-                    val disabled = await(By.copy(picker).enabled(false))
                     device.awaitKeyboardFocus(label(generation))
-                    check(disabled.visibleBounds == bounds)
+                    check(awaitBounds(By.copy(picker).enabled(false)) == bounds)
                     await(By.copy(generationSwitch).checked(false))
                     await(saved)
                     check(tools.writes.get() == 0)
@@ -85,8 +87,7 @@ class ScreenshotScenario {
 
                     check(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
                     await(By.copy(generationSwitch).checked(true))
-                    val reenabled = await(By.copy(picker).enabled(true))
-                    check(reenabled.visibleBounds == bounds)
+                    check(awaitBounds(By.copy(picker).enabled(true)) == bounds)
                     check(tools.writes.get() == 1)
                     ScreenshotCapture.capture("image-generation-reenabled.png")
                     focus(title)
@@ -109,6 +110,18 @@ class ScreenshotScenario {
 
     private fun await(selector: BySelector) =
         checkNotNull(device.wait(Until.findObject(selector), 10_000)) { "Missing $selector" }
+
+    private fun awaitBounds(selector: BySelector): Rect {
+        val bounds = object : Condition<UiDevice, Rect?> {
+            override fun apply(device: UiDevice): Rect? =
+                try {
+                    device.findObject(By.copy(selector))?.visibleBounds?.takeUnless { it.isEmpty }
+                } catch (_: StaleObjectException) {
+                    null
+                }
+        }
+        return checkNotNull(device.wait(bounds, 10_000)) { "Missing visible bounds for $selector" }
+    }
 
     private fun focus(text: String) {
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
