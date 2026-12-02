@@ -78,7 +78,10 @@ async function prepareRunFile(
   const put = async () => {
     const response = await fetch(uploadUrl, {
       method: "PUT",
-      headers: uploadHeaders,
+      headers: {
+        ...uploadHeaders,
+        "Content-Type": prepared.body.contentType,
+      },
       body: "content",
     });
     expect(response.status).toBe(200);

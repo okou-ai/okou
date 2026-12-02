@@ -171,7 +171,10 @@ async function uploadFile(owner: ApiTestUser, image = false) {
   }
   const uploaded = await fetch(prepared.body.uploadUrl, {
     method: "PUT",
-    headers: prepared.body.uploadHeaders,
+    headers: {
+      ...prepared.body.uploadHeaders,
+      "Content-Type": prepared.body.contentType,
+    },
     body: "report bytes!",
   });
   expect(uploaded.status).toBe(200);
