@@ -3,16 +3,20 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -30,6 +34,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -84,6 +89,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     }
 
     private fun assertDestination(name: String) {
+        compose
+            .onNodeWithTag("composer_destination")
+            .assertContentDescriptionEquals("Send to $name")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
         input.assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.ContentDescription,
@@ -126,7 +136,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val layouts = mutableListOf<TextLayoutResult>()
         compose
             .onNode(
-                hasText(LongProjectName) and hasAnyAncestor(hasTestTag("composer_destination")),
+                hasText("Send to $LongProjectName") and
+                    hasAnyAncestor(hasTestTag("composer_destination")),
                 useUnmergedTree = true,
             )
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -169,7 +180,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val selection = TextRange(1, 5)
         input.performTextInputSelection(selection)
         val editorId = input.fetchSemanticsNode().id
-        hint.performTouchInput { click() }
+        hint.assertTouchHeightIsEqualTo(48.dp, 0.5.dp).performClick()
         compose.waitUntilExactlyOneExists(hasText("Research"), 10_000)
         compose.onNodeWithText("Research").performClick()
         assertDestination("Research")
@@ -198,7 +209,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         )
         compose.onNodeWithContentDescription("Send").performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
-        hint.assertIsNotEnabled()
+        hint.assertIsNotEnabled().assertHasNoClickAction().performTouchInput { click() }
+        compose.onNodeWithText("Send to").assertDoesNotExist()
         assertEquals(
             "Interviews",
             (app.fixture.inputs.values.single()["destination"] as JsonObject)

@@ -4655,7 +4655,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.waitUntilExactlyOneExists(hasText("New chat in this Project"), 10_000)
         action.performClick()
         compose.onNode(hasText("Research") and !hasTestTag("composer_destination")).assertExists()
-        compose.onNodeWithTag("composer_destination").assertTextContains("Research")
+        compose.onNodeWithContentDescription("Send to Research").assertIsDisplayed()
         compose.onNodeWithTag("message_input").assertIsDisplayed()
     }
 
@@ -4671,7 +4671,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             .assertDoesNotExist()
         compose.onNodeWithText("New chat in this Project").performClick()
         compose.onNode(hasText("Research") and !hasTestTag("composer_destination")).assertExists()
-        compose.onNodeWithTag("composer_destination").assertTextContains("Research")
+        compose.onNodeWithContentDescription("Send to Research").assertIsDisplayed()
         compose.onNodeWithTag("message_input").assertExists()
     }
 
