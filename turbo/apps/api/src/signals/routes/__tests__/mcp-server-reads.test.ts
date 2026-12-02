@@ -1,3 +1,4 @@
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { directUploadResponseSchema } from "@okouai/api-contracts/contracts/uploads";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import { ablyTokenRequestSchema } from "@okouai/api-contracts/contracts/realtime";
@@ -379,6 +380,7 @@ describe("thin MCP Web adapters", () => {
               version: 1,
               parts: [
                 ...contentParts,
+                presentationPreferenceContextPart({ format: null }),
                 { type: "source", kind: "mcp", clientId: "mcp_test_client" },
               ],
             },
@@ -966,6 +968,7 @@ describe("thin MCP Web adapters", () => {
             version: 1,
             parts: [
               { type: "text", text: input.prompt },
+              presentationPreferenceContextPart({ format: null }),
               { type: "source", kind: "mcp", clientId },
             ],
           },

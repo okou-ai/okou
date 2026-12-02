@@ -5,6 +5,7 @@ import {
   type ProjectFirstInput,
   type ProjectFirstInputDestination,
 } from "@okouai/api-contracts/contracts/chat-event-send";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
@@ -248,7 +249,13 @@ test("publishes a named Project and its first chat once across a concurrent retr
   ).toStrictEqual([
     expect.objectContaining({
       id: request.clientEventId,
-      userMessage: request.userMessage,
+      userMessage: {
+        ...request.userMessage,
+        parts: [
+          ...request.userMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
+        ],
+      },
     }),
   ]);
 });

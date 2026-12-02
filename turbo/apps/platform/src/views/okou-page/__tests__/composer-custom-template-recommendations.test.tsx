@@ -78,6 +78,9 @@ test.each([
     const entries = catalog();
     const sent = captureTemplateSubmission(context);
     const brief = "Plan the summer review";
+    if (kind === "presentation") {
+      context.mocks.data.userPreferences({ presentationFormat: "html" });
+    }
     await setupPage({ context, path: "/" });
     const editor = await screen.findByLabelText("Message");
     await fill(editor, brief);
@@ -151,6 +154,9 @@ test.each([
       return e.kind === kind;
     })!;
     const sent = captureTemplateSubmission(context);
+    if (kind === "presentation") {
+      context.mocks.data.userPreferences({ presentationFormat: "html" });
+    }
     await setupPage({ context, path: "/" });
     const editor = await screen.findByLabelText("Message");
     await fill(editor, "Prepare the briefing");

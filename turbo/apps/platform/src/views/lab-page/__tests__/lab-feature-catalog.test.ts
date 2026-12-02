@@ -106,23 +106,22 @@ test("lab-page-002 Each staff-visible feature has exactly one switch under its r
   expect(getButtonByName("Reset all")).toBeEnabled();
 });
 
-test.each([[FeatureSwitchKey.PresentationOutputFormat, "Beta"]] as const)(
-  "Staff see %s enabled by default in %s",
-  async (key, stage) => {
-    context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-      return respond(200, {
-        switches: {},
-        effectiveSwitches: getAllFeatureStates({ userId: user.id, orgId }),
-      });
+test.each([
+  [FeatureSwitchKey.GoogleSlidesConversion, "Released"],
+  [FeatureSwitchKey.PresentationConvert, "Released"],
+  [FeatureSwitchKey.PresentationOutputFormat, "Released"],
+] as const)("Staff see %s enabled by default in %s", async (key, stage) => {
+  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+    return respond(200, {
+      switches: {},
+      effectiveSwitches: getAllFeatureStates({ userId: user.id, orgId }),
     });
-    await visitLab(false, true);
-    const row = screen.getByText(key, { exact: true }).closest("li")!;
-    expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(
-      stage,
-    );
-    expect(within(row).getByRole("switch")).toBeChecked();
-  },
-);
+  });
+  await visitLab(false, true);
+  const row = screen.getByText(key, { exact: true }).closest("li")!;
+  expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(stage);
+  expect(within(row).getByRole("switch")).toBeChecked();
+});
 
 test("lab-page-005 Filtering the Lab catalog preserves the All total and restores its full switch list", async () => {
   await visitLab();
@@ -173,53 +172,67 @@ test("lab-page-006 Reset all restores the test OAuth connector's original off st
   });
 });
 
-test("Any Lab tester can find presentation format in Beta, opt in, and reset it", async () => {
-  const featureKey = FeatureSwitchKey.PresentationOutputFormat;
-  let switches: Record<string, boolean> = { [FeatureSwitchKey.Lab]: true };
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches, effectiveSwitches: switches });
-  });
-  context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
-    switches = { ...switches, ...body.switches };
-    return respond(200, { switches, effectiveSwitches: switches });
-  });
-  context.mocks.api(featureSwitchesContract.delete, ({ respond }) => {
-    switches = { [FeatureSwitchKey.Lab]: true };
-    return respond(200, { deleted: true });
-  });
-  await setupPage({
-    context,
-    path: "/_/lab",
-    auth: {
-      user: {
-        id: "presentation-format-tester",
-        fullName: "bingjie",
-        email: "bingjie-tester@example.test",
+test.each([
+  FeatureSwitchKey.GoogleSlidesConversion,
+  FeatureSwitchKey.PresentationConvert,
+  FeatureSwitchKey.PresentationOutputFormat,
+])(
+  "Any Lab tester can find released %s, opt out, and reset it",
+  async (featureKey) => {
+    let switches: Record<string, boolean> = { [FeatureSwitchKey.Lab]: true };
+    context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+      return respond(200, {
+        switches,
+        effectiveSwitches: getAllFeatureStates({ overrides: switches }),
+      });
+    });
+    context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
+      switches = { ...switches, ...body.switches };
+      return respond(200, {
+        switches,
+        effectiveSwitches: getAllFeatureStates({ overrides: switches }),
+      });
+    });
+    context.mocks.api(featureSwitchesContract.delete, ({ respond }) => {
+      switches = { [FeatureSwitchKey.Lab]: true };
+      return respond(200, { deleted: true });
+    });
+    await setupPage({
+      context,
+      path: "/_/lab",
+      auth: {
+        user: {
+          id: "presentation-format-tester",
+          fullName: "bingjie",
+          email: "bingjie-tester@example.test",
+        },
       },
-    },
-  });
+    });
 
-  await screen.findByRole("heading", { name: "Lab" });
-  click(getButtonByName("bingjie"));
-  const row = screen.getByText(featureKey, { exact: true }).closest("li")!;
-  expect(row.closest("section")?.querySelector("h2")).toHaveTextContent("Beta");
-  const control = within(row).getByRole("switch");
-  expect(control).toHaveAttribute("aria-checked", "false");
-
-  click(control);
-  await waitFor(() => {
+    await screen.findByRole("heading", { name: "Lab" });
+    click(getButtonByName("bingjie"));
+    const row = screen.getByText(featureKey, { exact: true }).closest("li")!;
+    expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(
+      "Released",
+    );
+    const control = within(row).getByRole("switch");
     expect(control).toHaveAttribute("aria-checked", "true");
-  });
 
-  const reset = getButtonByName("Reset all");
-  await waitFor(() => {
-    return expect(reset).toBeEnabled();
-  });
-  click(reset);
-  await waitFor(() => {
-    expect(control).toHaveAttribute("aria-checked", "false");
-  });
-});
+    click(control);
+    await waitFor(() => {
+      expect(control).toHaveAttribute("aria-checked", "false");
+    });
+
+    const reset = getButtonByName("Reset all");
+    await waitFor(() => {
+      return expect(reset).toBeEnabled();
+    });
+    click(reset);
+    await waitFor(() => {
+      expect(control).toHaveAttribute("aria-checked", "true");
+    });
+  },
+);
 
 test("Lab reads the embedded Banking preference before showing the service's later updates", async () => {
   const banking = FeatureSwitchKey.Banking;

@@ -370,8 +370,15 @@ test("opting out hides and ignores presentation preferences without erasing the 
   expect(restored.body.theme).toBe("dark");
 });
 
-test("non-opted-in callers retain legacy preferences without saving a presentation default", async () => {
+test("members who opt out retain legacy preferences without saving a presentation default", async () => {
   newMember();
+  await accept(
+    featureClient().update({
+      headers: headers(),
+      body: { switches: { [presentationFormatKey]: false } },
+    }),
+    [200],
+  );
   const initialized = await accept(
     client().initialize({ headers: headers(), body: { locale: "en-US" } }),
     [200],
@@ -395,7 +402,7 @@ test("non-opted-in callers retain legacy preferences without saving a presentati
   );
 });
 
-test("ordinary members can opt in and save HTML and PPTX presentation preferences", async () => {
+test("ordinary members can save HTML and PPTX presentation preferences by default", async () => {
   mocks.clerk.session(
     `user_${randomUUID()}`,
     `org_${randomUUID()}`,
@@ -406,33 +413,13 @@ test("ordinary members can opt in and save HTML and PPTX presentation preference
     [200],
   );
   expect(initialSwitches.body.effectiveSwitches).toMatchObject({
-    [presentationFormatKey]: false,
+    [presentationFormatKey]: true,
   });
   const initialized = await accept(
     client().initialize({ headers: headers(), body: { locale: "en-US" } }),
     [200],
   );
-  expect(initialized.body).not.toHaveProperty("presentationFormat");
-
-  const optedIn = await accept(
-    featureClient().update({
-      headers: headers(),
-      body: { switches: { [presentationFormatKey]: true } },
-    }),
-    [200],
-  );
-  expect(optedIn.body.effectiveSwitches).toMatchObject({
-    [presentationFormatKey]: true,
-  });
-  const enabled = await accept(
-    featureClient().get({ headers: headers() }),
-    [200],
-  );
-  expect(enabled.body.effectiveSwitches).toMatchObject({
-    [presentationFormatKey]: true,
-  });
-  const unchosen = await accept(client().get({ headers: headers() }), [200]);
-  expect(unchosen.body.presentationFormat).toBeNull();
+  expect(initialized.body.presentationFormat).toBeNull();
 
   const html = await accept(
     client().update({
