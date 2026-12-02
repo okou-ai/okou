@@ -1,5 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { logsListContract } from "@okouai/api-contracts/contracts/logs";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   integrationsTelegramMessageContract,
   integrationsTelegramUploadCompleteContract,
@@ -13,17 +15,24 @@ import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramMessageRoutes } from "../integrations-telegram-message";
 import { integrationsTelegramUploadCompleteRoutes } from "../integrations-telegram-upload-complete";
 import { integrationsTelegramUploadInitRoutes } from "../integrations-telegram-upload-init";
+import { logsRoutes } from "../logs";
+import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
@@ -154,12 +163,26 @@ async function linkedTelegram(
   function threadArtifacts(threadId: string) {
     return chat.requestListThreadArtifacts(phone.actor, threadId, [200]);
   }
+  function update(body: Record<string, unknown>) {
+    return accept(
+      setupApp({ context, routes: integrationsTelegramRoutes })(
+        integrationsTelegramContract,
+      ).webhook({
+        params: { telegramBotId: OFFICIAL_TELEGRAM_BOT_ID },
+        body: { update_id: randomInt(1, 2_000_000_000), ...body },
+        extraHeaders: { "x-telegram-bot-api-secret-token": webhookSecret },
+      }),
+      [200],
+    );
+  }
   return {
     phone,
     telegramUser,
     messages,
     documents,
     threadArtifacts,
+    update,
+    takeExecution,
     async startWeb() {
       await phone.run(() => {
         return fixture.sendChatRun(phone.actor, {
@@ -388,5 +411,181 @@ test(
     expect(telegram.documents).toHaveLength(1);
     const artifacts = await telegram.threadArtifacts(run.threadId);
     expect(artifacts.body).toMatchObject({ runs: [] });
+  },
+);
+
+interface TelegramButton {
+  readonly text: string;
+  readonly callback_data?: string;
+}
+
+function inlineButtons(message: unknown): TelegramButton[] {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("reply_markup" in message)
+  ) {
+    return [];
+  }
+  const markup: unknown = message.reply_markup;
+  const parsed: unknown =
+    typeof markup === "string" ? JSON.parse(markup) : markup;
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("inline_keyboard" in parsed) ||
+    !Array.isArray(parsed.inline_keyboard)
+  ) {
+    return [];
+  }
+  return parsed.inline_keyboard.flat() as TelegramButton[];
+}
+
+test(
+  "integration-model-recovery-telegram-001 switches the failed Telegram chat to Auto only for its owner",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const telegram = await linkedTelegram();
+    const answers: { readonly id: string; readonly text: string | null }[] = [];
+    const actions: unknown[] = [];
+    server.use(
+      http.get(
+        "https://api.telegram.org/:bot/answerCallbackQuery",
+        ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          answers.push({
+            id: query.get("callback_query_id") ?? "",
+            text: query.get("text"),
+          });
+          return HttpResponse.json({ ok: true, result: true });
+        },
+      ),
+      http.post(
+        "https://api.telegram.org/:bot/sendChatAction",
+        async ({ request }) => {
+          actions.push(await request.json());
+          return HttpResponse.json({ ok: true, result: true });
+        },
+      ),
+    );
+    const chatId = telegram.telegramUser;
+    await telegram.update({
+      message: {
+        message_id: 41,
+        date: Math.floor(now() / 1000),
+        chat: { id: chatId, type: "private", first_name: "Test" },
+        from: { id: chatId, is_bot: false, first_name: "Test" },
+        text: "Summarize the outage review",
+      },
+    });
+    const first = await telegram.takeExecution();
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      {
+        runId: first.execution.runId,
+        exitCode: 1,
+        failureReason: "account_verification_required",
+      },
+      { authorization: `Bearer ${first.execution.sandboxToken}` },
+      [200],
+    );
+    await telegram.phone.run(flushWaitUntilForTest);
+    const recovery = telegram.messages.flatMap(inlineButtons).find((button) => {
+      return button.text === "Switch model";
+    })?.callback_data;
+    if (!recovery) {
+      throw new Error("Expected the Telegram Switch model button");
+    }
+    function press(id: string, data: string, from: number) {
+      return telegram.update({
+        callback_query: {
+          id,
+          data,
+          from: { id: from, is_bot: false, first_name: "Test" },
+          message: {
+            message_id: 325,
+            date: Math.floor(now() / 1000),
+            chat: { id: chatId, type: "private" },
+          },
+        },
+      });
+    }
+
+    const sentBefore = telegram.messages.length;
+    await Promise.all([
+      press("other", recovery, chatId + 1),
+      press("open", recovery, chatId),
+    ]);
+    const auto = telegram.messages
+      .slice(sentBefore)
+      .flatMap(inlineButtons)
+      .find((button) => {
+        return button.text.startsWith("Auto");
+      })?.callback_data;
+    if (!auto) {
+      throw new Error("Expected Auto among the Telegram model choices");
+    }
+    await press("auto", auto, chatId);
+    const [continued] = await Promise.all([
+      telegram.phone.run(async () => {
+        await flushWaitUntilForTest();
+        return await telegram.takeExecution();
+      }),
+      press("replay", auto, chatId),
+    ]);
+
+    expect(Buffer.byteLength(auto)).toBeLessThanOrEqual(64);
+    expect(
+      Object.fromEntries(
+        answers.map(({ id, text }) => {
+          return [id, text];
+        }),
+      ),
+    ).toStrictEqual({
+      other: expect.stringContaining("no longer current"),
+      open: null,
+      auto: expect.stringContaining("Switched to Auto"),
+      replay: expect.stringContaining("no longer current"),
+    });
+    expect(answers).toHaveLength(4);
+    expect(actions).toContainEqual({
+      chat_id: String(chatId),
+      action: "typing",
+    });
+    expect(continued.threadId).toBe(first.threadId);
+    expect(continued.execution.prompt).toBe("continue");
+    telegram.phone.session();
+    const headers = { authorization: "Bearer clerk-session" };
+    const [thread, preference, logs] = await Promise.all([
+      chat.readThreadMetadata(telegram.phone.actor, first.threadId),
+      accept(
+        setupApp({ context, routes: userModelPreferenceRoutes })(
+          userModelPreferenceContract,
+        ).get({ headers }),
+        [200],
+      ),
+      accept(
+        setupApp({ context, routes: logsRoutes })(logsListContract).list({
+          headers,
+          query: {},
+        }),
+        [200],
+      ),
+    ]);
+    expect(thread).toMatchObject({ selectedModel: "auto" });
+    expect(preference.body).toMatchObject({
+      selectedModel: "claude-fable-5-1",
+    });
+    expect(logs.body).toMatchObject({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: first.execution.runId,
+          triggerSource: "telegram",
+        }),
+        expect.objectContaining({
+          id: continued.execution.runId,
+          triggerSource: "telegram",
+        }),
+      ]),
+    });
   },
 );
