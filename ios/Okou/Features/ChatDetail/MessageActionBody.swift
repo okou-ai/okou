@@ -78,13 +78,9 @@ enum MessageActionBody {
         let block: Block
         if let action = otherAction(value, webURL: webURL, threadID: threadID) {
           if case .mailDraftBatch = action {
-            guard allowsMailBatch else { continue }
-            if run.link == nil {
-              let prefix = String(content[..<range.lowerBound].characters)
-              guard !permissionURLIsInMarkup(prefix),
-                prefix.last.map({ $0.isWhitespace || permissionURLDelimiter($0) }) != false
-              else { continue }
-            }
+            guard allowsMailBatch,
+              run.link != nil || standaloneActionURL(content, before: range.lowerBound)
+            else { continue }
           }
           block = action
         } else if let permissionMember,
@@ -170,6 +166,15 @@ enum MessageActionBody {
     }
     return ChatConnectorAction.parse(value, webURL: webURL, threadID: threadID)
       .map(Block.connector)
+  }
+
+  /// Bare action URLs must not be embedded in markup, identifiers, or another origin's path.
+  private static func standaloneActionURL(
+    _ content: AttributedString, before index: AttributedString.Index
+  ) -> Bool {
+    let prefix = String(content[..<index].characters)
+    return !permissionURLIsInMarkup(prefix)
+      && prefix.last.map({ $0.isWhitespace || permissionURLDelimiter($0) }) != false
   }
 
   private static func permissionURLDelimiter(_ character: Character) -> Bool {

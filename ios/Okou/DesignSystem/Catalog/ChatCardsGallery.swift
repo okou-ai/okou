@@ -101,7 +101,8 @@
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
-        featureSwitches: switchesComputed, remoteDevices: remoteDevices, didFail: { _ in }, didContinue: {})
+        featureSwitches: switchesComputed, remoteDevices: remoteDevices, didFail: { _ in },
+        didContinue: {})
       connectors = ConnectorActionStore(
         service: commands.connectorActions, graph: graph, commands: commands, thread: thread,
         didContinue: {}, didFail: { _ in })

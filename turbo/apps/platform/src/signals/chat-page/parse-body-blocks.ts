@@ -1001,7 +1001,7 @@ function isStandaloneBatchLink(
   });
   return (
     (meaningful.length === 1 && meaningful[0]?.type === "link") ||
-    parseMailDraftBatchUrl(text.trim()) !== null
+    (/^\S+$/u.test(text.trim()) && parseMailDraftBatchUrl(text.trim()) !== null)
   );
 }
 
@@ -1639,7 +1639,7 @@ function parseBodyBlocks(
           options.requireUrlTerminator === true &&
             lineIndex === lines.length - 1,
           mailDraftRows.has(lineIndex),
-          options.mailDraftBatchEnabled !== false,
+          options.mailDraftBatchEnabled === true,
         )
       : null;
     if (actionLine && actionLine.matches.length > 0) {

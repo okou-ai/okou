@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { buttonVariants } from "@okouai/ui";
-import { useLastLoadable } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 
 import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -15,7 +15,7 @@ export function MailDraftBatchPage({
 }: {
   readonly signals: MailDraftBatchSignals | null;
 }) {
-  const features = useLastLoadable(featureSwitches$);
+  const features = useLoadable(featureSwitches$);
   if (
     !signals ||
     features.state !== "hasData" ||

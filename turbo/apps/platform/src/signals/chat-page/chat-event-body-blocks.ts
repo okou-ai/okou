@@ -87,7 +87,7 @@ interface ChatEventTreePlan {
 export function chatEventTreePlan(
   event: ChatEvent,
   chatActionContext: ChatActionContext,
-  mailDraftBatchEnabled = true,
+  mailDraftBatchEnabled = false,
 ): ChatEventTreePlan | null {
   const content = chatEventTreeContent(event);
   if (content === null) {

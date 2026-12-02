@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +9,7 @@ import { mailCommand } from "../index";
 const API = "http://localhost:3000";
 const APP = "https://app.okou.ai";
 const LINK_URL = `${API}/api/mail/drafts/link`;
+const FEATURES_URL = `${API}/api/feature-switches`;
 const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 const GMAIL_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440002";
 const OUTLOOK_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440003";
@@ -94,6 +96,15 @@ describe("okou mail batch-send", () => {
     vi.stubEnv("OKOU_APP_URL", APP);
     vi.stubEnv("OKOU_TOKEN", "test-token");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
+    server.use(
+      http.get(FEATURES_URL, ({ request }) => {
+        expect(request.headers.get("authorization")).toBe("Bearer test-token");
+        return HttpResponse.json({
+          switches: {},
+          effectiveSwitches: { [FeatureSwitchKey.MailBatchSend]: true },
+        });
+      }),
+    );
     server.events.on("request:start", recordRequest);
   });
 
@@ -108,9 +119,17 @@ describe("okou mail batch-send", () => {
     vi.unstubAllEnvs();
   });
 
-  it("prepares one internal draft with the default title and one standalone URL, without HTTP or sending", async () => {
+  it("checks access before preparing one internal draft with a standalone URL, without linking or sending", async () => {
     vi.stubEnv("OKOU_APP_URL", undefined);
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
+    server.use(
+      http.get("https://api.okou.ai/api/feature-switches", () => {
+        return HttpResponse.json({
+          switches: {},
+          effectiveSwitches: { [FeatureSwitchKey.MailBatchSend]: true },
+        });
+      }),
+    );
 
     await run([GMAIL_DRAFT_ID]);
 
@@ -125,7 +144,7 @@ describe("okou mail batch-send", () => {
     expect(output).toContain("End the turn");
     expect(stderr).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
+    expect(requests).toEqual(["GET https://api.okou.ai/api/feature-switches"]);
   });
 
   it("accepts mixed-provider internal UUIDs and preserves first occurrence order after trimming and case-insensitive deduplication", async () => {
@@ -139,7 +158,7 @@ describe("okou mail batch-send", () => {
     ]);
 
     expectJsonBatch([OUTLOOK_DRAFT_ID, GMAIL_DRAFT_ID, THIRD_DRAFT_ID]);
-    expect(requests).toEqual([]);
+    expect(requests).toEqual([`GET ${FEATURES_URL}`]);
   });
 
   it("accepts 20 positional UUIDs and a 120-character title in the exact JSON result", async () => {
@@ -151,7 +170,7 @@ describe("okou mail batch-send", () => {
     await run([...ids, "--title", title, "--json"]);
 
     expectJsonBatch(ids, title);
-    expect(requests).toEqual([]);
+    expect(requests).toEqual([`GET ${FEATURES_URL}`]);
   });
 
   it("links explicit Gmail IDs in order, treats UUID-shaped input as raw, and deduplicates resolved UUID aliases", async () => {
@@ -185,6 +204,7 @@ describe("okou mail batch-send", () => {
     ]);
     expectJsonBatch([OUTLOOK_DRAFT_ID, GMAIL_DRAFT_ID, THIRD_DRAFT_ID], title);
     expect(requests).toEqual([
+      `GET ${FEATURES_URL}`,
       `POST ${LINK_URL}`,
       `POST ${LINK_URL}`,
       `POST ${LINK_URL}`,
@@ -213,8 +233,59 @@ describe("okou mail batch-send", () => {
     );
     expect(stderr).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
-    expect(requests).toEqual([`POST ${LINK_URL}`, `POST ${LINK_URL}`]);
+    expect(requests).toEqual([
+      `GET ${FEATURES_URL}`,
+      `POST ${LINK_URL}`,
+      `POST ${LINK_URL}`,
+    ]);
   });
+
+  it.each([
+    {
+      name: "disabled despite a stored true override",
+      status: 200,
+      effectiveSwitches: { [FeatureSwitchKey.MailBatchSend]: false },
+    },
+    {
+      name: "missing from an older API response",
+      status: 200,
+      effectiveSwitches: {},
+    },
+    { name: "unavailable", status: 500, effectiveSwitches: {} },
+  ])(
+    "refuses $name access before linking provider drafts or printing a URL",
+    async ({ status, effectiveSwitches }) => {
+      const bodies = stubLinkedDrafts([GMAIL_DRAFT_ID]);
+      server.use(
+        http.get(FEATURES_URL, () => {
+          return HttpResponse.json(
+            status === 200
+              ? {
+                  switches: { [FeatureSwitchKey.MailBatchSend]: true },
+                  effectiveSwitches,
+                }
+              : {
+                  error: {
+                    code: "INTERNAL_SERVER_ERROR",
+                    message: "Unable to verify batch email access.",
+                  },
+                },
+            { status },
+          );
+        }),
+      );
+
+      await expectFailure(
+        ["r-first", "--provider", "gmail", "--json"],
+        status === 200
+          ? "Batch email review is not available"
+          : "Unable to verify batch email access",
+      );
+
+      expect(bodies).toEqual([]);
+      expect(requests).toEqual([`GET ${FEATURES_URL}`]);
+    },
+  );
 
   it("rejects a raw provider ID without --provider before making any request", async () => {
     await expectFailure(
@@ -327,6 +398,10 @@ describe("okou mail batch-send", () => {
       { threadId: THREAD_ID, gmailDraftId: "r-first" },
       { threadId: THREAD_ID, gmailDraftId: "r-missing" },
     ]);
-    expect(requests).toEqual([`POST ${LINK_URL}`, `POST ${LINK_URL}`]);
+    expect(requests).toEqual([
+      `GET ${FEATURES_URL}`,
+      `POST ${LINK_URL}`,
+      `POST ${LINK_URL}`,
+    ]);
   });
 });

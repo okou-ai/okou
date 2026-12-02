@@ -11,4 +11,4 @@ export const mailCommand = new Command()
   .addCommand(listCommand)
   .addCommand(connectCommand)
   .addCommand(linkCommand)
-  .addCommand(batchSendCommand);
+  .addCommand(batchSendCommand, { hidden: true });

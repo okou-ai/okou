@@ -459,8 +459,9 @@ function ThreadMailRowsSkeleton() {
 
 function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const drafts = useLastLoadable(thread.mail.selectedDrafts$);
-  const filteredDrafts = useLastLoadable(thread.mail.filteredDrafts$);
+  const drafts = useLastLoadable(thread.mail.selectedMails$);
+  const readyDrafts = useLastLoadable(thread.mail.selectedDrafts$);
+  const filtered = useLastLoadable(thread.mail.filtered$);
   const pending = useGet(thread.mail.pending$);
   const result = useGet(thread.mail.result$);
   const prepare = useSet(thread.mail.prepare$);
@@ -490,8 +491,10 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
 
   if (
     draftCount === 0 ||
-    filteredDrafts.state !== "hasData" ||
-    filteredDrafts.data.length === 0
+    filtered.state !== "hasData" ||
+    !filtered.data.some((mail) => {
+      return mail.status === "draft";
+    })
   ) {
     return result && result.awaitingConfirmation > 0 ? (
       <p
@@ -527,7 +530,11 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
         <Button
           type="button"
           size="sm"
-          disabled={disabled}
+          disabled={
+            disabled ||
+            readyDrafts.state !== "hasData" ||
+            readyDrafts.data.length === 0
+          }
           className="ml-auto"
           onClick={() => {
             detach(prepare("send", signal), Reason.DomCallback);

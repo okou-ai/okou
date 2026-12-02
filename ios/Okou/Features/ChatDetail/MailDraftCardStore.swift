@@ -35,7 +35,7 @@ final class MailDraftCardStore {
       guard isActive, isCurrent, !attempt.isWorking, !attempt.requiresReadback, let draft
       else { return false }
       return draft.status == .draft && draft.detailAvailable && !draft.needsReconnect
-        && !draft.to.isEmpty
+        && !(draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty)
     }
   }
 
@@ -68,6 +68,9 @@ final class MailDraftCardStore {
   private let client: APIClient
   private let didFail: @MainActor (Error) -> Void
   private let didBeginMutation: @MainActor (MailDraftCardStore) -> Void
+  private let batchReadAdmission: @MainActor () -> Bool
+  // Caller-lifetime bookkeeping: legacy cards remain usable independently of the batch flag.
+  private var hasStandaloneDemand = false
   private var current: Task<ChatMailDraft?, Error>?
   private var pending: UUID?
   private var operation: Task<Void, Never>?
@@ -87,13 +90,15 @@ final class MailDraftCardStore {
   init(
     id: String, client: APIClient, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
-    didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void
+    didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void,
+    batchReadAdmission: @escaping @MainActor () -> Bool = { true }
   ) {
     self.id = id
     stateStore = graph
     self.client = client
     self.didFail = didFail
     self.didBeginMutation = didBeginMutation
+    self.batchReadAdmission = batchReadAdmission
     let available = available
     let demand = demand
     let revision = revision
@@ -145,7 +150,7 @@ final class MailDraftCardStore {
 
   private func makeValue() -> Computed<Task<ChatMailDraft?, Error>> {
     Computed { [weak self] get, options in
-      guard let self, !closed, try get(available), try get(demand) else {
+      guard let self, !closed, permitsRead, try get(available), try get(demand) else {
         throw CancellationError()
       }
       _ = try get(revision)
@@ -183,9 +188,13 @@ final class MailDraftCardStore {
     }
   }
 
+  func retainStandaloneDemand() { hasStandaloneDemand = true }
+
+  private var permitsRead: Bool { hasStandaloneDemand || batchReadAdmission() }
+
   /// A cancelled row waiter detaches; only invalidation or owner retirement cancels HTTP.
   func read(refresh: Bool = false) async throws -> ChatMailDraft? {
-    guard isActive, !closed, !Task.isCancelled else { throw CancellationError() }
+    guard isActive, !closed, permitsRead, !Task.isCancelled else { throw CancellationError() }
     let generation = generation
     // A pending confirmed-result presentation is not an HTTP read to coalesce with.
     let replacingConfirmation = try stateStore.get(source) != .remote
@@ -205,7 +214,7 @@ final class MailDraftCardStore {
 
   /// An authoritative invalidation/preflight cannot join a GET begun before that event.
   func readFresh() async throws -> ChatMailDraft? {
-    guard isActive, !closed, !Task.isCancelled else { throw CancellationError() }
+    guard isActive, !closed, permitsRead, !Task.isCancelled else { throw CancellationError() }
     // The initial mutation read is still replaceable. Freeze only once a write may be submitted.
     let canReplaceRead = !isWorking || !requiresReadback
     if canReplaceRead {
@@ -275,7 +284,9 @@ final class MailDraftCardStore {
   func send(admission: @escaping @MainActor () -> Bool = { true }) async {
     await mutate(sending: true, admission: admission)
   }
-  func discard() async { await mutate(sending: false, admission: { true }) }
+  func discard(admission: @escaping @MainActor () -> Bool = { true }) async {
+    await mutate(sending: false, admission: admission)
+  }
 
   private func mutate(sending: Bool, admission: @escaping @MainActor () -> Bool) async {
     guard isActive, !closed, operation == nil, !requiresReadback, !Task.isCancelled, admission()
@@ -301,7 +312,9 @@ final class MailDraftCardStore {
         guard let draft, draft.status == .draft, draft.detailAvailable else {
           throw ChatError.invalidContract("This draft is no longer available.")
         }
-        if sending && (draft.needsReconnect || draft.to.isEmpty) {
+        if sending
+          && (draft.needsReconnect || (draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty))
+        {
           throw ChatError.invalidContract("Reconnect your mail account and check the recipients.")
         }
         // A batch may have been dismissed or disabled while this per-ID read was suspended.

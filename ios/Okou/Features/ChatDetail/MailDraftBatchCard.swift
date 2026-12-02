@@ -2,7 +2,7 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-/// The flag changes presentation only. Disabled/unconfirmed clients retain the portable web URL.
+/// Disabled/unconfirmed clients retain the portable web URL without constructing batch resources.
 struct MailDraftBatchEntry: View {
   let action: ChatMailDraftBatchAction
   let approvals: ApprovalCardRegistry
@@ -20,6 +20,7 @@ private struct MailDraftBatchGate: View {
   let approvals: ApprovalCardRegistry
   let loadsState: Bool
   @LoadableValue private var enabled: Loadable<Bool>
+  @State private var store: MailDraftBatchStore?
 
   init(action: ChatMailDraftBatchAction, approvals: ApprovalCardRegistry, loadsState: Bool) {
     self.action = action
@@ -29,21 +30,35 @@ private struct MailDraftBatchGate: View {
   }
 
   var body: some View {
-    if enabled.data == true {
-      MailDraftBatchCard(store: approvals.mailDraftBatch(action), loadsState: loadsState)
-        .id(action.identity)
-    } else {
-      Link(action.title, destination: action.url)
+    Group {
+      if enabled.data == true {
+        if let store {
+          MailDraftBatchCard(store: store, loadsState: loadsState)
+            .id(action.identity)
+        }
+      } else {
+        Link(action.title, destination: action.url)
+      }
     }
+    .task(id: enabled.data == true ? action.identity : nil) {
+      if enabled.data == true {
+        store = approvals.mailDraftBatch(action)
+      } else {
+        store?.cancelSending()
+        store = nil
+      }
+    }
+    .onDisappear { store?.cancelSending() }
   }
+}
+
+private enum MailDraftBatchConfirmation {
+  case send([String])
+  case discard(String)
 }
 
 private struct MailDraftBatchCard: View {
   private enum Filter: Hashable { case all, draft, sent }
-  private enum Confirmation {
-    case send([String])
-    case discard(String)
-  }
 
   let store: MailDraftBatchStore
   let loadsState: Bool
@@ -53,8 +68,9 @@ private struct MailDraftBatchCard: View {
   @State private var showsDetails = false
   @State private var filter = Filter.all
   @State private var selected = Set<String>()
+  @State private var selectionInitialized = false
   @State private var expanded = Set<String>()
-  @State private var confirmation: Confirmation?
+  @State private var confirmation: MailDraftBatchConfirmation?
 
   init(store: MailDraftBatchStore, loadsState: Bool) {
     self.store = store
@@ -85,7 +101,9 @@ private struct MailDraftBatchCard: View {
   private var visibleIDs: Set<String> { Set(visible.map(\.id)) }
 
   var body: some View {
-    Button { showsDetails = true } label: {
+    Button {
+      showsDetails = true
+    } label: {
       ChatCardSummary(
         title: store.action.title, icon: "mail",
         subtitle: String(localized: "\(store.cards.count) emails"), status: summaryStatus)
@@ -93,7 +111,11 @@ private struct MailDraftBatchCard: View {
     .buttonStyle(.plain)
     .accessibilityIdentifier("mail-draft-batch")
     .task(id: loadsState ? activation.data ?? [] : []) {
-      if loadsState { await store.load() }
+      if loadsState {
+        await store.load()
+        guard !Task.isCancelled else { return }
+        initializeSelection()
+      }
     }
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(title: store.action.title, detents: [.large]) {
@@ -101,28 +123,26 @@ private struct MailDraftBatchCard: View {
         ForEach(visible) { item in
           if let card = store.cards.first(where: { $0.id == item.id }) {
             MailDraftBatchRow(
-              card: card, item: item,
+              store: store, card: card, item: item,
               selected: selection(item), expanded: expansion(item.id),
-              commandsDisabled: isWorking || confirmation != nil,
-              send: { confirmation = .send([item.id]) },
-              discard: { confirmation = .discard(item.id) })
+              confirmation: $confirmation,
+              commandsDisabled: isWorking || confirmation != nil)
           }
         }
       } footer: {
-        HStack(spacing: OkouSpace.sm) {
-          Button("Send selected (\(selectedIDs.count))") { confirmation = .send(selectedIDs) }
-            .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
-            .disabled(isWorking || selectedIDs.isEmpty || confirmation != nil)
-          Button {
-            confirmation = .send(readyIDs)
-          } label: {
-            ChatSettingsActionLabel(title: "Send all ready", isBusy: isWorking)
-          }
-          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
-          .disabled(isWorking || readyIDs.isEmpty || confirmation != nil)
+        Button {
+          confirmation = .send(selectedIDs)
+        } label: {
+          ChatSettingsActionLabel(title: sendTitle, isBusy: isWorking)
         }
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
+        .disabled(isWorking || selectedIDs.isEmpty || confirmation != nil)
       }
-      .task { await store.refresh() }
+      .task {
+        await store.refresh()
+        guard !Task.isCancelled else { return }
+        initializeSelection()
+      }
       .onDisappear { store.cancelSending() }
       .confirmationDialog(
         confirmationTitle,
@@ -139,14 +159,24 @@ private struct MailDraftBatchCard: View {
         case .discard(let id):
           Button("Discard", role: .destructive) {
             confirmation = nil
-            if let card = store.cards.first(where: { $0.id == id }) {
-              Task { await card.discard() }
-            }
+            Task { await store.discard(id: id) }
           }
         }
         Button("Cancel", role: .cancel) { confirmation = nil }
       }
     }
+  }
+
+  private var sendTitle: LocalizedStringKey {
+    selectedIDs.count == readyIDs.count
+      ? "Send all (\(selectedIDs.count))"
+      : "Send selected (\(selectedIDs.count))"
+  }
+
+  private func initializeSelection() {
+    guard !selectionInitialized else { return }
+    selected = Set(store.readyIDs)
+    selectionInitialized = true
   }
 
   private var confirmationTitle: String {
@@ -166,16 +196,23 @@ private struct MailDraftBatchCard: View {
         isOn: Binding(
           get: { !visibleReadyIDs.isEmpty && visibleReadyIDs.isSubset(of: selected) },
           set: { value in
-            if value { selected.formUnion(visibleReadyIDs) }
-            else { selected.subtract(visibleReadyIDs) }
-          }))
-        .disabled(isWorking || visibleReadyIDs.isEmpty || confirmation != nil)
+            if value {
+              selected.formUnion(visibleReadyIDs)
+            } else {
+              selected.subtract(visibleReadyIDs)
+            }
+          })
+      )
+      .disabled(isWorking || visibleReadyIDs.isEmpty || confirmation != nil)
       Button(
         expanded.isSuperset(of: visibleIDs)
           ? String(localized: "Collapse all") : String(localized: "Expand all")
       ) {
-        if expanded.isSuperset(of: visibleIDs) { expanded.subtract(visibleIDs) }
-        else { expanded.formUnion(visibleIDs) }
+        if expanded.isSuperset(of: visibleIDs) {
+          expanded.subtract(visibleIDs)
+        } else {
+          expanded.formUnion(visibleIDs)
+        }
       }
       .disabled(visibleIDs.isEmpty)
     }
@@ -185,8 +222,7 @@ private struct MailDraftBatchCard: View {
     Binding(
       get: { item.isReady && selected.contains(item.id) },
       set: { value in
-        if value, item.isReady { selected.insert(item.id) }
-        else { selected.remove(item.id) }
+        if value, item.isReady { selected.insert(item.id) } else { selected.remove(item.id) }
       })
   }
 
@@ -200,27 +236,27 @@ private struct MailDraftBatchCard: View {
 }
 
 private struct MailDraftBatchRow: View {
+  let store: MailDraftBatchStore
   let card: MailDraftCardStore
   let item: MailDraftBatchStore.Item
   @Binding var selected: Bool
   @Binding var expanded: Bool
+  @Binding var confirmation: MailDraftBatchConfirmation?
   let commandsDisabled: Bool
-  let send: () -> Void
-  let discard: () -> Void
   @LoadableValue private var phase: Loadable<ChatMailDraft?>
 
   init(
-    card: MailDraftCardStore, item: MailDraftBatchStore.Item,
-    selected: Binding<Bool>, expanded: Binding<Bool>, commandsDisabled: Bool,
-    send: @escaping () -> Void, discard: @escaping () -> Void
+    store: MailDraftBatchStore, card: MailDraftCardStore, item: MailDraftBatchStore.Item,
+    selected: Binding<Bool>, expanded: Binding<Bool>,
+    confirmation: Binding<MailDraftBatchConfirmation?>, commandsDisabled: Bool
   ) {
+    self.store = store
     self.card = card
     self.item = item
     _selected = selected
     _expanded = expanded
+    _confirmation = confirmation
     self.commandsDisabled = commandsDisabled
-    self.send = send
-    self.discard = discard
     _phase = LoadableValue(task: card.value, keepLast: true)
   }
 
@@ -249,7 +285,9 @@ private struct MailDraftBatchRow: View {
         OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
       }
       if case .hasError(let error) = phase {
-        OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) { await card.refresh() }
+        OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) {
+          await store.refresh(id: item.id)
+        }
       } else if phase.state == .loading, item.draft == nil {
         OkouLoadingRow("Loading email draft…")
       } else if case .hasData(nil) = phase {
@@ -258,7 +296,7 @@ private struct MailDraftBatchRow: View {
           icon: "mail")
       }
       if item.attempt.requiresReadback {
-        Button("Check draft status") { Task { await card.refresh() } }
+        Button("Check draft status") { Task { await store.refresh(id: item.id) } }
           .disabled(item.attempt.isWorking)
       }
     }
@@ -294,14 +332,15 @@ private struct MailDraftBatchRow: View {
       }
       if let link = providerLink(draft) {
         OkouApprovalLinkRow(
-          title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail", destination: link)
+          title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail",
+          destination: link)
       }
       if draft.status == .draft, draft.detailAvailable {
         HStack(spacing: OkouSpace.sm) {
-          Button("Discard", role: .destructive, action: discard)
+          Button("Discard", role: .destructive) { confirmation = .discard(item.id) }
             .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
             .disabled(commandsDisabled || item.attempt.isWorking || item.attempt.requiresReadback)
-          Button("Send", action: send)
+          Button("Send") { confirmation = .send([item.id]) }
             .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
             .disabled(commandsDisabled || !item.isReady)
         }

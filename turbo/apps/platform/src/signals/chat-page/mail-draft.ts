@@ -335,7 +335,7 @@ function isMailDraftReady(draft: MailDraft | null): draft is MailDraft {
     draft.status === "draft" &&
     draft.detailAvailable &&
     draft.accessStatus !== "reconnect" &&
-    draft.to.length > 0
+    draft.to.length + draft.cc.length + draft.bcc.length > 0
   );
 }
 

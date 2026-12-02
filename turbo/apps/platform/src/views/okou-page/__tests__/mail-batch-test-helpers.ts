@@ -11,14 +11,19 @@ import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
 export const MAIL_BATCH_TIMESTAMP = "2026-12-02T08:00:00.000Z";
 export const MAIL_BATCH_STAFF_ORG_ID = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+export const MAIL_BATCH_OWNER_ID = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
 
-export function batchMailPageFixture(enabled = true) {
+export function batchMailPageFixture(
+  enabled = true,
+  userId = MAIL_BATCH_OWNER_ID,
+  orgId = MAIL_BATCH_STAFF_ORG_ID,
+) {
   return {
     auth: {
-      user: { id: "test-user-123", fullName: "Test User" },
+      user: { id: userId, fullName: "Test User" },
       organization: {
-        activeOrg: { id: MAIL_BATCH_STAFF_ORG_ID, name: "Staff workspace" },
-        memberships: [{ id: MAIL_BATCH_STAFF_ORG_ID }],
+        activeOrg: { id: orgId, name: "Test workspace" },
+        memberships: [{ id: orgId }],
       },
     },
     featureSwitches: { [FeatureSwitchKey.MailBatchSend]: enabled },
@@ -111,11 +116,13 @@ export function installBatchMailApi(
   initial: Iterable<readonly [string, MailDraft]>,
 ) {
   const drafts = new Map(initial);
+  const reads: string[] = [];
   const sends: string[] = [];
   const discards: string[] = [];
 
   context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
     const id = params.mailDraftId.toLowerCase();
+    reads.push(id);
     const draft = drafts.get(id);
     if (!draft) {
       return respond(404, {
@@ -147,7 +154,7 @@ export function installBatchMailApi(
     return respond(204);
   });
 
-  return { drafts, sends, discards };
+  return { drafts, reads, sends, discards };
 }
 
 export function mailButton(

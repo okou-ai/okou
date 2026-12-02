@@ -1,7 +1,7 @@
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -522,29 +522,12 @@ function ThreadMailBatchPanel({
   readonly thread: ChatPanelSignals;
   readonly signals: MailDraftBatchSignals;
 }) {
-  const features = useLastLoadable(featureSwitches$);
   const close = useSet(thread.sidebar.close$);
   const cancel = useSet(signals.cancel$);
-  const { t } = useTranslation();
   const onClose = () => {
     cancel();
     close();
   };
-  if (
-    features.state !== "hasData" ||
-    !features.data[FeatureSwitchKey.MailBatchSend]
-  ) {
-    return (
-      <aside className="flex h-full w-full min-h-0 flex-col bg-background">
-        <ThreadSidebarHeader title={signals.title} onClose={onClose} />
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.unavailable;
-          })}
-        </div>
-      </aside>
-    );
-  }
   return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
@@ -570,6 +553,15 @@ export function ThreadSidebarSlot({
   readonly thread: ChatPanelSignals;
   readonly target: ThreadSidebarTarget;
 }) {
+  const features = useLoadable(featureSwitches$);
+  if (
+    (target.type === "email-batch" ||
+      (target.type === "email-draft" && target.fromMailBatch)) &&
+    (features.state !== "hasData" ||
+      !features.data[FeatureSwitchKey.MailBatchSend])
+  ) {
+    return null;
+  }
   switch (target.type) {
     case "artifacts": {
       return <ThreadArtifactsPanel thread={thread} />;

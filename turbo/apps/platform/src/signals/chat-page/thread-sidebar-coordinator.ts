@@ -346,13 +346,20 @@ export const navigateThreadMail$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    if (destination.view !== "batch") {
+    if (
+      destination.view !== "batch" &&
+      !(destination.view === "detail" && destination.fromBatch)
+    ) {
       set(navigatePreparedThreadMail$, thread, destination, signal);
       return;
     }
     const features = await get(featureSwitches$);
     signal.throwIfAborted();
     if (!features[FeatureSwitchKey.MailBatchSend]) {
+      return;
+    }
+    if (destination.view !== "batch") {
+      set(navigatePreparedThreadMail$, thread, destination, signal);
       return;
     }
     const signals = set(thread.mailDraftBatch.register$, destination.batch);

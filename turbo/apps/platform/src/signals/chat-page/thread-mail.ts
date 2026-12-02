@@ -7,6 +7,7 @@ import {
   type State,
 } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/client/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   MailDraftStatus,
   ThreadMailSummary,
@@ -14,6 +15,7 @@ import type {
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { hash$, replaceSearchParams$, searchParams$ } from "../route.ts";
 import type { MailDraftCardSignalsRegistry } from "./mail-draft.ts";
@@ -74,12 +76,15 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
       return isReadyMail(mail);
     });
   });
-  const selectedDrafts$ = computed(async (get) => {
+  const selectedMails$ = computed(async (get) => {
     const mails = get(mails$);
     const selected = get(selected$);
     return (await mails).filter((mail) => {
-      return isReadyMail(mail) && selected.has(mail.mailDraftId);
+      return mail.status === "draft" && selected.has(mail.mailDraftId);
     });
+  });
+  const selectedDrafts$ = computed(async (get) => {
+    return (await get(selectedMails$)).filter(isReadyMail);
   });
   const select$ = command(({ get, set }, id: string, checked: boolean) => {
     if (get(pending$) !== null) {
@@ -117,6 +122,7 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
     mails$,
     filteredDrafts$,
     selected$,
+    selectedMails$,
     selectedDrafts$,
     select$,
     selectAll$,
@@ -136,8 +142,12 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
       { get, set },
       action: ThreadMailAction,
       ids: readonly string[],
-      signal: AbortSignal,
+      ownerSignal: AbortSignal,
     ) => {
+      if (get(pending$) !== null) {
+        return;
+      }
+      const signal = set(resetOperation$, ownerSignal);
       const requested = new Set(ids);
       const source = await get(selection.mails$);
       signal.throwIfAborted();
@@ -154,16 +164,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
   );
   const prepare$ = command(
     async ({ get, set }, action: ThreadMailAction, signal: AbortSignal) => {
-      const mails = await get(selection.selectedDrafts$);
-      signal.throwIfAborted();
-      await set(
-        prepareMails$,
-        action,
-        mails.map((mail) => {
-          return mail.mailDraftId;
-        }),
-        signal,
-      );
+      await set(prepareMails$, action, [...get(selection.selected$)], signal);
     },
   );
   const cancel$ = command(({ set }) => {
@@ -431,13 +432,22 @@ export function createThreadMailSignals(
       set(registry.subscribe$, signal);
     },
   );
-  const prepareLocation$ = command(({ get, set }, signal: AbortSignal) => {
-    const location = get(threadMailLocation$);
-    if (location?.threadId !== threadId || location.view !== "detail") {
-      return;
-    }
-    set(prepareDraft$, location.mailDraftId, signal);
-  });
+  const prepareLocation$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      const location = get(threadMailLocation$);
+      if (location?.threadId !== threadId || location.view !== "detail") {
+        return;
+      }
+      if (location.fromBatch) {
+        const features = await get(featureSwitches$);
+        signal.throwIfAborted();
+        if (!features[FeatureSwitchKey.MailBatchSend]) {
+          return;
+        }
+      }
+      set(prepareDraft$, location.mailDraftId, signal);
+    },
+  );
   const selection = createMailSelectionSignals(
     mails$,
     filtered$,

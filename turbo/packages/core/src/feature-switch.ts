@@ -97,7 +97,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
     enabled: false,
-    staffOptInOnly: true,
+    enabledUserHashes: ["032a75d8"],
+    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
     maintainer: "bingjie@okou.ai",

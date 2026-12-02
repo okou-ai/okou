@@ -40,6 +40,7 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
+  MAIL_BATCH_OWNER_ID,
   MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
@@ -197,6 +198,33 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(location.pathname).toBe(RUN_PATH);
 });
 
+test("CC-only and BCC-only drafts are ready and sendable in the same batch", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  installBatchMailApi(context, [
+    [first, batchGmailDraft(1, { to: [], cc: ["reviewer@example.com"] })],
+    [second, batchOutlookDraft(2, { to: [], bcc: ["partner@example.com"] })],
+  ]);
+  installCapabilityChat({
+    events: completedConversation(batchMailUrl([first, second])),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  const send = await findBatchSendButton(panel, "Send all 2");
+  expect(send).toBeEnabled();
+  click(send);
+  const confirmation = await sendConfirmation(2);
+  click(await findMailButton("Send", confirmation));
+  await findBatchStatus(panel, first, "Sent");
+  await findBatchStatus(panel, second, "Sent");
+});
+
 test("The all-selected CTA confirms a fixed count, skips sent mail, and sends the ordered members serially", async () => {
   const first = batchMailId(2);
   const second = batchMailId(1);
@@ -271,7 +299,7 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
       batchOutlookDraft(2, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
     );
     context.mocks.ably.triggerOnChannel(
-      `user-org:test-user-123:${MAIL_BATCH_STAFF_ORG_ID}`,
+      `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
       `mailDraftChanged:${first}`,
     );
     expect(mailbox.sends).toStrictEqual([first]);
@@ -582,6 +610,58 @@ test("Inline, table, list, and quoted batch links keep their Markdown context an
   }
 });
 
+test("A punctuated bare batch URL preserves following prose while a standalone custom-labelled link still becomes a card", async () => {
+  const id = batchMailId(1);
+  const url = batchMailUrl([id], "Batch email");
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  installCapabilityChat({
+    events: completedConversation(
+      `${url}. Please review before sending.\n\n[Review outgoing emails](${batchMailUrl([id], "Labelled review")})\n\nKeep this follow-up paragraph.`,
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  const transcript = await readyChat();
+  const card = await screen.findByTestId("mail-draft-batch-card-shell");
+  expect(screen.getAllByTestId("mail-draft-batch-card-shell")).toHaveLength(1);
+  expect(within(card).getByText("Labelled review")).toBeInTheDocument();
+  expect(
+    within(transcript).getByText(/Please review before sending\./u),
+  ).toBeInTheDocument();
+  expect(
+    within(transcript).getByText("Keep this follow-up paragraph."),
+  ).toBeInTheDocument();
+  const link = queryAllByRoleFast("link", transcript).find((candidate) => {
+    return candidate.textContent?.trim() === url;
+  });
+  expect(link).toHaveAttribute("href", `${url}.`);
+  click(link!);
+
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(1);
+  click(await findMailButton("Expand all", panel));
+  await within(panel).findByText("Message contents 1");
+  expect(mailbox.sends).toStrictEqual([]);
+  expect(mailbox.discards).toStrictEqual([]);
+  expect(location.pathname).toBe(RUN_PATH);
+  await closeBatch(panel);
+
+  const labelledPanel = await openBatch(card);
+  expect(labelledPanel).toHaveAttribute("aria-label", "Labelled review");
+  await within(labelledPanel).findByRole("checkbox", {
+    name: "Select Proposal 1",
+  });
+  expect(
+    within(transcript).getByText(/Please review before sending\./u),
+  ).toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("Untrusted or malformed batch links remain ordinary links without partially rendering a batch", async () => {
   const ids = [batchMailId(1), batchMailId(2)];
   installBatchMailApi(context, [[ids[0]!, batchGmailDraft(1)]]);
@@ -663,11 +743,66 @@ test("With MailBatchSend off the batch stays a portable plain link and legacy si
   expect(mailbox.sends).toStrictEqual([]);
 });
 
+test.each([
+  {
+    name: "staff",
+    userId: "test-user-123",
+    orgId: MAIL_BATCH_STAFF_ORG_ID,
+    view: "batch",
+  },
+  {
+    name: "customer",
+    userId: "customer-mail-user",
+    orgId: "org_customer",
+    view: "detail",
+  },
+])(
+  "An unauthorized $name with a stored true override cannot load batch markdown or a direct thread URL",
+  async ({ userId, orgId, view }) => {
+    const id = batchMailId(1);
+    const url = batchMailUrl([id], "Private review");
+    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+    installCapabilityChat({
+      events: completedConversation(
+        `${url}\n\n[Inline review](${url})\n\nPrivate review response complete.`,
+      ),
+    });
+    const params = new URLSearchParams({
+      mailThread: RUN_THREAD_ID,
+      mailView: view,
+      mailBatchIds: id,
+      mailBatchTitle: "Private review",
+      ...(view === "detail" ? { mailId: id, mailFrom: "batch" } : {}),
+    });
+
+    await setupPage({
+      context,
+      path: `${RUN_PATH}?${params.toString()}`,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(true, userId, orgId),
+    });
+
+    const transcript = await readyChat();
+    await within(transcript).findByText("Private review response complete.");
+    expect(
+      queryAllByRoleFast("link", transcript).filter((link) => {
+        return link.getAttribute("href") === url;
+      }),
+    ).toHaveLength(2);
+    expect(screen.queryByTestId("mail-draft-batch-card-shell")).toBeNull();
+    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+    expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
+    expect(mailbox.reads).toStrictEqual([]);
+    expect(mailbox.sends).toStrictEqual([]);
+    expect(mailbox.discards).toStrictEqual([]);
+  },
+);
+
 async function streamingBatchChat() {
   const runId = "d0000000-0000-4000-a000-000000000861";
   const eventId = "d0000000-0000-4000-a000-000000000862";
   const channel = sessionOutputChannelName(
-    "test-user-123",
+    MAIL_BATCH_OWNER_ID,
     MAIL_BATCH_STAFF_ORG_ID,
     runId,
   );

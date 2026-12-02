@@ -225,7 +225,7 @@ private struct MailDraftCardContent: View {
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
         .disabled(
           attempt.isWorking || isLoading || attempt.requiresReadback || draft.needsReconnect
-            || draft.to.isEmpty
+            || (draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty)
         )
         .accessibilityIdentifier("mail-draft-send")
       }

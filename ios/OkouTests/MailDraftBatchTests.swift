@@ -250,6 +250,24 @@ final class MailDraftBatchTests: XCTestCase {
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 
+  func testBatchReadinessAndSendAcceptCcOrBccOnlyButRejectNoRecipients() async throws {
+    let fixture = Fixture()
+    fixture.state.withLock {
+      for id in Fixture.ids.prefix(3) { $0.drafts[id]?.to = [] }
+      $0.drafts[Fixture.ids[0]]?.cc = ["cc@example.invalid"]
+      $0.drafts[Fixture.ids[1]]?.bcc = ["bcc@example.invalid"]
+    }
+    let scope = try setup(fixture)
+    await scope.batch.load()
+    XCTAssertEqual(scope.batch.readyIDs, [Fixture.ids[0], Fixture.ids[1], Fixture.ids[3]])
+    await scope.batch.send(ids: Array(Fixture.ids.prefix(3)))
+    XCTAssertEqual(fixture.postedIDs, Array(Fixture.ids.prefix(2)))
+    for (index, id) in Fixture.ids.prefix(3).enumerated() {
+      let result = try await fixture.http.client.mailDraft(id: id)
+      XCTAssertEqual(result?.status, index < 2 ? .sent : .draft)
+    }
+  }
+
   func testRegistryRechecksConfirmedFeatureAdmissionForLoadAndSend() async throws {
     let fixture = Fixture()
     let scope = try setup(fixture)
@@ -258,14 +276,23 @@ final class MailDraftBatchTests: XCTestCase {
     try setEnabled(false, in: scope, revision: 2)
     XCTAssertFalse(try scope.graph.get(scope.registry.mailBatchEnabled))
     await scope.batch.load()
+    await scope.batch.refresh()
+    await scope.batch.refresh(id: Fixture.ids[0])
     await scope.batch.send(ids: Fixture.ids)
+    await scope.batch.discard(id: Fixture.ids[0])
     XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
     try setEnabled(true, in: scope, revision: 3)
     await scope.batch.load()
     XCTAssertTrue(try scope.graph.get(scope.registry.mailBatchEnabled))
     XCTAssertTrue(try scope.graph.get(scope.batch.items).allSatisfy(\.isReady))
     try setEnabled(false, in: scope, revision: 4)
+    let reviewedRequests = fixture.state.withLock { $0.requests.count }
+    await scope.batch.refresh()
+    await scope.batch.refresh(id: Fixture.ids[0])
     await scope.batch.send(ids: Fixture.ids)
+    await scope.batch.discard(id: Fixture.ids[0])
+    await scope.registry.refreshMailDrafts()
+    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, reviewedRequests)
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 

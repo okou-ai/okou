@@ -1,5 +1,8 @@
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
+import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import {
   createCardSignalsRegistry,
@@ -73,6 +76,9 @@ interface BatchRegistration extends MailDraftBatchDescriptor {
 
 function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
   return computed(async (get): Promise<readonly MailDraftBatchRow[]> => {
+    if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
+      return [];
+    }
     const reads = drafts.map((signals) => {
       // Subscribe to the shared per-ID attempt as well as its resource. An
       // unresolved write remains blocked even if readback still says draft.
@@ -243,6 +249,15 @@ function createMailDraftBatchSignals(
       return get(selection.selected$);
     }),
     ...bulk,
+    confirm$: command(async ({ get, set }, signal: AbortSignal) => {
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!features[FeatureSwitchKey.MailBatchSend]) {
+        set(bulk.cancel$);
+        return;
+      }
+      await set(bulk.confirm$, signal);
+    }),
     filter$: computed((get) => {
       return get(filter$);
     }),

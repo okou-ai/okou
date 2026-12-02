@@ -151,20 +151,27 @@ final class ApprovalCardRegistry {
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {
+    let card = resolveMailDraft(id)
+    card.retainStandaloneDemand()
+    return card
+  }
+
+  private func resolveMailDraft(_ id: String) -> MailDraftCardStore {
     let key = id.lowercased()
     return mailDrafts.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftCardStore(
           id: key, client: client, graph: graph, didFail: didFail,
-          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) })
+          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
+          batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true })
       },
       activate: { $0.activate() }, close: { $0.close() })
   }
 
   func mailDraftBatch(_ action: ChatMailDraftBatchAction) -> MailDraftBatchStore {
     let key = action.identity
-    let cards = action.ids.map(mailDraft)
+    let cards = action.ids.map(resolveMailDraft)
     return mailDraftBatches.resolve(
       key, state: lifecycleState,
       make: {
@@ -174,6 +181,13 @@ final class ApprovalCardRegistry {
           didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) })
       },
       activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  private var allowsMailBatchReads: Bool {
+    do { return try graph.get(mailBatchEnabled) } catch {
+      didFail(error)
+      return false
+    }
   }
 
   /// Existing live per-ID resources only: an event never registers arbitrary draft IDs.

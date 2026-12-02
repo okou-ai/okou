@@ -29,6 +29,7 @@ final class MailDraftBatchStore {
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
+  var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
     action: ChatMailDraftBatchAction, cards: [MailDraftCardStore], graph: CCState.Store,
@@ -72,6 +73,23 @@ final class MailDraftBatchStore {
     }
   }
 
+  func refresh(id: String) async {
+    guard active, !closed, snapshot(enabled), !Task.isCancelled,
+      let card = cards.first(where: { $0.id == id })
+    else { return }
+    await card.refresh()
+  }
+
+  func discard(id: String) async {
+    guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled,
+      let card = cards.first(where: { $0.id == id })
+    else { return }
+    await card.discard { [weak self] in
+      guard let self else { return false }
+      return active && !closed && snapshot(enabled)
+    }
+  }
+
   /// The caller has shown native confirmation for this exact selected/all-ready snapshot.
   func send(ids: [String]) async {
     guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled else { return }
@@ -105,7 +123,9 @@ final class MailDraftBatchStore {
           if let status = card.failureStatus, [401, 403, 426].contains(status) { break }
         } catch is CancellationError {
           break
-        } catch let failure as APIClientError where [401, 403, 426].contains(failure.statusCode ?? 0) {
+        } catch let failure as APIClientError
+          where [401, 403, 426].contains(failure.statusCode ?? 0)
+        {
           break
         } catch {
           // The original per-ID read owns the error. Other independently ready items may proceed.

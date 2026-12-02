@@ -25,6 +25,7 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -446,6 +447,51 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   expect(mailCard("Open draft email: Vendor follow-up")).toBeUndefined();
   expect(mailCard("Open sent email: Launch approval")).toBeDefined();
 });
+
+test.each(["cc", "bcc"] as const)(
+  "A %s-only single draft remains sendable with batch mail disabled",
+  async (recipientType) => {
+    const id = "a0000000-0000-4000-a000-000000000751";
+    const draft = gmailDraft({
+      to: [],
+      cc: recipientType === "cc" ? ["reviewer@example.com"] : [],
+      bcc: recipientType === "bcc" ? ["reviewer@example.com"] : [],
+      subject: "Recipient-only review",
+      body: "Please review this draft.",
+    });
+    const drafts = new Map([[id, draft]]);
+    mockMailDrafts(drafts);
+    context.mocks.api(mailContract.sendDraft, ({ respond }) => {
+      const sent: MailDraft = {
+        ...draft,
+        status: "sent",
+        sentAt: TIMESTAMP,
+      };
+      drafts.set(id, sent);
+      return respond(200, {
+        mailDraftId: id,
+        mailDraftUrl: mailUrl(id),
+        mailDraft: sent,
+      });
+    });
+    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.MailBatchSend]: false },
+    });
+    await readyChat();
+    const panel = await openMail("Open draft email: Recipient-only review");
+    const send = action("Send", panel);
+    expect(send).toBeEnabled();
+    click(send);
+    await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(mailCard("Open sent email: Recipient-only review")).toBeDefined();
+    });
+  },
+);
 
 test("Inline, table, and nested mail links keep their labels and open email details", async () => {
   const id = (suffix: number): string => {

@@ -135,6 +135,7 @@ describe("CHAT-02: model-first routing", () => {
     );
     expect(appendSystemPrompt).toContain("okou web upload-file -h");
     expect(appendSystemPrompt).toContain("okou mail link <gmail-draft-id>");
+    expect(appendSystemPrompt).not.toContain("okou mail batch-send");
     expect(appendSystemPrompt).toContain(
       "GET /gmail/v1/users/me/settings/sendAs",
     );
@@ -180,7 +181,10 @@ describe("CHAT-02: model-first routing", () => {
 
   it("hands multiple drafts over as one review card when batch mail is enabled", async () => {
     const owner = await publicChatActor(context, {
-      actor: bdd.user({ orgId: createUniqueStaffOrgIdFixture() }),
+      actor: bdd.user({
+        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+        orgId: createUniqueStaffOrgIdFixture(),
+      }),
     });
     owner.ownsFeatureSwitches();
     await updateFeatureSwitchesForUser(

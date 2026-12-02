@@ -12,6 +12,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   struct Draft: Sendable {
     var subject: String
+    var to = ["recipient@example.invalid"]
+    var cc: [String] = []
+    var bcc: [String] = []
     var provider = "gmail"
     var status = "draft"
     var readStatus = 200
@@ -103,7 +106,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
   private static func response(id: String, draft: Draft) -> ChatHTTPResponse {
     var mail: [String: Any] = [
       "version": 3, "provider": draft.provider, "from": "sender@example.invalid",
-      "to": ["recipient@example.invalid"], "cc": [], "bcc": [], "references": [],
+      "to": draft.to, "cc": draft.cc, "bcc": draft.bcc, "references": [],
       "subject": draft.subject, "body": "Fixture only; no live email is sent.",
       "status": draft.status, "detailAvailable": true, "accessStatus": "ready", "attachments": [],
       "createdAt": "2026-11-11T00:00:00Z", "updatedAt": "2026-11-11T00:00:00Z"

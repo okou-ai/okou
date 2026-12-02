@@ -304,10 +304,11 @@ final class WorkspaceSynchronization {
     {
       await conversation.approvals.refreshMailDrafts()
     } else {
-      let ids = Set(batch.compactMap { invalidation -> String? in
-        if case .mailDraft(let id) = invalidation { return id }
-        return nil
-      })
+      let ids = Set(
+        batch.compactMap { invalidation -> String? in
+          if case .mailDraft(let id) = invalidation { return id }
+          return nil
+        })
       if !ids.isEmpty { await conversation.approvals.refreshMailDrafts(ids: ids) }
     }
   }
