@@ -23,6 +23,12 @@ import {
   myUsageRecordAsync$,
   teamMemberUsageAsync$,
 } from "../../../../signals/okou-page/settings/personal-usage-record.ts";
+import {
+  compactNumberFormat$,
+  monthDayFormat$,
+  monthDayYearFormat$,
+  numberFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { orgMembers$ } from "../../../../signals/external/org-members.ts";
@@ -33,11 +39,7 @@ import { shouldHandleLinkClick } from "../../../router/link-click.ts";
 import { MemberUsageTable } from "../org-manage/org-usage-tab.tsx";
 import { emptyUsageImg } from "../../platform-assets.ts";
 import { useTranslation } from "react-i18next";
-import { currentLocale, i18n } from "../../../../i18n/index.ts";
-import {
-  formatCompactNumber,
-  formatLocalizedNumber,
-} from "../../../../i18n/format.ts";
+import { i18n } from "../../../../i18n/index.ts";
 import {
   UsageBreakdownBar,
   USAGE_KIND_META,
@@ -78,18 +80,14 @@ type UsageMembersLoadable =
   | { readonly state: "hasError" }
   | { readonly state: "hasData"; readonly data: UsageMembersResponse };
 
-function formatCredits(n: number): string {
-  return formatCompactNumber(n);
-}
-
-function formatDate(iso: string): string {
+function formatDate(
+  iso: string,
+  monthDayFormat: Intl.DateTimeFormat,
+  monthDayYearFormat: Intl.DateTimeFormat,
+): string {
   const date = new Date(iso);
   const sameYear = date.getFullYear() === nowDate().getFullYear();
-  return new Intl.DateTimeFormat(currentLocale(), {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  }).format(date);
+  return (sameYear ? monthDayFormat : monthDayYearFormat).format(date);
 }
 
 function rangeLabel(range: UsageRecordRange): string {
@@ -169,6 +167,9 @@ export function UsageRangeSelect({
 function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
   const { t } = useTranslation();
   const closeSettings = useSet(closeSettingsModal$);
+  const monthDayFormat = useGet(monthDayFormat$);
+  const monthDayYearFormat = useGet(monthDayYearFormat$);
+  const compactNumberFormat = useGet(compactNumberFormat$);
   const label = row.threadId
     ? t(($) => {
         return $.usage.records.thread;
@@ -192,7 +193,7 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
     }
     closeSettings();
   };
-  const credits = formatCredits(row.credits);
+  const credits = compactNumberFormat.format(row.credits);
 
   // Only a recoverable thread title is a navigation target. Historical usage
   // without a thread stays visible but cannot fabricate a destination.
@@ -238,7 +239,11 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
           <span className="flex min-h-8 min-w-0 items-center gap-3">
             {titleNode}
             <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-              {formatDate(row.lastActivityAt)}
+              {formatDate(
+                row.lastActivityAt,
+                monthDayFormat,
+                monthDayYearFormat,
+              )}
             </span>
             <span className="shrink-0 whitespace-nowrap text-right text-sm font-medium text-foreground tabular-nums">
               {credits}
@@ -332,6 +337,8 @@ function UsageRecordSummary({
   totalCredits: number;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const compactNumberFormat = useGet(compactNumberFormat$);
   const kinds = Object.keys(USAGE_KIND_META) as UsageRecordKind[];
   const threads = t(
     ($) => {
@@ -339,7 +346,7 @@ function UsageRecordSummary({
     },
     {
       count,
-      value: formatLocalizedNumber(count),
+      value: numberFormat.format(count),
     },
   );
   const credits = t(
@@ -348,7 +355,7 @@ function UsageRecordSummary({
     },
     {
       count: totalCredits,
-      value: formatCredits(totalCredits),
+      value: compactNumberFormat.format(totalCredits),
     },
   );
   return (

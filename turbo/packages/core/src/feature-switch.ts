@@ -51,6 +51,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.IosChatImageStacks]: {
+    maintainer: "yuma@okou.ai",
+    description: "Stack consecutive chat images on iOS and swipe through them.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
     description:
@@ -111,7 +117,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Choose HTML or PPTX for presentations and remember the preference on this device.",
-    enabled: false,
+    enabled: true,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
     enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
@@ -121,6 +127,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rate assistant responses and save optional feedback in your chats.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatThreadFork]: {
     maintainer: "ethan@okou.ai",
@@ -183,6 +190,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.FollowupPlaceholder]: {
     maintainer: "ethan@okou.ai",
@@ -204,18 +212,27 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open each chat reply with the agent's avatar and name inside the reading column, and pick messages to share from a checkbox column beside them.",
     enabled: false,
   },
-  [FeatureSwitchKey.CustomConnectorReconnectCards]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Offer a chat reconnect card for the custom connector account used by a Run.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.CloudBrowserPanel]: {
     maintainer: "tongx@okou.ai",
     description:
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
+  },
+  [FeatureSwitchKey.ComposerQuickActions]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Add Quick actions to the composer's add menu, slash menu and capability tray, for ready-made actions from connected tools.",
+    enabled: false,
+    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
+    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
+  },
+  [FeatureSwitchKey.GiftRedemptionPage]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Redeem an Atom gift for a selected workspace on the standalone gift page.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
@@ -228,7 +245,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Convert an HTML presentation into an editable pptx from the CLI.",
-    enabled: false,
+    enabled: true,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
     enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
@@ -355,15 +372,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Try the official Google Drive file picker without importing files.",
     enabled: false,
-  },
-  [FeatureSwitchKey.GoogleSlidesConversion]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Sync presentation artifacts to Drive as native Google Slides decks instead of storing the uploaded file.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
   },
 };
 

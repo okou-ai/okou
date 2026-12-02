@@ -11,6 +11,7 @@ import {
   type ChatEventRow,
 } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
   cronProjectChatEventSearchContract,
   cronSnapshotChatEventsContract,
@@ -356,7 +357,10 @@ describe("cron snapshot chat events", () => {
       expect.objectContaining({
         eventType: "input.prompt",
         userMessage: expect.objectContaining({
-          parts: [{ type: "text", text: marker }],
+          parts: [
+            { type: "text", text: marker },
+            presentationPreferenceContextPart({ format: null }),
+          ],
         }),
       }),
     );

@@ -26,7 +26,7 @@ import {
 } from "@okouai/connectors/auth-providers";
 import { oauthFailureDiagnostics } from "@okouai/connectors/auth-providers/oauth/error";
 
-import { request$, setResHeader$ } from "../context/hono";
+import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
@@ -66,10 +66,6 @@ import {
 import { safeJsonParse, tapError } from "../utils";
 import { SLACK_CONNECTOR_OAUTH_STATE_PREFIX } from "../services/slack-connector-oauth-state";
 import type { RouteEntry } from "../route-entry";
-import {
-  getBuiltinConnectorOAuthCanonicalRedirectUrlForMethods,
-  getBuiltinConnectorOAuthOrigin,
-} from "./connector-oauth-origin";
 import {
   clearConnectorOAuthCookies,
   connectorOAuthRedirectResponse,
@@ -406,8 +402,7 @@ const rejectInvalidStoredOAuthStateForCallback$ = command(
     },
     signal: AbortSignal,
   ): Promise<
-    | { readonly ok: true; readonly origin: string }
-    | { readonly ok: false; readonly response: Response }
+    { readonly ok: true } | { readonly ok: false; readonly response: Response }
   > => {
     const status = await set(
       getConnectorOAuthStateStatus$,
@@ -418,10 +413,7 @@ const rejectInvalidStoredOAuthStateForCallback$ = command(
       signal,
     );
     if (status.kind === "usable") {
-      return {
-        ok: true,
-        origin: appCallbackOrigin(),
-      };
+      return { ok: true };
     }
 
     return {
@@ -946,15 +938,13 @@ const handleOpenIdConnectorCallback$ = command(
     if (!claimedState.ok) {
       return claimedState.response;
     }
-    const callbackOrigin = appCallbackOrigin();
-
     const resolver = await get(
       connectorActionResolverForSnapshot(args.snapshot),
     );
     signal.throwIfAborted();
     const resolvedState = await resolveOpenIdCallbackState(
       {
-        origin: callbackOrigin,
+        origin: args.origin,
         connectorSlug: args.connectorSlug,
         storedState: claimedState.storedState,
         resolver,
@@ -981,7 +971,7 @@ const handleOpenIdConnectorCallback$ = command(
           identity: resolvedState.identity,
           account: resolvedState.account,
           insertConnectionId: resolvedState.insertConnectionId,
-          origin: callbackOrigin,
+          origin: args.origin,
           connectorSlug: args.connectorSlug,
         },
         signal,
@@ -992,7 +982,7 @@ const handleOpenIdConnectorCallback$ = command(
     return nativeConnectorCallbackResponse(
       callbackResponse ??
         redirectWithError(
-          callbackOrigin,
+          args.origin,
           args.connectorSlug,
           "OpenID authorization failed. Please try again.",
           true,
@@ -1002,76 +992,19 @@ const handleOpenIdConnectorCallback$ = command(
   },
 );
 
-function requestMatchesStoredCallback(
-  request: Request,
-  redirectUri: string,
-): boolean {
-  const requestUrl = new URL(request.url);
-  const storedCallbackUrl = new URL(redirectUri);
-  return (
-    requestUrl.origin === storedCallbackUrl.origin &&
-    requestUrl.pathname === storedCallbackUrl.pathname
-  );
+function authCodeCallbackPreflightResponse(args: {
+  readonly connectorSlug: ConnectorSlug;
+  readonly origin: string;
+  readonly snapshot: ConnectorRuntimeSelection;
+}): Response | null {
+  const connectorResult = resolveConnectorWithGrant({
+    snapshot: args.snapshot,
+    connectorSlug: args.connectorSlug,
+    grantKind: "auth-code",
+    origin: args.origin,
+  });
+  return connectorResult.ok ? null : connectorResult.response;
 }
-
-const authCodeCallbackPreflight$ = command(
-  async (
-    { set },
-    args: {
-      readonly connectorSlug: ConnectorSlug;
-      readonly query: ConnectorCallbackQuery;
-      readonly request: Request;
-      readonly origin: string;
-      readonly snapshot: ConnectorRuntimeSelection;
-    },
-    signal: AbortSignal,
-  ): Promise<Response | null> => {
-    const connectorResult = resolveConnectorWithGrant({
-      snapshot: args.snapshot,
-      connectorSlug: args.connectorSlug,
-      grantKind: "auth-code",
-      origin: args.origin,
-    });
-    if (!connectorResult.ok) {
-      return connectorResult.response;
-    }
-    if (args.query.responseMode === "json") {
-      return null;
-    }
-    const canonicalRedirectUrl =
-      getBuiltinConnectorOAuthCanonicalRedirectUrlForMethods(
-        args.request,
-        [...connectorResult.connector.methods.values()]
-          .filter((runtimeMethod) => {
-            return runtimeMethod.executable;
-          })
-          .map((runtimeMethod) => {
-            return runtimeMethod.method;
-          }),
-      );
-    if (!canonicalRedirectUrl) {
-      return null;
-    }
-    if (args.connectorSlug === "github" && args.query.state) {
-      const stateStatus = await set(
-        getConnectorOAuthStateStatus$,
-        {
-          state: args.query.state,
-          target: { kind: "builtin", connectorSlug: args.connectorSlug },
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (
-        stateStatus.kind === "usable" &&
-        requestMatchesStoredCallback(args.request, stateStatus.redirectUri)
-      ) {
-        return null;
-      }
-    }
-    return connectorOAuthRedirectResponse(canonicalRedirectUrl);
-  },
-);
 
 const authCodeProviderErrorResponse$ = command(
   async (
@@ -1083,7 +1016,6 @@ const authCodeProviderErrorResponse$ = command(
     },
     signal: AbortSignal,
   ): Promise<Response> => {
-    let callbackOrigin = args.origin;
     let storedState: StoredBuiltinOAuthState | undefined;
     if (args.query.state) {
       const claimedState = await set(
@@ -1100,10 +1032,9 @@ const authCodeProviderErrorResponse$ = command(
         return claimedState.response;
       }
       storedState = claimedState.storedState;
-      callbackOrigin = appCallbackOrigin();
     }
     const response = redirectWithError(
-      callbackOrigin,
+      args.origin,
       args.connectorSlug,
       args.query.error_description ||
         args.query.error ||
@@ -1126,7 +1057,6 @@ const missingAuthCodeResponse$ = command(
     },
     signal: AbortSignal,
   ): Promise<Response> => {
-    let callbackOrigin = args.origin;
     if (args.query.state) {
       const stateStatus = await set(
         rejectInvalidStoredOAuthStateForCallback$,
@@ -1141,10 +1071,9 @@ const missingAuthCodeResponse$ = command(
       if (!stateStatus.ok) {
         return stateStatus.response;
       }
-      callbackOrigin = stateStatus.origin;
     }
     return missingAuthorizationCodeRedirectResponse(
-      callbackOrigin,
+      args.origin,
       args.connectorSlug,
     );
   },
@@ -1156,7 +1085,6 @@ const handleAuthCodeConnectorCallback$ = command(
     args: {
       readonly connectorSlug: ConnectorSlug;
       readonly query: ConnectorCallbackQuery;
-      readonly request: Request;
       readonly origin: string;
       readonly snapshot: ConnectorRuntimeSelection;
     },
@@ -1167,11 +1095,7 @@ const handleAuthCodeConnectorCallback$ = command(
     if (args.query.state?.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX)) {
       return invalidStateRedirectResponse(args.origin, args.connectorSlug);
     }
-    const preflightResponse = await set(
-      authCodeCallbackPreflight$,
-      args,
-      signal,
-    );
+    const preflightResponse = authCodeCallbackPreflightResponse(args);
     if (preflightResponse) {
       return preflightResponse;
     }
@@ -1204,15 +1128,13 @@ const handleAuthCodeConnectorCallback$ = command(
     if (!claimedState.ok) {
       return claimedState.response;
     }
-    const callbackOrigin = appCallbackOrigin();
-
     const resolver = await get(
       connectorActionResolverForSnapshot(args.snapshot),
     );
     signal.throwIfAborted();
     const resolvedState = await resolveCallbackState(
       {
-        origin: callbackOrigin,
+        origin: args.origin,
         connectorSlug: args.connectorSlug,
         storedState: claimedState.storedState,
         resolver,
@@ -1255,7 +1177,7 @@ const handleAuthCodeConnectorCallback$ = command(
           )
             ? (args.query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
             : undefined,
-          origin: callbackOrigin,
+          origin: args.origin,
           connectorSlug: args.connectorSlug,
         },
         signal,
@@ -1275,7 +1197,7 @@ const handleAuthCodeConnectorCallback$ = command(
     return nativeConnectorCallbackResponse(
       callbackResponse ??
         redirectWithError(
-          callbackOrigin,
+          args.origin,
           args.connectorSlug,
           "OAuth authorization failed. Please try again.",
           true,
@@ -1291,8 +1213,7 @@ const callbackBuiltinConnectorInner$ = command(
       pathParamsOf(builtinConnectorsSlugCallbackContract.callback),
     );
     const query = get(queryOf(builtinConnectorsSlugCallbackContract.callback));
-    const request = get(request$).raw;
-    const origin = getBuiltinConnectorOAuthOrigin(request);
+    const origin = appCallbackOrigin();
     const catalogDb = get(db$);
     const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
       connectorSlugs: [connectorSlug],
@@ -1323,7 +1244,6 @@ const callbackBuiltinConnectorInner$ = command(
           {
             connectorSlug,
             query,
-            request,
             origin,
             snapshot,
           },
@@ -1332,19 +1252,20 @@ const callbackBuiltinConnectorInner$ = command(
     signal.throwIfAborted();
 
     if (query.responseMode !== "json") {
-      const nativeReturn = nativeConnectorReturn(response);
-      if (nativeReturn) {
-        const nativeResponse = connectorOAuthRedirectResponse(
-          connectorCallbackResultUrl(
-            connectorSlug,
-            callbackResultFromRedirect(response),
-          ),
-        );
+      const resultUrl = connectorCallbackResultUrl(
+        connectorSlug,
+        callbackResultFromRedirect(response),
+      );
+      if (nativeConnectorReturn(response)) {
+        const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
         nativeResponse.headers.set("Cache-Control", "no-store");
         nativeResponse.headers.set("Referrer-Policy", "no-referrer");
         clearConnectorOAuthCookies(nativeResponse);
         return nativeResponse;
       }
+      // Provider callbacks that reach the API directly finish on the App's
+      // result page, which is the only connector result surface.
+      response.headers.set("location", resultUrl);
       return response;
     }
 

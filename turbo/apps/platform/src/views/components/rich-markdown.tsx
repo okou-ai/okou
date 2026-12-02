@@ -40,6 +40,7 @@ import {
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
@@ -794,14 +795,10 @@ function MarkdownTimeRenderer({
   dateTime,
   ...rest
 }: MarkdownTimeProps) {
-  const browserLocales =
-    navigator.languages.length > 0 ? navigator.languages : [navigator.language];
+  const dateTimeFormat = useGet(browserExactDateTimeFormat$);
   const timestamp = markdownDateTimeSchema.safeParse(dateTime);
   const content = timestamp.success
-    ? new Intl.DateTimeFormat(browserLocales, {
-        dateStyle: "medium",
-        timeStyle: "long",
-      }).format(new Date(timestamp.data))
+    ? dateTimeFormat.format(new Date(timestamp.data))
     : children;
 
   return (

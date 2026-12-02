@@ -3,67 +3,115 @@ import ChatData
 import ChatDomain
 import SwiftUI
 
-struct MessageAttachmentView: View {
-  let attachment: ChatMessageAttachment
+/// Every non-image attachment is a boundary, including a voice clip rendered in its own player.
+struct MessageAttachmentsView: View {
+  let attachments: [ChatMessageAttachment]
   let viewer: MessageAttachmentStore
   let loadsThumbnail: Bool
+  var stacksImages = false
+  var omitsVoiceRecordings = false
 
   var body: some View {
-    // Transcript cells host the row outside the workspace root, so it provides the session Store
-    // that keeps the viewer's current reads.
-    StoreProvider(viewer.graph) { MessageAttachmentReads(row: self) }
+    StoreProvider(viewer.graph) { MessageAttachmentRows(list: self) }
   }
 
-  fileprivate var isMedia: Bool {
-    attachment.contentType.hasPrefix("image/") || attachment.contentType.hasPrefix("video/")
+  fileprivate var runs: [ArraySlice<ChatMessageAttachment>] {
+    var result: [ArraySlice<ChatMessageAttachment>] = []
+    var index = attachments.startIndex
+    while index < attachments.endIndex {
+      let start = index
+      index += 1
+      if stacksImages && attachments[start].isStackImage {
+        while index < attachments.endIndex && attachments[index].isStackImage { index += 1 }
+      }
+      if !omitsVoiceRecordings || !attachments[start].isVoiceRecording {
+        result.append(attachments[start..<index])
+      }
+    }
+    return result
   }
 }
 
-/// The row under the viewer's current reads, which leaving the detail replaces.
-private struct MessageAttachmentReads: View {
-  let row: MessageAttachmentView
+extension ChatMessageAttachment {
+  var isStackImage: Bool { !isVoiceRecording && contentType.lowercased().hasPrefix("image/") }
+}
+
+private struct MessageAttachmentRows: View {
+  let list: MessageAttachmentsView
   @ResolvedValue private var resolvedReads: MessageAttachmentResources?
 
-  init(row: MessageAttachmentView) {
-    self.row = row
-    _resolvedReads = ResolvedValue(row.viewer.readsValue, equals: { $0 === $1 })
+  init(list: MessageAttachmentsView) {
+    self.list = list
+    _resolvedReads = ResolvedValue(list.viewer.readsValue, equals: { $0 === $1 })
   }
 
   var body: some View {
-    let reads = resolvedReads ?? row.viewer.reads
-    Group {
-      if row.loadsThumbnail, row.isMedia {
-        MessageAttachmentValue(attachment: row.attachment, viewer: row.viewer, reads: reads)
+    let reads = resolvedReads ?? list.viewer.reads
+    ForEach(list.runs, id: \.startIndex) { files in
+      let first = files[files.startIndex]
+      if files.count > 1 {
+        Button {
+          list.viewer.open(Array(files))
+        } label: {
+          OkouImageStack(count: files.count) { offset in
+            thumbnail(for: files[files.startIndex + offset], reads: reads) { value in
+              OkouResultTile(state: value.tileState)
+            }
+          }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(files.count) images")
+        .accessibilityIdentifier("message-image-stack-\(first.id)")
       } else {
-        MessageAttachmentContent(attachment: row.attachment, viewer: row.viewer, value: .loading)
+        thumbnail(for: first, reads: reads) { value in
+          MessageAttachmentContent(attachment: first, viewer: list.viewer, value: value)
+        }
       }
     }
     .id(ObjectIdentifier(reads))
   }
+
+  @ViewBuilder
+  private func thumbnail<Content: View>(
+    for attachment: ChatMessageAttachment, reads: MessageAttachmentResources,
+    @ViewBuilder content: @escaping (Loadable<MessageAttachmentThumbnail>) -> Content
+  ) -> some View {
+    if list.loadsThumbnail, attachment.isStackImage || attachment.contentType.hasPrefix("video/") {
+      MessageAttachmentValue(read: reads.thumbnail(attachment), reads: reads, content: content)
+        .id(attachment.downloadID)
+    } else {
+      content(.loading)
+    }
+  }
 }
 
-private struct MessageAttachmentValue: View {
-  let attachment: ChatMessageAttachment
-  let viewer: MessageAttachmentStore
+private struct MessageAttachmentValue<Content: View>: View {
   private let read: MessageAttachmentThumbnailRead
   private let reads: MessageAttachmentResources
+  @ViewBuilder let content: (Loadable<MessageAttachmentThumbnail>) -> Content
   @LoadableValue private var value: Loadable<MessageAttachmentThumbnail>
 
   init(
-    attachment: ChatMessageAttachment, viewer: MessageAttachmentStore,
-    reads: MessageAttachmentResources
+    read: MessageAttachmentThumbnailRead, reads: MessageAttachmentResources,
+    @ViewBuilder content: @escaping (Loadable<MessageAttachmentThumbnail>) -> Content
   ) {
-    self.attachment = attachment
-    self.viewer = viewer
-    self.reads = reads
-    let read = reads.thumbnail(attachment)
     self.read = read
+    self.reads = reads
+    self.content = content
     _value = LoadableValue(task: read.value)
   }
 
   var body: some View {
-    MessageAttachmentContent(attachment: attachment, viewer: viewer, value: value)
-      .onAppear { reads.retryIfNeeded(read) }
+    content(value).onAppear { reads.retryIfNeeded(read) }
+  }
+}
+
+@MainActor
+extension Loadable<MessageAttachmentThumbnail> {
+  fileprivate var tileState: OkouPreviewState {
+    if let image = data?.image { return .image(image) }
+    if error != nil || state == .hasData { return .placeholder(icon: "circle-arrow-down") }
+    return .loading
   }
 }
 
@@ -72,18 +120,16 @@ private struct MessageAttachmentContent: View {
   let viewer: MessageAttachmentStore
   let value: Loadable<MessageAttachmentThumbnail>
 
-  private var thumbnail: UIImage? { value.data?.image }
   private var thumbnailMessage: String? {
     if let error = value.error {
       return ChatRequestFailure.isTransient(error)
         ? String(localized: "Tap to download preview") : MessageAttachmentStore.message(for: error)
     }
-    return value.state == .hasData && thumbnail == nil ? "Tap to download preview" : nil
+    return value.state == .hasData && value.data?.image == nil ? "Tap to download preview" : nil
   }
-  private var thumbnailFailed: Bool { thumbnailMessage != nil }
 
   private var isMedia: Bool {
-    attachment.contentType.hasPrefix("image/") || attachment.contentType.hasPrefix("video/")
+    attachment.isStackImage || attachment.contentType.hasPrefix("video/")
   }
 
   /// The attachment in a result's terms, so a file reads the same whether the user or Okou
@@ -94,12 +140,6 @@ private struct MessageAttachmentContent: View {
       contentType: attachment.contentType, size: attachment.size)
   }
 
-  private var preview: OkouPreviewState {
-    if let thumbnail { return .image(thumbnail) }
-    if thumbnailFailed { return .placeholder(icon: "circle-arrow-down") }
-    return .loading
-  }
-
   var body: some View {
     // The same shapes as a result in the transcript: a picture is a fixed tile, a file is the
     // result card's header.
@@ -107,7 +147,7 @@ private struct MessageAttachmentContent: View {
       viewer.open(attachment)
     } label: {
       if isMedia {
-        OkouResultTile(state: preview, isVideo: attachment.contentType.hasPrefix("video/"))
+        OkouResultTile(state: value.tileState, isVideo: attachment.contentType.hasPrefix("video/"))
       } else {
         OkouResultCard(title: attachment.filename, detail: result.subtitle, icon: result.symbol)
       }
@@ -116,92 +156,5 @@ private struct MessageAttachmentContent: View {
     .accessibilityLabel("Preview \(attachment.filename)")
     .accessibilityHint(thumbnailMessage ?? result.subtitle)
     .accessibilityIdentifier("message-attachment-\(attachment.id)")
-  }
-}
-
-extension View {
-  /// Presents the viewer's open attachment preview, kept in the workspace session's Store.
-  func messageAttachmentPreview(viewer: MessageAttachmentStore) -> some View {
-    modifier(MessageAttachmentPreviewPresentation(viewer: viewer))
-  }
-}
-
-private struct MessageAttachmentPreviewPresentation: ViewModifier {
-  let viewer: MessageAttachmentStore
-  @ResolvedValue private var presentation: MessageAttachmentStore.Presentation?
-
-  init(viewer: MessageAttachmentStore) {
-    self.viewer = viewer
-    _presentation = ResolvedValue(viewer.presentationValue)
-  }
-
-  func body(content: Content) -> some View {
-    let isPresented = (presentation ?? viewer.presentation).preview != nil
-    content.sheet(
-      isPresented: Binding(get: { isPresented }, set: { if !$0 { viewer.dismiss() } })
-    ) {
-      MessageAttachmentPreview(viewer: viewer)
-    }
-  }
-}
-
-struct MessageAttachmentPreview: View {
-  let viewer: MessageAttachmentStore
-
-  var body: some View {
-    StoreProvider(viewer.graph) { MessageAttachmentPreviewSheet(viewer: viewer) }
-  }
-}
-
-private struct MessageAttachmentPreviewSheet: View {
-  let viewer: MessageAttachmentStore
-  @ResolvedValue private var presentation: MessageAttachmentStore.Presentation?
-
-  init(viewer: MessageAttachmentStore) {
-    self.viewer = viewer
-    _presentation = ResolvedValue(viewer.presentationValue)
-  }
-
-  var body: some View {
-    if let preview = (presentation ?? viewer.presentation).preview {
-      StoreProvider(preview.store) {
-        MessageAttachmentPreviewValue(preview: preview, dismiss: viewer.dismiss)
-      }
-      .id(preview.id)
-    }
-  }
-}
-
-private struct MessageAttachmentPreviewValue: View {
-  let preview: MessageAttachmentPreviewResource
-  let dismiss: () -> Void
-  @LoadableValue private var download: Loadable<ChatAttachmentFile?>
-
-  init(preview: MessageAttachmentPreviewResource, dismiss: @escaping () -> Void) {
-    self.preview = preview
-    self.dismiss = dismiss
-    _download = LoadableValue(task: preview.file)
-  }
-
-  var body: some View {
-    let artifact = ChatArtifact(
-      source: .file(preview.attachment.downloadID), filename: preview.attachment.filename,
-      contentType: preview.attachment.contentType, size: preview.attachment.size)
-    let file = download.data ?? nil
-    let failure = download.error
-    MessagePreviewSheet(
-      title: artifact.filename, dismiss: dismiss, isImage: artifact.kind == .image
-    ) {
-      MessageFilePreview(
-        kind: artifact.kind, symbol: artifact.symbol, file: file,
-        thumbnail: preview.thumbnail, error: failure.map(MessageAttachmentStore.message(for:)),
-        canRetry: failure.map(ChatRequestFailure.canRetry) ?? true,
-        retry: preview.retry)
-    } actions: {
-      if let file {
-        ShareLink(item: file.url) { OkouToolbarIcon("share") }
-          .accessibilityLabel("Share or save to Files")
-      }
-    }
   }
 }

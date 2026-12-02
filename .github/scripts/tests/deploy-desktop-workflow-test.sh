@@ -131,6 +131,7 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   Dir.mkdir("#{origin}/desktop")
   version_file = "#{origin}/desktop/version.txt"
   File.write(version_file, "1.2.3\n")
+  File.write("#{origin}/desktop/package-input", "Desktop packaging input\n")
   git.call("add", ".")
   git.call("commit", "--quiet", "-m", "base version")
   base = git.call("rev-parse", "HEAD")
@@ -144,13 +145,32 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   git.call("commit", "--quiet", "-am", "restore base version")
   git.call("branch", "unchanged")
 
+  {
+    "desktop-change" => "desktop/scripts/build.py",
+    "workflow-change" => ".github/workflows/release-please.yml",
+    "artifact-change" => ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
+  }.each do |branch, path|
+    git.call("switch", "--quiet", "-c", branch, base)
+    FileUtils.mkdir_p(File.dirname("#{origin}/#{path}"))
+    File.write("#{origin}/#{path}", "changed\n")
+    git.call("add", path)
+    git.call("commit", "--quiet", "-m", branch)
+  end
+  git.call("switch", "--quiet", "-c", "desktop-delete", base)
+  git.call("rm", "desktop/package-input")
+  git.call("commit", "--quiet", "-m", "remove a Desktop packaging input")
+
   [
-    ["changed", base, "true", "1.3.0", false],
-    ["unchanged", base, "false", "1.2.3", true],
-    ["changed", "0" * 40, nil, nil, false],
-    ["changed", missing_version, nil, nil, false],
-    ["changed", "invalid", nil, nil, false]
-  ].each_with_index do |(branch, supplied_base, changed, version, already_fetched), index|
+    ["changed", base, "true", "1.3.0", "true", false],
+    ["unchanged", base, "false", "1.2.3", "false", true],
+    ["desktop-change", base, "false", "1.2.3", "true", false],
+    ["workflow-change", base, "false", "1.2.3", "true", false],
+    ["artifact-change", base, "false", "1.2.3", "true", false],
+    ["desktop-delete", base, "false", "1.2.3", "true", false],
+    ["changed", "0" * 40, nil, nil, nil, false],
+    ["changed", missing_version, nil, nil, nil, false],
+    ["changed", "invalid", nil, nil, nil, false]
+  ].each_with_index do |(branch, supplied_base, changed, version, dmg_inputs_changed, already_fetched), index|
     checkout = "#{dir}/checkout-#{index}"
     git.call("clone", "--quiet", "--no-checkout", "--depth=1", "--filter=blob:none",
       "--branch", branch, "file://#{origin}", checkout)
@@ -169,13 +189,23 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
       "bash", "-c", detect_run, chdir: checkout)
     if changed
       raise "shallow version detection failed: #{output}" unless status.success?
-      raise "wrong version outputs: #{File.read(output_file)}" unless File.read(output_file) == "changed=#{changed}\nversion=#{version}\n"
+      expected = "changed=#{changed}\nversion=#{version}\ndmg_inputs_changed=#{dmg_inputs_changed}\n"
+      raise "wrong Desktop comparison outputs for #{branch}: #{File.read(output_file)}" unless File.read(output_file) == expected
       raise "version detection fetched intervening history" unless git.call("-C", checkout, "rev-list", "--count", base, head) == "2"
     else
       raise "invalid version input succeeded: #{supplied_base}" if status.success?
       raise "failed version detection published outputs" unless File.read(output_file).empty?
     end
   end
+end
+symbol_step = desktop.fetch("test-native").fetch("steps").find { |step| step["name"] == "Test native debug symbol pipeline" }
+{"false" => ["DebugSymbolsTests"], "true" => [], "" => []}.each do |dmg_inputs_changed, selectors|
+  # Observe the unittest selection without running native commands on Linux.
+  invocation = "python3() { printf '%s\n' \"$@\"; }\n#{symbol_step.fetch('run')}"
+  output, status = Open3.capture2e(
+    {"DMG_INPUTS_CHANGED" => dmg_inputs_changed}, "bash", "-c", invocation, chdir: root)
+  expected = ["desktop/scripts/debug_symbols_test.py", *selectors]
+  raise "wrong symbol suite for DMG inputs #{dmg_inputs_changed.inspect}: #{output}" unless status.success? && output.lines.map(&:chomp) == expected
 end
 raise "canonical artifacts must remain merge-group only" unless deploy.fetch("if").include?("github.event_name == 'merge_group'")
 raise "canonical artifacts must follow version detection" unless deploy.fetch("needs") == "detect-desktop-version"

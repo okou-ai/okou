@@ -59,6 +59,13 @@ import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { user$ } from "../../../../signals/auth.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import {
+  monthDayYearFormat$,
+  numberFormat$,
+  numericDateFormat$,
+  usdFormat$,
+  usdWholeFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
 import {
   memberSearch$,
@@ -97,7 +104,6 @@ import {
   openSettingsBillingPlans$,
   openSettingsUsagePackConfiguration$,
 } from "../../../../signals/okou-page/settings/settings-dialog.ts";
-import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import {
   parseUsagePackOption,
@@ -158,18 +164,6 @@ function MembersTableHeader({ showUsagePack }: { showUsagePack: boolean }) {
 function displayName(m: OrgMember): string {
   const parts = [m.firstName, m.lastName].filter(Boolean);
   return parts.length > 0 ? parts.join(" ") : "";
-}
-
-function formatDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale).format(new Date(iso));
-}
-
-function formatBillingDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(iso));
 }
 
 export function OrgMembersTab() {
@@ -422,6 +416,8 @@ function InviteDialogFields({
   readonly usagePackUsd: MemberUsageSelection;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const roleItems = [
     {
       value: "member",
@@ -439,7 +435,10 @@ function InviteDialogFields({
   const usagePackItems = usagePacks?.map((pack) => {
     return {
       value: String(pack.usagePackUsd),
-      label: usagePackOptionLabel(pack),
+      label: usagePackOptionLabel(pack, {
+        number: numberFormat,
+        usdWhole: usdWholeFormat,
+      }),
     };
   });
   return (
@@ -832,6 +831,8 @@ function InvitePurchaseConfirmationDialogContent() {
     confirmInvitePurchase$,
   );
   const pageSignal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
+  const usdFormat = useGet(usdFormat$);
   const confirming = confirmationLoadable.state === "loading";
   const error = confirmationLoadable.state === "hasError";
   const inviteAsSummary = preview
@@ -853,7 +854,7 @@ function InvitePurchaseConfirmationDialogContent() {
               return $.billing.plans.usagePacks.packCredits;
             },
             {
-              credits: formatLocalizedNumber(preview.payment.totalCredits),
+              credits: numberFormat.format(preview.payment.totalCredits),
             },
           ),
         },
@@ -912,7 +913,7 @@ function InvitePurchaseConfirmationDialogContent() {
                 })}
               </span>
               <span className="text-right text-xl font-semibold tabular-nums tracking-tight text-foreground">
-                {formatUsd(preview.payment.immediateAmountCents / 100)}
+                {usdFormat.format(preview.payment.immediateAmountCents / 100)}
               </span>
             </div>
           </div>
@@ -979,7 +980,9 @@ function UsagePackCell({
   allocation: ManagedUsagePackAllocation | null;
   fallbackPeriodEnd: string | null;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   if (!allocation) {
     return (
       <div className="text-[13px] text-muted-foreground">
@@ -1015,11 +1018,8 @@ function UsagePackCell({
                   ? t(($) => {
                       return $.billing.plans.usagePacks.noPackage;
                     })
-                  : formatUsd(downgradeTarget, 0),
-              date: formatBillingDate(
-                effectiveAt,
-                i18n.resolvedLanguage ?? i18n.language,
-              ),
+                  : usdWholeFormat.format(downgradeTarget),
+              date: dateFormat.format(new Date(effectiveAt)),
             },
           )
         : t(
@@ -1032,7 +1032,7 @@ function UsagePackCell({
                   ? t(($) => {
                       return $.billing.plans.usagePacks.noPackage;
                     })
-                  : formatUsd(downgradeTarget, 0),
+                  : usdWholeFormat.format(downgradeTarget),
             },
           );
 
@@ -1043,7 +1043,7 @@ function UsagePackCell({
           ($) => {
             return $.billing.plans.pricePerMonth;
           },
-          { price: formatUsd(allocation.usagePackUsd, 0) },
+          { price: usdWholeFormat.format(allocation.usagePackUsd) },
         )}
       </div>
       {downgradeSummary && (
@@ -1072,7 +1072,8 @@ function MemberRow({
   usagePackManagement: UsagePackManagementResponse | null;
   usagePackAllocation: ManagedUsagePackAllocation | null;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
   const name = displayName(member);
   const initial = (name || member.email).charAt(0).toUpperCase();
   const canManage = isAdmin && !isCurrentUser;
@@ -1113,7 +1114,7 @@ function MemberRow({
         </div>
       </div>
       <div className="text-[13px] text-muted-foreground tabular-nums">
-        {formatDate(member.joinedAt, i18n.resolvedLanguage ?? i18n.language)}
+        {dateFormat.format(new Date(member.joinedAt))}
       </div>
       {showUsagePack && (
         <UsagePackCell
@@ -1486,7 +1487,9 @@ function PendingInvitationRow({
   isAdmin: boolean;
   showUsagePack: boolean;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const initial = invitation.email.charAt(0).toUpperCase();
   const revokeTarget = useGet(revokeInvitationDialogTarget$);
   const setRevokeTarget = useSet(setRevokeInvitationDialogTarget$);
@@ -1510,10 +1513,7 @@ function PendingInvitationRow({
         </div>
       </div>
       <div className="text-[13px] text-muted-foreground tabular-nums">
-        {formatDate(
-          invitation.createdAt,
-          i18n.resolvedLanguage ?? i18n.language,
-        )}
+        {dateFormat.format(new Date(invitation.createdAt))}
       </div>
       {showUsagePack && (
         <div className="text-[13px] text-muted-foreground tabular-nums">
@@ -1523,7 +1523,7 @@ function PendingInvitationRow({
                 ($) => {
                   return $.billing.plans.pricePerMonth;
                 },
-                { price: formatUsd(invitation.usagePackUsd, 0) },
+                { price: usdWholeFormat.format(invitation.usagePackUsd) },
               )}
         </div>
       )}
@@ -1645,7 +1645,8 @@ function MembershipRequestRow({
   request: OrgMembershipRequest;
   showUsagePack: boolean;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
+  const dateFormat = useGet(numericDateFormat$);
   const name = [request.firstName, request.lastName].filter(Boolean).join(" ");
   const initial = (name || request.email).charAt(0).toUpperCase();
   const [acceptLoadable, doAccept] = useLoadableSet(acceptRequest$);
@@ -1686,7 +1687,7 @@ function MembershipRequestRow({
         </div>
       </div>
       <div className="text-[13px] text-muted-foreground tabular-nums">
-        {formatDate(request.createdAt, i18n.resolvedLanguage ?? i18n.language)}
+        {dateFormat.format(new Date(request.createdAt))}
       </div>
       {showUsagePack && (
         <div className="text-[13px] text-muted-foreground">—</div>

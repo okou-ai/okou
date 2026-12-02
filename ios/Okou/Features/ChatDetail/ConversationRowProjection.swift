@@ -13,11 +13,42 @@ struct ConversationRowProjection {
   let isSending: Bool
   /// The model selection's graph value for this render, which ChatDetailView also resolves.
   let models: ChatModelSelectionStore.Presentation?
+  /// The follow-up for this render's key, which ChatDetailView also resolves.
+  var followup: ChatRecommendedFollowupSource?
+  var stacksImages = false
   var timeline = ConversationTimeline()
   private var history: ChatHistory { transcript.history ?? .empty }
 
   var rows: [ConversationCollectionRow] {
-    timeline.rows(contents, items: window.items, latestRunID: history.latestRunID)
+    let rows = timeline.rows(contents, items: window.items, latestRunID: history.latestRunID)
+    guard stacksImages else { return rows }
+    var result: [ConversationCollectionRow] = []
+    var previousImage: ChatMessage?
+    for var row in rows {
+      let image = Self.imageOnlyMessage(in: row)
+      if let image, let previousImage,
+        timeline.calendar.isDate(image.createdAt, inSameDayAs: previousImage.createdAt)
+      {
+        result[result.count - 1].imageContinuations.append(image)
+        result[result.count - 1].stacksImages = true
+      } else {
+        row.stacksImages =
+          (row.message?.attachments.count ?? 0) > 1
+          || row.message?.role == .assistant || row.isShareSelection
+        result.append(row)
+      }
+      previousImage = image
+    }
+    return result
+  }
+
+  private static func imageOnlyMessage(in row: ConversationCollectionRow) -> ChatMessage? {
+    guard case .message(let message, _, _, nil, _, false, _, _) = row.content,
+      message.role == .user, message.text.isEmpty, message.userMessage?.annotation == nil,
+      message.modelChange == nil, !message.isError, message.inputError == nil,
+      !message.attachments.isEmpty, message.attachments.allSatisfy(\.isStackImage)
+    else { return nil }
+    return message
   }
 
   private var contents: [ConversationCollectionRow.Content] {
@@ -146,8 +177,7 @@ struct ConversationRowProjection {
     }
     let statusNeedsAvatar = transcript.streamed.isEmpty && lastRunMessage?.role != .assistant
     if let completion = transcript.completion {
-      let source =
-        models?.snapshot.usesFollowupPlaceholder == true ? nil : completion.recommendedFollowups
+      let source = models?.snapshot.usesFollowupPlaceholder == true ? nil : followup
       rows.append(
         .finished(
           label: timeline.finishedLabel(

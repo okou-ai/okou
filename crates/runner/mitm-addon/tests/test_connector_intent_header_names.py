@@ -42,6 +42,22 @@ def test_header_name_is_captured_and_removed(real_flow, headers, header_name):
     _assert_private_header_is_not_forwarded(flow)
 
 
+def test_value_preserves_native_decoding_and_text_trimming(real_flow):
+    flow = real_flow(
+        with_response=False,
+        request_headers=http.Headers(
+            [(_PRIVATE_RAW_NAME, b"\xc2\xa0primary\xff\xc2\xa0")],
+        ),
+    )
+
+    connector_intent.capture_and_strip(flow)
+
+    assert connector_intent.from_flow(flow) == connector_intent.ConnectorIntent(
+        "present", "primary\udcff"
+    )
+    _assert_private_header_is_not_forwarded(flow)
+
+
 def test_repeating_the_name_stays_malformed(real_flow, headers):
     flow = real_flow(
         with_response=False,

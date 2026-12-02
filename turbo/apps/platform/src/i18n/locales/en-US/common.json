@@ -605,7 +605,6 @@
       "upload": "Upload to Google Drive",
       "uploadDocs": "Upload to Google Docs",
       "uploadSheets": "Upload to Google Sheets",
-      "uploadSlides": "Upload to Google Slides",
       "viewIt": "View it"
     },
     "jsonPreview": {
@@ -1655,8 +1654,7 @@
         "action": "Google Drive (demo)",
         "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
         "description": "Try Google's official file picker. This demo only shows your selection; it does not import files into your chat.",
-        "selected": "Selected files",
-        "setupError": "Google Picker is not configured or could not load. Check the Google Cloud client, API key, project number, and allowed origins."
+        "selected": "Selected files"
       },
       "imageUnavailable": "[Image unavailable: {{filename}}]",
       "loadingFile": "Loading {{filename}}",
@@ -1874,6 +1872,9 @@
       },
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
+      "quickActions": {
+        "title": "Quick actions"
+      },
       "research": {
         "description": "Traffic, ads, products, topics",
         "items": {
@@ -2555,10 +2556,13 @@
       "title": "Artifacts and chats"
     },
     "responseFeedback": {
+      "badResponse": "Bad response",
       "commentLabel": "Additional feedback (optional)",
       "commentPlaceholder": "Tell us what you expected (optional)",
       "description": "Choose a reason or add a note. Both are optional.",
       "dislike": "Dislike response",
+      "goodResponse": "Good response",
+      "label": "Response feedback",
       "like": "Like response",
       "reasons": {
         "formatting": "Poor formatting",

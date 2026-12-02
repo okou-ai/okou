@@ -6,7 +6,7 @@ import { string } from "zod";
 
 import { testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { webhooksStripeConnectRoutes } from "../webhooks-stripe-connect";
@@ -107,7 +107,6 @@ async function postEvent(event: object, signingSecret = WEBHOOK_SECRET) {
 }
 
 beforeEach(() => {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("STRIPE_OAUTH_CLIENT_ID", "stripe-client-id");
   mockOptionalEnv("STRIPE_OAUTH_CLIENT_SECRET", "sk_test_connect");
   mockOptionalEnv("STRIPE_AUTOMATION_WEBHOOK_SECRET", WEBHOOK_SECRET);

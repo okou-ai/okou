@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, DialogHeader, DialogTitle, cn } from "@okouai/ui";
 import type { DocumentTemplateItem } from "@okouai/core/document-template-items";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
   TEMPLATE_DETAIL_BODY,
@@ -118,6 +118,7 @@ function DocumentPreviewStage({
   readonly total: number;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const failures = useGet(signals.template.documentImageFailures$);
   const failImage = useSet(signals.template.failDocumentImage$);
   const setPage = useSet(signals.template.setDocumentPreviewPage$);
@@ -146,7 +147,7 @@ function DocumentPreviewStage({
             ($) => {
               return $.documentTemplates.page;
             },
-            { page: formatLocalizedNumber(page + 1) },
+            { page: numberFormat.format(page + 1) },
           )}
           onError={() => {
             failImage(url);
@@ -191,8 +192,8 @@ function DocumentPreviewStage({
                 return $.artifacts.templates.slideCounter;
               },
               {
-                current: formatLocalizedNumber(page + 1),
-                total: formatLocalizedNumber(total),
+                current: numberFormat.format(page + 1),
+                total: numberFormat.format(total),
               },
             )}
           </span>

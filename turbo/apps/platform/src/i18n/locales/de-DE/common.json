@@ -605,7 +605,6 @@
       "upload": "Auf Google Drive hochladen",
       "uploadDocs": "In Google Docs hochladen",
       "uploadSheets": "In Google Sheets hochladen",
-      "uploadSlides": "Auf Google Slides hochladen",
       "viewIt": "Ansehen"
     },
     "jsonPreview": {
@@ -1655,8 +1654,7 @@
         "action": "Google Drive (Demo)",
         "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
         "description": "Probiere die offizielle Dateiauswahl von Google aus. Diese Demo zeigt nur deine Auswahl an; sie importiert keine Dateien in deinen Chat.",
-        "selected": "Ausgewählte Dateien",
-        "setupError": "Google Picker ist nicht konfiguriert oder konnte nicht geladen werden. Prüfe den Google Cloud-Client, den API-Schlüssel, die Projektnummer und die zulässigen Ursprünge."
+        "selected": "Ausgewählte Dateien"
       },
       "imageUnavailable": "[Bild nicht verfügbar: {{filename}}]",
       "loadingFile": "{{filename}} wird geladen",
@@ -1874,6 +1872,9 @@
       },
       "explore": "Entdecken",
       "exploreWhatsNew": "Entdecke, was neu ist",
+      "quickActions": {
+        "title": "Schnellaktionen"
+      },
       "research": {
         "description": "Traffic, Anzeigen, Produkte, Themen",
         "items": {
@@ -2555,10 +2556,13 @@
       "title": "Artefakte und Chats"
     },
     "responseFeedback": {
+      "badResponse": "Schlechte Antwort",
       "commentLabel": "Zusätzliches Feedback (optional)",
       "commentPlaceholder": "Was hattest du erwartet? (optional)",
       "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
       "dislike": "Antwort gefällt mir nicht",
+      "goodResponse": "Gute Antwort",
+      "label": "Antwort bewerten",
       "like": "Antwort gefällt mir",
       "reasons": {
         "formatting": "Schlecht formatiert",

@@ -617,7 +617,6 @@ beforeEach(() => {
   setupTeamsConnectTestEnv(APP_URL);
   mockEnv("MICROSOFT_TEAMS_BOT_APP_PASSWORD", BOT_APP_PASSWORD);
   mockOptionalEnv("GCP_LLM_PROJECT_ID", undefined);
-  mockEnv("OKOU_WEB_URL", "https://www.okou.test");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
   mockOptionalEnv("RUNNER_DEFAULT_GROUP", "vm0/test");
   context.mocks.axiom.query.mockResolvedValue([]);

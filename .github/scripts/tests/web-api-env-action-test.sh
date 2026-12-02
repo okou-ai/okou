@@ -124,17 +124,6 @@ assert_machine_secret_absent() {
   assert_env_key_absent "$env_file" OKOU_MACHINE_SECRET_KEY
 }
 
-assert_web_url_canonical() {
-  local env_file="$1"
-  local expected="$2"
-  assert_env_value "$env_file" OKOU_WEB_URL "$expected"
-}
-
-assert_web_url_absent() {
-  local env_file="$1"
-  assert_env_key_absent "$env_file" OKOU_WEB_URL
-}
-
 assert_no_fixture_secret_values() {
   local output="$1"
   local unexpected
@@ -284,7 +273,6 @@ run_action() {
     INPUT_ENVIRONMENT="$input_environment" \
     INPUT_DATABASE_URL="postgres://preview-db" \
     INPUT_JOB_REF="$input_job_ref" \
-    INPUT_WEB_URL="https://pr-123-www.okou.test" \
     INPUT_APP_URL="https://pr-123-app.okou.test" \
     INPUT_API_BACKEND_URL="$input_api_backend_url" \
     INPUT_BROWSER_EXTENSION_RELEASE_CREATED="$input_extension_release_created" \
@@ -537,7 +525,6 @@ assert_env_value "$success_env_file" MCP_OAUTH_ISSUER ""
 assert_google_llm_config "$success_env_file" "llm-dev@vm0-ai-488909.iam.gserviceaccount.com"
 assert_env_value "$success_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"
-assert_web_url_canonical "$success_env_file" "https://pr-123-www.okou.test"
 assert_env_value "$success_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
 assert_env_value "$success_env_file" OKOU_PRICE_PRO "price_test_pro"
 assert_env_value "$success_env_file" ATOM_GRANT_PRICE "price_test_atom_grant"
@@ -559,7 +546,8 @@ assert_env_absent_value "$success_env_file" "github-gh-client-id"
 assert_env_absent_value "$success_env_file" "github-gh-client-secret"
 assert_env_absent_value "$success_env_file" "github-slack-client-id"
 assert_env_absent_value "$success_env_file" "github-slack-client-secret"
-assert_env_absent_value "$success_env_file" "github-posthog-key"
+assert_env_key_absent "$success_env_file" POSTHOG_KEY
+assert_env_key_absent "$success_env_file" POSTHOG_HOST
 assert_env_absent_value "$success_env_file" "github-cloudflare-browser-rendering-token"
 assert_env_absent_value "$success_env_file" "github-artifact-preview-waf-secret"
 
@@ -572,10 +560,11 @@ assert_preview_job_ref_absent "$preview_web_env_file"
 assert_debug_canonical "$preview_web_env_file"
 assert_api_backend_url_canonical "$preview_web_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_key_absent "$preview_web_env_file" OKOU_MACHINE_SECRET_KEY
-assert_web_url_absent "$preview_web_env_file"
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
+assert_env_key_absent "$preview_web_env_file" POSTHOG_KEY
+assert_env_key_absent "$preview_web_env_file" POSTHOG_HOST
 
 production_web_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_web_dir")
@@ -588,7 +577,6 @@ assert_debug_absent "$production_web_env_file"
 assert_api_backend_url_canonical "$production_web_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_key_absent "$production_web_env_file" MCP_RESOURCE_URL
 assert_env_key_absent "$production_web_env_file" MCP_OAUTH_ISSUER
-assert_web_url_absent "$production_web_env_file"
 assert_env_key_absent "$production_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$production_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
 assert_env_key_absent "$production_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
@@ -608,6 +596,8 @@ production_api_doppler_json="$(build_doppler_secrets_json | jq -c '. + {BILLING_
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
 assert_no_fixture_secret_values "$production_api_output"
+assert_env_value "$production_api_env_file" POSTHOG_KEY "github-posthog-key"
+assert_env_value "$production_api_env_file" POSTHOG_HOST "https://posthog.github.test"
 assert_env_value "$production_api_env_file" APNS_PRIVATE_KEY_BASE64 "github-apns-test-key"
 assert_env_value "$production_api_env_file" APNS_KEY_ID "TESTKEY001"
 assert_env_value "$production_api_env_file" APNS_TEAM_ID "TESTTEAM01"
@@ -638,7 +628,6 @@ assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_SECRET_ACCESS_K
 assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_BUCKET_NAME "user-artifact-private-prod"
 assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID "private-prod-key"
 assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY "private-prod-secret"
-assert_web_url_canonical "$production_api_env_file" "https://pr-123-www.okou.test"
 assert_api_backend_url_canonical "$production_api_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_value "$production_api_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$production_api_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"

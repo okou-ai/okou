@@ -18,7 +18,7 @@ import {
   isIntegrationManagedCustomConnectorProviderAdapter,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connector-auth-method";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { notionWorkflowPendingEvents } from "@okouai/db/schema/notion-event";
@@ -1348,7 +1348,6 @@ export const setDefaultGoogleFormsAccount$ = command(
             owner,
             eq(connectors.id, args.connectionId),
             gte(db.select({ value: count() }).from(cleared), 0),
-            eq(connectors.defaultEnabledForChats, true),
           ),
         )
         .returning({ id: connectors.id, updatedAt: connectors.updatedAt }),
@@ -1538,7 +1537,6 @@ const publishConnectorDefault$ = command(
             owner,
             eq(connectors.id, args.connectionId),
             gte(db.select({ value: count() }).from(cleared), 0),
-            eq(connectors.defaultEnabledForChats, true),
           ),
         )
         .returning({ id: connectors.id, updatedAt: connectors.updatedAt }),

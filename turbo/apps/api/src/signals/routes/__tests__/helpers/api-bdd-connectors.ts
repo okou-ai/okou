@@ -65,7 +65,7 @@ import {
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { createApp } from "../../../../app-factory";
-import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
+import { mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
 import { createDeferredPromise } from "../../../utils";
@@ -961,7 +961,6 @@ export function mockGitHubConnectorOAuth(
     readonly email?: string | null;
   } = {},
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GH_OAUTH_CLIENT_ID", "github-client-id");
   mockOptionalEnv("GH_OAUTH_CLIENT_SECRET", "github-client-secret");
 
@@ -992,7 +991,6 @@ interface DatadogOAuthProviderRecorder {
 }
 
 export function mockDatadogConnectorOAuth(): DatadogOAuthProviderRecorder {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("DATADOG_OAUTH_CLIENT_ID", "datadog-client-id");
   mockOptionalEnv("DATADOG_OAUTH_CLIENT_SECRET", "datadog-client-secret");
 
@@ -1120,8 +1118,6 @@ const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 const GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
 const GOOGLE_DRIVE_UPLOAD_URL =
   "https://www.googleapis.com/upload/drive/v3/files";
-const GOOGLE_SLIDES_PRESENTATIONS_URL =
-  "https://slides.googleapis.com/v1/presentations";
 const GOOGLE_OPENID_USERINFO_URL =
   "https://openidconnect.googleapis.com/v1/userinfo";
 
@@ -1157,7 +1153,6 @@ interface GoogleDriveConnectorOAuthRecorder {
 export function mockGoogleDriveConnectorOAuth(
   options: GoogleDriveConnectorOAuthOptions = {},
 ): GoogleDriveConnectorOAuthRecorder {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
   const recorded: GoogleDriveConnectorOAuthRecorder = { refreshBodies: [] };
@@ -1232,7 +1227,6 @@ interface GmailConnectorOAuthOptions {
 export function mockGmailConnectorOAuth(
   options: GmailConnectorOAuthOptions = {},
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
 
@@ -1276,7 +1270,6 @@ export function mockGoogleFormsConnectorOAuth(
     readonly email?: string;
   } = {},
 ): void {
-  mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
 
@@ -1486,57 +1479,6 @@ export function mockGoogleWorkspaceReadback(
   return { readFileIds, trashedFileIds };
 }
 
-interface GoogleSlidesReadbackRecorder {
-  readonly presentationIds: string[];
-  readonly trashedFileIds: string[];
-}
-
-/**
- * Slides read-back boundary for converted uploads, plus the Drive patch the
- * service uses to discard a deck that converted to nothing.
- */
-export function mockGoogleSlidesReadback(
-  slides: readonly { readonly pageElementCount: number }[],
-  options: { readonly trashAccepted?: boolean } = {},
-): GoogleSlidesReadbackRecorder {
-  const trashAccepted = options.trashAccepted ?? true;
-  const recorded: GoogleSlidesReadbackRecorder = {
-    presentationIds: [],
-    trashedFileIds: [],
-  };
-  server.use(
-    http.get(
-      `${GOOGLE_SLIDES_PRESENTATIONS_URL}/:presentationId`,
-      ({ params }) => {
-        recorded.presentationIds.push(String(params["presentationId"]));
-        return HttpResponse.json({
-          slides: slides.map((slide) => {
-            return {
-              pageElements: Array.from(
-                { length: slide.pageElementCount },
-                () => {
-                  return {};
-                },
-              ),
-            };
-          }),
-        });
-      },
-    ),
-    http.patch(`${GOOGLE_DRIVE_FILES_URL}/:fileId`, ({ params }) => {
-      const fileId = String(params["fileId"]);
-      recorded.trashedFileIds.push(fileId);
-      return trashAccepted
-        ? HttpResponse.json({ id: fileId })
-        : HttpResponse.json(
-            { error: { code: 403, message: "Insufficient permissions" } },
-            { status: 403 },
-          );
-    }),
-  );
-  return recorded;
-}
-
 /**
  * Drives the connector OAuth callback route with a raw absolute-URL request
  * so origin-dependent behavior (canonical API-host redirects, trusted
@@ -1548,7 +1490,6 @@ export async function requestOauthCallbackRaw(
     readonly origin: string;
     readonly connectorSlug: string;
     readonly query: Readonly<Record<string, string>>;
-    readonly headers?: Readonly<Record<string, string>>;
   },
 ): Promise<Response> {
   const url = new URL(
@@ -1559,7 +1500,7 @@ export async function requestOauthCallbackRaw(
     url.searchParams.set(name, value);
   }
   const app = createApp({ signal: context.signal, routes: TEST_APP_ROUTES });
-  return await app.request(url.toString(), { headers: args.headers });
+  return await app.request(url.toString());
 }
 
 interface TestOAuthDeviceConnectorProviderOptions {

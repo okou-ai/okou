@@ -87,6 +87,7 @@ function serveCustomPresentation() {
 }
 
 test("composer-template-recommendation-previews-001 the themed second slide attaches to the existing draft and is sent", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   const item = servePresentationSlides(3);
   const { editor, submitted } = await openShelfWithDraft("Presentation");
   await userEvent.click(await previewControl(title));
@@ -163,6 +164,7 @@ test("composer-template-recommendation-previews-003 the shelf preview is reachab
 });
 
 test("composer-template-recommendation-previews-008 browsing the second custom page keeps the draft until Use and Send", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   const item = serveCustomPresentation();
   const { editor, submitted } = await openShelfWithDraft("Presentation");
   const open = await previewControl(item.title);

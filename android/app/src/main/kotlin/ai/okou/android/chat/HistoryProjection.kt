@@ -55,7 +55,6 @@ data class HistoryMessage(
     val queuedWorkflow: QueuedWorkflow? = null,
     val sourceSeqId: Long? = null,
     val occurredAtMillis: Long? = null,
-    val followups: List<ConversationFollowup>? = null,
     val trigger: HistoryTrigger? = null,
 )
 
@@ -96,6 +95,8 @@ internal constructor(
     val revocableInputIds: Set<String> = emptySet(),
     internal val resources: ChatResourceReferences? = null,
     internal val readBoundary: HistoryReadBoundary? = null,
+    /** The latest completed user input, which keys the thread's recommended follow-up. */
+    internal val followupKey: String? = null,
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -244,6 +245,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
                     HistoryRole.Assistant
                 }
+                // Retained history only. Recommendations come from the follow-up endpoint.
                 "output.followups" -> {
                     if (row.content == null) return@mapNotNull null
                     HistoryRole.System
@@ -271,8 +273,6 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 )
                     row.timeMillis()
                 else null,
-            followups =
-                if (row.type == "output.followups") conversationFollowups(row.content) else null,
             trigger = trigger,
         )
     }
@@ -313,6 +313,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         controls.revocableInputIds,
         chatResourceReferences(checkpoint.rows),
         historyReadBoundary(checkpoint.rows),
+        latestCompletedInputId(visible.filter { it.id !in queued }, rows),
     )
 }
 
@@ -332,6 +333,22 @@ private fun historyReadBoundary(rows: List<HistoryEvent>): HistoryReadBoundary? 
     return if (terminal != null && watermark != null)
         HistoryReadBoundary(terminal.id, terminal.seqId, watermark)
     else null
+}
+
+/**
+ * The follow-up key shared with Web and the server: the latest visible user input, once its run
+ * completed. Queued automation has not started a turn, so it does not replace that input. A newer
+ * rejected or run-less input means the latest input has no completed turn.
+ */
+private fun latestCompletedInputId(visible: List<HistoryEvent>, rows: List<HistoryEvent>): String? {
+    val input =
+        visible.lastOrNull {
+            it.type == "input.prompt" ||
+                it.type == "input.automation" ||
+                it.type == "input.rejected"
+        } ?: return null
+    val runId = input.runId?.takeIf { input.type != "input.rejected" } ?: return null
+    return input.id.takeIf { rows.any { it.type == "run.completed" && it.runId == runId } }
 }
 
 /** Match Web's run indicator: old activity cannot revive a newer terminal's settled state. */

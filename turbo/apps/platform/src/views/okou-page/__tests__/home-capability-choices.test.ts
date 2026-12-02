@@ -309,6 +309,7 @@ test("capability-home-page-011 Discovery and Presentation alternate while the gr
   expect(screen.getByTestId("chat-greeting")).toBeVisible();
 });
 test("capability-home-page-001 The empty conversation sends its chosen template and message in its existing thread", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   const thread = "a5790000-0000-4000-8000-000000000001";
   const sent = context.mocks.deferred<{ threadId?: string; parts: unknown }>();
   const created: string[] = [];

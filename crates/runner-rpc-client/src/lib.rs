@@ -184,7 +184,7 @@ async fn emit(output: &mut (impl AsyncWrite + Unpin), response: &Response) -> io
 }
 
 #[cfg(target_os = "linux")]
-async fn connect_vsock() -> io::Result<UnixStream> {
+pub async fn connect_vsock() -> io::Result<UnixStream> {
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socket_with};
     use std::os::fd::AsRawFd;
 
@@ -227,7 +227,7 @@ async fn connect_vsock() -> io::Result<UnixStream> {
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn connect_vsock() -> io::Result<UnixStream> {
+pub async fn connect_vsock() -> io::Result<UnixStream> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "RPC transport requires Linux vsock",

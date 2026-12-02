@@ -1486,7 +1486,6 @@ describe("FW-4: connector refresh and replacement snapshots", () => {
       connectionStatusAfterFailure,
     }) => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       mockEnv("APP_URL", "https://app.okou.ai");
       const provider = mockAutomaticMcpOAuthProvider(context, {
         registration,
@@ -1680,7 +1679,6 @@ describe("FW-4: connector refresh and replacement snapshots", () => {
       additionalConnectorSlugs: [catalog.slug],
       prepareActor: async (owner) => {
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-        mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
         mockEnv("APP_URL", "https://app.okou.ai");
         createRouteMocks(context).clerk.session(
           owner.userId,

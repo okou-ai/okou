@@ -11,6 +11,111 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.162.1](https://github.com/okou-ai/okou/compare/api-v2.162.0...api-v2.162.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **api:** put thread id last in browser action urls ([#53030](https://github.com/okou-ai/okou/issues/53030)) ([f70ed1a](https://github.com/okou-ai/okou/commit/f70ed1a7fa7c45962e5f83a575f5025e8a0e82ed))
+* **api:** skip unfunded workflow loops before enqueue ([#52959](https://github.com/okou-ai/okou/issues/52959)) ([56d9432](https://github.com/okou-ai/okou/commit/56d9432a95cbac56e601a9f1ef374c0d0db13346))
+* **app:** stabilize response feedback and enable staff rollout ([#52913](https://github.com/okou-ai/okou/issues/52913)) ([beafb28](https://github.com/okou-ai/okou/commit/beafb28a7f82e071bcf6b068daaf9b0d3e5b78a9))
+* **chat:** filter presentation actions by pptx content ([#52988](https://github.com/okou-ai/okou/issues/52988)) ([254a966](https://github.com/okou-ai/okou/commit/254a966f634801f4a96955b6a7cad6b5e79c758d))
+
+
+### Refactoring
+
+* **api:** remove retired workflow storage cache pruning ([#52945](https://github.com/okou-ai/okou/issues/52945)) ([1f2f79b](https://github.com/okou-ai/okou/commit/1f2f79b0c2cc2884a95eb5dfb8cce6aeacf4c635))
+* **db:** omit legacy chat eligibility from connector runtime queries ([#52940](https://github.com/okou-ai/okou/issues/52940)) ([d189526](https://github.com/okou-ai/okou/commit/d18952606b0d07685744293192d3628025ff5d55))
+
+
+### Performance Improvements
+
+* **api:** index event workflow automations and optimize github webhooks ([#52942](https://github.com/okou-ai/okou/issues/52942)) ([dcabf0a](https://github.com/okou-ai/okou/commit/dcabf0a4af18b8a233cc03c4e691425bb8b16464))
+* **chat:** coalesce in-flight chat event syncs and honor syncThroughSeqId ([#53029](https://github.com/okou-ai/okou/issues/53029)) ([e0534f5](https://github.com/okou-ai/okou/commit/e0534f501b587f65b9074100242e0a4975d5a1d3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+    * @okouai/core bumped to 8.901.0
+    * @okouai/db bumped to 2.79.1
+    * @okouai/pi-agent-runtime bumped to 1.52.144
+
+## [2.162.0](https://github.com/okou-ai/okou/compare/api-v2.161.2...api-v2.162.0) (2026-12-02)
+
+
+### Features
+
+* **chat:** suggest one follow-up per completed turn on demand ([#52880](https://github.com/okou-ai/okou/issues/52880)) ([8a4e9b4](https://github.com/okou-ai/okou/commit/8a4e9b43e3cd7a2cd0fe82de0dcf54f365e35af0))
+* enable presentation conversion and output format for all users ([#52886](https://github.com/okou-ai/okou/issues/52886)) ([d3eff2e](https://github.com/okou-ai/okou/commit/d3eff2e00c930677d87f65a5725d0e573b7f1f52))
+* retire google slides artifact conversion ([#52896](https://github.com/okou-ai/okou/issues/52896)) ([8762912](https://github.com/okou-ai/okou/commit/8762912e0e8b9493fcc343b3ea4985d91df46f81))
+
+
+### Bug Fixes
+
+* **api:** stop using the www origin for api urls and oauth callbacks ([#52893](https://github.com/okou-ai/okou/issues/52893)) ([b9efb97](https://github.com/okou-ai/okou/commit/b9efb97dc4c41c6bdcd7305d56cb8a395a29dfce))
+* upgrade clerk-js for clock skew, stop presence retries and log auth rejections ([#52862](https://github.com/okou-ai/okou/issues/52862)) ([92f7305](https://github.com/okou-ai/okou/commit/92f7305de00988b50fabc3fc8f4dc58c4c544289))
+
+
+### Performance Improvements
+
+* **api:** time chat source run authorization reads ([#52919](https://github.com/okou-ai/okou/issues/52919)) ([90d8841](https://github.com/okou-ai/okou/commit/90d884194558478a6e483149b4caf215cc94af92))
+* **host:** reuse deployment-scoped asset grants for one hour ([#52921](https://github.com/okou-ai/okou/issues/52921)) ([938efaa](https://github.com/okou-ai/okou/commit/938efaa06afd3267cdefe4b1bd3745a5abb95b6f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.0
+    * @okouai/connectors bumped to 3.29.1
+    * @okouai/core bumped to 8.900.0
+    * @okouai/db bumped to 2.79.0
+    * @okouai/pi-agent-runtime bumped to 1.52.143
+
+## [2.161.2](https://github.com/okou-ai/okou/compare/api-v2.161.1...api-v2.161.2) (2026-12-02)
+
+
+### Refactoring
+
+* decouple connector defaults from legacy chat eligibility ([#52898](https://github.com/okou-ai/okou/issues/52898)) ([e25cd34](https://github.com/okou-ai/okou/commit/e25cd34b9b0ab3feb48b7cc5ed7c514e0e1f2a9d))
+
+
+### Performance Improvements
+
+* **api:** bound pending chat input scans with terminal watermark ([#52900](https://github.com/okou-ai/okou/issues/52900)) ([6accc22](https://github.com/okou-ai/okou/commit/6accc225d241e8f4db3b4c726c53e9f9f31b7be1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 2.78.6
+
+## [2.161.1](https://github.com/okou-ai/okou/compare/api-v2.161.0...api-v2.161.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* reuse connector authorization for google drive picker ([#52850](https://github.com/okou-ai/okou/issues/52850)) ([f430000](https://github.com/okou-ai/okou/commit/f430000dc0dd58781e3a82f22e685cd0d36a826b))
+
+
+### Performance Improvements
+
+* keep hidden threads out of chat search and the sidebar ([#52859](https://github.com/okou-ai/okou/issues/52859)) ([9b6bf20](https://github.com/okou-ai/okou/commit/9b6bf20786e46c5423f7c5daa4b6bcae8d7be55a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.1
+    * @okouai/core bumped to 8.899.1
+    * @okouai/db bumped to 2.78.5
+    * @okouai/pi-agent-runtime bumped to 1.52.142
+
 ## [2.161.0](https://github.com/okou-ai/okou/compare/api-v2.160.0...api-v2.161.0) (2026-12-02)
 
 

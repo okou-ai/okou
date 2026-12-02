@@ -3,7 +3,7 @@ import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-eve
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { boolean, literal, object, uuid } from "zod";
 import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import {
@@ -407,7 +407,6 @@ function accountDeletionStatements(
         accountOwner(args),
         ne(connectors.id, args.memberConnectorId),
         exists(sql`(SELECT 1 FROM deleted_account WHERE is_default)`),
-        eq(connectors.defaultEnabledForChats, true),
       ),
     )
     .orderBy(asc(connectors.createdAt), asc(connectors.id))

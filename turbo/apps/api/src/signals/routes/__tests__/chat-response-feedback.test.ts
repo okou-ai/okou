@@ -24,8 +24,8 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { chatResponseFeedbackRoutes } from "../chat-response-feedback";
 import { chatThreadRoutes } from "../chat-threads";
@@ -34,11 +34,15 @@ import { cronRetainChatEventsRoutes } from "../cron-retain-chat-events";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { sharedThreadRoutes } from "../shared-threads";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise, onRejection } from "../../utils";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
@@ -53,6 +57,23 @@ const positive: ChatResponseFeedbackRequest = Object.freeze({
   reasons: [],
   comment: "",
 });
+
+const POSTHOG_HOST = "https://posthog.example.test";
+const POSTHOG_KEY = "phc_test_feedback_ingestion";
+
+function installFeedbackCapture() {
+  mockEnv("ENV", "production");
+  mockEnv("POSTHOG_HOST", POSTHOG_HOST);
+  mockEnv("POSTHOG_KEY", POSTHOG_KEY);
+  const events: unknown[] = [];
+  server.use(
+    http.post(`${POSTHOG_HOST}/capture/`, async ({ request }) => {
+      events.push(await request.json());
+      return HttpResponse.json({ status: 1 });
+    }),
+  );
+  return events;
+}
 
 function client() {
   return setupApp({ context, routes: chatResponseFeedbackRoutes })(
@@ -235,7 +256,210 @@ async function completedResponse(
 }
 
 describe("chat response feedback", () => {
-  it("requires authentication and an organization and stays default-off for members and staff", async () => {
+  it("mirrors saved, replaced, and removed feedback to PostHog without publishing reads or rejected writes", async () => {
+    const fixture = await completedResponse();
+    await fixture.owned.run(async () => {
+      const events = installFeedbackCapture();
+      const { actor } = fixture.owned;
+      const headers = authenticate(actor);
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const negative: ChatResponseFeedbackRequest = {
+        rating: "down",
+        reasons: ["inaccurate", "incomplete"],
+        comment: "The answer omitted the supporting evidence.",
+      };
+      const api = client();
+      mockNow(new Date("2026-12-02T08:00:00.000Z"));
+      await accept(api.upsert({ headers, params, body: positive }), [200]);
+      mockNow(new Date("2026-12-02T08:00:01.000Z"));
+      await accept(api.upsert({ headers, params, body: negative }), [200]);
+      const saved = await accept(
+        api.list({ headers, params: { threadId: fixture.threadId } }),
+        [200],
+      );
+      expect(saved.body.feedback).toStrictEqual([
+        { runId: fixture.runId, ...negative },
+      ]);
+      mockNow(new Date("2026-12-02T08:00:02.000Z"));
+      await accept(api.remove({ headers, params }), [204]);
+      const removed = await accept(
+        api.list({ headers, params: { threadId: fixture.threadId } }),
+        [200],
+      );
+      expect(removed.body.feedback).toStrictEqual([]);
+      const missing = { ...params, runId: randomUUID() };
+      await accept(
+        api.upsert({ headers, params: missing, body: positive }),
+        [404],
+      );
+      await accept(api.remove({ headers, params: missing }), [404]);
+      await flushWaitUntilForTest();
+
+      const properties = {
+        org_id: actor.orgId,
+        thread_id: fixture.threadId,
+        run_id: fixture.runId,
+        source: "api",
+        surface: "chat_thread",
+        environment: "production",
+        $geoip_disable: true,
+      };
+      const event = {
+        api_key: POSTHOG_KEY,
+        event: "chat_response_feedback_changed",
+        distinct_id: actor.userId,
+      };
+      expect(events).toStrictEqual([
+        {
+          ...event,
+          timestamp: "2026-12-02T08:00:00.000Z",
+          properties: { ...properties, operation: "set", ...positive },
+        },
+        {
+          ...event,
+          timestamp: "2026-12-02T08:00:01.000Z",
+          properties: { ...properties, operation: "set", ...negative },
+        },
+        {
+          ...event,
+          timestamp: "2026-12-02T08:00:02.000Z",
+          properties: {
+            ...properties,
+            operation: "remove",
+            rating: null,
+            reasons: [],
+            comment: "",
+          },
+        },
+      ]);
+    });
+  });
+
+  it.each(["set", "remove"] as const)(
+    "returns confirmed %s feedback before PostHog finishes receiving it",
+    async (operation) => {
+      const fixture = await completedResponse();
+      await fixture.owned.run(async () => {
+        const { actor } = fixture.owned;
+        const headers = authenticate(actor);
+        const params = { threadId: fixture.threadId, runId: fixture.runId };
+        const api = client();
+        if (operation === "remove") {
+          await accept(api.upsert({ headers, params, body: positive }), [200]);
+        }
+        installFeedbackCapture();
+        const received = createDeferredPromise<Request>(context.signal);
+        const release = createDeferredPromise<void>(context.signal);
+        server.use(
+          http.post(`${POSTHOG_HOST}/capture/`, async ({ request }) => {
+            received.resolve(request);
+            await release.promise;
+            return HttpResponse.json({ status: 1 });
+          }),
+        );
+        await onRejection(
+          (async () => {
+            if (operation === "set") {
+              const saved = await accept(
+                api.upsert({ headers, params, body: positive }),
+                [200],
+              );
+              expect(saved.body).toStrictEqual({
+                runId: fixture.runId,
+                ...positive,
+              });
+            } else {
+              await accept(api.remove({ headers, params }), [204]);
+            }
+            const request = await received.promise;
+            expect(request.signal.aborted).toBeFalsy();
+            const restored = await accept(
+              api.list({ headers, params: { threadId: fixture.threadId } }),
+              [200],
+            );
+            expect(restored.body.feedback).toStrictEqual(
+              operation === "set"
+                ? [{ runId: fixture.runId, ...positive }]
+                : [],
+            );
+          })(),
+          () => {
+            release.resolve();
+          },
+        );
+        release.resolve();
+        await flushWaitUntilForTest();
+      });
+    },
+  );
+
+  it.each(["http", "network"] as const)(
+    "preserves saved feedback and removal when PostHog has a %s failure",
+    async (failure) => {
+      const fixture = await completedResponse();
+      await fixture.owned.run(async () => {
+        installFeedbackCapture();
+        const received: unknown[] = [];
+        server.use(
+          http.post(`${POSTHOG_HOST}/capture/`, async ({ request }) => {
+            received.push(await request.json());
+            return failure === "http"
+              ? new HttpResponse(null, { status: 503 })
+              : HttpResponse.error();
+          }),
+        );
+        const { actor } = fixture.owned;
+        const headers = authenticate(actor);
+        const params = { threadId: fixture.threadId, runId: fixture.runId };
+        const api = client();
+        await accept(api.upsert({ headers, params, body: positive }), [200]);
+        await flushWaitUntilForTest();
+        const saved = await accept(
+          api.list({ headers, params: { threadId: fixture.threadId } }),
+          [200],
+        );
+        expect(saved.body.feedback).toStrictEqual([
+          { runId: fixture.runId, ...positive },
+        ]);
+        await accept(api.remove({ headers, params }), [204]);
+        await flushWaitUntilForTest();
+        const removed = await accept(
+          api.list({ headers, params: { threadId: fixture.threadId } }),
+          [200],
+        );
+        expect(removed.body.feedback).toStrictEqual([]);
+        expect(received).toHaveLength(2);
+      });
+    },
+  );
+
+  it("keeps capture optional and isolates non-production feedback", async () => {
+    const fixture = await completedResponse();
+    await fixture.owned.run(async () => {
+      const events = installFeedbackCapture();
+      const headers = authenticate(fixture.owned.actor);
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const api = client();
+      for (const environment of ["preview", "development"] as const) {
+        mockEnv("ENV", environment);
+        await accept(api.upsert({ headers, params, body: positive }), [200]);
+        await accept(api.remove({ headers, params }), [204]);
+      }
+      mockEnv("ENV", "production");
+      mockEnv("POSTHOG_KEY", undefined);
+      await accept(api.upsert({ headers, params, body: positive }), [200]);
+      await accept(api.remove({ headers, params }), [204]);
+      await flushWaitUntilForTest();
+      expect(events).toStrictEqual([]);
+      const removed = await accept(
+        api.list({ headers, params: { threadId: fixture.threadId } }),
+        [200],
+      );
+      expect(removed.body.feedback).toStrictEqual([]);
+    });
+  });
+
+  it("requires authentication and an organization and stays default-off outside staff workspaces", async () => {
     const params = { threadId: randomUUID(), runId: randomUUID() };
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
@@ -245,14 +469,38 @@ describe("chat response feedback", () => {
     clerk.session(`user_${randomUUID()}`, null);
     await expectDenied({ authorization: "Bearer clerk-session" }, params, 401);
 
-    for (const orgId of [
-      `org_${randomUUID()}`,
-      createUniqueStaffOrgIdFixture(),
-    ]) {
-      const actor = bdd.user({ orgId });
+    for (const orgRole of ["org:admin", "org:member"] as const) {
+      const actor = bdd.user({ orgId: `org_${randomUUID()}`, orgRole });
       const denied = await expectDenied(authenticate(actor), params, 403);
       expect(denied).toMatchObject({ error: { code: "FORBIDDEN" } });
     }
+  });
+
+  it("enables feedback by default for staff and honors a personal opt-out", async () => {
+    const orgId = createUniqueStaffOrgIdFixture();
+    const actor = bdd.user({ orgId });
+    const fixture = await completedResponse({ actor });
+    await fixture.owned.run(async () => {
+      await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
+      const headers = authenticate(actor);
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const api = client();
+      const saved = await accept(
+        api.upsert({ headers, params, body: positive }),
+        [200],
+      );
+      expect(saved.body).toStrictEqual({ runId: fixture.runId, ...positive });
+      await enableFeedback(actor, false);
+      await expectDenied(headers, params, 403);
+      await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
+      const restored = await accept(
+        api.list({ headers, params: { threadId: fixture.threadId } }),
+        [200],
+      );
+      expect(restored.body.feedback).toStrictEqual([
+        { runId: fixture.runId, ...positive },
+      ]);
+    });
   });
 
   it("restores, replaces, and repeat-safely removes run feedback without changing chat history or invoking the model", async () => {

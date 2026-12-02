@@ -111,6 +111,8 @@ case "${1:-}" in
       fi
     elif [ "${3:-}" = "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e" ]; then
       [ "${MOCK_TEAMS_UPLOAD_V2_CLI_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8" ]; then
+      [ "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d" ]; then
       [ "${MOCK_TEAMS_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR" ]; then
@@ -453,6 +455,10 @@ case "${1:-}" in
     fi
     if [[ "$*" == *rollback-floors/connector-skill-bundle-claims* ]]; then
       printf '%s\n' "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_COMMIT-7474747474747474747474747474747474747474}"
+      exit 0
+    fi
+    if [[ "$*" == *rollback-floors/runner-direct-debug-axiom* ]]; then
+      printf '%s\n' "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT-c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8}"
       exit 0
     fi
     if [[ "$*" == *rollback-floors/teams-upload-v2-cli* ]]; then
@@ -2636,6 +2642,18 @@ for expectation in \
   fi
 done
 
+
+for expectation in \
+  "MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT=invalid|Cannot resolve the merged Runner direct debug Axiom rollback floor on main" \
+  "MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID=0|Runner release runner-rs-v1.2.3 predates direct debug Axiom delivery"; do
+  : >"${tmp_dir}/boundaries.log"
+  assert_failure "${expectation#*|}" \
+    run_resolver "${tmp_dir}/runner-direct-debug-axiom.output" "${expectation%%|*}"
+  [ ! -s "${tmp_dir}/runner-direct-debug-axiom.output" ] || fail "incompatible Runner must not publish rollback outputs"
+  if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
+    fail "direct debug Axiom floor must reject before Runner artifact or host access"
+  fi
+done
 
 for memory_case in \
   "MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE=0|Cannot read the member Memory protocol rollback floor from main" \

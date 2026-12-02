@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.io.InputStream
@@ -93,22 +95,11 @@ class ForYouRootApplication : TestOkouApplication() {
             ComposerJournalStore(this, noBackupFilesDir.resolve("feed-${UUID.randomUUID()}"))
         super.onCreate()
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35])
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ForYouRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    private val application
-        get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
-
-    private val feed
-        get() = application.feed
-
-    @After
-    fun close() {
-        application.releaseSummary.countDown()
+    internal fun close(
+        compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>,
+    ) {
+        releaseSummary.countDown()
         feed.use {
             try {
                 val jobs =
@@ -133,10 +124,24 @@ class ForYouRootTest {
                     jobs.all { it.isCompleted }
                 }
             } finally {
-                runBlocking { checkNotNull(application.journalStore).close() }
+                runBlocking { checkNotNull(journalStore).close() }
             }
         }
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouRootTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val application
+        get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
+
+    private val feed
+        get() = application.feed
+
+    @After fun close() = application.close(compose)
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
@@ -209,7 +214,7 @@ class ForYouRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w260dp-h800dp")
     fun purchasedCreditReminderKeepsItsDeckPositionAndCanBeAcknowledged() {
-        feed.showCreditReminder = true
+        feed.creditReminderDays = 1
         openFeed()
         compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
         awaitText(label(R.string.for_you_credit_expiry_last_day))
@@ -223,6 +228,7 @@ class ForYouRootTest {
         val root = compose.onRoot()
         root.performTouchInput { click(tap) }
         awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(listOf(EXPIRING_CREDITS), feed.dismissals)
         assertNoSnackbar()
         assertEquals(pagerBounds, next.getUnclippedBoundsInRoot())
         compose.waitUntil(10_000) {
@@ -239,6 +245,18 @@ class ForYouRootTest {
         next.performClick()
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
         assertActionSpacing(R.string.for_you_enable, R.string.for_you_dismiss_reminder)
+        feed.failDismiss = true
+        compose.onNodeWithText(label(R.string.for_you_dismiss_reminder)).performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        val retry = compose.onNodeWithText(label(R.string.retry))
+        retry.assertIsDisplayed()
+        feed.failDismiss = false
+        retry.performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(
+            listOf(EXPIRING_CREDITS, PAUSED_AUTOMATION, PAUSED_AUTOMATION),
+            feed.dismissals,
+        )
         assertTrue(feed.consumes.isEmpty())
         assertTrue(feed.feedback.isEmpty())
         assertTrue(feed.composer.inputs.isEmpty())
@@ -487,10 +505,22 @@ class ForYouRootTest {
             }
         }
         compose.onNodeWithText(label(R.string.for_you_action_failed)).assertIsDisplayed()
+
+        val refreshedTitle = "Prepare the updated research plan"
+        val releaseRefresh = CountDownLatch(1)
+        fixture.beforeCards = { releaseRefresh.await() }
+        fixture.nextSuggestionTitle = refreshedTitle
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
-        compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
+        try {
+            compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
+            awaitText(NEXT_SUGGESTION_TITLE)
+        } finally {
+            releaseRefresh.countDown()
+        }
+
+        // The cached next card can appear before the recovery refresh clears its failure.
+        awaitText(refreshedTitle)
         assertNoSnackbar()
         assertEquals(2, fixture.feedback.size)
         assertEquals(fixture.feedback[0], fixture.feedback[1])

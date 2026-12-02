@@ -2,12 +2,12 @@ import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { CreditPurchasePreviewResponse } from "@okouai/api-contracts/contracts/billing";
 
-import { formatLocalizedNumber } from "../../../../i18n/format.ts";
 import {
   closeCreditPurchasePreview$,
   confirmCreditPurchase$,
   creditPurchasePreview$,
 } from "../../../../signals/okou-page/billing.ts";
+import { numberFormat$ } from "../../../../signals/locale-formatters.ts";
 import {
   formatPurchaseAmount,
   PurchaseConfirmDialogShell,
@@ -19,6 +19,7 @@ function CreditPurchaseConfirmDialogContent({
   readonly preview: CreditPurchasePreviewResponse;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
 
   return (
     <PurchaseConfirmDialogShell
@@ -60,7 +61,7 @@ function CreditPurchaseConfirmDialogContent({
             })}
           </p>
           <p className="min-w-0 break-words text-left text-sm font-medium tabular-nums text-foreground sm:text-right">
-            +{formatLocalizedNumber(preview.credits)}
+            +{numberFormat.format(preview.credits)}
           </p>
         </div>
       </div>

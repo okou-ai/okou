@@ -9,7 +9,7 @@ import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { nowDate } from "../../lib/time";
 import {

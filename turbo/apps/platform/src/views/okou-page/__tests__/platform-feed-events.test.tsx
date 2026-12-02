@@ -333,10 +333,9 @@ test.each([
     expect(details.getByText("Expiring credits")).toBeVisible();
     expect(details.getByText("1,250")).toBeVisible();
     expect(details.getByText("Expires at")).toBeVisible();
-    expect(details.getByText(/Nov 6, 2026.*11:00 AM/)).toHaveAttribute(
-      "datetime",
-      "2026-11-06T03:00:00Z",
-    );
+    await expect(
+      details.findByText(/Nov 6, 2026.*11:00 AM/),
+    ).resolves.toHaveAttribute("datetime", "2026-11-06T03:00:00Z");
     expect(within(card).getByText("System updates")).toBeInTheDocument();
     expect(queryFastControl("button", "Enable", card)).toBeNull();
     click(await findFastControl("button", "Got it", card));

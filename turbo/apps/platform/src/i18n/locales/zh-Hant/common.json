@@ -604,7 +604,6 @@
       "upload": "上傳到 Google Drive",
       "uploadDocs": "上傳至 Google 文件",
       "uploadSheets": "上傳至 Google 試算表",
-      "uploadSlides": "上傳到 Google Slides",
       "viewIt": "查看檔案"
     },
     "jsonPreview": {
@@ -1651,8 +1650,7 @@
         "action": "Google Drive（示範）",
         "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
         "description": "試用 Google 官方檔案選擇器。此示範只會顯示您選取的檔案，不會將檔案匯入聊天。",
-        "selected": "已選取的檔案",
-        "setupError": "Google Picker 尚未設定或載入失敗。請檢查 Google Cloud 用戶端、API 金鑰、專案編號和允許的來源。"
+        "selected": "已選取的檔案"
       },
       "imageUnavailable": "[圖片不可用：{{filename}}]",
       "loadingFile": "正在載入 {{filename}}",
@@ -1868,6 +1866,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "看看有什麼新功能",
+      "quickActions": {
+        "title": "快捷操作"
+      },
       "research": {
         "description": "流量、廣告、產品、話題",
         "items": {
@@ -2545,10 +2546,13 @@
       "title": "成果和聊天"
     },
     "responseFeedback": {
+      "badResponse": "回覆不佳",
       "commentLabel": "補充回饋（可選）",
       "commentPlaceholder": "說說你期望的結果（可選）",
       "description": "可以選擇原因或補充留言，也可以直接提交",
       "dislike": "點踩回覆",
+      "goodResponse": "回覆優秀",
+      "label": "回覆意見回饋",
       "like": "點讚回覆",
       "reasons": {
         "formatting": "排版不好",

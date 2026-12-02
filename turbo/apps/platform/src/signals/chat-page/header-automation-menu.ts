@@ -9,7 +9,7 @@ import type {
 } from "@okouai/api-contracts/contracts/workflows";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { userPreferences$ } from "../okou-page/settings/user-preferences.ts";
+import { displayTimeZone$ } from "../locale-formatters.ts";
 import { listThreadWorkflowAutomations } from "../okou-page/workflow-automations-api.ts";
 import { i18n } from "../../i18n/index.ts";
 import { locale$ } from "../locale.ts";
@@ -196,9 +196,7 @@ export function createHeaderAutomationSignals<Editor>(
       const automations = await listThreadWorkflowAutomations(get(apiClient$), {
         threadId,
       });
-      const prefs = await get(userPreferences$);
-      const displayTz =
-        prefs?.timezone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const displayTz = await get(displayTimeZone$);
       return automations.map((automation) => {
         return {
           id: automation.id,

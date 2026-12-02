@@ -396,12 +396,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self._add_violations(_metadata_key_expression_violations(self.path, node.slice))
 
     def _visit_argument_defaults(self, args: ast.arguments) -> set[str]:
-        bindings = list(_argument_default_bindings(args))
-        # Visiting a default can rebind an enclosing name. Classify all aliases first.
-        metadata_defaults = {
-            name for name, default in bindings if self._is_metadata_alias_value(default)
-        }
-        for _, default in bindings:
+        metadata_defaults: set[str] = set()
+        for name, default in _argument_default_bindings(args):
+            # Record the captured value before visiting effects on later defaults.
+            if self._is_metadata_alias_value(default):
+                metadata_defaults.add(name)
             self.visit(default)
         return metadata_defaults
 
@@ -559,8 +558,10 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             ):
                 previous_state_only = self._state_only
                 self._state_only = True
-                result_aliases, falls_through = self._visit_branch_body(body, aliases)
-                self._state_only = previous_state_only
+                try:
+                    result_aliases, falls_through = self._visit_branch_body(body, aliases)
+                finally:
+                    self._state_only = previous_state_only
             transfer = _FinallyTransfer(
                 aliases=frozenset(result_aliases),
                 falls_through=falls_through,
@@ -720,8 +721,12 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         class_exception_state = _AliasExitState()
         with self._exception_alias_scope(class_exception_state):
             self._class_nested_scope_alias_scopes.append(outer_aliases)
-            body_falls_through = self._visit_scoped_body(node.body, base_aliases=class_body_aliases)
-            self._class_nested_scope_alias_scopes.pop()
+            try:
+                body_falls_through = self._visit_scoped_body(
+                    node.body, base_aliases=class_body_aliases
+                )
+            finally:
+                self._class_nested_scope_alias_scopes.pop()
         if class_exception_state.aliases is not None:
             outer_visible_names = (
                 (class_failure_aliases | class_exception_state.aliases)

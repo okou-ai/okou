@@ -38,5 +38,6 @@
     <string name="for_you_credit_expiry_week">購入したクレジットの有効期限は7日以内です</string>
     <string name="for_you_credit_expiry_last_day">購入したクレジットの有効期限は24時間以内です</string>
     <string name="for_you_credit_expiry_acknowledge">わかりました</string>
+    <string name="for_you_credit_expiry_acknowledge_failed">クレジットの有効期限リマインダーを確認できませんでした</string>
     <string name="for_you_credit_expiry_balance">%1$s クレジットが %2$s に失効します。それまでにご利用ください。</string>
 </resources>

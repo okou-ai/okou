@@ -604,7 +604,6 @@
       "upload": "Google Drive에 업로드",
       "uploadDocs": "Google Docs에 업로드",
       "uploadSheets": "Google Sheets에 업로드",
-      "uploadSlides": "Google Slides에 업로드",
       "viewIt": "보기"
     },
     "jsonPreview": {
@@ -1651,8 +1650,7 @@
         "action": "Google Drive(데모)",
         "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
         "description": "Google 공식 파일 선택기를 사용해 보세요. 이 데모는 선택한 파일만 표시하며, 채팅으로 파일을 가져오지는 않습니다.",
-        "selected": "선택한 파일",
-        "setupError": "Google Picker가 설정되지 않았거나 로드에 실패했습니다. Google Cloud 클라이언트, API 키, 프로젝트 번호 및 허용된 출처를 확인해 주세요."
+        "selected": "선택한 파일"
       },
       "imageUnavailable": "[이미지 없음: {{filename}}]",
       "loadingFile": "{{filename}} 불러오는 중",
@@ -1868,6 +1866,9 @@
       },
       "explore": "탐색",
       "exploreWhatsNew": "새로운 소식 보기",
+      "quickActions": {
+        "title": "빠른 작업"
+      },
       "research": {
         "description": "트래픽, 광고, 제품, 주제",
         "items": {
@@ -2545,10 +2546,13 @@
       "title": "아티팩트 및 채팅"
     },
     "responseFeedback": {
+      "badResponse": "아쉬운 응답",
       "commentLabel": "추가 의견(선택 사항)",
       "commentPlaceholder": "기대했던 결과를 알려 주세요(선택 사항)",
       "description": "이유를 선택하거나 의견을 남겨 주세요. 아무것도 입력하지 않고 바로 제출해도 됩니다.",
       "dislike": "답변에 싫어요 표시",
+      "goodResponse": "좋은 응답",
+      "label": "응답 피드백",
       "like": "답변에 좋아요 표시",
       "reasons": {
         "formatting": "서식이 보기 불편함",

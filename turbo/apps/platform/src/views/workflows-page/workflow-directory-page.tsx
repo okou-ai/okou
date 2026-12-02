@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import type { WorkflowSummary } from "@okouai/api-contracts/contracts/workflows";
 import { ArrowUpDown, Download, Filter, Search, X } from "lucide-react";
 import {
@@ -45,7 +40,6 @@ import {
   type WorkflowSortMode,
   type WorkflowAutomationEntry,
 } from "../../signals/workflows-page/workflows-signals.ts";
-import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
 import { CreateWorkflowAutomationDialog } from "../okou-page/workflow-automations-page.tsx";
@@ -63,15 +57,17 @@ import {
   WorkflowsHeaderActions,
 } from "./workflow-list-shared.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
+import {
+  PAGE_TOOLBAR_LABEL_CLASS,
+  PAGE_TOOLBAR_TRIGGER_CLASS,
+} from "../components/page-toolbar.ts";
 
 function WorkflowRow({
   workflow,
   entries,
-  displayTimezone,
 }: {
   readonly workflow: WorkflowSummary;
   readonly entries: readonly WorkflowAutomationEntry[];
-  readonly displayTimezone: string;
 }) {
   const title = workflowTitle(workflow);
   return (
@@ -127,11 +123,7 @@ function WorkflowRow({
         </Link>
       </WorkflowTooltip>
       <div className="ml-11 flex min-w-0 items-center gap-3 sm:ml-auto sm:max-w-[45%] sm:shrink-0">
-        <ConnectorCell
-          entries={entries}
-          displayTimezone={displayTimezone}
-          redesigned
-        />
+        <ConnectorCell entries={entries} redesigned />
         <VisibilityIcon workflow={workflow} />
       </div>
     </article>
@@ -188,11 +180,9 @@ function WorkflowRowDivider() {
 function WorkflowRowList({
   workflows,
   entriesByWorkflowId,
-  displayTimezone,
 }: {
   readonly workflows: readonly WorkflowSummary[];
   readonly entriesByWorkflowId: WorkflowAutomationEntryMap;
-  readonly displayTimezone: string;
 }) {
   return (
     <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
@@ -203,7 +193,6 @@ function WorkflowRowList({
             <WorkflowRow
               workflow={workflow}
               entries={entriesByWorkflowId.get(workflow.id) ?? []}
-              displayTimezone={displayTimezone}
             />
           </div>
         );
@@ -219,7 +208,6 @@ function WorkflowListPanel({
   emptyTitle,
   emptyAction,
   automationEntriesByWorkflowId,
-  displayTimezone = new Intl.DateTimeFormat().resolvedOptions().timeZone,
 }: {
   readonly workflows: readonly WorkflowSummary[] | null;
   readonly loading: boolean;
@@ -228,7 +216,6 @@ function WorkflowListPanel({
   /** Offered under the description when the list is empty. */
   readonly emptyAction?: ReactNode;
   readonly automationEntriesByWorkflowId?: WorkflowAutomationEntryMap;
-  readonly displayTimezone?: string;
 }) {
   const entriesByWorkflowId =
     automationEntriesByWorkflowId ??
@@ -242,7 +229,6 @@ function WorkflowListPanel({
         <WorkflowRowList
           workflows={workflows}
           entriesByWorkflowId={entriesByWorkflowId}
-          displayTimezone={displayTimezone}
         />
       ) : (
         <div
@@ -268,21 +254,6 @@ function WorkflowListPanel({
     </section>
   );
 }
-
-/**
- * Toolbar menu triggers share the search field's frame: `neutral` already
- * draws `Input`'s height, radius and hairline, and `bg-input` takes its fill in
- * every theme, so the toolbar reads as one row of controls and stays lighter
- * than the header's page actions. The fill is opaque, so the open state is an
- * overlay like `neutral`'s hover and press.
- *
- * Below a 520px toolbar the labels drop out and each trigger becomes a 36px
- * square beside the search field (`min-w-9` with `px-2`); the active filter
- * count stays visible.
- */
-const TOOLBAR_TRIGGER_CLASS =
-  "min-w-9 shrink-0 gap-1.5 bg-input px-2 aria-expanded:bg-state-hover-overlay @[520px]:px-3";
-const TOOLBAR_LABEL_CLASS = "hidden @[520px]:inline";
 
 function MenuRadioSection<T extends string>({
   label,
@@ -334,7 +305,7 @@ function FilterDropdown() {
           <Button
             type="button"
             variant="neutral"
-            className={TOOLBAR_TRIGGER_CLASS}
+            className={PAGE_TOOLBAR_TRIGGER_CLASS}
             aria-label={t(($) => {
               return $.workflows.list.filter;
             })}
@@ -342,7 +313,7 @@ function FilterDropdown() {
         }
       >
         <Filter size={16} aria-hidden />
-        <span className={TOOLBAR_LABEL_CLASS}>
+        <span className={PAGE_TOOLBAR_LABEL_CLASS}>
           {t(($) => {
             return $.workflows.list.filters;
           })}
@@ -471,7 +442,7 @@ function SortDropdown({
           <Button
             type="button"
             variant="neutral"
-            className={TOOLBAR_TRIGGER_CLASS}
+            className={PAGE_TOOLBAR_TRIGGER_CLASS}
             aria-label={i18n.t(($) => {
               return $.workflows.list.sort.label;
             })}
@@ -479,7 +450,7 @@ function SortDropdown({
         }
       >
         <ArrowUpDown size={16} aria-hidden />
-        <span className={TOOLBAR_LABEL_CLASS}>
+        <span className={PAGE_TOOLBAR_LABEL_CLASS}>
           {current?.label ??
             i18n.t(($) => {
               return $.workflows.list.sort.label;
@@ -669,7 +640,6 @@ export function WorkflowDirectoryPage() {
   const automationEntriesLoadable = useLastLoadable(
     allWorkflowAutomationEntries$,
   );
-  const preferences = useLastResolved(userPreferences$);
   const importSkills = useImportSkills();
   const loading =
     workflowsLoadable.state === "loading" ||
@@ -682,9 +652,6 @@ export function WorkflowDirectoryPage() {
       : [];
   const automationEntriesByWorkflowId =
     workflowAutomationEntryMap(automationEntries);
-  const displayTimezone =
-    preferences?.timezone ??
-    new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const filteredWorkflows = workflows
     ? sortWorkflows(
         applyWorkflowFilters(
@@ -761,7 +728,6 @@ export function WorkflowDirectoryPage() {
                 <WorkflowEmptyAction onImportSkills={importSkills} />
               }
               automationEntriesByWorkflowId={automationEntriesByWorkflowId}
-              displayTimezone={displayTimezone}
             />
           </div>
         </PageScrollArea>

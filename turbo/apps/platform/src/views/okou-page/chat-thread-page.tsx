@@ -43,11 +43,16 @@ import type { TFunction } from "i18next";
 import type { ChatDateDivider } from "../../lib/chat-thread-date-dividers.ts";
 import { useTranslation } from "react-i18next";
 import {
-  formatAppNumber,
-  formatChatTimestamp,
-  formatLocalizedNumber,
-  resolvedAppLocale,
-} from "../../i18n/format.ts";
+  fullDateFormat$,
+  mediumDateTimeFormat$,
+  monthDayTimeFormat$,
+  numberFormat$,
+  timeFormat$,
+  usdFormat$,
+  usdWholeFormat$,
+  weekdayLongFormat$,
+  zonedDateTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
@@ -311,8 +316,13 @@ import {
   STRUCTURED_INLINE_REFERENCE_CLASS,
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
-import type { RecommendedFollowupSource } from "../../signals/chat-page/chat-event-projection-signals.ts";
-import { hasPptxArtifact } from "../../signals/chat-page/markdown-artifacts.ts";
+import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
+import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
+import {
+  defaultPresentationActions,
+  emptyPresentationActions$,
+} from "../../signals/chat-page/markdown-artifacts.ts";
+import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
@@ -1353,7 +1363,16 @@ function ChatThreadEmojiGrid({
   );
 }
 
-function formatHeaderWorkflowAutomationRun(value: string | null): string {
+interface HeaderAutomationFormats {
+  readonly dateTime: Intl.DateTimeFormat;
+  readonly time: Intl.DateTimeFormat;
+  readonly weekday: Intl.DateTimeFormat;
+}
+
+function formatHeaderWorkflowAutomationRun(
+  value: string | null,
+  dateTimeFormat: Intl.DateTimeFormat,
+): string {
   if (!value) {
     return i18n.t(($) => {
       return $.chat.automations.noRuns;
@@ -1365,26 +1384,27 @@ function formatHeaderWorkflowAutomationRun(value: string | null): string {
       return $.chat.automations.noRuns;
     });
   }
-  return date.toLocaleString(i18n.resolvedLanguage, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  return dateTimeFormat.format(date);
 }
 
-function formatHeaderWorkflowAutomationNextRun(value: string | null): string {
+function formatHeaderWorkflowAutomationNextRun(
+  value: string | null,
+  dateTimeFormat: Intl.DateTimeFormat,
+): string {
   if (!value) {
     return i18n.t(($) => {
       return $.chat.automations.noUpcomingRun;
     });
   }
-  return formatHeaderWorkflowAutomationRun(value);
+  return formatHeaderWorkflowAutomationRun(value, dateTimeFormat);
 }
 
-function formatHeaderClockTime(hour: number, minute: number): string {
-  return new Intl.DateTimeFormat(i18n.resolvedLanguage, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(2020, 0, 1, hour, minute));
+function formatHeaderClockTime(
+  hour: number,
+  minute: number,
+  timeFormat: Intl.DateTimeFormat,
+): string {
+  return timeFormat.format(new Date(2020, 0, 1, hour, minute));
 }
 
 function formatHeaderIntervalSeconds(seconds: number): string {
@@ -1418,6 +1438,7 @@ function headerCronRuleLabel(
   cronExpression: string,
   sourceTimezone: string,
   displayTimezone: string,
+  formats: HeaderAutomationFormats,
 ): string {
   const [minutePart, hourPart, dayOfMonth = "*", , dayOfWeek = "*"] =
     cronExpression.split(" ");
@@ -1440,7 +1461,11 @@ function headerCronRuleLabel(
     sourceTimezone,
     displayTimezone,
   );
-  const time = formatHeaderClockTime(converted.hour, converted.minute);
+  const time = formatHeaderClockTime(
+    converted.hour,
+    converted.minute,
+    formats.time,
+  );
   if (dayOfMonth !== "*") {
     return i18n.t(
       ($) => {
@@ -1466,9 +1491,7 @@ function headerCronRuleLabel(
       .map((day) => {
         const weekday = Number(day);
         return Number.isInteger(weekday) && weekday >= 0 && weekday <= 6
-          ? new Intl.DateTimeFormat(i18n.resolvedLanguage, {
-              weekday: "long",
-            }).format(new Date(2020, 0, 5 + weekday))
+          ? formats.weekday.format(new Date(2020, 0, 5 + weekday))
           : undefined;
       })
       .filter(Boolean)
@@ -1497,6 +1520,7 @@ function headerCronRuleLabel(
 
 function headerWorkflowAutomationRule(
   automation: HeaderWorkflowAutomationEntry,
+  formats: HeaderAutomationFormats,
 ): string {
   const source = automation.automation;
   if (source.kind !== "schedule") {
@@ -1517,7 +1541,7 @@ function headerWorkflowAutomationRule(
       },
       {
         date,
-        time: formatHeaderClockTime(hour, minute),
+        time: formatHeaderClockTime(hour, minute, formats.time),
       },
     );
   }
@@ -1525,6 +1549,7 @@ function headerWorkflowAutomationRule(
     schedule.cronExpression,
     schedule.timezone,
     automation.timezone,
+    formats,
   );
 }
 
@@ -1821,6 +1846,7 @@ function headerWorkflowAutomationMatchSummary(
 
 function headerWorkflowAutomationRows(
   automation: HeaderWorkflowAutomationEntry,
+  formats: HeaderAutomationFormats,
 ): readonly WorkflowAutomationCardRow[] {
   const rows: WorkflowAutomationCardRow[] = [
     {
@@ -1844,13 +1870,16 @@ function headerWorkflowAutomationRows(
           : i18n.t(($) => {
               return $.chat.automations.automation;
             }),
-      value: headerWorkflowAutomationRule(automation),
+      value: headerWorkflowAutomationRule(automation, formats),
     },
     {
       label: i18n.t(($) => {
         return $.chat.automations.lastRun;
       }),
-      value: formatHeaderWorkflowAutomationRun(automation.automation.lastRunAt),
+      value: formatHeaderWorkflowAutomationRun(
+        automation.automation.lastRunAt,
+        formats.dateTime,
+      ),
     },
   ];
   if (automation.automation.kind === "schedule") {
@@ -1860,6 +1889,7 @@ function headerWorkflowAutomationRows(
       }),
       value: formatHeaderWorkflowAutomationNextRun(
         automation.automation.nextRunAt,
+        formats.dateTime,
       ),
     });
   }
@@ -1892,10 +1922,17 @@ function HeaderWorkflowAutomationCard({
   const closeEditor = useSet(threadSidebar.closeEditingAutomation$);
   const setEditingAutomation = useSet(threadSidebar.setEditingAutomation$);
   const [runningLoadable, runNow] = useLoadableSet(headerAutomations.runNow$);
+  const dateTimeFormat = useGet(mediumDateTimeFormat$);
+  const timeFormat = useGet(timeFormat$);
+  const weekdayFormat = useGet(weekdayLongFormat$);
   const running = runningLoadable.state === "loading";
   const title =
     automation.workflowDisplayName?.trim() || automation.workflowName;
-  const rows = headerWorkflowAutomationRows(automation);
+  const rows = headerWorkflowAutomationRows(automation, {
+    dateTime: dateTimeFormat,
+    time: timeFormat,
+    weekday: weekdayFormat,
+  });
   const editing = editor?.automation.id === automation.id;
 
   return (
@@ -3120,6 +3157,7 @@ const RUN_SECTION_ROW_CLASS =
   "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
 
 function ChatThreadDateDivider({ divider }: { divider: ChatDateDivider }) {
+  const fullDateFormat = useGet(fullDateFormat$);
   if (divider.label === null) {
     return null;
   }
@@ -3133,10 +3171,7 @@ function ChatThreadDateDivider({ divider }: { divider: ChatDateDivider }) {
       <div aria-hidden className="h-px min-w-0 flex-1 bg-divider/40" />
       <time
         dateTime={divider.createdAt}
-        title={new Date(divider.createdAt).toLocaleDateString(
-          resolvedAppLocale(),
-          { dateStyle: "full" },
-        )}
+        title={fullDateFormat.format(new Date(divider.createdAt))}
         className={cn(RUN_SECTION_LABEL_CLASS, "whitespace-nowrap")}
       >
         {divider.label}
@@ -3275,6 +3310,7 @@ function RunWorkSectionRow({
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   const content = (
     <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
@@ -3316,7 +3352,7 @@ function RunWorkSectionRow({
                 },
                 {
                   count: stepCount,
-                  formattedCount: formatAppNumber(stepCount),
+                  formattedCount: numberFormat.format(stepCount),
                 },
               )}
             </span>
@@ -3920,9 +3956,11 @@ function RecommendedFollowupList({
 function PresentationSuggestions({
   thread,
   eventId,
+  actions,
 }: {
   readonly thread: ChatPanelSignals;
   readonly eventId: string;
+  readonly actions: readonly PresentationDeliveryAction[];
 }) {
   const { t } = useTranslation();
   const selectOrAppendComposerText = useSet(
@@ -3940,7 +3978,6 @@ function PresentationSuggestions({
       return $.chat.presentationActions.video;
     }),
   };
-  const actions = ["notes", "animation", "video"] as const;
   const followups = actions.map((action): ChatRecommendedFollowup => {
     return { kind: "talk", prompt: labels[action] };
   });
@@ -4266,12 +4303,21 @@ function FinishedStatusRow({
   finalEvent: EnrichedChatEvent | undefined;
 }) {
   const switches = useLastResolved(featureSwitches$);
-  const source = useGet(thread.composer.recommendedFollowupSource$);
+  const source = useRecommendedFollowupSource(thread.composer.followup);
   const sharingPhase = useGet(thread.sharing.phase$);
+  const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
     switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
     sharingPhase === "idle" &&
-    hasPptxArtifact(finalEvent?.tree);
+    presentationActions$ !== undefined;
+  const presentationActionsLoadable = useLoadable(
+    showPresentationActions ? presentationActions$ : emptyPresentationActions$,
+  );
+  // Advisory buttons remain usable while loading or failed; the loadable keeps the error.
+  const presentationActions =
+    presentationActionsLoadable.state === "hasData"
+      ? presentationActionsLoadable.data
+      : defaultPresentationActions;
   return (
     // Completed content also mounts when reopening a historical thread. Keep it
     // opaque so the PWA page-transition snapshot and the live page agree.
@@ -4287,6 +4333,7 @@ function FinishedStatusRow({
         presentationEventId={
           showPresentationActions ? finalEvent?.id : undefined
         }
+        presentationActions={presentationActions}
       />
     </div>
   );
@@ -4296,10 +4343,12 @@ function FinishedRunRow({
   thread,
   source,
   presentationEventId,
+  presentationActions,
 }: {
   thread: ChatPanelSignals;
   source: RecommendedFollowupSource | null;
   presentationEventId: string | undefined;
+  presentationActions: readonly PresentationDeliveryAction[];
 }) {
   const { t } = useTranslation();
   const donePhrase =
@@ -4308,6 +4357,7 @@ function FinishedRunRow({
       return $.chat.run.done.default;
     });
   const runFinishedAt = useLastResolved(thread.latestRunFinishCreatedAt$);
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const hasSuggestions = Boolean(source || presentationEventId);
   const label =
     hasSuggestions && runFinishedAt
@@ -4316,7 +4366,7 @@ function FinishedRunRow({
             return $.chat.run.keepGoingAt;
           },
           {
-            timestamp: formatChatTimestamp(runFinishedAt),
+            timestamp: monthDayTimeFormat.format(new Date(runFinishedAt)),
           },
         )
       : hasSuggestions
@@ -4335,6 +4385,7 @@ function FinishedRunRow({
         <PresentationSuggestions
           thread={thread}
           eventId={presentationEventId}
+          actions={presentationActions}
         />
       ) : source ? (
         <RecommendedFollowupList thread={thread} source={source} />
@@ -4434,13 +4485,13 @@ const CREDITS_PER_DOLLAR = 1000;
 const FREE_CREDIT_TOP_UP_OPTIONS = [5000, 10_000] as const;
 const CREDIT_TOP_UP_OPTIONS = [100_000, 200_000, 300_000] as const;
 
-function formatCreditsUsd(credits: number): string {
+function CreditsUsd({ credits }: { readonly credits: number }) {
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const dollars = credits / CREDITS_PER_DOLLAR;
-  return dollars.toLocaleString(i18n.resolvedLanguage, {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: Number.isInteger(dollars) ? 0 : 2,
-  });
+  return (Number.isInteger(dollars) ? usdWholeFormat : usdFormat).format(
+    dollars,
+  );
 }
 
 function customCreditsFromForm(form: HTMLFormElement | null): number | null {
@@ -4581,7 +4632,7 @@ function CreditCheckoutActions({
               size="sm"
               className="disabled:opacity-60"
             >
-              {formatCreditsUsd(credits)}
+              <CreditsUsd credits={credits} />
             </Button>
           );
         })}
@@ -4816,14 +4867,25 @@ function isBillingRecoveryError(error: string): boolean {
   return normalized === "insufficient_credits" || normalized === "pro_required";
 }
 
+/** Formatters for the reset times in an assistant recovery description. */
+interface AssistantRecoveryResetFormats {
+  readonly date: Intl.DateTimeFormat;
+  readonly number: Intl.NumberFormat;
+}
+
 function assistantRecoveryResetTexts(
   recovery: AssistantErrorRecovery,
+  resetFormats: AssistantRecoveryResetFormats,
 ): readonly string[] {
   const resetTexts = recovery.resetWindows.flatMap((window) => {
     if (!window.resetAt) {
       return [];
     }
-    const formatted = formatSubscriptionUsageReset(window.resetAt);
+    const formatted = formatSubscriptionUsageReset(
+      window.resetAt,
+      resetFormats.date,
+      resetFormats.number,
+    );
     if (!formatted) {
       return [];
     }
@@ -4993,6 +5055,7 @@ function AssistantRecoveryActions({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
     thread.resetCodexSubscriptionAndRetry$,
@@ -5057,7 +5120,7 @@ function AssistantRecoveryActions({
             ($) => {
               return $.chat.errors.recovery.resetUsageRemaining;
             },
-            { value: formatLocalizedNumber(resetAction.resetsRemaining) },
+            { value: numberFormat.format(resetAction.resetsRemaining) },
           )}
         </Button>
       )}
@@ -5607,10 +5670,11 @@ function textAssistantRecoveryDescription(
 function assistantRecoveryDescription(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
+  resetFormats: AssistantRecoveryResetFormats,
 ): AssistantRecoveryDescription {
   if (recovery.kind === "usage-limit") {
     const sourceDescription = assistantRecoverySourceDescription(recovery, t);
-    const resetTexts = assistantRecoveryResetTexts(recovery);
+    const resetTexts = assistantRecoveryResetTexts(recovery, resetFormats);
     const details = [sourceDescription, ...resetTexts].filter(
       (part): part is string => {
         return Boolean(part);
@@ -5697,12 +5761,13 @@ function assistantErrorRecoveryContent(
   recovery: AssistantErrorRecovery,
   thread: ChatPanelSignals,
   t: TFunction<"common">,
+  resetFormats: AssistantRecoveryResetFormats,
 ): AssistantErrorCardContent {
   const hasActions =
     recovery.kind !== "input-too-large" &&
     (recovery.failureReason === null ||
       structuredFailureHasActions(recovery.failureReason));
-  const description = assistantRecoveryDescription(recovery, t);
+  const description = assistantRecoveryDescription(recovery, t, resetFormats);
   return {
     icon: assistantRecoveryIcon(recovery),
     title: assistantRecoveryTitle(recovery, t),
@@ -5926,6 +5991,8 @@ function AssistantErrorState({
   // appended event.
   const loadable = useLastLoadable(thread.assistantErrorRecovery$);
   const pendingEventId = useLastResolved(thread.assistantErrorRecoveryEventId$);
+  const resetDateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
   const fallback = assistantErrorFallbackContent(error, failureReason, t);
   if (fallback === null) {
     return <InsufficientCreditsCard error={error} />;
@@ -5936,7 +6003,10 @@ function AssistantErrorState({
   // not a component: choosing between two card components here would remove
   // the mounted card and move the transcript by its height.
   const content = recovery
-    ? assistantErrorRecoveryContent(recovery, thread, t)
+    ? assistantErrorRecoveryContent(recovery, thread, t, {
+        date: resetDateFormat,
+        number: numberFormat,
+      })
     : fallback;
   return (
     <AssistantErrorCard
@@ -8087,10 +8157,6 @@ function PagedAssistantEventItem({
   return null;
 }
 
-function formatCredits(value: number): string {
-  return value.toLocaleString(i18n.resolvedLanguage);
-}
-
 function UsageChip({
   usage,
   title,
@@ -8104,7 +8170,8 @@ function UsageChip({
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
-  const total = formatCredits(usage.totalCredits);
+  const numberFormat = useGet(numberFormat$);
+  const total = numberFormat.format(usage.totalCredits);
   const catalog = useLastResolved(modelCatalog$);
   const displayRows = buildCreditUsageDisplayRows(
     usage.breakdown.flatMap((kindBreakdown) => {
@@ -8149,7 +8216,7 @@ function UsageChip({
                   {row.label}
                 </span>
                 <span className="shrink-0 text-foreground">
-                  {formatCredits(row.credits)}
+                  {numberFormat.format(row.credits)}
                 </span>
               </div>
             );
@@ -8292,13 +8359,14 @@ function RelatedArtifactsDialog({
   readonly cards: RunWorkSectionControl["remainingArtifactCards"];
 }) {
   const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
   if (cards.length === 0) {
     return null;
   }
   const title = t(($) => {
     return $.chat.run.relatedArtifacts;
   });
-  const formattedCount = formatAppNumber(cards.length);
+  const formattedCount = numberFormat.format(cards.length);
   const triggerLabel = t(
     ($) => {
       return $.chat.run.relatedArtifactCount;

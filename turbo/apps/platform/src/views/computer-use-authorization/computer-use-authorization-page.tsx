@@ -21,11 +21,11 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { computerUseIllustrationImg } from "../okou-page/platform-assets.ts";
 import { ProductBrandMarkLink } from "../okou-page/directed-shared.tsx";
+import { AuthorizationErrorState } from "../components/authorization-error-state.tsx";
 import {
-  AuthorizationErrorState,
-  formatTime,
-} from "../components/authorization-error-state.tsx";
-import { locale$ } from "../../signals/locale.ts";
+  mediumDateTimeFormat$,
+  nameCollator$,
+} from "../../signals/locale-formatters.ts";
 import { i18n } from "../../i18n/index.ts";
 
 function sourceLabel(source: ComputerUseAuthorizationSource): string {
@@ -62,7 +62,7 @@ function HostOption({
   onAuthorize: () => void;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const dateTimeFormat = useGet(mediumDateTimeFormat$);
   return (
     <div className="flex w-full flex-col gap-3 rounded-lg border border-border bg-background px-3 py-3 text-left sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-3">
@@ -78,7 +78,7 @@ function HostOption({
               ($) => {
                 return $.authorization.computerUse.lastSeen;
               },
-              { date: formatTime(host.lastSeenAt, locale) },
+              { date: dateTimeFormat.format(new Date(host.lastSeenAt)) },
             )}
           </div>
         </div>
@@ -178,7 +178,8 @@ function EmptyHosts() {
 
 export function ComputerUseAuthorizationPage() {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
+  const dateTimeFormat = useGet(mediumDateTimeFormat$);
   const pageSignal = useGet(pageSignal$);
   const requestLoadable = useLoadable(computerUseAuthorizationRequest$);
   const [applyLoadable, applyAuthorization] = useLoadableSet(
@@ -194,7 +195,7 @@ export function ComputerUseAuthorizationPage() {
   const visibleHosts = visibleComputerUseHosts(
     hosts ?? [],
     selectedHostId,
-    locale,
+    collator,
   );
 
   if (requestLoadable.state === "loading") {
@@ -298,7 +299,7 @@ export function ComputerUseAuthorizationPage() {
               ($) => {
                 return $.authorization.computerUse.linkExpires;
               },
-              { date: formatTime(request.expiresAt, locale) },
+              { date: dateTimeFormat.format(new Date(request.expiresAt)) },
             )}
           </div>
         </div>

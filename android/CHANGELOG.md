@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.83.0](https://github.com/okou-ai/okou/compare/android-v0.82.1...android-v0.83.0) (2026-12-02)
+
+
+### Features
+
+* **chat:** suggest one follow-up per completed turn on demand ([#52880](https://github.com/okou-ai/okou/issues/52880)) ([8a4e9b4](https://github.com/okou-ai/okou/commit/8a4e9b43e3cd7a2cd0fe82de0dcf54f365e35af0))
+
+
+### Bug Fixes
+
+* **android:** keep save confirmations on their originating preview ([#52904](https://github.com/okou-ai/okou/issues/52904)) ([885ea1f](https://github.com/okou-ai/okou/commit/885ea1fd25a2619b27af469b391d2b9dad0032e3))
+* **android:** restore credit expiry acknowledgement after failure ([#52908](https://github.com/okou-ai/okou/issues/52908)) ([1518bde](https://github.com/okou-ai/okou/commit/1518bde2527907e2669d1f826e5a681fe7c9198c))
+* **android:** unify first-content skeleton timing ([#52907](https://github.com/okou-ai/okou/issues/52907)) ([01f9d9a](https://github.com/okou-ai/okou/commit/01f9d9a1e6f3d100691e6197851918154b1d71fb))
+
+
+### Performance Improvements
+
+* **android:** narrow inbox observation to the for you unread count ([#52930](https://github.com/okou-ai/okou/issues/52930)) ([c37e52e](https://github.com/okou-ai/okou/commit/c37e52e5f1a004a166f5a4a533797bb4f584e83b))
+
+## [0.82.1](https://github.com/okou-ai/okou/compare/android-v0.82.0...android-v0.82.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** align workspace success feedback with v523 ([#52888](https://github.com/okou-ai/okou/issues/52888)) ([a1ca481](https://github.com/okou-ai/okou/commit/a1ca481f8d6259df844e5f96337d4df5ac9afdf0))
+* **android:** preserve for you action retry across refresh feedback ([#52890](https://github.com/okou-ai/okou/issues/52890)) ([a9fccfc](https://github.com/okou-ai/okou/commit/a9fccfc6d8e8e0ed0893251b04ac9542aff016c6))
+* **android:** show for you success feedback only when needed ([#52878](https://github.com/okou-ai/okou/issues/52878)) ([5dad028](https://github.com/okou-ai/okou/commit/5dad0289dc5ece67be53d3e84b158eaf7da1a6fc))
+
 ## [0.82.0](https://github.com/okou-ai/okou/compare/android-v0.81.3...android-v0.82.0) (2026-12-02)
 
 

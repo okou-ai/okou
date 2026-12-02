@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.0.28](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.27...ably-subscriber-v2.0.28) (2026-12-02)
+
+
+### Refactoring
+
+* **ably-subscriber:** move reconnect token at transport commit ([#52925](https://github.com/okou-ai/okou/issues/52925)) ([c6c327d](https://github.com/okou-ai/okou/commit/c6c327d569b5e4d2eb09d0261450f9ce1c6aa5e5))
+
+## [2.0.27](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.26...ably-subscriber-v2.0.27) (2026-12-02)
+
+
+### Refactoring
+
+* **ably-subscriber:** share ordered close result handling ([#52879](https://github.com/okou-ai/okou/issues/52879)) ([7ab662f](https://github.com/okou-ai/okou/commit/7ab662fca84a6fb5c4ee940fcbe6e868ac26295b))
+
 ## [2.0.26](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.25...ably-subscriber-v2.0.26) (2026-12-02)
 
 

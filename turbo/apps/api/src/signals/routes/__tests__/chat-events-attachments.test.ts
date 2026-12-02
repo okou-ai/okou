@@ -8,6 +8,7 @@ import type {
   GenerationTemplateRequest,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/presentation-templates";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import {
@@ -272,6 +273,7 @@ describe("CHAT-02: generation templates and attachments", () => {
         version: 1,
         parts: [
           ...userMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
           { type: "model", selectedModel: "claude-fable-5-1" },
         ],
       },
@@ -865,6 +867,7 @@ describe("CHAT-02: generation templates and attachments", () => {
         version: 1,
         parts: [
           ...userMessage.parts,
+          presentationPreferenceContextPart({ format: null }),
           { type: "model", selectedModel: "claude-fable-5-1" },
         ],
       },
@@ -990,6 +993,7 @@ describe("CHAT-02: generation templates and attachments", () => {
     );
     expect(message?.userMessage?.parts).toStrictEqual([
       ...userMessage.parts,
+      presentationPreferenceContextPart({ format: null }),
       { type: "model", selectedModel: "claude-fable-5-1" },
     ]);
     await cancelAndCompleteChatRun(actor, sent.runId);
@@ -1048,6 +1052,7 @@ describe("CHAT-02: generation templates and attachments", () => {
             contentType: "text/plain",
           },
           { type: "text", text: "plain API attachment" },
+          presentationPreferenceContextPart({ format: null }),
           { type: "model", selectedModel: "claude-fable-5-1" },
         ],
       },
@@ -2695,6 +2700,7 @@ describe("CHAT-02: queued attachments on auto-send", () => {
       version: 1,
       parts: [
         ...userMessage.parts,
+        presentationPreferenceContextPart({ format: null }),
         {
           type: "model",
           selectedModel: "claude-fable-5-1",

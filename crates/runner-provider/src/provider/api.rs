@@ -783,7 +783,9 @@ impl ApiClient {
                 String::from_utf8_lossy(&body).into_owned(),
             ));
         }
-        let catalog: BuiltinFirewallCatalog = decode_api_json_bytes(&body)
+        // Track redacted diagnostic paths only when typed decoding fails.
+        let catalog: BuiltinFirewallCatalog = serde_json::from_slice(&body)
+            .or_else(|_| decode_api_json_bytes(&body))
             .map_err(|e| ProviderError::Api(format!("{LABEL} decode: {e}")))?;
         catalog.validate_for_api_response().map_err(|e| {
             ProviderError::Api(format!(

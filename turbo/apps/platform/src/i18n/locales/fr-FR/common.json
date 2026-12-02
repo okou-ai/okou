@@ -621,7 +621,6 @@
       "upload": "Téléverser sur Google Drive",
       "uploadDocs": "Importer dans Google Docs",
       "uploadSheets": "Importer dans Google Sheets",
-      "uploadSlides": "Téléverser sur Google Slides",
       "viewIt": "Voir le fichier"
     },
     "jsonPreview": {
@@ -1680,8 +1679,7 @@
         "action": "Google Drive (démo)",
         "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
         "description": "Essayez le sélecteur de fichiers officiel de Google. Cette démo affiche uniquement votre sélection et n’importe aucun fichier dans votre discussion.",
-        "selected": "Fichiers sélectionnés",
-        "setupError": "Google Picker n’est pas configuré ou n’a pas pu être chargé. Vérifiez le client Google Cloud, la clé API, le numéro de projet et les origines autorisées."
+        "selected": "Fichiers sélectionnés"
       },
       "imageUnavailable": "[Image non disponible : {{filename}}]",
       "loadingFile": "Chargement de {{filename}}",
@@ -1904,6 +1902,9 @@
       },
       "explore": "Explorer",
       "exploreWhatsNew": "Découvrir les nouveautés",
+      "quickActions": {
+        "title": "Actions rapides"
+      },
       "research": {
         "description": "Trafic, publicités, produits, sujets",
         "items": {
@@ -2596,10 +2597,13 @@
       "title": "Artéfacts et discussions"
     },
     "responseFeedback": {
+      "badResponse": "Mauvaise réponse",
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
       "dislike": "Je n’aime pas cette réponse",
+      "goodResponse": "Bonne réponse",
+      "label": "Évaluer la réponse",
       "like": "J’aime cette réponse",
       "reasons": {
         "formatting": "Mise en forme peu soignée",

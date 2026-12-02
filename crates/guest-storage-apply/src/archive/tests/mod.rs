@@ -1,7 +1,82 @@
 use super::*;
+use cli_test_support::child::{DirectChildWaitOutcome, wait_child_with_timeout};
 use cli_test_support::tar_fixture::{TarEntry, create_tar_gz_entries};
+use std::fs::{self, File};
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+const DIAGNOSTIC_CHILD_LOG: &str = "OKOU_STORAGE_ARCHIVE_DIAGNOSTIC_CHILD_LOG";
+
+#[test]
+fn fatal_entry_diagnostic_stays_on_one_bounded_record_in_both_sinks() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let system_log = dir.path().join("system.log");
+    let stderr = dir.path().join("stderr");
+    let child = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "archive::tests::emit_synthetic_archive_failure",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(DIAGNOSTIC_CHILD_LOG, &system_log)
+        .stdout(Stdio::null())
+        .stderr(File::create(&stderr)?)
+        .spawn()?;
+    let DirectChildWaitOutcome::Exited(status) =
+        wait_child_with_timeout(child, Duration::from_secs(10), Duration::from_secs(1))
+    else {
+        return Err(io::Error::other(
+            "archive diagnostic test process did not exit",
+        ));
+    };
+    let stderr = fs::read_to_string(stderr)?;
+    assert!(status.success(), "{status}: {stderr:?}");
+    assert_eq!(stderr, fs::read_to_string(system_log)?);
+
+    let record = stderr
+        .strip_suffix('\n')
+        .expect("missing record terminator");
+    assert!(!record.chars().any(char::is_control), "{record:?}");
+    let (_, message) = record
+        .split_once("] [ERROR] [sandbox:guest-storage-apply] Failed to extract entry ")
+        .expect("missing archive extraction diagnostic");
+    let (path, detail) = message.split_once(": ").expect("missing error detail");
+    let path_prefix = r"sample\n\r\t\u{1b}-";
+    assert!(path.starts_with(path_prefix), "{path:?}");
+    assert!(
+        detail.starts_with(&format!("Cannot write {path_prefix}")),
+        "{detail:?}"
+    );
+    for field in [path, detail] {
+        assert!(field.len() <= 256, "{field:?}");
+        assert!(field.ends_with("..."), "{field:?}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "sets a process-global logging sink in the isolated test process"]
+fn emit_synthetic_archive_failure() {
+    let Some(system_log) = std::env::var_os(DIAGNOSTIC_CHILD_LOG) else {
+        return;
+    };
+    guest_telemetry::log::set_system_log_file(system_log);
+    let path = format!("sample\n\r\t\x1b-{}", "界".repeat(100));
+    let cause = io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("Cannot write {path}"),
+    );
+    let error = unpack_error(
+        Path::new(&path),
+        cause,
+        &crate::source::HttpBodyReadFailure::disabled(),
+    );
+    assert_eq!(error.failure, crate::ApplyFailure::TargetUnavailable);
+    guest_telemetry::log_error!(LOG_TAG, "{error}");
+}
 
 fn extract_archive(tar_gz: Vec<u8>, mount: &Path) -> bool {
     std::fs::create_dir_all(mount).unwrap();

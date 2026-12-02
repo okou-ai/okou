@@ -21,9 +21,9 @@ import {
   IconButton,
 } from "@okouai/ui";
 import type { Element } from "hast";
-import { formatAppNumber } from "../../i18n/format.ts";
 import { getMarkdownTableDimensions } from "../../lib/markdown-table-dimensions.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   exportMarkdownTable$,
@@ -60,6 +60,7 @@ function ExportableTable({
 }: ComponentPropsWithoutRef<"table"> & { node: Element }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
   const threadId = node.data?.tableExportThreadId;
   const connection = useGet(markdownTableConnection$);
   const [operation, exportTable] = useLoadableSet(exportMarkdownTable$);
@@ -99,7 +100,7 @@ function ExportableTable({
             ($) => {
               return $.markdown.tableExport.rows;
             },
-            { count: rowCount, formattedCount: formatAppNumber(rowCount) },
+            { count: rowCount, formattedCount: numberFormat.format(rowCount) },
           )}
           {" · "}
           {t(
@@ -108,7 +109,7 @@ function ExportableTable({
             },
             {
               count: columnCount,
-              formattedCount: formatAppNumber(columnCount),
+              formattedCount: numberFormat.format(columnCount),
             },
           )}
         </p>

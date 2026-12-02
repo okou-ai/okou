@@ -157,8 +157,21 @@ const checkoutCompleteResponseSchema = object({
   completed: boolean(),
 });
 
+export const giftReceiptSchema = object({
+  planId: zEnum(["pro", "team"]),
+  creditAmount: number().int().positive(),
+  subscriptionDurationMonths: number().int().positive().optional(),
+  subscriptionDurationDays: number().int().positive().optional(),
+}).refine((gift) => {
+  return (
+    (gift.subscriptionDurationMonths === undefined) !==
+    (gift.subscriptionDurationDays === undefined)
+  );
+});
+
 const redeemCodeResponseSchema = object({
   redeemed: boolean(),
+  gift: giftReceiptSchema.optional(),
 });
 
 const portalResponseSchema = object({
@@ -578,6 +591,7 @@ const redeemRequestSchema = object({
 });
 
 const redeemCodeRequestSchema = object({
+  expectedOrgId: string().min(1).optional(),
   code: string().trim().min(1),
 });
 

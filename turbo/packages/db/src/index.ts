@@ -55,7 +55,7 @@ import * as modelProviderAccountSchema from "./schema/model-provider-account";
 import * as runModelCatalogSchema from "./schema/run-model-catalog";
 import * as modelRouteSchema from "./schema/model-route";
 import * as variableSchema from "./schema/variable";
-import * as connectorSchema from "./schema/connector";
+import * as connectorSchema from "./runtime/connector";
 import * as chatThreadConnectorSelectionSchema from "./schema/chat-thread-connector-selection";
 import * as connectorPermissionGrantSchema from "./schema/connector-permission-grant";
 import * as chatThreadSshAccessOverrideSchema from "./schema/chat-thread-ssh-access-override";
@@ -136,6 +136,7 @@ import * as chatThreadSchema from "./runtime/chat-thread";
 import * as chatEventSequenceSchema from "./schema/chat-event-sequence";
 import * as chatEventSchema from "./schema/chat-event";
 import * as chatResponseFeedbackSchema from "./schema/chat-response-feedback";
+import * as chatThreadFollowupSchema from "./schema/chat-thread-followup";
 import * as chatEventSearchSchema from "./schema/chat-event-search";
 import * as chatEventRetentionCursorSchema from "./schema/chat-event-retention-cursor";
 import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
@@ -316,6 +317,7 @@ export const schema = {
   ...chatThreadSchema,
   ...chatEventSchema,
   ...chatResponseFeedbackSchema,
+  ...chatThreadFollowupSchema,
   ...chatEventSequenceSchema,
   ...chatEventSearchSchema,
   ...chatEventRetentionCursorSchema,

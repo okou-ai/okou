@@ -7,6 +7,45 @@ import { prepareSignedOutDocument } from "./entrypoint-fixture.ts";
 
 const context = testContext();
 
+test("gift sign-in preserves the code for the user and redacts it from errors and analytics", async () => {
+  const gift = new URL("https://app.okou.ai/gift?redeemCode=PRIVATE-GIFT%2B7");
+  const signIn = new URL("/sign-in", gift);
+  signIn.searchParams.set("redirect_url", gift.href);
+  const { sentry, posthog } = prepareSignedOutDocument(context, signIn.href);
+  startPlatformEntrypoint();
+  const form = await screen.findByTestId("clerk-sign-in");
+  expect(form).toHaveAttribute("data-clerk-force-redirect-url", gift.href);
+
+  const cleanGift = new URL(gift);
+  cleanGift.searchParams.set("redeemCode", "[redacted]");
+  const cleanSignIn = new URL(signIn);
+  cleanSignIn.searchParams.set("redirect_url", cleanGift.href);
+  const report = await sentry.initializations[0]?.options?.beforeSend?.(
+    {
+      type: undefined,
+      request: { url: signIn.href, headers: { Referer: gift.href } },
+    },
+    {},
+  );
+  expect(report?.request).toMatchObject({
+    url: cleanSignIn.href,
+    headers: { Referer: cleanGift.href },
+  });
+  const capture = posthog.initializations[0]?.config?.before_send;
+  if (typeof capture !== "function") {
+    throw new Error("Missing PostHog before_send");
+  }
+  const event = capture({
+    uuid: "gift-sign-in-event",
+    event: "$pageview",
+    properties: { $current_url: signIn.href, $referrer: gift.href },
+  });
+  expect(event?.properties).toMatchObject({
+    $current_url: cleanSignIn.href,
+    $referrer: cleanGift.href,
+  });
+});
+
 test("platform-entrypoint-023 The application removes Discord approval data before either analytics provider initializes", async () => {
   const clean = "https://app.okou.ai/works?discord=pending";
   const { sentry, posthog, root } = prepareSignedOutDocument(

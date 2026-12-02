@@ -5,7 +5,7 @@ import type {
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -33,6 +33,13 @@ function createFeedbackStorage(threadId: string) {
   const confirmed$ = state<ReadonlyMap<string, ChatResponseFeedback | null>>(
     new Map(),
   );
+  const localFeedback$ = computed((get) => {
+    return new Map(
+      [...get(confirmed$)].flatMap(([runId, item]) => {
+        return item === null ? [] : [[runId, item] as const];
+      }),
+    );
+  });
   const feedback$ = computed(async (get) => {
     const confirmed = get(confirmed$);
     const feedback = new Map(
@@ -83,6 +90,7 @@ function createFeedbackStorage(threadId: string) {
         );
       }
       set(confirmed$, new Map(get(confirmed$)).set(runId, feedback));
+      set(mutation$, undefined);
     },
   );
   const save$ = command(
@@ -98,12 +106,17 @@ function createFeedbackStorage(threadId: string) {
     },
   );
 
-  return { feedback$, mutation$, save$ };
+  return { feedback$, localFeedback$, mutation$, save$ };
 }
 
-export function createChatResponseFeedbackSignals(threadId: string) {
-  const { feedback$, mutation$, save$ } = createFeedbackStorage(threadId);
+export function createChatResponseFeedbackSignals(
+  threadId: string,
+  newResponseRunIds$: Computed<ReadonlySet<string>>,
+) {
+  const { feedback$, localFeedback$, mutation$, save$ } =
+    createFeedbackStorage(threadId);
   const draft$ = state<FeedbackDraft | null>(null);
+  const returnFocusRunId$ = state<string | null>(null);
   const openRunId$ = computed((get) => {
     return get(draft$)?.runId ?? null;
   });
@@ -120,12 +133,17 @@ export function createChatResponseFeedbackSignals(threadId: string) {
   const resetCelebration$ = resetSignal();
   return {
     feedback$,
+    localFeedback$,
+    newResponseRunIds$,
     draft$,
     openRunId$,
+    returnFocusRunId$,
     mutation$,
     celebratingRunId$,
     like$: command(async ({ get, set }, runId: string, signal: AbortSignal) => {
-      const feedback = await get(feedback$);
+      const feedback = get(newResponseRunIds$).has(runId)
+        ? get(localFeedback$)
+        : await get(feedback$);
       signal.throwIfAborted();
       const remove = feedback.get(runId)?.rating === "up";
       const celebrationSignal = set(resetCelebration$, signal);
@@ -150,6 +168,7 @@ export function createChatResponseFeedbackSignals(threadId: string) {
     }),
     open$: command(({ set }, runId: string) => {
       set(mutation$, undefined);
+      set(returnFocusRunId$, runId);
       set(draft$, { runId, reasons: [], comment: "" });
     }),
     close$: command(({ set }) => {

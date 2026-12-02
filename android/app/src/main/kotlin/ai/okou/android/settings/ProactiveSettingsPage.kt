@@ -12,7 +12,7 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.preferences.TimezoneScheduleFeedback
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,9 +118,9 @@ internal fun ProactiveSettingsPage(
         SettingsGroup {
             if (morning.loading)
                 ProactiveSettingPlaceholder(
-                    rememberContentReadSkeleton(
+                    rememberContentPresentationSkeleton(
                         morning.initialReadStartedAt,
-                        waitingForWorkspace = model == null,
+                        preparing = model == null,
                     ),
                 )
             else
@@ -133,9 +133,9 @@ internal fun ProactiveSettingsPage(
                 HorizontalDivider()
                 if (suggestions.loading)
                     ProactiveSettingPlaceholder(
-                        rememberContentReadSkeleton(
+                        rememberContentPresentationSkeleton(
                             suggestions.initialReadStartedAt,
-                            waitingForWorkspace = model == null,
+                            preparing = model == null,
                         ),
                     )
                 else {

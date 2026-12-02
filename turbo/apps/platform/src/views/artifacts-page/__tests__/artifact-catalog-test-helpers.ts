@@ -67,6 +67,23 @@ export function getButtonByName(
   return button;
 }
 
+/** A `SegmentControl` choice (Base UI radio), by its text or label. */
+export function getRadioByName(
+  name: string,
+  container: ParentNode = document.body,
+): HTMLElement {
+  const radio = queryAllByRoleFast("radio", container).find((candidate) => {
+    return (
+      candidate.textContent?.trim() === name ||
+      candidate.getAttribute("aria-label") === name
+    );
+  });
+  if (!radio) {
+    throw new Error(`Expected radio named "${name}"`);
+  }
+  return radio;
+}
+
 export async function findArtifactAction(title: string): Promise<HTMLElement> {
   const titleElement = await screen.findByText(title);
   const action = titleElement.closest<HTMLElement>(
@@ -89,9 +106,14 @@ export function getCatalogMain(): HTMLElement {
 
 /** The element that scrolls the catalog results under the toolbar. */
 export function getCatalogViewport(): HTMLElement {
-  const viewport = getCatalogMain().querySelector<HTMLElement>(
-    '[data-slot="scroll-area-viewport"]',
-  );
+  // The toolbar's type tabs scroll sideways on their own; skip that scroller.
+  const viewport = Array.from(
+    getCatalogMain().querySelectorAll<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    ),
+  ).find((candidate) => {
+    return !candidate.querySelector('[role="tablist"]');
+  });
   if (!viewport) {
     throw new Error("Expected the artifact catalog scroll region");
   }

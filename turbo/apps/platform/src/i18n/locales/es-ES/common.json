@@ -621,7 +621,6 @@
       "upload": "Subir a Google Drive",
       "uploadDocs": "Subir a Google Docs",
       "uploadSheets": "Subir a Google Sheets",
-      "uploadSlides": "Subir a Google Slides",
       "viewIt": "Ver archivo"
     },
     "jsonPreview": {
@@ -1680,8 +1679,7 @@
         "action": "Google Drive (demostración)",
         "authorizationError": "No se pudo abrir Google Drive. Revisa los permisos de las ventanas emergentes y la configuración de orígenes permitidos en Google Cloud y vuelve a intentarlo.",
         "description": "Prueba el selector de archivos oficial de Google. Esta demostración solo muestra tu selección; no importa archivos a tu chat.",
-        "selected": "Archivos seleccionados",
-        "setupError": "Google Picker no está configurado o no se pudo cargar. Revisa el cliente de Google Cloud, la clave de API, el número de proyecto y los orígenes permitidos."
+        "selected": "Archivos seleccionados"
       },
       "imageUnavailable": "[Imagen no disponible: {{filename}}]",
       "loadingFile": "Cargando {{filename}}",
@@ -1904,6 +1902,9 @@
       },
       "explore": "Explorar",
       "exploreWhatsNew": "Descubre las novedades",
+      "quickActions": {
+        "title": "Acciones rápidas"
+      },
       "research": {
         "description": "Tráfico, anuncios, productos, temas",
         "items": {
@@ -2596,10 +2597,13 @@
       "title": "Artefactos y chats"
     },
     "responseFeedback": {
+      "badResponse": "Mala respuesta",
       "commentLabel": "Comentario adicional (opcional)",
       "commentPlaceholder": "Cuéntanos qué esperabas (opcional)",
       "description": "Puedes elegir un motivo, añadir un comentario o enviar sin completar nada.",
       "dislike": "No me gusta la respuesta",
+      "goodResponse": "Buena respuesta",
+      "label": "Valorar respuesta",
       "like": "Me gusta la respuesta",
       "reasons": {
         "formatting": "Formato deficiente",

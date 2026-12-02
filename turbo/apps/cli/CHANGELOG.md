@@ -1,5 +1,44 @@
 # Changelog
 
+## [10.52.1](https://github.com/okou-ai/okou/compare/cli-v10.52.0...cli-v10.52.1) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.157.1
+    * @okouai/core bumped to 8.901.0
+    * @okouai/pi-agent-runtime bumped to 1.52.144
+
+## [10.52.0](https://github.com/okou-ai/okou/compare/cli-v10.51.1...cli-v10.52.0) (2026-12-02)
+
+
+### Features
+
+* retire google slides artifact conversion ([#52896](https://github.com/okou-ai/okou/issues/52896)) ([8762912](https://github.com/okou-ai/okou/commit/8762912e0e8b9493fcc343b3ea4985d91df46f81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.157.0
+    * @okouai/connectors bumped to 3.29.1
+    * @okouai/core bumped to 8.900.0
+    * @okouai/pi-agent-runtime bumped to 1.52.143
+
+## [10.51.1](https://github.com/okou-ai/okou/compare/cli-v10.51.0...cli-v10.51.1) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.156.1
+    * @okouai/core bumped to 8.899.1
+    * @okouai/pi-agent-runtime bumped to 1.52.142
+
 ## [10.51.0](https://github.com/okou-ai/okou/compare/cli-v10.50.0...cli-v10.51.0) (2026-12-02)
 
 

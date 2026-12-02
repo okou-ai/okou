@@ -15,7 +15,7 @@ CLERK_WEBHOOK_SIGNING_SECRET=op://Development/clerk/CLERK_WEBHOOK_SIGNING_SECRET
 # MCP_RESOURCE_URL=https://api.example.test/mcp
 # MCP_OAUTH_ISSUER=https://your-instance.clerk.accounts.dev
 
-# Required: API, web, and app URLs
+# Required: API and app URLs
 OKOU_API_BACKEND_URL=https://api.vm7.ai:8443
 FEISHU_CALLBACK_BASE_URL=https://api.vm7.ai:8443
 # Optional, separate Lark store application. Never reuse a custom bot identity.
@@ -23,7 +23,6 @@ FEISHU_CALLBACK_BASE_URL=https://api.vm7.ai:8443
 # LARK_OFFICIAL_APP_SECRET=
 # LARK_OFFICIAL_VERIFICATION_TOKEN=
 # LARK_OFFICIAL_ENCRYPT_KEY=
-OKOU_WEB_URL=https://www.vm7.ai:8443
 APP_URL=https://app.vm7.ai:8443
 
 
@@ -78,6 +77,11 @@ ABLY_API_KEY=op://Development/ably/ABLY_API_KEY
 AXIOM_TOKEN_SESSIONS=op://Development/axiom/AXIOM_TOKEN_SESSIONS
 AXIOM_TOKEN_TELEMETRY=op://Development/axiom/AXIOM_TOKEN_TELEMETRY
 AXIOM_DATASET_SUFFIX=dev
+
+# Optional: PostHog project ingestion key (not a personal API token).
+# Leave unset locally; capture is production-only and uses the App's ingest origin.
+POSTHOG_KEY=
+# POSTHOG_HOST=https://j.okou.io
 
 # Required: Secrets encryption
 SECRETS_ENCRYPTION_KEY=op://Development/vm0/SECRETS_ENCRYPTION_KEY
@@ -270,7 +274,6 @@ AGENTPHONE_WEBHOOK_SECRET=op://Development/agentphone/AGENTPHONE_WEBHOOK_SECRET
 WHATSAPP_ALLOWED_COUNTRY_PREFIXES=
 
 # Optional: Blog Configuration
-BLOG_BASE_URL=
 BLOG_DATA_SOURCE=strapi
 STRAPI_URL=
 

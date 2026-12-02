@@ -89,16 +89,11 @@ function trustedOrigin(origin: string | undefined): boolean {
   if (!origin) {
     return false;
   }
-  if (
-    [
-      new URL(env("APP_URL")).origin,
-      new URL(env("OKOU_WEB_URL")).origin,
-    ].includes(origin)
-  ) {
+  if (origin === new URL(env("APP_URL")).origin) {
     return true;
   }
   if (env("ENV") === "production") {
-    return origin === "https://www.okou.ai" || origin === "https://www.vm0.ai";
+    return origin === "https://www.okou.ai";
   }
   if (!URL.canParse(origin)) {
     return false;
@@ -106,7 +101,7 @@ function trustedOrigin(origin: string | undefined): boolean {
   const url = new URL(origin);
   return (
     url.protocol === "https:" &&
-    /^(?:(?:pr-[0-9]+|staging)-(?:www|app)\.(?:omby\.ai|vm6\.ai)|(?:pr-[0-9]+|staging)-app-okou-app-preview\.vm0\.workers\.dev)$/u.test(
+    /^(?:(?:pr-[0-9]+|staging)-(?:www|app)\.(?:omby\.ai|vm6\.ai)|(?:pr-[0-9]+|staging)-app-okou-app-preview\.vm0\.workers\.dev|www\.vm7\.ai:8443)$/u.test(
       url.host,
     )
   );

@@ -172,22 +172,14 @@ pub(super) async fn attempt_reconnect(
         )
         .await?;
 
-        let new_token = if use_pending_token {
-            tokens
-                .pending
-                .as_ref()
-                .map(|pending| pending.details.clone())
-        } else {
-            None
-        };
-        Ok::<_, Error>((connected_msg, transport, new_token))
+        Ok::<_, Error>((connected_msg, transport, use_pending_token))
     })
     .await
     .map_err(|_| Error::Protocol {
         code: error_code::TIMEOUT,
         message: "Reconnect attempt timed out".to_string(),
     })?;
-    let (connected_msg, mut transport, new_token) = match reconnect_setup {
+    let (connected_msg, mut transport, use_pending_token) = match reconnect_setup {
         Ok(setup) => setup,
         Err(error) => {
             if matches!(
@@ -277,9 +269,11 @@ pub(super) async fn attempt_reconnect(
     };
 
     let transport = transport.into_transport()?;
-    if new_token.is_some() {
-        tokens.pending.take();
-    }
+    let new_token = if use_pending_token {
+        tokens.pending.take().map(|pending| pending.details)
+    } else {
+        None
+    };
     Ok(match attached_channel_serial {
         Some(channel_serial) => ReconnectOutcome::Attached {
             connected_msg,

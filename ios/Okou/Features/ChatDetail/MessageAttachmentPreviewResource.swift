@@ -8,7 +8,9 @@ import UIKit
 @MainActor
 final class MessageAttachmentPreviewResource: Identifiable {
   let id = UUID()
-  let attachment: ChatMessageAttachment
+  let attachments: [ChatMessageAttachment]
+  let index: Int
+  var attachment: ChatMessageAttachment { attachments[index] }
   let thumbnail: UIImage?
   /// The workspace session's Store, which keeps this preview's file read.
   let store: CCState.Store
@@ -21,11 +23,12 @@ final class MessageAttachmentPreviewResource: Identifiable {
   private var closed = false
 
   init(
-    attachment: ChatMessageAttachment, thumbnail: UIImage?, commands: ChatCommands,
+    attachments: [ChatMessageAttachment], index: Int, thumbnail: UIImage?, commands: ChatCommands,
     graph: CCState.Store, didFail: @escaping @MainActor (Error) -> Void
   ) {
     store = graph
-    self.attachment = attachment
+    self.attachments = attachments
+    self.index = index
     self.thumbnail = thumbnail
     self.commands = commands
     self.didFail = didFail

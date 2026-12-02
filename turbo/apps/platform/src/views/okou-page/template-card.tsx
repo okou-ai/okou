@@ -3,6 +3,7 @@ import { Button } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   TEMPLATE_TILE_CAPTION,
+  TEMPLATE_TILE_COVER,
   TEMPLATE_TILE_MEDIA,
   TEMPLATE_TILE_NAME,
   TEMPLATE_TILE_SELECTED,
@@ -23,19 +24,6 @@ import {
 export const TEMPLATE_CARD = cn(
   "group/tile block h-auto w-full rounded-xl p-0 text-left font-normal",
   "hover:bg-transparent active:bg-transparent",
-);
-
-/**
- * Under the pointer the cover moves a little closer inside its frame. The
- * frame, its hairline and the caption stay put, so a hover changes one thing
- * and never the card's footprint, and there is no lift or shadow: the picker's
- * cards carry neither. The layer fills the frame, so a cover drawn to the
- * frame's edges and one centred in it both scale from the frame's centre.
- */
-const TEMPLATE_CARD_COVER = cn(
-  "absolute inset-0 flex items-center justify-center",
-  "group-hover/tile:scale-[1.04]",
-  "motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out",
 );
 
 /** A template card's cover in the picker's frame, then its name under it. */
@@ -60,7 +48,7 @@ export function TemplateCardFace({
 }) {
   const media = (
     <span className={cn(TEMPLATE_TILE_MEDIA, "block", ratio, className)}>
-      <span className={TEMPLATE_CARD_COVER}>{children}</span>
+      <span className={TEMPLATE_TILE_COVER}>{children}</span>
     </span>
   );
   return (

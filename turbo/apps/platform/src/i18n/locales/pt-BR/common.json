@@ -621,7 +621,6 @@
       "upload": "Enviar para o Google Drive",
       "uploadDocs": "Enviar para o Google Docs",
       "uploadSheets": "Enviar para o Google Sheets",
-      "uploadSlides": "Enviar para o Google Slides",
       "viewIt": "Ver arquivo"
     },
     "jsonPreview": {
@@ -1680,8 +1679,7 @@
         "action": "Google Drive (demonstração)",
         "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
         "description": "Experimente o seletor de arquivos oficial do Google. Esta demonstração apenas exibe os arquivos selecionados, sem importá-los para o chat.",
-        "selected": "Arquivos selecionados",
-        "setupError": "O Google Picker não está configurado ou não pôde ser carregado. Verifique o cliente do Google Cloud, a chave de API, o número do projeto e as origens permitidas."
+        "selected": "Arquivos selecionados"
       },
       "imageUnavailable": "[Imagem indisponível: {{filename}}]",
       "loadingFile": "Carregando {{filename}}",
@@ -1904,6 +1902,9 @@
       },
       "explore": "Explorar",
       "exploreWhatsNew": "Veja as novidades",
+      "quickActions": {
+        "title": "Ações rápidas"
+      },
       "research": {
         "description": "Tráfego, anúncios, produtos, temas",
         "items": {
@@ -2596,10 +2597,13 @@
       "title": "Artefatos e chats"
     },
     "responseFeedback": {
+      "badResponse": "Resposta ruim",
       "commentLabel": "Comentário adicional (opcional)",
       "commentPlaceholder": "Conte o que você esperava (opcional)",
       "description": "Escolha um motivo ou adicione um comentário. Você também pode enviar sem preencher nada.",
       "dislike": "Não gostei da resposta",
+      "goodResponse": "Boa resposta",
+      "label": "Feedback da resposta",
       "like": "Gostei da resposta",
       "reasons": {
         "formatting": "Formatação ruim",

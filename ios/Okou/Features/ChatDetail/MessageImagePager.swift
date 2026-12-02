@@ -8,6 +8,29 @@ struct MessageImageNavigation {
   let select: (Int) -> Void
 }
 
+struct MessageImageNavigationButtons: View {
+  let navigation: MessageImageNavigation
+
+  var body: some View {
+    if navigation.canGoPrevious {
+      Button {
+        navigation.select(-1)
+      } label: {
+        OkouToolbarIcon("chevron-left")
+      }
+      .accessibilityLabel("Previous image")
+    }
+    if navigation.canGoNext {
+      Button {
+        navigation.select(1)
+      } label: {
+        OkouToolbarIcon("chevron-right")
+      }
+      .accessibilityLabel("Next image")
+    }
+  }
+}
+
 struct MessageImagePager: UIViewRepresentable {
   let image: UIImage
   let navigation: MessageImageNavigation

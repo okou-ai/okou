@@ -16,7 +16,6 @@ import {
   type State,
 } from "ccstate";
 
-import { formatAppNumber } from "../../i18n/format.ts";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -767,8 +766,10 @@ export function createBrowserSessionSignals(
   };
 }
 
+/** `numberFormat` is the caller's `numberFormat$`. */
 export function browserSessionReclaimHint(
   session: Pick<BrowserSession, "status">,
+  numberFormat: Intl.NumberFormat,
 ): string | null {
   return session.status === "active"
     ? i18n.t(
@@ -777,7 +778,7 @@ export function browserSessionReclaimHint(
         },
         {
           count: BROWSER_IDLE_LEASE_MINUTES,
-          formattedCount: formatAppNumber(BROWSER_IDLE_LEASE_MINUTES),
+          formattedCount: numberFormat.format(BROWSER_IDLE_LEASE_MINUTES),
         },
       )
     : null;

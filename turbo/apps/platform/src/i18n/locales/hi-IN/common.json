@@ -605,7 +605,6 @@
       "upload": "Google Drive पर अपलोड करें",
       "uploadDocs": "Google Docs पर अपलोड करें",
       "uploadSheets": "Google Sheets पर अपलोड करें",
-      "uploadSlides": "Google Slides पर अपलोड करें",
       "viewIt": "देखें"
     },
     "jsonPreview": {
@@ -1655,8 +1654,7 @@
         "action": "Google Drive (डेमो)",
         "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
         "description": "Google का आधिकारिक फ़ाइल चयनकर्ता आज़माएँ। यह डेमो केवल चुनी गई फ़ाइलें दिखाता है; यह उन्हें आपकी चैट में इंपोर्ट नहीं करता।",
-        "selected": "चुनी गई फ़ाइलें",
-        "setupError": "Google Picker कॉन्फ़िगर नहीं किया गया है या लोड नहीं हो सका। Google Cloud क्लाइंट, API कुंजी, प्रोजेक्ट नंबर और अनुमति प्राप्त ऑरिजिन जाँचें।"
+        "selected": "चुनी गई फ़ाइलें"
       },
       "imageUnavailable": "[छवि अनुपलब्ध: {{filename}}]",
       "loadingFile": "{{filename}} लोड हो रहा है",
@@ -1874,6 +1872,9 @@
       },
       "explore": "एक्सप्लोर करें",
       "exploreWhatsNew": "देखें क्या नया है",
+      "quickActions": {
+        "title": "त्वरित कार्रवाइयाँ"
+      },
       "research": {
         "description": "ट्रैफ़िक, विज्ञापन, उत्पाद, विषय",
         "items": {
@@ -2555,10 +2556,13 @@
       "title": "आर्टिफ़ैक्ट और चैट"
     },
     "responseFeedback": {
+      "badResponse": "खराब उत्तर",
       "commentLabel": "अतिरिक्त फ़ीडबैक (वैकल्पिक)",
       "commentPlaceholder": "बताएँ कि आपको किस नतीजे की उम्मीद थी (वैकल्पिक)",
       "description": "कारण चुनें या टिप्पणी जोड़ें। आप बिना कुछ भरे भी भेज सकते हैं।",
       "dislike": "जवाब नापसंद करें",
+      "goodResponse": "अच्छा उत्तर",
+      "label": "उत्तर पर फ़ीडबैक",
       "like": "जवाब पसंद करें",
       "reasons": {
         "formatting": "खराब फ़ॉर्मैटिंग",

@@ -40,9 +40,14 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
-import { currentLocale, i18n } from "../../../../i18n/index.ts";
+import { i18n } from "../../../../i18n/index.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
+import {
+  monthDayYearFormat$,
+  numberFormat$,
+  usdFormat$,
+  usdWholeFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { mobileChatViewport$ } from "../../../../signals/okou-page/pwa-navigation.ts";
 import { UserAvatar } from "../../../components/avatar.tsx";
@@ -90,6 +95,7 @@ import { planProImg, planTeamImg } from "../../platform-assets.ts";
 import {
   parseUsagePackOption,
   usagePackOptionLabel,
+  type UsagePackFormats,
 } from "./usage-pack-options.ts";
 
 interface UsagePackPlan {
@@ -224,14 +230,6 @@ function planVoiceMinutes(tier: UsagePackPlanTier): number {
 
 function legacyPlanMonthlyCredits(tier: UsagePackPlanTier): number {
   return tier === "pro" ? 20_000 : 120_000;
-}
-
-function formatBillingDate(value: string): string {
-  return new Date(value).toLocaleDateString(currentLocale(), {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 function planDescription(tier: UsagePackPlanTier): string {
@@ -480,10 +478,12 @@ function LedgerPrice({
   strong = false,
   value,
 }: {
-  readonly fractionDigits?: number;
+  readonly fractionDigits?: 0 | 2;
   readonly strong?: boolean;
   readonly value: number;
 }) {
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   return (
     <span
       className={
@@ -492,7 +492,7 @@ function LedgerPrice({
           : "whitespace-nowrap text-right text-sm font-medium tabular-nums text-foreground"
       }
     >
-      {formatUsd(value, fractionDigits)}
+      {(fractionDigits === 0 ? usdWholeFormat : usdFormat).format(value)}
       <span className="text-sm font-normal tracking-normal text-muted-foreground">
         {i18n.t(($) => {
           return $.billing.plans.perMonth;
@@ -502,12 +502,15 @@ function LedgerPrice({
   );
 }
 
-function usagePackCreditsLabel(item: MemberUsagePackOption): string {
+function usagePackCreditsLabel(
+  item: MemberUsagePackOption,
+  formats: UsagePackFormats,
+): string {
   if (item.usagePackUsd === 0) {
-    return usagePackOptionLabel(item);
+    return usagePackOptionLabel(item, formats);
   }
   const discount = Math.round((item.bonusCredits / item.totalCredits) * 100);
-  const credits = formatLocalizedNumber(item.totalCredits);
+  const credits = formats.number.format(item.totalCredits);
   return discount > 0
     ? i18n.t(
         ($) => {
@@ -569,6 +572,7 @@ function LedgerTotalRow({
   readonly credits: number;
   readonly totalUsd: number;
 }) {
+  const numberFormat = useGet(numberFormat$);
   return (
     <div className={`${LEDGER_ROW} border-t border-border py-4 md:py-4`}>
       <span className="min-w-0 text-sm font-medium text-foreground">
@@ -583,15 +587,15 @@ function LedgerTotalRow({
                 return $.billing.plans.usagePacks.totalCreditsWithBonus;
               },
               {
-                bonus: formatLocalizedNumber(bonusCredits),
-                credits: formatLocalizedNumber(credits),
+                bonus: numberFormat.format(bonusCredits),
+                credits: numberFormat.format(credits),
               },
             )
           : i18n.t(
               ($) => {
                 return $.billing.plans.usagePacks.packCredits;
               },
-              { credits: formatLocalizedNumber(credits) },
+              { credits: numberFormat.format(credits) },
             )}
       </span>
       <div className="col-start-2 row-start-1 text-right md:col-auto md:row-auto">
@@ -623,6 +627,10 @@ function MemberUsageRow({
   readonly onSelect: (selection: MemberUsageSelection) => void;
   readonly selection: MemberUsageSelection;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
+  const labelFormats = { number: numberFormat, usdWhole: usdWholeFormat };
   const downgradeSummary = downgrade
     ? downgrade.effectiveAt
       ? i18n.t(
@@ -635,8 +643,8 @@ function MemberUsageRow({
                 ? i18n.t(($) => {
                     return $.billing.plans.usagePacks.noPackage;
                   })
-                : formatUsd(downgrade.targetUsagePackUsd, 0),
-            date: formatBillingDate(downgrade.effectiveAt),
+                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
+            date: dateFormat.format(new Date(downgrade.effectiveAt)),
           },
         )
       : i18n.t(
@@ -649,7 +657,7 @@ function MemberUsageRow({
                 ? i18n.t(($) => {
                     return $.billing.plans.usagePacks.noPackage;
                   })
-                : formatUsd(downgrade.targetUsagePackUsd, 0),
+                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
           },
         )
     : null;
@@ -680,7 +688,10 @@ function MemberUsageRow({
             {/* The price lives in its own column, so the trigger only carries
                 what the package buys. */}
             <span className="min-w-0 flex-1 truncate text-left">
-              {usagePackCreditsLabel(usagePackCatalogItem(catalog, selection))}
+              {usagePackCreditsLabel(
+                usagePackCatalogItem(catalog, selection),
+                labelFormats,
+              )}
             </span>
           </SelectTrigger>
           <SelectContent className="w-max max-w-[calc(100vw-2rem)]">
@@ -691,7 +702,7 @@ function MemberUsageRow({
                   value={String(pack.usagePackUsd)}
                   className="whitespace-nowrap"
                 >
-                  {usagePackOptionLabel(pack)}
+                  {usagePackOptionLabel(pack, labelFormats)}
                 </SelectItem>
               );
             })}
@@ -849,6 +860,7 @@ function PlanPrice({
     });
   const lowestPackageUsd = Math.min(...packagePrices);
   const highestPackageUsd = Math.max(...packagePrices);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   return (
     <div className="-mx-6 mt-4 border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
@@ -857,7 +869,7 @@ function PlanPrice({
             return $.billing.plans.usagePacks.priceFrom;
           })}{" "}
         </span>
-        {formatUsd(basePriceUsd + lowestPackageUsd, 0)}
+        {usdWholeFormat.format(basePriceUsd + lowestPackageUsd)}
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t(($) => {
             return $.billing.plans.perMonth;
@@ -870,9 +882,9 @@ function PlanPrice({
             return $.billing.plans.usagePacks.planPlusPackages;
           },
           {
-            highest: formatUsd(highestPackageUsd, 0),
-            lowest: formatUsd(lowestPackageUsd, 0),
-            plan: formatUsd(basePriceUsd, 0),
+            highest: usdWholeFormat.format(highestPackageUsd),
+            lowest: usdWholeFormat.format(lowestPackageUsd),
+            plan: usdWholeFormat.format(basePriceUsd),
           },
         )}
       </p>
@@ -882,12 +894,15 @@ function PlanPrice({
 
 /* Team also highlights inherited collaboration capabilities. Its label avoids
    presenting shared workflows, member management, or permissions as exclusive. */
-function planHighlights(tier: UsagePackPlanTier): readonly string[] {
+function planHighlights(
+  tier: UsagePackPlanTier,
+  numberFormat: Intl.NumberFormat,
+): readonly string[] {
   const concurrentAgents = i18n.t(
     ($) => {
       return $.billing.plans.highlights.concurrentAgents;
     },
-    { slots: formatLocalizedNumber(planConcurrentSlots(tier)) },
+    { slots: numberFormat.format(planConcurrentSlots(tier)) },
   );
   if (tier === "team") {
     return [
@@ -938,10 +953,13 @@ function planHighlights(tier: UsagePackPlanTier): readonly string[] {
   ];
 }
 
-function planDetails(tier: UsagePackPlanTier): string {
+function planDetails(
+  tier: UsagePackPlanTier,
+  numberFormat: Intl.NumberFormat,
+): string {
   const limits = {
-    minutes: formatLocalizedNumber(planVoiceMinutes(tier)),
-    requests: formatLocalizedNumber(planVoiceRequests(tier)),
+    minutes: numberFormat.format(planVoiceMinutes(tier)),
+    requests: numberFormat.format(planVoiceRequests(tier)),
   };
   return tier === "pro"
     ? i18n.t(($) => {
@@ -966,13 +984,14 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
 }
 
 function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
+  const numberFormat = useGet(numberFormat$);
   return (
     <div className="mt-5">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {planHighlights(tier).map((item) => {
+        {planHighlights(tier, numberFormat).map((item) => {
           return (
             <li
               key={item}
@@ -989,7 +1008,7 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
         })}
       </ul>
       <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-        {planDetails(tier)}
+        {planDetails(tier, numberFormat)}
       </p>
       {tier === "team" && (
         <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
@@ -1612,7 +1631,7 @@ function ReviewTotalRow({
   fractionDigits,
   value,
 }: {
-  readonly fractionDigits: number;
+  readonly fractionDigits: 0 | 2;
   readonly value: number;
 }) {
   return (
@@ -1641,6 +1660,8 @@ function ManagedSubscriptionSummaryDetails({
       ? plan.basePriceUsd + totals.totalUsd
       : monthlyTotalCents / 100;
   const concurrentSlots = planConcurrentSlots(plan.tier);
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   return (
     <div>
       <ReviewSectionLabel
@@ -1662,16 +1683,16 @@ function ManagedSubscriptionSummaryDetails({
           },
           {
             count: concurrentSlots,
-            value: formatLocalizedNumber(concurrentSlots),
+            value: numberFormat.format(concurrentSlots),
           },
         )}
-        amount={formatUsd(plan.basePriceUsd, 0)}
+        amount={usdWholeFormat.format(plan.basePriceUsd)}
       />
       <ReviewRow
         label={i18n.t(($) => {
           return $.billing.plans.usagePacks.memberPackages;
         })}
-        amount={formatUsd(totals.totalUsd, 0)}
+        amount={usdWholeFormat.format(totals.totalUsd)}
       />
       <ReviewRow
         label={i18n.t(($) => {
@@ -1683,11 +1704,11 @@ function ManagedSubscriptionSummaryDetails({
                 ($) => {
                   return $.billing.plans.usagePacks.bonusIncluded;
                 },
-                { credits: formatLocalizedNumber(totals.bonusCredits) },
+                { credits: numberFormat.format(totals.bonusCredits) },
               ),
             }
           : {})}
-        amount={formatLocalizedNumber(totals.totalCredits)}
+        amount={numberFormat.format(totals.totalCredits)}
       />
       <ReviewTotalRow
         fractionDigits={Number.isInteger(monthlyTotalUsd) ? 0 : 2}
@@ -1707,11 +1728,13 @@ interface SubscriptionComparisonRow {
 function managedSubscriptionComparisonRows({
   currentPlan,
   currentTotals,
+  formats,
   plan,
   totals,
 }: {
   readonly currentPlan: UsagePackPlan;
   readonly currentTotals: MemberUsageTotals;
+  readonly formats: UsagePackFormats;
   readonly plan: UsagePackPlan;
   readonly totals: MemberUsageTotals;
 }): readonly SubscriptionComparisonRow[] {
@@ -1723,24 +1746,24 @@ function managedSubscriptionComparisonRows({
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.planStep;
       }),
-      current: `${planName(currentPlan.tier)} · ${formatUsd(currentPlan.basePriceUsd, 0)}`,
-      next: `${planName(plan.tier)} · ${formatUsd(plan.basePriceUsd, 0)}`,
+      current: `${planName(currentPlan.tier)} · ${formats.usdWhole.format(currentPlan.basePriceUsd)}`,
+      next: `${planName(plan.tier)} · ${formats.usdWhole.format(plan.basePriceUsd)}`,
       changed: currentPlan.tier !== plan.tier,
     },
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.memberPackages;
       }),
-      current: formatUsd(currentTotals.totalUsd, 0),
-      next: formatUsd(totals.totalUsd, 0),
+      current: formats.usdWhole.format(currentTotals.totalUsd),
+      next: formats.usdWhole.format(totals.totalUsd),
       changed: currentTotals.totalUsd !== totals.totalUsd,
     },
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.concurrentSlots;
       }),
-      current: formatLocalizedNumber(planConcurrentSlots(currentPlan.tier)),
-      next: formatLocalizedNumber(planConcurrentSlots(plan.tier)),
+      current: formats.number.format(planConcurrentSlots(currentPlan.tier)),
+      next: formats.number.format(planConcurrentSlots(plan.tier)),
       changed:
         planConcurrentSlots(currentPlan.tier) !==
         planConcurrentSlots(plan.tier),
@@ -1749,10 +1772,10 @@ function managedSubscriptionComparisonRows({
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.purchasedCredits;
       }),
-      current: formatLocalizedNumber(
+      current: formats.number.format(
         currentTotals.totalCredits - currentTotals.bonusCredits,
       ),
-      next: formatLocalizedNumber(totals.totalCredits - totals.bonusCredits),
+      next: formats.number.format(totals.totalCredits - totals.bonusCredits),
       changed:
         currentTotals.totalCredits - currentTotals.bonusCredits !==
         totals.totalCredits - totals.bonusCredits,
@@ -1761,8 +1784,8 @@ function managedSubscriptionComparisonRows({
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.bonusCredits;
       }),
-      current: formatLocalizedNumber(currentTotals.bonusCredits),
-      next: formatLocalizedNumber(totals.bonusCredits),
+      current: formats.number.format(currentTotals.bonusCredits),
+      next: formats.number.format(totals.bonusCredits),
       changed: currentTotals.bonusCredits !== totals.bonusCredits,
     },
     {
@@ -1773,13 +1796,13 @@ function managedSubscriptionComparisonRows({
         ($) => {
           return $.billing.plans.pricePerMonth;
         },
-        { price: formatUsd(currentMonthlyTotalUsd, 0) },
+        { price: formats.usdWhole.format(currentMonthlyTotalUsd) },
       ),
       next: i18n.t(
         ($) => {
           return $.billing.plans.pricePerMonth;
         },
-        { price: formatUsd(nextMonthlyTotalUsd, 0) },
+        { price: formats.usdWhole.format(nextMonthlyTotalUsd) },
       ),
       changed: currentMonthlyTotalUsd !== nextMonthlyTotalUsd,
     },
@@ -1793,6 +1816,7 @@ function ManagedSubscriptionComparisonTooltip({
   readonly rows: readonly SubscriptionComparisonRow[];
   readonly totalUsd: number;
 }) {
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const comparisonTitle = i18n.t(($) => {
     return $.billing.plans.usagePacks.management.comparisonTitle;
   });
@@ -1800,7 +1824,7 @@ function ManagedSubscriptionComparisonTooltip({
     ($) => {
       return $.billing.plans.pricePerMonth;
     },
-    { price: formatUsd(totalUsd, 0) },
+    { price: usdWholeFormat.format(totalUsd) },
   );
   return (
     <TooltipProvider delay={200}>
@@ -1995,6 +2019,7 @@ function SubscriptionChangeNotice({
   readonly description: string;
   readonly effectiveAt: string;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   return (
     <ScheduledBillingChangeNotice
       className={className}
@@ -2009,7 +2034,7 @@ function SubscriptionChangeNotice({
               ($) => {
                 return $.billing.plans.usagePacks.management.scheduledFor;
               },
-              { date: formatBillingDate(effectiveAt) },
+              { date: dateFormat.format(new Date(effectiveAt)) },
             )}
           </span>
         </>
@@ -2027,6 +2052,7 @@ function UsagePackDowngradeNotice({
   readonly effectiveAt: string;
   readonly scheduled?: boolean;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
   const title = scheduled
     ? i18n.t(($) => {
         return $.billing.plans.usagePacks.management.scheduledDowngradeTitle;
@@ -2043,7 +2069,7 @@ function UsagePackDowngradeNotice({
           return $.billing.plans.usagePacks.management
             .scheduledDowngradeDescription;
         },
-        { date: formatBillingDate(effectiveAt) },
+        { date: dateFormat.format(new Date(effectiveAt)) },
       )}
     />
   );
@@ -2067,6 +2093,9 @@ function UsagePackChangeCharges({
 }: {
   readonly preview: UsagePackPaymentPreview;
 }) {
+  const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const usdFormat = useGet(usdFormat$);
   const grant =
     preview.immediateCreditGrant &&
     preview.immediateCreditGrant.totalCredits > 0
@@ -2093,7 +2122,7 @@ function UsagePackChangeCharges({
           meta={i18n.t(($) => {
             return $.billing.plans.usagePacks.management.immediateAmountNote;
           })}
-          amount={formatUsd(preview.immediateAmountCents / 100)}
+          amount={usdFormat.format(preview.immediateAmountCents / 100)}
         />
       )}
       {grant && (
@@ -2109,10 +2138,10 @@ function UsagePackChangeCharges({
                   ($) => {
                     return $.billing.usage.expires;
                   },
-                  { date: formatBillingDate(grant.expiresAt) },
+                  { date: dateFormat.format(new Date(grant.expiresAt)) },
                 ),
               })}
-          amount={`+${formatLocalizedNumber(grant.totalCredits)}`}
+          amount={`+${numberFormat.format(grant.totalCredits)}`}
         />
       )}
     </div>
@@ -2573,6 +2602,8 @@ function PackageConfigurationStep({
   const selections = useGet(memberUsageSelections$);
   const allMembers = useUsagePackMembers();
   const dataReady = useUsagePackDataReady();
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const activeMembers = allMembers?.filter((member) => {
     return !member.isPending;
   });
@@ -2608,6 +2639,7 @@ function PackageConfigurationStep({
       ? managedSubscriptionComparisonRows({
           currentPlan: usagePackPlan(management.tier),
           currentTotals: managedMemberUsageTotals(management, members, catalog),
+          formats: { number: numberFormat, usdWhole: usdWholeFormat },
           plan,
           totals,
         })
@@ -2954,6 +2986,7 @@ function MigrationReviewStepContent({
 
 interface MigrationPlanComparisonProps {
   readonly currentAmountCents: number;
+  readonly formats: UsagePackFormats;
   readonly nextAmountCents: number;
   readonly nextTotals: MemberUsageTotals;
   readonly sourceTier: UsagePackPlanTier;
@@ -2962,6 +2995,7 @@ interface MigrationPlanComparisonProps {
 
 function migrationPlanComparisonRows({
   currentAmountCents,
+  formats,
   nextAmountCents,
   nextTotals,
   sourceTier,
@@ -2989,16 +3023,16 @@ function migrationPlanComparisonRows({
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.memberPackages;
       }),
-      current: formatUsd(0, 0),
-      next: formatUsd(nextTotals.totalUsd, 0),
+      current: formats.usdWhole.format(0),
+      next: formats.usdWhole.format(nextTotals.totalUsd),
       changed: nextTotals.totalUsd !== 0,
     },
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.concurrentSlots;
       }),
-      current: formatLocalizedNumber(planConcurrentSlots(sourceTier)),
-      next: formatLocalizedNumber(planConcurrentSlots(targetTier)),
+      current: formats.number.format(planConcurrentSlots(sourceTier)),
+      next: formats.number.format(planConcurrentSlots(targetTier)),
       changed:
         planConcurrentSlots(sourceTier) !== planConcurrentSlots(targetTier),
     },
@@ -3006,8 +3040,8 @@ function migrationPlanComparisonRows({
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.purchasedCredits;
       }),
-      current: formatLocalizedNumber(legacyPlanMonthlyCredits(sourceTier)),
-      next: formatLocalizedNumber(
+      current: formats.number.format(legacyPlanMonthlyCredits(sourceTier)),
+      next: formats.number.format(
         nextTotals.totalCredits - nextTotals.bonusCredits,
       ),
       changed:
@@ -3018,8 +3052,8 @@ function migrationPlanComparisonRows({
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.bonusCredits;
       }),
-      current: formatLocalizedNumber(0),
-      next: formatLocalizedNumber(nextTotals.bonusCredits),
+      current: formats.number.format(0),
+      next: formats.number.format(nextTotals.bonusCredits),
       changed: nextTotals.bonusCredits !== 0,
     },
     {
@@ -3030,13 +3064,13 @@ function migrationPlanComparisonRows({
         ($) => {
           return $.billing.plans.pricePerMonth;
         },
-        { price: formatUsd(currentAmountCents / 100, 0) },
+        { price: formats.usdWhole.format(currentAmountCents / 100) },
       ),
       next: i18n.t(
         ($) => {
           return $.billing.plans.pricePerMonth;
         },
-        { price: formatUsd(nextAmountCents / 100, 0) },
+        { price: formats.usdWhole.format(nextAmountCents / 100) },
       ),
       changed: currentAmountCents !== nextAmountCents,
     },
@@ -3100,6 +3134,7 @@ function migrationConfigurationViewState({
   catalog,
   configuration,
   defaultUsage,
+  formats,
   members,
   migrationId,
   plan,
@@ -3110,6 +3145,7 @@ function migrationConfigurationViewState({
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuration: UsagePackMigrationConfiguration | null;
   readonly defaultUsage: MemberUsageSelection;
+  readonly formats: UsagePackFormats;
   readonly members: readonly MemberDisplay[] | undefined;
   readonly migrationId: string | null;
   readonly plan: UsagePackPlan;
@@ -3124,6 +3160,7 @@ function migrationConfigurationViewState({
     return {
       comparisonRows: migrationPlanComparisonRows({
         currentAmountCents: (sourceTier === "pro" ? 20 : 200) * 100,
+        formats,
         nextAmountCents: (plan.basePriceUsd + totals.totalUsd) * 100,
         nextTotals: totals,
         sourceTier,
@@ -3141,6 +3178,7 @@ function migrationConfigurationViewState({
     ? managedSubscriptionComparisonRows({
         currentPlan: usagePackPlan(configuration.tier),
         currentTotals: migrationConfigurationTotals(configuration, catalog),
+        formats,
         plan,
         totals,
       })
@@ -3247,6 +3285,8 @@ function UsagePackMigrationPage({
   const members = useUsagePackMembers();
   const migrationPreview = useGet(usagePackMigrationPreview$);
   const migrationRevisionPreview = useGet(usagePackMigrationRevisionPreview$);
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
@@ -3263,6 +3303,7 @@ function UsagePackMigrationPage({
     catalog,
     configuration,
     defaultUsage,
+    formats: { number: numberFormat, usdWhole: usdWholeFormat },
     members,
     migrationId,
     plan,

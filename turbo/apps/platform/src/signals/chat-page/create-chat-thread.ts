@@ -108,6 +108,7 @@ import {
   type ImageLoadRegistry,
 } from "../image-load.ts";
 import { locale$ } from "../locale.ts";
+import { monthDayTimeFormat$ } from "../locale-formatters.ts";
 import { logger } from "../log.ts";
 import {
   createMermaidDiagramRegistry,
@@ -245,6 +246,11 @@ import {
   createThreadActivitySummarySignals,
   type ThinkingSummaries,
 } from "./thread-activity-summary.ts";
+import {
+  createThreadFollowupSignals,
+  noThreadFollowup,
+  type ThreadFollowupSignals,
+} from "./thread-followup.ts";
 import { unreadThroughAt } from "./unread-through-at.ts";
 import {
   canonicalUserMessageFileUrl,
@@ -277,14 +283,12 @@ function isInputChatEvent(
 
 const DONE_PHRASE_COUNT = 8;
 
-function formatDonePhrase(lastEvent: ChatEvent | undefined): string {
+function formatDonePhrase(
+  lastEvent: ChatEvent | undefined,
+  monthDayTimeFormat: Intl.DateTimeFormat,
+): string {
   const time = lastEvent
-    ? new Date(lastEvent.createdAt).toLocaleString(i18n.resolvedLanguage, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
+    ? monthDayTimeFormat.format(new Date(lastEvent.createdAt))
     : i18n.t(($) => {
         return $.chat.run.justNow;
       });
@@ -1314,7 +1318,9 @@ function createEventSemanticSignals(
     const lastEvent = get(semanticGroups$)
       .allGroups.at(-1)
       ?.events.at(-1)?.event;
-    return Promise.resolve(formatDonePhrase(lastEvent));
+    return Promise.resolve(
+      formatDonePhrase(lastEvent, get(monthDayTimeFormat$)),
+    );
   });
   return {
     thinkingIndicators$,
@@ -3716,6 +3722,7 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly inPlace: boolean;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
   readonly connector: ComposerSignals["connector"];
+  readonly followup: ThreadFollowupSignals;
 }
 
 interface ChatThreadComposerContext {
@@ -3831,6 +3838,7 @@ function createChatThreadComposerSignals(
         : options.queueDraftSync$,
     },
     eventSignals: options.chatEvents,
+    followup: options.followup,
     threadId: options.chatEvents.threadId,
     voiceDraftTarget: `thread:${options.chatEvents.threadId}`,
     singleLineOnMobile: true,
@@ -3913,6 +3921,16 @@ function createThreadComposerSignalsWithContext(
     messageActions,
     cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
+    // A dialog composer opens with its own prepared draft, so it does not
+    // request the thread's follow-up.
+    followup:
+      context.inPlace === true
+        ? noThreadFollowup()
+        : createThreadFollowupSignals(
+            threadId,
+            chatEvents,
+            context.threadMeta$,
+          ),
     forward: context.forward,
     inPlace: context.inPlace === true,
     onOptimisticSend: context.onOptimisticSend,
@@ -4131,12 +4149,6 @@ export function createChatPanelSignals(
     reloadConnectorAccountPreference$: composer.connector.chatAccess.reload$,
   });
   const relations = createChatRelationSignals(threadId, messagePipeline);
-  const mail = createChatPanelMailSignals(
-    threadId,
-    messagePipeline.mailDraftCardSignals,
-    messagePipeline.latestRunFinishCreatedAt$,
-    messages.sidebar,
-  );
   return {
     threadId,
     threadDraft$,
@@ -4151,11 +4163,19 @@ export function createChatPanelSignals(
     ...container,
     composer,
     feedback,
-    responseFeedback: createChatResponseFeedbackSignals(threadId),
+    responseFeedback: createChatResponseFeedbackSignals(
+      threadId,
+      chatEvents.newResponseRunIds$,
+    ),
     sharing,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,
-    mail,
+    mail: createChatPanelMailSignals(
+      threadId,
+      messagePipeline.mailDraftCardSignals,
+      messagePipeline.latestRunFinishCreatedAt$,
+      messages.sidebar,
+    ),
     mailDraftBatch: messagePipeline.mailDraftBatch,
     resources: createChatResourceSignals(
       messagePipeline.resourceCatalog,

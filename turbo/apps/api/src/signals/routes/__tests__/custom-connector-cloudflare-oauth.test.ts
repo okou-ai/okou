@@ -35,7 +35,6 @@ async function scenario(
     context.mocks.dns.resolve4.mockResolvedValue(["8.8.8.8"]);
     context.mocks.dns.resolve6.mockResolvedValue([]);
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const actor = owner.actor;
     createRouteMocks(context).clerk.session(
       actor.userId,
@@ -346,7 +345,6 @@ test.each([
       context.mocks.dns.resolve6.mockResolvedValue([]);
       mockEnv("APP_URL", "https://app.okou.ai");
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-      mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
       const actor = owner.actor;
       createRouteMocks(context).clerk.session(
         actor.userId,

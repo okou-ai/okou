@@ -10,7 +10,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.rememberJournalTextField
@@ -311,9 +311,9 @@ internal fun PersonalInstructionsSettings(
                     state.phase in setOf(InstructionsPhase.Idle, InstructionsPhase.Loading)
             if (loading && !startupReadFailed) {
                 val showSkeleton =
-                    rememberContentReadSkeleton(
+                    rememberContentPresentationSkeleton(
                         state.initialReadStartedAt,
-                        waitingForWorkspace = model == null,
+                        preparing = model == null,
                     )
                 val label = stringResource(R.string.instructions_loading)
                 Column {

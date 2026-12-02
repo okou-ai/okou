@@ -7,7 +7,14 @@ import {
   shouldRefreshArtifactPreview,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import type { ArtifactFavorite } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -49,7 +56,6 @@ export type CatalogArtifactDetail = ArtifactDetail & {
 
 export type CatalogArtifact = ArtifactSummary & {
   readonly favorited?: boolean;
-  readonly favoritedAt?: string;
   /**
    * Load state of the thumbnail, created when the page's data arrives. A
    * reload replaces the page and its signals; an already-broken thumbnail
@@ -59,17 +65,33 @@ export type CatalogArtifact = ArtifactSummary & {
   readonly thumbnailUrl$: Computed<Promise<string | null>>;
 };
 
-export interface CatalogFavorite {
-  readonly artifactId: string;
-  readonly createdAt: string;
-  readonly artifact: CatalogArtifact | null;
-}
-
 export interface ArtifactCatalogPage {
   readonly artifacts: readonly CatalogArtifact[];
   readonly nextCursor: string | null;
-  readonly favorites?: readonly CatalogFavorite[];
 }
+
+/**
+ * One loaded catalog entry. Its data is fixed for the load that produced it,
+ * so a view renders it once; only its favorite status is a signal, refreshed
+ * after a favorite change.
+ */
+export interface CatalogArtifactSignal {
+  /** The artifact id, unique within the loaded catalog. */
+  readonly id: string;
+  /** Null for a favorite whose artifact is no longer available. */
+  readonly artifact: CatalogArtifact | null;
+  /** When it was favorited, for entries of the favorites collection. */
+  readonly favoritedAt?: string;
+  /** Whether the entry carries a favorite status, fixed for its page. */
+  readonly hasFavoriteStatus: boolean;
+  readonly favorited$: Computed<Promise<boolean | undefined>>;
+}
+
+/**
+ * What the loaded catalog shows, as a primitive: appending artifacts to
+ * results that are already visible leaves it unchanged.
+ */
+export type ArtifactCatalogContent = "results" | "empty" | "emptyWithMore";
 
 interface CatalogPageResponse extends ArtifactCatalogListResponse {
   readonly favorites?: readonly ArtifactFavorite[];
@@ -110,17 +132,18 @@ interface CatalogQuerySnapshot {
   readonly collection: ArtifactLibraryCollection;
 }
 
-interface CatalogIdentity {
+/** One catalog query; a new identity means the list is refetched. */
+export interface CatalogIdentity {
   readonly revision: number;
   readonly reloadVersion: number;
   readonly query: Promise<CatalogQuerySnapshot>;
 }
 
-interface LoadedArtifactCatalogPage extends ArtifactCatalogPage {
+/** The loaded entries of one catalog identity, in server order. */
+interface CatalogList {
   readonly identity: CatalogIdentity;
-  readonly favoriteStatuses$?: Computed<
-    Promise<Readonly<Record<string, boolean>>>
-  >;
+  readonly artifacts: readonly CatalogArtifactSignal[];
+  readonly nextCursor: string | null;
 }
 
 interface CatalogPagingOperation {
@@ -129,84 +152,95 @@ interface CatalogPagingOperation {
   readonly result: PromiseSettledResult<void> | null;
 }
 
-function withThumbnailLoad(
+function catalogArtifact(
   page: CatalogPageResponse,
-  identity: CatalogIdentity,
-): LoadedArtifactCatalogPage {
-  const requestFavoriteStatuses = page.requestFavoriteStatuses;
-  const artifacts = page.artifacts.map((artifact): CatalogArtifact => {
-    const thumbnailPreview = artifact.thumbnail
-      ? createAttachmentPreviewSignals(artifact.thumbnail.url, {
-          thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
-        })
-      : null;
-    return {
-      ...artifact,
-      favorited: page.favoriteStatuses?.[artifact.id],
-      favoritedAt: page.favorites?.find((favorite) => {
-        return favorite.artifactId === artifact.id;
-      })?.createdAt,
-      thumbnailLoad: createImageLoadSignals(),
-      thumbnailUrl$: computed(async (get) => {
-        if (!thumbnailPreview || !artifact.thumbnail) {
-          return null;
-        }
-        const previews =
-          page.thumbnailPreviews$ &&
-          parseArtifactReference(
-            publicAttachmentUrl(artifact.thumbnail.url),
-            location.origin,
-          )
-            ? await get(page.thumbnailPreviews$)
-            : [];
-        const preview = previews.find(({ artifactId }) => {
-          return artifactId === artifact.id;
-        });
-        if (preview) {
-          const resolved = createAttachmentPreviewSignals(
-            artifact.thumbnail.url,
-            {
-              thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
-              resolvedToken: {
-                token: preview.url,
-                expiresAt: preview.expiresAt,
-                contentType: preview.contentType,
-                publicUrl: null,
-              },
+  artifact: ArtifactSummary,
+): CatalogArtifact {
+  const thumbnailPreview = artifact.thumbnail
+    ? createAttachmentPreviewSignals(artifact.thumbnail.url, {
+        thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
+      })
+    : null;
+  return {
+    ...artifact,
+    favorited: page.favoriteStatuses?.[artifact.id],
+    thumbnailLoad: createImageLoadSignals(),
+    thumbnailUrl$: computed(async (get) => {
+      if (!thumbnailPreview || !artifact.thumbnail) {
+        return null;
+      }
+      const previews =
+        page.thumbnailPreviews$ &&
+        parseArtifactReference(
+          publicAttachmentUrl(artifact.thumbnail.url),
+          location.origin,
+        )
+          ? await get(page.thumbnailPreviews$)
+          : [];
+      const preview = previews.find(({ artifactId }) => {
+        return artifactId === artifact.id;
+      });
+      if (preview) {
+        const resolved = createAttachmentPreviewSignals(
+          artifact.thumbnail.url,
+          {
+            thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
+            resolvedToken: {
+              token: preview.url,
+              expiresAt: preview.expiresAt,
+              contentType: preview.contentType,
+              publicUrl: null,
             },
-          );
-          return await get(resolved.thumbnailUrl$);
-        }
-        // Public covers and share aliases keep their existing resolver.
-        return await get(thumbnailPreview.thumbnailUrl$);
+          },
+        );
+        return await get(resolved.thumbnailUrl$);
+      }
+      // Public covers and share aliases keep their existing resolver.
+      return await get(thumbnailPreview.thumbnailUrl$);
+    }),
+  };
+}
+
+/** One page's entries, each created once with its own favorite status. */
+function createCatalogArtifacts(
+  page: CatalogPageResponse,
+): CatalogArtifactSignal[] {
+  const requestFavoriteStatuses = page.requestFavoriteStatuses;
+  // One status request per page, repeated after each favorite change.
+  const favoriteStatuses$ = requestFavoriteStatuses
+    ? computed((get) => {
+        get(artifactFavoritesRevision$);
+        return requestFavoriteStatuses();
+      })
+    : null;
+  const hasFavoriteStatus = Boolean(
+    page.favoriteStatuses ?? requestFavoriteStatuses,
+  );
+  const artifacts = new Map(
+    page.artifacts.map((artifact) => {
+      return [artifact.id, catalogArtifact(page, artifact)] as const;
+    }),
+  );
+  const entry = (id: string, favoritedAt?: string): CatalogArtifactSignal => {
+    return {
+      id,
+      artifact: artifacts.get(id) ?? null,
+      ...(favoritedAt === undefined ? {} : { favoritedAt }),
+      hasFavoriteStatus,
+      favorited$: computed(async (get) => {
+        return favoriteStatuses$
+          ? (await get(favoriteStatuses$))[id]
+          : page.favoriteStatuses?.[id];
       }),
     };
-  });
-  return {
-    identity,
-    artifacts,
-    nextCursor: page.nextCursor,
-    favoriteStatuses$: requestFavoriteStatuses
-      ? computed((get) => {
-          get(artifactFavoritesRevision$);
-          return requestFavoriteStatuses();
-        })
-      : undefined,
-    ...(page.favorites
-      ? {
-          favorites: page.favorites.map((favorite) => {
-            return {
-              artifactId: favorite.artifactId,
-              createdAt: favorite.createdAt,
-              artifact:
-                artifacts.find((artifact) => {
-                  return artifact.id === favorite.artifactId;
-                }) ?? null,
-            };
-          }),
-        }
-      : {}),
   };
+  return page.favorites
+    ? page.favorites.map((favorite) => {
+        return entry(favorite.artifactId, favorite.createdAt);
+      })
+    : page.artifacts.map((artifact) => {
+        return entry(artifact.id);
+      });
 }
 
 interface ArtifactCatalogSelection {
@@ -226,6 +260,15 @@ interface ArtifactCatalogSelection {
 export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
   readonly reload$: Command<void, []>;
   readonly catalog$: Computed<Promise<ArtifactCatalogPage>>;
+  readonly content$: Computed<Promise<ArtifactCatalogContent>>;
+  /** The collection the loaded list was fetched for. */
+  readonly contentCollection$: Computed<Promise<ArtifactLibraryCollection>>;
+  /** The query the loaded list answers. */
+  readonly contentIdentity$: Computed<Promise<CatalogIdentity>>;
+  /** The current query; it differs from `contentIdentity$` while refetching. */
+  readonly queryIdentity$: Computed<CatalogIdentity>;
+  /** One signal per loaded artifact, in server order. */
+  readonly artifacts$: Computed<Promise<readonly CatalogArtifactSignal[]>>;
   readonly pagingState$: Computed<"idle" | "loading" | "error">;
   readonly loadMore$: Command<Promise<void>, [AbortSignal]>;
   readonly loadThroughArtifact$: Command<Promise<void>, [string, AbortSignal]>;
@@ -536,26 +579,28 @@ function createCatalogSource(
       query: get(query$),
     };
   });
-  const firstPage$ = computed(
-    async (get): Promise<LoadedArtifactCatalogPage> => {
-      const identity = get(identity$);
-      const { query, request, favoritesEnabled, collection } =
-        await identity.query;
-      const createClient = get(apiClient$);
-      if (library) {
-        // Route setup installs the request owner before mounting this catalog.
-        const page = request
-          ? await request(createClient, query, favoritesEnabled, collection)
-          : { artifacts: [], nextCursor: null };
-        return withThumbnailLoad(page, identity);
-      }
-      const result = await accept(
-        createClient(artifactCatalogContract).list({ query }),
-        [200],
-      );
-      return withThumbnailLoad(result.body, identity);
-    },
-  );
+  const firstPage$ = computed(async (get): Promise<CatalogList> => {
+    const identity = get(identity$);
+    const { query, request, favoritesEnabled, collection } =
+      await identity.query;
+    const createClient = get(apiClient$);
+    // Route setup installs the request owner before mounting this catalog.
+    const page = !library
+      ? (
+          await accept(
+            createClient(artifactCatalogContract).list({ query }),
+            [200],
+          )
+        ).body
+      : request
+        ? await request(createClient, query, favoritesEnabled, collection)
+        : { artifacts: [], nextCursor: null };
+    return {
+      identity,
+      artifacts: createCatalogArtifacts(page),
+      nextCursor: page.nextCursor,
+    };
+  });
   return {
     chatThreadId,
     driveAccountRevision$,
@@ -570,40 +615,81 @@ function createCatalogSource(
 
 type CatalogSource = ReturnType<typeof createCatalogSource>;
 
-function mergeCatalogPages(
-  firstPage: ArtifactCatalogPage,
-  appendedPages: readonly ArtifactCatalogPage[],
-): ArtifactCatalogPage {
-  const pages = [firstPage, ...appendedPages];
-  return {
-    artifacts: pages.flatMap((page) => {
-      return page.artifacts;
-    }),
-    nextCursor: (appendedPages.at(-1) ?? firstPage).nextCursor,
-    ...(firstPage.favorites
-      ? {
-          favorites: pages.flatMap((page) => {
-            return page.favorites ?? [];
-          }),
-        }
-      : {}),
-  };
-}
+/**
+ * The loaded artifacts of one view. `artifacts$` holds one signal per loaded
+ * artifact, created once; load more appends to it, so the entries already
+ * loaded keep their identity.
+ */
+function createCatalogListSignals(
+  firstPage$: CatalogSource["firstPage$"],
+  internalLoaded$: State<CatalogList | null>,
+) {
+  /**
+   * Everything loaded so far, once its favorite statuses are known. Reading
+   * this triggers the first page fetch; `loadMore$` replaces the first page's
+   * list for the same identity with a longer one.
+   */
+  const list$ = computed(async (get): Promise<CatalogList> => {
+    const firstPage = await get(firstPage$);
+    const loaded = get(internalLoaded$);
+    const list = loaded?.identity === firstPage.identity ? loaded : firstPage;
+    // Cards render with their statuses. A favorite change refreshes them and
+    // resolves to the same list, which leaves the list's subscribers as is.
+    await Promise.all(
+      list.artifacts.map(({ favorited$ }) => {
+        return get(favorited$);
+      }),
+    );
+    return list;
+  });
 
-function withFavoriteStatuses(
-  page: ArtifactCatalogPage,
-  statuses: Readonly<Record<string, boolean>>,
-): ArtifactCatalogPage {
   return {
-    ...page,
-    artifacts: page.artifacts.map((artifact) => {
-      return { ...artifact, favorited: statuses[artifact.id] };
+    list$,
+    artifacts$: computed(
+      async (get): Promise<readonly CatalogArtifactSignal[]> => {
+        return (await get(list$)).artifacts;
+      },
+    ),
+    /** The loaded artifacts as one page, with their favorite statuses. */
+    catalog$: computed(async (get): Promise<ArtifactCatalogPage> => {
+      const list = await get(list$);
+      const statuses = await Promise.all(
+        list.artifacts.map(({ favorited$ }) => {
+          return get(favorited$);
+        }),
+      );
+      return {
+        artifacts: list.artifacts.flatMap(({ artifact }, index) => {
+          return artifact ? [{ ...artifact, favorited: statuses[index] }] : [];
+        }),
+        nextCursor: list.nextCursor,
+      };
+    }),
+    content$: computed(async (get): Promise<ArtifactCatalogContent> => {
+      const list = await get(list$);
+      if (list.artifacts.length > 0) {
+        return "results";
+      }
+      // An empty favorites page can still be followed by more favorites.
+      const { favoritesEnabled, collection } = await list.identity.query;
+      return favoritesEnabled && collection === "favorites" && list.nextCursor
+        ? "emptyWithMore"
+        : "empty";
+    }),
+    contentCollection$: computed(
+      async (get): Promise<ArtifactLibraryCollection> => {
+        const list = await get(list$);
+        return (await list.identity.query).collection;
+      },
+    ),
+    contentIdentity$: computed(async (get): Promise<CatalogIdentity> => {
+      return (await get(list$)).identity;
     }),
   };
 }
 
 function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
-  const pages$ = state<readonly LoadedArtifactCatalogPage[]>([]);
+  const internalLoaded$ = state<CatalogList | null>(null);
   const operation$ = state<CatalogPagingOperation | null>(null);
   const pagingState$ = computed((get): "idle" | "loading" | "error" => {
     const operation = get(operation$);
@@ -617,30 +703,12 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
         : "idle";
   });
   const resetPages$ = command(({ set }) => {
-    set(pages$, []);
+    set(internalLoaded$, null);
   });
-
-  /**
-   * Everything loaded so far, in server order. Reading this triggers the first
-   * page fetch; `loadMore$` appends the rest.
-   */
-  const catalog$ = computed(async (get): Promise<ArtifactCatalogPage> => {
-    const firstPage = await get(firstPage$);
-    const appendedPages = get(pages$).filter((page) => {
-      return page.identity === firstPage.identity;
-    });
-    const resolvePage = async (page: LoadedArtifactCatalogPage) => {
-      if (!page.favoriteStatuses$) {
-        return page;
-      }
-      return withFavoriteStatuses(page, await get(page.favoriteStatuses$));
-    };
-    const [resolvedFirstPage, resolvedAppendedPages] = await Promise.all([
-      resolvePage(firstPage),
-      Promise.all(appendedPages.map(resolvePage)),
-    ]);
-    return mergeCatalogPages(resolvedFirstPage, resolvedAppendedPages);
-  });
+  const { list$, ...listSignals } = createCatalogListSignals(
+    firstPage$,
+    internalLoaded$,
+  );
 
   const loadPage$ = command(
     async (
@@ -648,19 +716,22 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
       identity: CatalogIdentity,
       signal: AbortSignal,
     ): Promise<void> => {
-      const pages = get(pages$);
-      const loaded = await get(catalog$);
+      const loaded = get(internalLoaded$);
+      const current = () => {
+        return get(identity$) === identity && get(internalLoaded$) === loaded;
+      };
+      const list = await get(list$);
       signal.throwIfAborted();
-      if (get(identity$) !== identity || get(pages$) !== pages) {
+      if (!current() || list.identity !== identity) {
         return;
       }
-      const cursor = loaded.nextCursor;
+      const cursor = list.nextCursor;
       if (!cursor) {
         return;
       }
       const snapshot = await identity.query;
       signal.throwIfAborted();
-      if (get(identity$) !== identity || get(pages$) !== pages) {
+      if (!current()) {
         return;
       }
       const query = { ...snapshot.query, cursor };
@@ -684,23 +755,23 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
             )
           ).body;
       signal.throwIfAborted();
-      const loadedPage = withThumbnailLoad(page, identity);
-      if (loadedPage.favoriteStatuses$) {
-        await get(loadedPage.favoriteStatuses$);
-      }
+      const artifacts = createCatalogArtifacts(page);
+      await Promise.all(
+        artifacts.map(({ favorited$ }) => {
+          return get(favorited$);
+        }),
+      );
       signal.throwIfAborted();
-      if (get(identity$) !== identity || get(pages$) !== pages) {
+      if (!current()) {
         return;
       }
-      set(pages$, [
-        ...pages.filter((page) => {
-          return page.identity === identity;
-        }),
-        loadedPage,
-      ]);
+      set(internalLoaded$, {
+        identity,
+        artifacts: [...list.artifacts, ...artifacts],
+        nextCursor: page.nextCursor,
+      });
     },
   );
-
   const loadMore$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       signal.throwIfAborted();
@@ -734,7 +805,12 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
     },
   );
 
-  return { catalog$, pagingState$, loadMore$, resetPages$ };
+  return {
+    ...listSignals,
+    pagingState$,
+    loadMore$,
+    resetPages$,
+  };
 }
 
 function createCatalogSelectionSignals({
@@ -838,8 +914,16 @@ function createCatalogSelectionSignals({
 }
 
 function createCatalogView(source: CatalogSource) {
-  const { catalog$, pagingState$, loadMore$, resetPages$ } =
-    createCatalogPagingSignals(source);
+  const {
+    catalog$,
+    content$,
+    contentCollection$,
+    contentIdentity$,
+    artifacts$,
+    pagingState$,
+    loadMore$,
+    resetPages$,
+  } = createCatalogPagingSignals(source);
 
   const loadThroughArtifact$ = command(
     async ({ get, set }, artifactId: string, signal: AbortSignal) => {
@@ -879,6 +963,11 @@ function createCatalogView(source: CatalogSource) {
 
   return {
     catalog$,
+    content$,
+    contentCollection$,
+    contentIdentity$,
+    queryIdentity$: source.identity$,
+    artifacts$,
     pagingState$,
     loadMore$,
     loadThroughArtifact$,

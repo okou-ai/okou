@@ -2,10 +2,14 @@ import type { WorkflowAutomationSnapshot } from "./workflow-automation-snapshot"
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEventRunlessInputPredicate,
+  chatEvents,
+} from "@okouai/db/schema/chat-event";
 import { and, eq, isNull, ne, notExists, or } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { PreparedChatEventRow } from "./chat-event-append.service";
+import { pendingThreadInputWatermarkCondition } from "./chat-queued-event.service";
 import { randomUUID } from "node:crypto";
 import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import { prepareChatEvent } from "./chat-event.service";
@@ -184,28 +188,33 @@ export function workflowAutomationQueueEventPlan(
   };
 }
 
-export function pendingWorkflowScheduleTickCondition(args: {
+export function pendingWorkflowAutomationInputCondition(args: {
   readonly chatThreadId: string;
-  readonly automationId: string;
   readonly eventId: string;
 }) {
   const revoker = alias(chatEvents, "workflow_tick_revoker");
   return and(
     eq(chatEvents.chatThreadId, args.chatThreadId),
+    chatEventRunlessInputPredicate(chatEvents.runId, chatEvents.eventType),
     eq(chatEvents.eventType, "input.automation"),
-    isNull(chatEvents.runId),
     eq(chatEvents.contextType, "automation"),
-    eq(chatAutomationContext.automationId, args.automationId),
-    or(
-      isNull(chatAutomationContext.eventType),
-      ne(chatAutomationContext.eventType, "manual"),
-    ),
+    pendingThreadInputWatermarkCondition(args.chatThreadId),
     ne(chatEvents.id, args.eventId),
     notExists(
       new QueryBuilder()
         .select({ id: revoker.id })
         .from(revoker)
         .where(eq(revoker.revokesEventId, chatEvents.id)),
+    ),
+  );
+}
+
+export function pendingWorkflowScheduleContextCondition(automationId: string) {
+  return and(
+    eq(chatAutomationContext.automationId, automationId),
+    or(
+      isNull(chatAutomationContext.eventType),
+      ne(chatAutomationContext.eventType, "manual"),
     ),
   );
 }

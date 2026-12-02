@@ -23,7 +23,7 @@ import {
 } from "@okouai/connectors/auth-providers";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
 import { builtinConnectorExternalCodeSessions } from "@okouai/db/schema/connector-external-code-session";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { object, uuid } from "zod";

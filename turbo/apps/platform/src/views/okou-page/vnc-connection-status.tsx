@@ -2,9 +2,9 @@ import { useGet, useLoadable, useLastLoadable } from "ccstate-react";
 import { AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { VncConnectionObservation } from "@okouai/api-contracts/contracts/vnc-connection-observations";
-import { currentLocale } from "../../i18n/index.ts";
 import { vncIdentity$, vncObservationsSnapshot$ } from "../../signals/vnc.ts";
 import { vncObservationConfigurationRevision$ } from "../../signals/remote-access-refresh.ts";
+import { mediumDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 
 function useVncObservations():
   | {
@@ -45,6 +45,7 @@ export function VncHostWarning({
 }) {
   const { t } = useTranslation();
   const status = useVncObservations();
+  const dateTimeFormat = useGet(mediumDateTimeFormat$);
   const observation =
     status.kind === "available"
       ? status.observations.find((item) => {
@@ -80,10 +81,7 @@ export function VncHostWarning({
               return $.vnc.connectionStatus.observedAt;
             },
             {
-              time: new Intl.DateTimeFormat(currentLocale(), {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }).format(new Date(observation.observedAt)),
+              time: dateTimeFormat.format(new Date(observation.observedAt)),
             },
           )}
         </time>

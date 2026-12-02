@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { describe, expect, it } from "vitest";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -98,7 +99,16 @@ describe("project reference admission through chat send", () => {
       events.events.find((event) => {
         return event.id === eventId;
       }),
-    ).toMatchObject({ eventType: "input.prompt", userMessage: document });
+    ).toMatchObject({
+      eventType: "input.prompt",
+      userMessage: {
+        ...document,
+        parts: [
+          ...document.parts,
+          presentationPreferenceContextPart({ format: null }),
+        ],
+      },
+    });
     const prepared = await fixture.api.readRun(actor, run.runId);
     expect(prepared.prompt).toContain(
       `[Captured launch](/projects/${second.id})[Uppercase research](/projects/${first.id.toUpperCase()})[Repeated launch](/projects/${second.id})`,
@@ -457,7 +467,15 @@ describe("project reference admission through chat send", () => {
       return event.id === eventId;
     });
     if (sending.status === 201) {
-      expect(input).toMatchObject({ userMessage: document });
+      expect(input).toMatchObject({
+        userMessage: {
+          ...document,
+          parts: [
+            ...document.parts,
+            presentationPreferenceContextPart({ format: null }),
+          ],
+        },
+      });
     } else {
       expect(input).toBeUndefined();
       expect(sending.body).toMatchObject({

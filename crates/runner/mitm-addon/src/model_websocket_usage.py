@@ -55,8 +55,10 @@ def activate(flow: http.HTTPFlow) -> None:
 def is_enabled(flow: http.HTTPFlow) -> bool:
     """Return whether model-provider WebSocket usage extraction is active.
 
-    True means an HTTP 101 response is not terminal for tracked usage and
-    reporting must wait for ``websocket_end()``.
+    After a confirmed HTTP 101 WebSocket upgrade, the flow remains tracked.
+    Billable usage with a response ID can enter the usage buffer during
+    ``websocket_message()``. The terminal hook (``websocket_end()`` or
+    ``error()``) settles remaining flow-level usage and releases tracking.
     """
     return isinstance(
         flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE), _OpenAIResponsesPrewarmState

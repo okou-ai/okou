@@ -23,6 +23,7 @@ import {
   getButtonByName,
   getCatalogMain,
   getCatalogViewport,
+  getRadioByName,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
@@ -293,15 +294,15 @@ test("A chosen list or grid view survives actual sidebar navigation away from an
   await expect(
     findArtifactAction("Remembered view.txt"),
   ).resolves.toBeInTheDocument();
-  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
-    "aria-pressed",
+  expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
     "true",
   );
   for (const view of ["List view", "Grid view"]) {
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -333,8 +334,8 @@ test("A chosen list or grid view survives actual sidebar navigation away from an
     ).resolves.toBeInTheDocument();
     expect(window.location.pathname).toBe("/artifacts");
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -386,7 +387,7 @@ test("View preferences belong to the active workspace and are restored after swi
   await expect(
     findArtifactAction("Workspace view.txt"),
   ).resolves.toBeInTheDocument();
-  click(getButtonByName("List view", getCatalogMain()));
+  click(getRadioByName("List view", getCatalogMain()));
   await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
   for (const workspace of [beta, alpha]) {
     click(getButtonByName("Switch workspace"));
@@ -415,8 +416,8 @@ test("View preferences belong to the active workspace and are restored after swi
       expect(
         getButtonByName("Preview Workspace view.txt", getCatalogViewport()),
       ).toBeInTheDocument();
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
       expect(
@@ -481,7 +482,7 @@ test.each(["Grid view", "List view"] as const)(
     await expect(
       findArtifactAction("sourced-report.txt"),
     ).resolves.toBeInTheDocument();
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await expect(
       screen.findByRole(view === "List view" ? "table" : "article", {
         name: view === "List view" ? undefined : "sourced-report.txt",
@@ -602,10 +603,10 @@ test("Local date groups combine accumulated pages in both views without page-loc
     findArtifactAction("Older locally.txt"),
   ).resolves.toBeInTheDocument();
   for (const view of ["Grid view", "List view"]) {
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -629,6 +630,127 @@ test("Local date groups combine accumulated pages in both views without page-loc
     ).toBeInTheDocument();
     expect(older).toContainElement(itemFor("Older locally.txt"));
   }
+});
+
+test("A date group continued by a whole later page stays one section until the next date", async () => {
+  mockNow(new Date("2026-11-26T20:00:00Z"), context.signal);
+  context.mocks.data.userPreferences({ timezone: "UTC", locale: "en-US" });
+  const pages = new Map([
+    [
+      undefined,
+      {
+        artifacts: [
+          artifact({
+            id: FIRST_ID,
+            title: "Evening.txt",
+            createdAt: "2026-11-26T18:00:00Z",
+          }),
+        ],
+        nextCursor: "afternoon",
+      },
+    ],
+    [
+      "afternoon",
+      {
+        artifacts: [
+          artifact({
+            id: SECOND_ID,
+            title: "Afternoon.txt",
+            createdAt: "2026-11-26T14:00:00Z",
+          }),
+        ],
+        nextCursor: "morning",
+      },
+    ],
+    [
+      "morning",
+      {
+        artifacts: [
+          artifact({
+            id: THIRD_ID,
+            title: "Morning.txt",
+            createdAt: "2026-11-26T08:00:00Z",
+          }),
+          artifact({
+            id: FOURTH_ID,
+            title: "Last night.txt",
+            createdAt: "2026-11-25T22:00:00Z",
+          }),
+        ],
+        nextCursor: null,
+      },
+    ],
+  ]);
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    const page = pages.get(query.cursor);
+    if (!page) {
+      throw new Error(`Unexpected Library cursor ${String(query.cursor)}`);
+    }
+    return respond(200, page);
+  });
+
+  await setupLibraryPage();
+
+  await expect(findArtifactAction("Evening.txt")).resolves.toBeInTheDocument();
+  click(getButtonByName("Load more", getCatalogViewport()));
+  await expect(
+    findArtifactAction("Afternoon.txt"),
+  ).resolves.toBeInTheDocument();
+  click(getButtonByName("Load more", getCatalogViewport()));
+  await expect(
+    findArtifactAction("Last night.txt"),
+  ).resolves.toBeInTheDocument();
+
+  for (const view of ["Grid view", "List view"]) {
+    click(getRadioByName(view, getCatalogMain()));
+    await waitFor(() => {
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
+    expect(
+      screen.getAllByRole("heading", { name: "Today", level: 2 }),
+    ).toHaveLength(1);
+    const today = screen.getByRole("region", { name: "Today" });
+    for (const title of ["Evening.txt", "Afternoon.txt", "Morning.txt"]) {
+      expect(today).toContainElement(itemFor(title));
+    }
+    expect(today).not.toContainElement(itemFor("Last night.txt"));
+    expect(screen.getByRole("region", { name: "Yesterday" })).toContainElement(
+      itemFor("Last night.txt"),
+    );
+  }
+});
+
+test("Scrolling within two viewport heights of the end loads the next Library page", async () => {
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    return respond(
+      200,
+      query.cursor === "older"
+        ? {
+            artifacts: [artifact({ id: SECOND_ID, title: "Older.txt" })],
+            nextCursor: null,
+          }
+        : {
+            artifacts: [artifact({ id: FIRST_ID, title: "Newest.txt" })],
+            nextCursor: "older",
+          },
+    );
+  });
+
+  await setupLibraryPage();
+  await expect(findArtifactAction("Newest.txt")).resolves.toBeInTheDocument();
+
+  const viewport = getCatalogViewport();
+  Object.defineProperties(viewport, {
+    scrollHeight: { configurable: true, value: 5000 },
+    clientHeight: { configurable: true, value: 500 },
+    scrollTop: { configurable: true, value: 3600 },
+  });
+  fireEvent.scroll(viewport);
+
+  await expect(findArtifactAction("Older.txt")).resolves.toBeInTheDocument();
 });
 
 test("Missing and broken thumbnails retain meaningful file or media fallbacks and usable preview actions", async () => {

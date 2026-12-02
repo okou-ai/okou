@@ -242,6 +242,7 @@ test("chat-composer-create-002 queuing a presentation keeps the member's typed i
       queued.resolve(body.userMessage);
     },
   });
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
   await setupPage({
     context,
     path: RUN_PATH,
@@ -548,6 +549,44 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
     expect(window.location.pathname).toBe(`/chats/${THREAD_ID}`);
   }
 });
+
+test.each(["Add menu", "slash menu"] as const)(
+  "Quick actions opens its own tray tab from the %s with ComposerQuickActions=true",
+  async (entry) => {
+    mockTemplateChat();
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.ComposerQuickActions]: true },
+    });
+    await typeDraft(`${DRAFT} `);
+
+    if (entry === "Add menu") {
+      await chooseAddItem("Quick actions");
+    } else {
+      await userEvent.setup({ delay: null }).keyboard("/");
+      click(
+        await waitFor(() => {
+          const found = slashMenuItems().find((candidate) => {
+            return candidate.textContent?.trim() === "Quick actions";
+          });
+          if (!found) {
+            throw new Error("Expected the Quick actions slash item");
+          }
+          return found;
+        }),
+      );
+    }
+
+    await waitFor(() => {
+      const tab = queryAllByRoleFast("tab").find((candidate) => {
+        return candidate.textContent?.trim() === "Quick actions";
+      });
+      expect(tab).toHaveAttribute("aria-selected", "true");
+    });
+    await expectComposerFocusedWithDraft();
+  },
+);
 
 test("A successful send dismisses menu discovery in an existing conversation", async () => {
   mockTemplateChat();

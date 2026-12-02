@@ -192,6 +192,12 @@ def _parse_finite_json_float(value: str) -> float:
 
 
 def _json_nesting_is_bounded(document: str) -> bool:
+    # The total number of opening delimiters, including any inside strings,
+    # is an upper bound on nesting depth.
+    remaining_openings = _MAX_JSON_NESTING - document.count("{")
+    if remaining_openings >= 0 and document.count("[") <= remaining_openings:
+        return True
+
     depth = 0
     in_string = False
     escaped = False

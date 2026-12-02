@@ -162,7 +162,7 @@ import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { pastedTextFile$ } from "../../signals/pasted-text.ts";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
@@ -2837,8 +2837,7 @@ function useComposerAddMenuGroups(
   const googleDrivePickerEnabled =
     useLastResolved(googleDrivePickerEnabled$) ?? false;
   const pickerReady = useLoadable(signals.googleDrivePicker.ready$);
-  const pickerPreparation =
-    pickerReady.state === "hasData" ? pickerReady.data : null;
+  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
   const chooseGoogleDriveFiles = useSet(signals.googleDrivePicker.choose$);
   const pageSignal = useGet(pageSignal$);
   const project = useComposerProjectMenuItem(signals);
@@ -2873,14 +2872,16 @@ function useComposerAddMenuGroups(
               label: t(($) => {
                 return $.chat.attachments.googleDrivePicker.action;
               }),
-              disabled: !pickerPreparation,
               onSelect: () => {
-                if (pickerPreparation) {
-                  detach(
-                    chooseGoogleDriveFiles(pickerPreparation, pageSignal),
-                    Reason.DomCallback,
-                  );
+                // Selection waits for a running preparation and retries a
+                // failed or missing one instead of being disabled meanwhile.
+                if (
+                  pickerReady.state === "hasError" ||
+                  (pickerReady.state === "hasData" && !pickerReady.data)
+                ) {
+                  detach(preparePicker(pageSignal), Reason.DomCallback);
                 }
+                detach(chooseGoogleDriveFiles(pageSignal), Reason.DomCallback);
               },
             },
           ]
@@ -2909,6 +2910,7 @@ function useComposerAddMenuGroups(
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
   const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
+  const pickerPreparation = useLoadableState(signals.googleDrivePicker.ready$);
   const preparePicker = useSet(signals.googleDrivePicker.prepare$);
   const pageSignal = useGet(pageSignal$);
   return (
@@ -2917,9 +2919,10 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         signals={signals.addMenu}
         groups={groups}
         onOpen={() => {
-          if (pickerEnabled) {
-            // Resolve the account before the item click so any required
-            // Connector authorization can open with browser user activation.
+          // Resolve the account before the item click so any required
+          // Connector authorization can open with browser user activation.
+          // A running preparation is kept: a selection may be waiting on it.
+          if (pickerEnabled && pickerPreparation !== "loading") {
             detach(preparePicker(pageSignal), Reason.DomCallback);
           }
         }}
@@ -3825,7 +3828,7 @@ function ComposerConnectorConnectDialogs({
 }
 
 function useComposerComputerUse(signals: ComposerSignals): ComposerComputerUse {
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const storedComputerUseHostId = useGet(signals.computer.computerUseHostId$);
   const cloudBrowserState = useLastLoadable(
     signals.computer.cloudBrowserEnabled$,
@@ -3857,7 +3860,7 @@ function useComposerComputerUse(signals: ComposerSignals): ComposerComputerUse {
     hosts: visibleComputerUseHosts(
       computerUseHosts,
       resolvedComputerUseHostId,
-      locale,
+      collator,
     ),
     loading:
       computerUseHostsState.state === "loading" &&

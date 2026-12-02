@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.84.0](https://github.com/okou-ai/okou/compare/ios-v0.83.0...ios-v0.84.0) (2026-12-02)
+
+
+### Features
+
+* **ios:** stack consecutive chat images and swipe through attachments ([#52933](https://github.com/okou-ai/okou/issues/52933)) ([fe78bca](https://github.com/okou-ai/okou/commit/fe78bcab34ff360338e804b204b7192e1f133348))
+
+## [0.83.0](https://github.com/okou-ai/okou/compare/ios-v0.82.0...ios-v0.83.0) (2026-12-02)
+
+
+### Features
+
+* **chat:** suggest one follow-up per completed turn on demand ([#52880](https://github.com/okou-ai/okou/issues/52880)) ([8a4e9b4](https://github.com/okou-ai/okou/commit/8a4e9b43e3cd7a2cd0fe82de0dcf54f365e35af0))
+
 ## [0.82.0](https://github.com/okou-ai/okou/compare/ios-v0.81.1...ios-v0.82.0) (2026-12-02)
 
 

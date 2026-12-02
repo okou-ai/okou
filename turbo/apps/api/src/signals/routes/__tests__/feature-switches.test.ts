@@ -115,7 +115,7 @@ describe("/api/feature-switches", () => {
     expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
-  it("lets an ordinary member opt into presentation format without enabling it for peers", async () => {
+  it("enables presentation format for ordinary members and keeps overrides personal", async () => {
     const api = client();
     const clerk = createRouteMocks(context).clerk;
     const headers = { authorization: "Bearer clerk-session" };
@@ -125,7 +125,7 @@ describe("/api/feature-switches", () => {
 
     clerk.session(userId, orgId, "org:member");
     const initial = await accept(api.get({ headers }), [200]);
-    expect(initial.body.effectiveSwitches).toMatchObject({ [key]: false });
+    expect(initial.body.effectiveSwitches).toMatchObject({ [key]: true });
     const optedIn = await accept(
       api.update({ headers, body: { switches: { [key]: true } } }),
       [200],
@@ -137,7 +137,7 @@ describe("/api/feature-switches", () => {
 
     clerk.session(`user_${randomUUID()}`, orgId, "org:member");
     const peer = await accept(api.get({ headers }), [200]);
-    expect(peer.body.effectiveSwitches).toMatchObject({ [key]: false });
+    expect(peer.body.effectiveSwitches).toMatchObject({ [key]: true });
 
     clerk.session(userId, orgId, "org:member");
     const optedOut = await accept(
@@ -154,7 +154,7 @@ describe("/api/feature-switches", () => {
     await accept(api.delete({ headers }), [200]);
     const reset = await accept(api.get({ headers }), [200]);
     expect(reset.body.switches).not.toHaveProperty(key);
-    expect(reset.body.effectiveSwitches).toMatchObject({ [key]: false });
+    expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
   it("keeps presentation format enabled for its owner with personal opt-out and reset", async () => {

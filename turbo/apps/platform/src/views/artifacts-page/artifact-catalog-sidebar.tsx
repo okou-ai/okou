@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { Button } from "@okouai/ui";
 import { Loader2, X } from "lucide-react";
@@ -7,6 +8,23 @@ import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-ca
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import { ArtifactSidebarContent } from "../okou-page/artifact-sidebar.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
+
+/**
+ * The panel takes its width in one step, so its content fades in instead.
+ * Mounted once per opening: moving between artifacts keeps it, and does not
+ * fade again.
+ */
+function ArtifactCatalogSidebarEntry({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col motion-safe:transition-opacity motion-safe:duration-200 motion-safe:starting:opacity-0">
+      {children}
+    </div>
+  );
+}
 
 export function ArtifactCatalogSidebar() {
   const { t } = useTranslation();
@@ -27,45 +45,47 @@ export function ArtifactCatalogSidebar() {
     detail.data.kind === "shared-thread"
   ) {
     return (
-      <aside
-        aria-label={t(($) => {
-          return $.artifacts.sidebar.singularTitle;
-        })}
-        className="flex h-full w-full min-h-0 flex-col bg-background"
-      >
-        <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-            {t(($) => {
-              return $.artifacts.sidebar.singularTitle;
-            })}
-          </span>
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            onClick={close}
-            aria-label={t(($) => {
-              return $.artifacts.actions.closeArtifact;
-            })}
-          >
-            <X size={16} />
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-          {detail.state === "loading" ? (
-            <Loader2 size={20} className="animate-spin" />
-          ) : (
-            t(($) => {
-              return $.artifacts.sidebar.unavailable;
-            })
-          )}
-        </div>
-      </aside>
+      <ArtifactCatalogSidebarEntry>
+        <aside
+          aria-label={t(($) => {
+            return $.artifacts.sidebar.singularTitle;
+          })}
+          className="flex h-full w-full min-h-0 flex-col bg-background"
+        >
+          <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4">
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              {t(($) => {
+                return $.artifacts.sidebar.singularTitle;
+              })}
+            </span>
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-sm"
+              onClick={close}
+              aria-label={t(($) => {
+                return $.artifacts.actions.closeArtifact;
+              })}
+            >
+              <X size={16} />
+            </Button>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+            {detail.state === "loading" ? (
+              <Loader2 size={20} className="animate-spin" />
+            ) : (
+              t(($) => {
+                return $.artifacts.sidebar.unavailable;
+              })
+            )}
+          </div>
+        </aside>
+      </ArtifactCatalogSidebarEntry>
     );
   }
   const preview = artifactDetailPreview(detail.data);
   return (
-    <>
+    <ArtifactCatalogSidebarEntry>
       <ArtifactSidebarContent
         artifactId={detail.data.id}
         viewerOnly={detail.data.isOwner === false}
@@ -95,6 +115,6 @@ export function ArtifactCatalogSidebar() {
         deletionOrigin={{ kind: "catalog-sidebar" }}
       />
       <ArtifactDiagramLightbox signals={artifactCatalogSidebar.diagram} />
-    </>
+    </ArtifactCatalogSidebarEntry>
   );
 }

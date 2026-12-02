@@ -1,4 +1,5 @@
 mod app_state;
+mod debug_events;
 use super::{Run, Runtime};
 use async_trait::async_trait;
 use runner_rpc_proto::ResponseReader;
@@ -195,6 +196,7 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
         ("vnc.session.reconnect", "unknown_method"),
         ("vnc.capture.extra", "unknown_method"),
         ("run.usage", "unavailable"),
+        (runner_rpc_proto::debug_events::METHOD, "unavailable"),
         ("connector.account.sync", "unavailable"),
         ("run.usage.extra", "unknown_method"),
         ("unrelated.query", "unknown_method"),

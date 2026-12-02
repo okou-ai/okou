@@ -1,7 +1,7 @@
 //! VAS artifact upload — SHA-256 hashing, tar.gz creation, S3 presigned upload.
 //!
 //! Flow (caller first walks the mount via [`walk_files_for_snapshot`], then
-//! invokes [`create_snapshot_with_attestation`] with the pre-walked file list):
+//! invokes [`create_snapshot`] or [`create_memory_snapshot`] with the pre-walked file list):
 //! 1. POST `/storages/prepare` with file list to get version/upload metadata
 //! 2. If prepare found an existing version, validate the local archive inputs,
 //!    then POST `/storages/commit` to update HEAD
@@ -222,14 +222,20 @@ pub(crate) async fn create_snapshot(
     http: &HttpClient,
     request: CreateSnapshotRequest<'_>,
 ) -> Result<SnapshotResult, AgentError> {
-    let request = SnapshotRequest::from(request);
+    publish_snapshot(http, &SnapshotRequest::from(request)).await
+}
+
+async fn publish_snapshot(
+    http: &HttpClient,
+    request: &SnapshotRequest<'_>,
+) -> Result<SnapshotResult, AgentError> {
     log_info!(
         LOG_TAG,
         "Creating direct upload snapshot for Storage {}",
         request.storage_id
     );
 
-    let prep = prepare_snapshot_step(http, &request).await?;
+    let prep = prepare_snapshot_step(http, request).await?;
     let version_id = prep.version_id;
     let changed_archive_version =
         version_id != request.parent_version_id && !request.files.is_empty();
@@ -242,7 +248,7 @@ pub(crate) async fn create_snapshot(
         // Validate the local manifest inputs before committing the existing
         // version as HEAD, since this branch does not build an archive.
         validate_dedup_snapshot(request.mount_path, Arc::clone(&request.files)).await?;
-        let publication = commit_snapshot_step(http, &request, &version_id, None).await?;
+        let publication = commit_snapshot_step(http, request, &version_id, None).await?;
         return Ok(SnapshotResult {
             changed_archive_version,
             version_id,
@@ -255,7 +261,7 @@ pub(crate) async fn create_snapshot(
     let archive = create_archive_bundle(request.mount_path, Arc::clone(&request.files)).await?;
     upload_archive_bundle(http, &uploads, &archive).await?;
     let publication =
-        commit_snapshot_step(http, &request, &version_id, Some(request.message)).await?;
+        commit_snapshot_step(http, request, &version_id, Some(request.message)).await?;
 
     let short_id = version_id.get(..8).unwrap_or(&version_id);
     log_info!(LOG_TAG, "Direct upload snapshot created: {short_id}");

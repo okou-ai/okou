@@ -68,7 +68,10 @@ import {
   validateCustomConnectorSkillPublicationViewRetirement,
 } from "./test-custom-connector-skill-cutover";
 import { validateConnectorSkillBundleSchema } from "./test-connector-skill-bundle-schema";
-import { validateChatConnectorAccessSchema } from "./test-chat-connector-access-schema";
+import {
+  validateChatConnectorAccessSchema,
+  validateConnectorDefaultPromotion,
+} from "./test-chat-connector-access-schema";
 import { validatePermanentArtifactThreadCatalog } from "./test-artifact-thread-catalog-permanent";
 import { validatePermanentFilesAndArtifactAccess } from "./test-files-and-artifact-access-permanent";
 import { validateBillingRunLifecycle } from "./test-billing-run-lifecycle-permanent";
@@ -1388,7 +1391,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "f4df1833f984bb750f44eabda83e004a",
+    bodyHash: "38b5d7843837cc084daa8c68e8225377",
   },
   {
     schemaName: "public",
@@ -3009,6 +3012,7 @@ async function main(): Promise<void> {
     await validateWorkflowAttachmentDeletion(dbUrl1);
     await validateConnectorSkillBundleSchema(dbUrl1);
     await validateChatConnectorAccessSchema(dbUrl1);
+    await validateConnectorDefaultPromotion(dbUrl1);
     await validateWorkspaceWorkflowIdentity(dbUrl1);
     await validatePermanentWorkflowNameScopes(dbUrl1);
     await validateOfficialAutomationBindingSchema(dbUrl1);
@@ -3064,6 +3068,7 @@ async function main(): Promise<void> {
     await validateAgentRunOfficialWorkflowProvenanceSchema(dbUrl2);
     await validateConnectorSkillBundleSchema(dbUrl2);
     await validateChatConnectorAccessSchema(dbUrl2);
+    await validateConnectorDefaultPromotion(dbUrl2);
     await validatePermanentWorkflowNameScopes(dbUrl2);
     await validateWorkflowAttachmentDeletion(dbUrl2);
     await validateOfficialAutomationBindingSchema(dbUrl2);

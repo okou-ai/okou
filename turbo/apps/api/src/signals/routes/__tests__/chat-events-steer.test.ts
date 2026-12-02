@@ -1,5 +1,6 @@
 import { publicChatActor } from "./helpers/public-chat-actor";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { randomUUID } from "node:crypto";
@@ -213,7 +214,16 @@ describe("CHAT-02: steering input prompts into a running run", () => {
     );
     const queued = await chat.listThreadEvents(actor, active.threadId);
     expect(queued.events).toContainEqual(
-      expect.objectContaining({ id: eventId, userMessage }),
+      expect.objectContaining({
+        id: eventId,
+        userMessage: {
+          ...userMessage,
+          parts: [
+            ...userMessage.parts,
+            presentationPreferenceContextPart({ format: null }),
+          ],
+        },
+      }),
     );
     const next = await api.nextSteerableInput(
       execution.execution.sandboxToken,

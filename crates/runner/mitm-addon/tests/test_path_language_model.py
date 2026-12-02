@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from firewall_matching.patterns import compile_validated_rule_path
 from path_automaton import (
     Applicability,
     PathAnalysis,
@@ -18,7 +19,13 @@ from path_automaton import (
     applicability,
     certifies_selection,
 )
-from path_language import AnalysisLimitError, InvalidPathError, WorkBudget, request_language
+from path_language import (
+    MAX_PATH_CHARACTERS,
+    AnalysisLimitError,
+    InvalidPathError,
+    WorkBudget,
+    request_language,
+)
 
 _OPERATORS = {"": "\ue000", "+": "\ue001", "*": "\ue002"}
 _UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-")
@@ -328,6 +335,37 @@ def test_work_exhaustion_is_explicit_not_a_missing_match():
         request_language("/files/%2564elegations%2Ffoo", WorkBudget(10))
     with pytest.raises(AnalysisLimitError, match="work limit"):
         PathCompiler(budget=WorkBudget(20)).compile("/files")
+
+
+def test_validated_rule_path_preserves_forms_and_original_utf8_work():
+    base = "/api/"
+    ascii_rule = "//caf%C3%A9/{x}/"
+    unicode_rule = ascii_rule.replace("{x}", "{名}")
+    validated = compile_validated_rule_path(unicode_rule)
+    assert validated is not None
+
+    reference = PathCompiler()
+    expected_forms = reference.compile_api(base, parameterized=False, rule=ascii_rule)
+    extra_bytes = len(unicode_rule.encode("utf-8")) - len(ascii_rule.encode("utf-8"))
+    expected_work = reference.budget.used + extra_bytes
+
+    compiler = PathCompiler(budget=WorkBudget(expected_work))
+    assert compiler.compile_api(base, parameterized=False, rule=validated) == expected_forms
+    assert compiler.budget.used == expected_work
+
+
+def test_validated_rule_path_still_checks_source_character_limit():
+    # The long parameter name occupies only one operator token in the proof.
+    validated = compile_validated_rule_path("/{" + "x" * MAX_PATH_CHARACTERS + "}")
+    assert validated is not None
+    with pytest.raises(AnalysisLimitError, match="source path character limit"):
+        PathCompiler().compile_api("", parameterized=False, rule=validated)
+
+
+@pytest.mark.parametrize("rule", ["/{id}/{id}", "/{tail+}/items"])
+def test_standalone_source_strings_still_validate_rule_grammar(rule: str):
+    with pytest.raises(ValueError, match=r"^invalid source path pattern$"):
+        PathCompiler().compile_api("", parameterized=False, rule=rule)
 
 
 @pytest.mark.parametrize(

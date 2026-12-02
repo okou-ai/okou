@@ -19,7 +19,7 @@ import {
 import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connector-auth-method";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";

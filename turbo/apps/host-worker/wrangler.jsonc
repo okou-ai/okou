@@ -21,6 +21,8 @@
       "zone_name": "okou.app",
     },
   ],
+  // Opt in per environment with the HOSTED_SITE_ASSET_GRANT_KEY Worker secret
+  // (32 random bytes, hex encoded). Rotation invalidates outstanding grants.
   "vars": {
     "ARTIFACT_OG_API_ORIGIN": "https://api.okou.ai",
     "HOSTED_SITE_API_ORIGIN": "https://api.okou.ai",

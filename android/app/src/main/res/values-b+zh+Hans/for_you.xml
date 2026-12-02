@@ -38,5 +38,6 @@
     <string name="for_you_credit_expiry_week">已购积分将在 7 天内到期</string>
     <string name="for_you_credit_expiry_last_day">已购积分将在 24 小时内到期</string>
     <string name="for_you_credit_expiry_acknowledge">知道了</string>
+    <string name="for_you_credit_expiry_acknowledge_failed">未能确认积分到期提醒</string>
     <string name="for_you_credit_expiry_balance">你有 %1$s 积分将在 %2$s 到期。</string>
 </resources>

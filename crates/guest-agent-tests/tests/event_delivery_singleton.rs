@@ -3,7 +3,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::masker::SecretMasker;
-use serde_json::json;
 use shell_quote::quote_shell_arg;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -56,7 +55,7 @@ async fn claude_code_sends_a_no_backlog_event_without_collection_delay()
     let mut server = common::ControlledHttpServer::start().await?;
     let prompt = [
         "@ECHO@".to_string(),
-        json!({ "type": "assistant", "message": EVENT_MESSAGE }).to_string(),
+        common::claude_text_event(EVENT_MESSAGE).to_string(),
     ]
     .join("\n");
 
@@ -67,7 +66,6 @@ async fn claude_code_sends_a_no_backlog_event_without_collection_delay()
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     let run_id = runtime.config.run_id.clone();
@@ -140,7 +138,9 @@ async fn claude_code_sends_a_no_backlog_event_without_collection_delay()
         Some(0)
     );
     assert_eq!(
-        events[0].get("message").and_then(serde_json::Value::as_str),
+        events[0]
+            .pointer("/message/content/0/text")
+            .and_then(serde_json::Value::as_str),
         Some(EVENT_MESSAGE)
     );
     request.respond(200)?;

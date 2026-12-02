@@ -604,7 +604,6 @@
       "upload": "Unggah ke Google Drive",
       "uploadDocs": "Unggah ke Google Docs",
       "uploadSheets": "Unggah ke Google Sheets",
-      "uploadSlides": "Unggah ke Google Slides",
       "viewIt": "Lihat"
     },
     "jsonPreview": {
@@ -1651,8 +1650,7 @@
         "action": "Google Drive (demo)",
         "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
         "description": "Coba pemilih file resmi Google. Demo ini hanya menampilkan file yang Anda pilih, tanpa mengimpornya ke chat Anda.",
-        "selected": "File yang dipilih",
-        "setupError": "Google Picker belum dikonfigurasi atau tidak dapat dimuat. Periksa klien Google Cloud, kunci API, nomor proyek, dan origin yang diizinkan."
+        "selected": "File yang dipilih"
       },
       "imageUnavailable": "[Gambar tidak tersedia: {{filename}}]",
       "loadingFile": "Memuat {{filename}}",
@@ -1868,6 +1866,9 @@
       },
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
+      "quickActions": {
+        "title": "Tindakan cepat"
+      },
       "research": {
         "description": "Trafik, iklan, produk, topik",
         "items": {
@@ -2545,10 +2546,13 @@
       "title": "Artefak dan obrolan"
     },
     "responseFeedback": {
+      "badResponse": "Tanggapan kurang baik",
       "commentLabel": "Masukan tambahan (opsional)",
       "commentPlaceholder": "Ceritakan hasil yang Anda harapkan (opsional)",
       "description": "Pilih alasan atau tambahkan catatan. Anda juga bisa langsung mengirim tanpa mengisi apa pun.",
       "dislike": "Tidak suka respons",
+      "goodResponse": "Tanggapan bagus",
+      "label": "Masukan tanggapan",
       "like": "Sukai respons",
       "reasons": {
         "formatting": "Format kurang rapi",

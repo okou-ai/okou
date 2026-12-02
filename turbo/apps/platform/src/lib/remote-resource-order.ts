@@ -1,12 +1,8 @@
 export function sortByName<Item>(
   items: readonly Item[],
-  locale: string,
+  collator: Intl.Collator,
   describe: (item: Item) => { readonly name: string; readonly id: string },
 ): Item[] {
-  const collator = new Intl.Collator(locale, {
-    numeric: true,
-    sensitivity: "base",
-  });
   return items
     .map((item) => {
       return { item, ...describe(item) };
@@ -28,9 +24,9 @@ type RemoteHost = { readonly displayName: string } & (
 
 export function sortRemoteHosts<Host extends RemoteHost>(
   hosts: readonly Host[],
-  locale: string,
+  collator: Intl.Collator,
 ): Host[] {
-  return sortByName(hosts, locale, (host) => {
+  return sortByName(hosts, collator, (host) => {
     return {
       name: host.displayName,
       id: "connectionId" in host ? host.connectionId : host.id,

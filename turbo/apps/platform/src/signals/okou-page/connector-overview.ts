@@ -6,7 +6,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept } from "../../lib/accept.ts";
 import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
-import { locale$ } from "../locale.ts";
+import { nameCollator$ } from "../locale-formatters.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { resetSignal } from "../utils.ts";
@@ -119,11 +119,11 @@ export function createConnectorResourceSignals(threadId?: string) {
     set(resetRequests$);
   });
   const remoteHostDefaults$ = computed(async (get) => {
-    const locale = get(locale$);
+    const collator = get(nameCollator$);
     const remotes = await get(remotes$);
     return {
-      ssh: sortRemoteHosts(remotes.sshHosts, locale),
-      vnc: sortRemoteHosts(remotes.vncHosts, locale),
+      ssh: sortRemoteHosts(remotes.sshHosts, collator),
+      vnc: sortRemoteHosts(remotes.vncHosts, collator),
     };
   });
   const reloadConnected$ = command(({ set }) => {

@@ -23,7 +23,7 @@ import { createRouteMocks } from "./helpers/route-test";
 describe("Marketing content handoff", () => {
   const context = testContext();
   const mocks = createRouteMocks(context);
-  const origin = "https://www.okou.ai";
+  const origin = "https://pr-123-www.vm6.ai";
   const auth = { authorization: "Bearer clerk-session" };
   const routes = [...marketingHandoffsRoutes, ...webFileUrlRoutes];
   const api = () => {
@@ -83,7 +83,6 @@ describe("Marketing content handoff", () => {
     taskId = randomUUID();
     intentId = randomUUID();
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", origin);
     mockEnv("R2_MARKETING_HANDOFF_BUCKET_NAME", "test-marketing-handoffs");
     mockEnv("R2_MARKETING_HANDOFF_ACCESS_KEY_ID", "test-marketing-key");
     mockEnv("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY", "test-marketing-secret");

@@ -19,7 +19,6 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
-import { webUrl } from "../../lib/web-url";
 
 export interface FeishuInstallationConfig {
   readonly id: string;
@@ -143,7 +142,7 @@ export function legacyFeishuOAuthAppCallbackUrl(): string {
 }
 
 export function feishuOAuthConnectUrl(state: string): string {
-  const url = new URL("/api/feishu/oauth/connect", apiBackendUrl() ?? webUrl());
+  const url = new URL("/api/feishu/oauth/connect", apiBackendUrl());
   url.searchParams.set("state", state);
   return url.toString();
 }

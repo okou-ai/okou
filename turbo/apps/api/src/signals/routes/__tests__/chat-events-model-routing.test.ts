@@ -1,3 +1,4 @@
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { http, HttpResponse } from "msw";
@@ -342,7 +343,13 @@ describe("CHAT-02: model-first routing", () => {
       expect(queued).toHaveLength(1);
       expect(queued[0]).toMatchObject({
         eventType: "input.prompt",
-        userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: prompt },
+            presentationPreferenceContextPart({ format: null }),
+          ],
+        },
       });
       expect(queued[0]?.runId).toBeUndefined();
       await chat.requestSendEvent(
@@ -414,7 +421,13 @@ describe("CHAT-02: model-first routing", () => {
       expect(queued).toHaveLength(1);
       expect(queued[0]).toMatchObject({
         eventType: "input.prompt",
-        userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: prompt },
+            presentationPreferenceContextPart({ format: null }),
+          ],
+        },
       });
       expect(queued[0]?.runId).toBeUndefined();
       await chat.requestSendEvent(

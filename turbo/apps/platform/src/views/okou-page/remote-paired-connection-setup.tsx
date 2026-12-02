@@ -24,6 +24,7 @@ import { now } from "../../lib/time.ts";
 import { setComputerUseSetupStep$ } from "../../signals/computer-use-setup.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
+import { durationUnitFormats$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import {
@@ -90,6 +91,7 @@ function PairedConnectionChoices({
 }) {
   const { t } = useTranslation();
   const install = useSet(setComputerUseSetupStep$);
+  const durationUnits = useGet(durationUnitFormats$);
   useGet(composerRemoteDeviceClock$);
   const time = now();
   return (
@@ -161,7 +163,7 @@ function PairedConnectionChoices({
                   ? (permissionGrantExpiryText(
                       device.accessExpiresAt,
                       time,
-                      "compact",
+                      durationUnits,
                     ) ??
                     t(($) => {
                       return $.connectors.permissions.always;
