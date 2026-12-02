@@ -1,3 +1,4 @@
+import AdmZip from "adm-zip";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
@@ -25,10 +26,27 @@ import {
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
-import { slidesImportFixture } from "./helpers/slides-import-fixture";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
 const context = testContext();
+
+/** A minimal PowerPoint package; the upload journey does not read slide content. */
+function presentationDeck(): Buffer {
+  const zip = new AdmZip();
+  zip.addFile(
+    "[Content_Types].xml",
+    Buffer.from(
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>',
+    ),
+  );
+  zip.addFile(
+    "ppt/presentation.xml",
+    Buffer.from(
+      '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
+    ),
+  );
+  return zip.toBuffer();
+}
 const bdd = createBddApi(context);
 const credentials = createRunExecutionCredentials(context, {
   preferences: false,
@@ -207,7 +225,7 @@ async function publishDeck(
     execution.appendSystemPrompt?.includes("--presentation-output") ?? false,
   ).toBe(expectedReceipt);
 
-  const bytes = slidesImportFixture();
+  const bytes = presentationDeck();
   const filename = "quarterly-review.pptx";
   const contentType =
     "application/vnd.openxmlformats-officedocument.presentationml.presentation";
