@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/server";
 import { mockOptionalEnv } from "../../../lib/env";
@@ -770,7 +771,14 @@ describe("CHAT-01 run state and thread read cursors", () => {
     ] as const) {
       expect(rows[index]).toMatchObject({
         id,
-        payload: { userMessage: { parts: [{ type: "text", text }] } },
+        payload: {
+          userMessage: {
+            parts: [
+              { type: "text", text },
+              presentationPreferenceContextPart({ format: null }),
+            ],
+          },
+        },
       });
       expect(rows[index + 1]).toMatchObject({
         revokesEventId: id,
