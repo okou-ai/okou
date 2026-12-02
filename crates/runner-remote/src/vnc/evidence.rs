@@ -27,6 +27,15 @@ pub(crate) enum Stage {
     Retirement,
 }
 
+impl Stage {
+    pub(crate) fn is_session_operation(self) -> bool {
+        matches!(
+            self,
+            Self::Capture | Self::Input | Self::Status | Self::Retirement
+        )
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub(crate) struct Step {
     pub(crate) stage: Stage,
@@ -290,19 +299,16 @@ impl Snapshot {
     }
     pub(crate) fn native_failure(&self, resource: Uuid) -> Self {
         let mut snapshot = self.operation(Operation::Native, Failure::Network, None);
-        // A background source event did not execute a VNC status request.
-        snapshot.set(Stage::Status, Progress::NotReached);
-        if !self
+        let during_start = !self
             .steps
             .iter()
-            .any(|step| step.stage == Stage::SessionAdmission && step.status == Progress::Passed)
-        {
-            // Startup subscriptions captured setup context before dialing. Later
-            // authentication progress is published by the owning start operation.
-            for step in &mut snapshot.steps {
-                if step.status != Progress::Reused {
-                    step.status = Progress::Unknown;
-                }
+            .any(|step| step.stage == Stage::SessionAdmission && step.status == Progress::Passed);
+        for step in &mut snapshot.steps {
+            if step.stage.is_session_operation() {
+                step.set(Progress::NotReached);
+            } else if during_start && step.status != Progress::Reused {
+                // The start operation owns setup progress after the watch was registered.
+                step.status = Progress::Unknown;
             }
         }
         snapshot.failed_carrier(resource);

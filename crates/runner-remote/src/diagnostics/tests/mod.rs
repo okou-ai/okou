@@ -87,6 +87,46 @@ fn bounded_vnc_text_keeps_critical_timing_and_distinguishes_zero_from_unavailabl
     assert!(compact.contains("VNC capture: unknown.\n  Timing unavailable."));
 }
 
+#[test]
+fn compacted_native_vnc_startup_report_keeps_unreached_session_operations() {
+    use crate::vnc::evidence::{Snapshot, Stage as V};
+
+    let handle = Handle::new(RunId::new_v4(), true);
+    let evidence = Arc::new(NativeEvidence::new());
+    let source = NativeSource {
+        configuration_id: Uuid::new_v4(),
+        generation: 7,
+        resource_id: evidence.resource_id,
+        evidence: Arc::clone(&evidence),
+        connection: None,
+    };
+    let active = Arc::new(AtomicBool::new(true));
+    let mut startup = Snapshot::default();
+    for step in &mut startup.steps {
+        if matches!(step.stage, V::Admission | V::Credential | V::Destination) {
+            step.status = trace::Progress::Passed;
+            step.elapsed_ms = Some(123);
+        }
+    }
+    evidence.observe(
+        handle
+            .watch_vnc(Uuid::new_v4(), Identity::default(), &source, None, &active)
+            .unwrap()
+            .with_vnc(Some(startup), None),
+    );
+    evidence.terminate(crate::tailscale::Failure::DomainFailed);
+    let report = handle.select(Protocol::Vnc, &Selector::default()).unwrap();
+    let full = report.message().unwrap();
+    let compact = report.message_with_budget(full.len() - 1).unwrap();
+    assert!(compact.contains("Noncritical VNC stages and timing may be omitted."));
+    for stage in ["capture", "input", "status", "retirement"] {
+        assert!(
+            compact.contains(&format!("- VNC {stage}: not reached.\n- VNC ")),
+            "{compact}"
+        );
+    }
+}
+
 fn failure(handle: &Handle, protocol: Protocol, connection: Uuid) {
     let _ = handle.record(Record {
         effects: None,
