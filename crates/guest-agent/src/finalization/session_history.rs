@@ -5,9 +5,7 @@ use crate::error::AgentError;
 use crate::session_history as history;
 use crate::session_history_identity::SessionHistoryIdentityBuildError;
 use crate::session_metadata::CapturedSessionMetadata;
-use guest_contracts::session_history_identity::{
-    SessionHistoryIdentity, SessionHistoryRefKind, SessionHistorySourceRef,
-};
+use guest_contracts::session_history_identity::{SessionHistoryIdentity, SessionHistorySourceRef};
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_info, log_warn};
 use std::time::Duration;
@@ -44,7 +42,7 @@ pub(super) fn write_final_session_history_identity(
     identity: Result<SessionHistoryIdentity, SessionHistoryIdentityBuildError>,
     final_session_history_identity_file: &str,
 ) {
-    let mut identity = match identity {
+    let identity = match identity {
         Ok(identity) => identity,
         Err(error) => {
             match error {
@@ -65,7 +63,6 @@ pub(super) fn write_final_session_history_identity(
             return;
         }
     };
-    identity.history_ref_kind = SessionHistoryRefKind::LocalHome;
     let bytes = match identity.to_json_vec() {
         Ok(bytes) => bytes,
         Err(error) => {

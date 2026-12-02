@@ -88,6 +88,7 @@ fn builds_pi_jsonl_history_identity() {
     .unwrap();
 
     assert_eq!(identity.framework, SessionHistoryFramework::Pi);
+    assert_eq!(identity.history_ref_kind, SessionHistoryRefKind::LocalHome);
     assert_eq!(identity.history_source, history_source);
     assert_eq!(
         identity.session_id_hash,

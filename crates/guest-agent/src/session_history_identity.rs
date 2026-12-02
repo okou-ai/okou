@@ -23,7 +23,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-/// Build final session-history identity metadata for a successful finalization.
+/// Build final session-history identity metadata for history retained in the Guest home.
 pub(crate) fn build_final_session_history_identity(
     framework: env::Framework,
     cli_agent_session_id: &str,
@@ -38,7 +38,7 @@ pub(crate) fn build_final_session_history_identity(
     SessionHistoryIdentity::new(
         framework,
         session_id_hash,
-        SessionHistoryRefKind::Blob,
+        SessionHistoryRefKind::LocalHome,
         history_hash,
         history_size_bytes,
         history_source.clone(),
