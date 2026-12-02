@@ -49,7 +49,7 @@ struct MessageFilePreview: View {
     if let imageNavigation {
       content.frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .simultaneousGesture(
+        .gesture(
           ImagePreviewPan(axis: .horizontal) { pan in
             // A bitmap has its own interactive pager. Other formats, loading and failure pages
             // use the same one-finger direction and zoom arbitration as vertical dismissal.
