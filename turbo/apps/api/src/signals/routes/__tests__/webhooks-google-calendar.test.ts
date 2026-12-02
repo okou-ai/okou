@@ -314,6 +314,49 @@ describe("Google Workspace Events subscription lifecycle", () => {
   });
 });
 
+describe("Google Workspace Events subscription failure", () => {
+  it("webhooks-google-workspace-events-003 keeps Meet automations disabled when Google rejects subscription setup", async () => {
+    const { provider, workflowId, automationId, authenticate } =
+      await setupMeetAutomation(200, { createStatus: 503, enabled: false });
+
+    const enabled = await calendarAutomations.enable({
+      headers: authenticate(),
+      params: { id: automationId },
+      body: undefined,
+    });
+    const created = await calendarAutomations.create({
+      headers: authenticate(),
+      params: { workflowId },
+      body: { kind: "event", eventType: MEET_TRANSCRIPT },
+    });
+    const listed = await accept(
+      calendarAutomations.list({
+        headers: authenticate(),
+        params: { workflowId },
+      }),
+      [200],
+    );
+
+    for (const rejected of [enabled, created]) {
+      expect(rejected).toMatchObject({
+        status: 400,
+        body: {
+          error: {
+            message: expect.stringContaining(
+              "Failed to ensure Google Meet Workspace Events subscription",
+            ),
+          },
+        },
+      });
+    }
+    expect(listed.body).toStrictEqual([
+      expect.objectContaining({ id: automationId, enabled: false }),
+    ]);
+    expect(provider.createdNames).toHaveLength(2);
+    expect(provider.deletedNames).toStrictEqual([]);
+  });
+});
+
 function notifyFast(
   channel: { readonly id: string; readonly token: string },
   overrides: { readonly token?: string; readonly messageNumber?: string } = {},
@@ -446,7 +489,10 @@ function workspacePubSubToken(): string {
   return `${signingInput}.${signer.sign(workspaceSigningKey.privateKey).toString("base64url")}`;
 }
 
-function mockWorkspaceEventsApi(deleteStatus: 200 | 503 = 200) {
+function mockWorkspaceEventsApi(
+  deleteStatus: 200 | 503 = 200,
+  createStatus: 200 | 503 = 200,
+) {
   const createdNames: string[] = [];
   const deletedNames: string[] = [];
   const renewedNames: string[] = [];
@@ -457,6 +503,17 @@ function mockWorkspaceEventsApi(deleteStatus: 200 | 503 = 200) {
     http.post(`${WORKSPACE_EVENTS_API}/subscriptions`, () => {
       const name = `subscriptions/sub-${randomUUID().slice(0, 8)}`;
       createdNames.push(name);
+      if (createStatus === 503) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 503,
+              message: "The service is currently unavailable.",
+            },
+          },
+          { status: 503 },
+        );
+      }
       return HttpResponse.json({
         done: true,
         response: {
@@ -527,9 +584,12 @@ function pushMeetTranscript(subscriptionName: string) {
   });
 }
 
-async function setupMeetAutomation(deleteStatus: 200 | 503 = 200) {
+async function setupMeetAutomation(
+  deleteStatus: 200 | 503 = 200,
+  given: { readonly createStatus?: 200 | 503; readonly enabled?: false } = {},
+) {
   configureWorkspaceEventsPubSub();
-  const provider = mockWorkspaceEventsApi(deleteStatus);
+  const provider = mockWorkspaceEventsApi(deleteStatus, given.createStatus);
   const actor = {
     userId: `user_${randomUUID()}`,
     orgId: `org_${randomUUID()}`,
@@ -586,7 +646,7 @@ async function setupMeetAutomation(deleteStatus: 200 | 503 = 200) {
     calendarAutomations.create({
       headers: authenticate(),
       params: { workflowId },
-      body: { kind: "event", eventType: MEET_TRANSCRIPT },
+      body: { kind: "event", eventType: MEET_TRANSCRIPT, ...given },
     }),
     [201],
   );
@@ -594,6 +654,7 @@ async function setupMeetAutomation(deleteStatus: 200 | 503 = 200) {
 
   return {
     provider,
+    workflowId,
     automationId: created.body.id,
     authenticate,
   };
