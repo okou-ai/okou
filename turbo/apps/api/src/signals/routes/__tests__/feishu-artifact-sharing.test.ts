@@ -102,8 +102,13 @@ async function fixture(
   options: {
     readonly viewer?: "sameWorkspace" | "external";
     readonly bindOwner?: boolean;
+    readonly plainText?: boolean;
   } = {},
 ) {
+  const contentType = options.plainText ? "text/plain" : "image/png";
+  const filename = options.plainText
+    ? "confidential-report.txt"
+    : "confidential-report.png";
   const candidate = createBddApi(context).user({ orgRole: "org:admin" });
   if (!candidate.orgId) {
     throw new Error("Expected an artifact workspace");
@@ -132,7 +137,7 @@ async function fixture(
     ) {
       return Promise.resolve({
         ContentLength: 13,
-        ContentType: "image/png",
+        ContentType: contentType,
         Metadata: { "artifact-id": key.split("/")[1] },
       });
     }
@@ -209,8 +214,8 @@ async function fixture(
       appClient(uploadsContract).prepare({
         headers,
         body: {
-          filename: "confidential-report.png",
-          contentType: "image/png",
+          filename,
+          contentType,
           size: 13,
           purpose: "artifact",
         },
@@ -552,4 +557,25 @@ test("pf-247 a message from a different chat cannot authorize a protected previe
   await expect(preview(f)).resolves.toStrictEqual({});
   expect(f.prompts).toHaveLength(0);
   expect(f.uploadedImages).toHaveLength(0);
+});
+
+test("pf-250 leaves an artifact private after a Feishu message is recalled", async () => {
+  const f = await fixture("feishu", "private", "file", { plainText: true });
+  f.members.push(`ou_${randomUUID()}`);
+  await expect(preview(f)).resolves.toHaveProperty("card");
+  f.originalMessage.deleted = true;
+  await click(f, { audience: "organization" });
+  const result = await accept(
+    app(f.owner)(artifactAccessContract).getVisibility({
+      headers,
+      params: { artifactId: f.resource.id },
+    }),
+    [200],
+  );
+  expect(result.body.visibility).toBe("private");
+  expect(f.updates).toHaveLength(1);
+  expect(JSON.stringify(f.updates[0])).toContain(
+    "This sharing action is no longer available.",
+  );
+  expect(f.refreshes).toStrictEqual([]);
 });
