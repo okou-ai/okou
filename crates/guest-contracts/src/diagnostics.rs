@@ -762,6 +762,8 @@ pub enum FailureReason {
     ProviderRateLimited,
     /// The provider reported overload.
     ProviderOverloaded,
+    /// The provider declared a stream failure without a more specific reason.
+    ProviderStreamError,
     /// The provider stream timed out.
     ProviderStreamTimeout,
     /// The model request transport timed out, independently of the run deadline.
@@ -812,6 +814,7 @@ impl FailureReason {
             Self::OutputTokenLimit => "output_token_limit",
             Self::ProviderRateLimited => "provider_rate_limited",
             Self::ProviderOverloaded => "provider_overloaded",
+            Self::ProviderStreamError => "provider_stream_error",
             Self::ProviderStreamTimeout => "provider_stream_timeout",
             Self::ProviderRequestTimeout => "provider_request_timeout",
             Self::ProviderQueueTimeout => "provider_queue_timeout",
@@ -851,6 +854,7 @@ impl From<FailureReason>
             FailureReason::OutputTokenLimit => Self::OutputTokenLimit,
             FailureReason::ProviderRateLimited => Self::ProviderRateLimited,
             FailureReason::ProviderOverloaded => Self::ProviderOverloaded,
+            FailureReason::ProviderStreamError => Self::ProviderStreamError,
             FailureReason::ProviderStreamTimeout => Self::ProviderStreamTimeout,
             FailureReason::ProviderRequestTimeout => Self::ProviderRequestTimeout,
             FailureReason::ProviderQueueTimeout => Self::ProviderQueueTimeout,

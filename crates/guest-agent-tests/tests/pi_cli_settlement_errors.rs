@@ -783,6 +783,23 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     let upstream_stream_error: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/pi-upstream-stream-error.json"
     ))?;
+    let generic_stream_error = "Provider finish_reason: error";
+    run_settlement_case(
+        "00000000-0000-4000-8000-000000000197",
+        &[json!({
+            "role": "assistant", "api": "openai-completions", "stopReason": "error",
+            "content": [], "errorMessage": generic_stream_error,
+            "diagnostics": [{"type": "okou_model_request", "details": {
+                "httpStatus": 200, "transportAttempts": 1
+            }}]
+        })],
+        ExpectedTerminalResult::Exact(generic_stream_error),
+        Some(FailureReason::ProviderStreamError),
+        None,
+        &base_path,
+        &original_directory,
+    )
+    .await?;
     let upstream_unicode_stream_error: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/pi-upstream-unicode-stream-error.json"
     ))?;

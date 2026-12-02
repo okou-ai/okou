@@ -3591,6 +3591,9 @@ pub mod webhooks {
                 /// The provider reported overload.
                 #[serde(rename = "provider_overloaded")]
                 ProviderOverloaded,
+                /// The provider declared a stream failure without a more specific reason.
+                #[serde(rename = "provider_stream_error")]
+                ProviderStreamError,
                 /// The provider stream timed out.
                 #[serde(rename = "provider_stream_timeout")]
                 ProviderStreamTimeout,

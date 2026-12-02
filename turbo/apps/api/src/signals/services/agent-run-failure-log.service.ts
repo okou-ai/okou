@@ -51,6 +51,7 @@ const KNOWN_FAILURE_LOG_POLICY = Object.freeze({
   output_token_limit: "suppress-caller-owned",
   provider_rate_limited: "suppress-caller-owned",
   provider_overloaded: "suppress-caller-owned",
+  provider_stream_error: "retain",
   provider_stream_timeout: "suppress-caller-owned",
   provider_request_timeout: "suppress-caller-owned",
   provider_queue_timeout: "suppress-caller-owned",

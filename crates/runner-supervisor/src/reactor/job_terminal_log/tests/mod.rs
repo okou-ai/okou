@@ -472,6 +472,12 @@ fn pi_provider_rejections_log_info_with_original_request_evidence() {
 fn generic_pi_provider_stream_failure_logs_info_only_with_upstream_evidence() {
     let error = "Provider finish_reason: error";
     for (class, reason, status, expected_level) in [
+        (
+            FailureClass::CliNonzero,
+            Some(FailureReason::ProviderStreamError),
+            Some(200),
+            Level::INFO,
+        ),
         (FailureClass::CliNonzero, None, Some(200), Level::INFO),
         (FailureClass::CliNonzero, None, None, Level::ERROR),
         (
