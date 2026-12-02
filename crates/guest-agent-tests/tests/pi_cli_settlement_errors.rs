@@ -786,7 +786,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     let generic_stream_error = "Provider finish_reason: error";
     run_settlement_case(
         "00000000-0000-4000-8000-000000000197",
-        &[json!({
+        &[serde_json::json!({
             "role": "assistant", "api": "openai-completions", "stopReason": "error",
             "content": [], "errorMessage": generic_stream_error,
             "diagnostics": [{"type": "okou_model_request", "details": {
