@@ -34,7 +34,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var firstDirectionThread: String? = CHAT_PERSONAL
     @Volatile var firstPresetThread: String? = CHAT_PERSONAL
     @Volatile var presetSource: JsonObject? = null
-    @Volatile var failCards = false
+    @Volatile var cardsFailureStatus: Int? = null
     @Volatile var failFeedback = false
     @Volatile var failConsume = false
     @Volatile var missingSource = false
@@ -57,7 +57,8 @@ internal class ForYouApiFixture : Closeable {
                 path == "/api/feed/items" -> {
                     listVisits++
                     beforeCards()
-                    if (failCards) MockResponse().setResponseCode(403)
+                    val failure = cardsFailureStatus
+                    if (failure != null) MockResponse().setResponseCode(failure)
                     else {
                         val cards =
                             available().map { id ->
