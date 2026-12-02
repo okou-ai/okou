@@ -1,25 +1,31 @@
 use super::*;
 use httpmock::prelude::*;
 use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer};
+use runner_network::proxy::{MitmProxy, MitmUsageHandle};
 use runner_rpc_proto::debug_events::{MAX_BATCH_EVENTS, METHOD, write_batch};
+use sandbox::Sandbox;
+use sandbox_mock::MockSandbox;
 use tracing_subscriber::prelude::*;
 use tracing_test_support::CapturedEvents;
 
-fn debug_run(run_id: runner_types::ids::RunId, sink: crate::debug_events::Sink) -> Harness {
+fn assigned_run(
+    run_id: runner_types::ids::RunId,
+    debug_run: Option<bool>,
+    sink: crate::debug_events::Sink,
+) -> Harness {
     let (incoming, receiver) = mpsc::channel(1);
     let cancelled = CancellationToken::new();
-    let runtime = Runtime::new(None, None, None);
-    let run = runtime.start_assigned(
-        Arc::new(Acceptor(Mutex::new(receiver))),
-        "assigned-sandbox".into(),
-        run_id,
-        &cancelled,
-        super::super::RunServices {
-            debug_events: Some(sink),
-            usage: Some(crate::run_usage::test_run(run_id)),
-            ..super::super::RunServices::default()
-        },
-    );
+    let mut sandbox = MockSandbox::new("assigned-sandbox")
+        .with_guest_rpc(Arc::new(Acceptor(Mutex::new(receiver))));
+    sandbox.bind_run_control(&run_id.to_string()).unwrap();
+    let mut context = crate::test_fixtures::execution_context::execution_context_for_test(run_id);
+    context.debug_run = debug_run;
+
+    let (proxy, _crash_rx) = MitmProxy::noop();
+    let usage = crate::run_usage::Runtime::new(MitmUsageHandle::from(&proxy));
+    let mut runtime = Runtime::new(None, None, Some(usage));
+    runtime.debug_events = Some(sink);
+    let run = runtime.install(&sandbox, &context, &cancelled).unwrap();
     Harness {
         run_id,
         run: Some(run),
@@ -40,6 +46,27 @@ async fn submit_debug_batch(h: &Harness, batch: &[u8]) -> Vec<Value> {
     .await;
     write_batch(&mut guest, batch).await.unwrap();
     frames(guest).await
+}
+
+#[tokio::test]
+async fn configured_debug_sink_requires_an_explicit_debug_assignment() {
+    let server = MockServer::start_async().await;
+    let ingest = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/ingest");
+            then.status(200);
+        })
+        .await;
+    let (sink, guard) =
+        crate::debug_events::Sink::start(server.url("/ingest"), "test-token".into()).unwrap();
+    for debug_run in [None, Some(false)] {
+        let h = assigned_run(runner_types::ids::RunId::new_v4(), debug_run, sink.clone());
+        let batch = b"{\"type\":\"item.completed\",\"sequenceNumber\":1}\n";
+        assert_eq!(submit_debug_batch(&h, batch).await, error("unavailable"));
+        h.shutdown().await;
+    }
+    guard.shutdown().await;
+    ingest.assert_calls_async(0).await;
 }
 
 #[tokio::test]
@@ -75,7 +102,7 @@ async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc
         "example-axiom-token".into(),
     )
     .unwrap();
-    let h = debug_run(actual_run, sink);
+    let h = assigned_run(actual_run, Some(true), sink);
 
     let batch = format!("{event}\n{invalid_event}\n");
     assert_eq!(
@@ -111,7 +138,7 @@ async fn debug_ingest_reports_partial_acceptance_without_logging_failure_details
         .await;
     let (sink, guard) =
         crate::debug_events::Sink::start(server.url("/ingest"), "test-token".into()).unwrap();
-    let h = debug_run(runner_types::ids::RunId::new_v4(), sink);
+    let h = assigned_run(runner_types::ids::RunId::new_v4(), Some(true), sink);
     let batch = concat!(
         "{\"type\":\"item.completed\",\"sequenceNumber\":1}\n",
         "{\"type\":\"item.completed\",\"sequenceNumber\":2}\n",
@@ -151,7 +178,7 @@ async fn stalled_axiom_ingest_drops_excess_debug_batches_and_allows_run_cleanup(
     let (sink, guard) =
         crate::debug_events::Sink::start(axiom.url(), "example-axiom-token".into()).unwrap();
     let run_id = runner_types::ids::RunId::new_v4();
-    let h = debug_run(run_id, sink);
+    let h = assigned_run(run_id, Some(true), sink);
     let event = b"{\"type\":\"item.completed\",\"sequenceNumber\":1}\n";
     let full_batch = event.repeat(MAX_BATCH_EVENTS);
     let admitted = vec![json!({"type": "result", "data": null})];
