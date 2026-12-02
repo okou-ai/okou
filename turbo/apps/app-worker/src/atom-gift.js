@@ -1,6 +1,6 @@
-// The Atom release owns this small static bundle. Never forward the visitor's
-// URL, cookies, authorization, or the redemption code to the static origin.
-const GIFT_ORIGIN = "https://atom.okou.ai";
+// Match Atom's production WEB_ORIGIN. Never forward a visitor's URL, cookies,
+// authorization, or redemption code to the static origin.
+const GIFT_ORIGIN = "https://atom.vm6.ai";
 const ASSET =
   /^\/gift\/assets\/[\w.-]+-[\w-]{8,}\.(?:js|css|webp|png|ttf|woff2)$/u;
 const SHELL_MARKER = "__OKOU_GIFT_PUBLISHABLE_KEY__";

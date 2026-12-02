@@ -1004,7 +1004,7 @@ assert.equal(gift.headers.get("Cache-Control"), "no-store");
 assert.equal(gift.headers.get("Set-Cookie"), null);
 assert.deepEqual(giftFetches, [
   {
-    url: "https://atom.okou.ai/gift/index.html",
+    url: "https://atom.vm6.ai/gift/index.html",
     init: { method: "GET", redirect: "error" },
   },
 ]);
@@ -1019,7 +1019,7 @@ assert.equal(
 );
 assert.equal(
   giftFetches.at(-1).url,
-  "https://atom.okou.ai/gift/assets/bundle-12345678.js",
+  "https://atom.vm6.ai/gift/assets/bundle-12345678.js",
 );
 const giftHead = await giftWorker.fetch(
   new Request("https://app.okou.ai/gift/", { method: "HEAD" }),
