@@ -1,7 +1,4 @@
-import type {
-  PlanPurchasePreviewResponse,
-  UsagePackPurchasePreviewResponse,
-} from "@okouai/api-contracts/contracts/billing";
+import type { UsagePackPurchasePreviewResponse } from "@okouai/api-contracts/contracts/billing";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
@@ -15,14 +12,16 @@ import {
   PurchaseConfirmDialogShell,
 } from "./purchase-confirm-dialog-shell.tsx";
 
-type SubscriptionPurchasePreview =
-  PlanPurchasePreviewResponse | UsagePackPurchasePreviewResponse;
+type SubscriptionPurchasePreview = UsagePackPurchasePreviewResponse;
 
-function SubscriptionPurchaseSummary({
+export function SubscriptionPurchaseSummary({
   preview,
   planName,
 }: {
-  readonly preview: SubscriptionPurchasePreview;
+  readonly preview: Pick<
+    UsagePackPurchasePreviewResponse,
+    "immediateAmountCents" | "nextRecurringAmountCents" | "currency"
+  >;
   readonly planName: string;
 }) {
   const { t } = useTranslation();
@@ -89,36 +88,22 @@ function SubscriptionPurchaseConfirmDialogContent({
       : t(($) => {
           return $.billing.plans.team.name;
         });
-  const upgradeLabel = t(
-    ($) => {
-      return $.billing.plans.upgradeTo;
-    },
-    { plan: planName },
-  );
-  const confirmLabel =
-    preview.purchaseType === "plan"
-      ? upgradeLabel
-      : t(($) => {
-          return $.billing.common.confirm;
-        });
   return (
     <PurchaseConfirmDialogShell
       close$={closeSubscriptionPurchasePreview$}
       confirm$={confirmSubscriptionPurchase$}
-      title={
-        preview.purchaseType === "plan"
-          ? upgradeLabel
-          : t(($) => {
-              return $.billing.plans.usagePacks.orderSummary;
-            })
-      }
+      title={t(($) => {
+        return $.billing.plans.usagePacks.orderSummary;
+      })}
       description={t(($) => {
         return $.billing.concurrency.reviewDescription;
       })}
       errorMessage={t(($) => {
         return $.billing.plans.usagePacks.planChangeError;
       })}
-      confirmLabel={confirmLabel}
+      confirmLabel={t(($) => {
+        return $.billing.common.confirm;
+      })}
     >
       <SubscriptionPurchaseSummary preview={preview} planName={planName} />
     </PurchaseConfirmDialogShell>

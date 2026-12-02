@@ -5455,12 +5455,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} crediti/mese",
         "emailSupport": "Supporto via e-mail",
-        "payAsYouGo": "Paga in base al consumo dopo",
+        "keepUsagePacks": "Mantieni gli attuali pacchetti di utilizzo dei membri",
         "prioritySupport": "Supporto prioritario"
       },
-      "proDescription": "Esegui più attività in parallelo e salta la coda.",
+      "proDescription": "Piano Pro con un pacchetto di utilizzo membro da {{price}}.",
       "recommended": "Consigliato",
-      "teamDescription": "Fai crescere il tuo team con 10 esecuzioni parallele e più crediti."
+      "teamDescription": "Esegui più attività in parallelo con Team."
     }
   },
   "remoteAccessDirectory": {

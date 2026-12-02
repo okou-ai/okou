@@ -5455,12 +5455,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} crédits / mois",
         "emailSupport": "Support par e-mail",
-        "payAsYouGo": "Payer à l'utilisation après cela",
+        "keepUsagePacks": "Conservez vos packs d’utilisation membres actuels",
         "prioritySupport": "Support prioritaire"
       },
-      "proDescription": "Exécutez plusieurs tâches en parallèle et passez la file d'attente.",
+      "proDescription": "Forfait Pro avec un pack d’utilisation membre à {{price}}.",
       "recommended": "Recommandé",
-      "teamDescription": "Développez votre équipe avec 10 exécutions parallèles et plus de crédits."
+      "teamDescription": "Exécutez plus de tâches en parallèle avec Team."
     }
   },
   "remoteAccessDirectory": {

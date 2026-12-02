@@ -5390,12 +5390,12 @@
       "features": {
         "creditsPerMonth": "{{credits}} क्रेडिट/माह",
         "emailSupport": "ई - मेल समर्थन",
-        "payAsYouGo": "उसके बाद पे-एज़-यू-गो",
+        "keepUsagePacks": "मौजूदा सदस्य उपयोग पैक बनाए रखें",
         "prioritySupport": "प्राथमिकता सपोर्ट"
       },
-      "proDescription": "एकाधिक कार्य समानांतर में चलाएँ और कतार छोड़ें।",
+      "proDescription": "{{price}} के सदस्य उपयोग पैक के साथ Pro प्लान।",
       "recommended": "अनुशंसित",
-      "teamDescription": "10 समानांतर रन और अधिक क्रेडिट के साथ अपनी टीम को स्केल करें।"
+      "teamDescription": "Team के साथ अधिक कार्य एक साथ चलाएँ।"
     }
   },
   "remoteAccessDirectory": {

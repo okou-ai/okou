@@ -43,7 +43,7 @@ import {
 } from "./banking";
 import {
   billingAutoRechargeContract as OriginalBillingAutoRechargeContract,
-  billingCheckoutContract as OriginalBillingCheckoutContract,
+  billingCheckoutCompletionContract as OriginalBillingCheckoutCompletionContract,
   billingConcurrencyCheckoutContract as OriginalBillingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract as OriginalBillingConcurrencySubscriptionContract,
   billingCreditCheckoutContract as OriginalBillingCreditCheckoutContract,
@@ -63,7 +63,7 @@ import {
 } from "../contracts/billing";
 import {
   billingAutoRechargeContract,
-  billingCheckoutContract,
+  billingCheckoutCompletionContract,
   billingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract,
   billingCreditCheckoutContract,
@@ -828,7 +828,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [bankingPublicContract, OriginalBankingPublicContract],
   [bankingWorkspaceContract, OriginalBankingWorkspaceContract],
   [billingAutoRechargeContract, OriginalBillingAutoRechargeContract],
-  [billingCheckoutContract, OriginalBillingCheckoutContract],
+  [
+    billingCheckoutCompletionContract,
+    OriginalBillingCheckoutCompletionContract,
+  ],
   [
     billingConcurrencyCheckoutContract,
     OriginalBillingConcurrencyCheckoutContract,
