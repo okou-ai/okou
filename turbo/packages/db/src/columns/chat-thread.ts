@@ -43,6 +43,10 @@ export function chatThreadColumns() {
      * watermark.
      */
     lastReadAt: timestamp("last_read_at"),
+    /** Changes even if explicit mark-unread clears an already-null cursor. */
+    unreadRevision: uuid("unread_revision")
+      .default("00000000-0000-0000-0000-000000000000")
+      .notNull(),
     /** Per-thread selected model pin. Provider routing is resolved per run. */
     selectedModel: varchar("selected_model", { length: 255 })
       .default("auto")

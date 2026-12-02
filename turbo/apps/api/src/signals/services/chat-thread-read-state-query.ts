@@ -4,14 +4,17 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
   isNull,
   lt,
+  lte,
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   chatEventTerminalPredicate,
   chatEvents,
@@ -21,10 +24,10 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import {
-  INDICATOR_UNREAD_CANDIDATE_LIMIT,
-  INDICATOR_UNREAD_LOOKBACK_MS,
-} from "./chat-thread.service";
+
+/** Unread candidates read per request: the newest threads within the lookback. */
+export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
+export const INDICATOR_UNREAD_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function terminalWatermarkCondition(threadIds: readonly string[]) {
   return and(
@@ -33,15 +36,18 @@ function terminalWatermarkCondition(threadIds: readonly string[]) {
   );
 }
 
-export function createChatThreadReadPreparation(args: {
+interface ChatThreadReadScope {
   readonly orgId: string;
   readonly threadId: string;
   readonly userId: string;
-}) {
-  const thread$ = computed(async (get) => {
+}
+
+export function createChatThreadReadCursor(args: ChatThreadReadScope) {
+  return computed(async (get) => {
     const [thread] = await get(db$)
       .select({
         lastReadAt: chatThreads.lastReadAt,
+        unreadRevision: chatThreads.unreadRevision,
       })
       .from(chatThreads)
       .where(
@@ -54,34 +60,88 @@ export function createChatThreadReadPreparation(args: {
       .limit(1);
     return thread;
   });
-  const watermark$ = computed(async (get) => {
+}
+
+function latestTerminalWatermark(threadId: string) {
+  return computed(async (get) => {
     const rows = await get(db$)
       .selectDistinctOn([chatEvents.chatThreadId], {
         threadId: chatEvents.chatThreadId,
         createdAt: chatEvents.createdAt,
       })
       .from(chatEvents)
-      .where(terminalWatermarkCondition([args.threadId]))
+      .where(terminalWatermarkCondition([threadId]))
       .orderBy(
         chatEvents.chatThreadId,
         desc(chatEvents.createdAt),
         desc(chatEvents.id),
       );
-    return rows[0]?.createdAt;
+    return (
+      rows[0] && { watermark: rows[0].createdAt, overlapsLaterTerminal: false }
+    );
   });
+}
+
+function displayedTerminalWatermark(threadId: string, throughEventId: string) {
+  return computed(async (get) => {
+    const db = get(db$);
+    const terminalCondition = terminalWatermarkCondition([threadId]);
+    const boundary = db
+      .select({ seqId: chatEvents.seqId })
+      .from(chatEvents)
+      .where(and(terminalCondition, eq(chatEvents.id, throughEventId)))
+      .as("displayed_terminal");
+    const prefix = db
+      .select({ createdAt: chatEvents.createdAt })
+      .from(chatEvents)
+      .where(and(terminalCondition, lte(chatEvents.seqId, boundary.seqId)))
+      .orderBy(desc(chatEvents.createdAt))
+      .limit(1)
+      .as("displayed_watermark");
+
+    // History has a strict sequence order. A timestamp watermark cannot
+    // represent this prefix if it would also cover a later terminal.
+    const later = alias(chatEvents, "later_terminal");
+    const overlap = db
+      .select({ id: later.id })
+      .from(later)
+      .where(
+        and(
+          eq(later.chatThreadId, threadId),
+          chatEventTerminalPredicate(later.eventType),
+          gt(later.seqId, boundary.seqId),
+          lte(later.createdAt, prefix.createdAt),
+        ),
+      );
+    const [terminal] = await db
+      .select({
+        watermark: prefix.createdAt,
+        overlapsLaterTerminal: exists(overlap).mapWith(Boolean),
+      })
+      .from(boundary)
+      .crossJoinLateral(prefix);
+    return terminal;
+  });
+}
+
+export function createChatThreadReadPreparation(
+  args: ChatThreadReadScope & { readonly throughEventId?: string },
+) {
+  const thread$ = createChatThreadReadCursor(args);
+  const terminal$ =
+    args.throughEventId === undefined
+      ? latestTerminalWatermark(args.threadId)
+      : displayedTerminalWatermark(args.threadId, args.throughEventId);
 
   return computed(async (get) => {
     const thread = await get(thread$);
     if (!thread) {
       return null;
     }
-    const watermark = await get(watermark$);
+    const terminal = await get(terminal$);
     return {
-      threadId: args.threadId,
-      userId: args.userId,
-      orgId: args.orgId,
-      lastReadAt: thread.lastReadAt,
-      watermark,
+      ...thread,
+      ...terminal,
     };
   });
 }
@@ -171,6 +231,7 @@ export const advanceChatThreadReadCursors$ = command(
       }[];
       /** Bulk unread actions must not consume a concurrently muted thread. */
       readonly unmutedOnly?: boolean;
+      readonly unreadRevision?: string;
     },
     signal: AbortSignal,
   ): Promise<string[]> => {
@@ -200,6 +261,9 @@ export const advanceChatThreadReadCursors$ = command(
           eq(chatThreads.userId, args.userId),
           chatThreadOrganizationPredicate(args.orgId),
           args.unmutedOnly ? eq(chatThreads.muted, false) : undefined,
+          args.unreadRevision === undefined
+            ? undefined
+            : eq(chatThreads.unreadRevision, args.unreadRevision),
           or(
             isNull(chatThreads.lastReadAt),
             lt(chatThreads.lastReadAt, watermark),

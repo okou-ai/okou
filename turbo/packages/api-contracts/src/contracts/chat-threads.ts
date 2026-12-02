@@ -390,6 +390,8 @@ const chatThreadDetailSchema = object({
    * is newer than this timestamp.
    */
   lastReadAt: string().nullable(),
+  /** Opaque revision rotated by explicit mark-unread. Capture it with a displayed terminal. */
+  unreadRevision: uuid().optional(),
   /** A cancelled run is still preserving its resumable session. */
   cancellationRecoveryPending: boolean(),
 });
@@ -705,8 +707,11 @@ const chatThreadReadStateResponseSchema = object({
 });
 
 /**
- * Mark a chat thread as read up to its current latest run-finish marker.
- * Separate contract so it can be served by its own route file.
+ * Confirm the displayed terminal from private history using its event ID and
+ * the thread detail's unread revision. Repeat the same pair on retry.
+ * Without either parameter, mark read through the current latest terminal.
+ * A bounded success returns the request's watermark even if another read
+ * advanced the stored cursor farther.
  */
 export const chatThreadMarkReadContract = c.router({
   markRead: {
@@ -714,6 +719,27 @@ export const chatThreadMarkReadContract = c.router({
     path: "/api/chat-threads/:id/mark-read",
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
+    query: object({
+      throughEventId: uuid()
+        .optional()
+        .describe(
+          "ID of the displayed terminal Run event from thread history.",
+        ),
+      unreadRevision: uuid()
+        .optional()
+        .describe(
+          "Unread revision observed before admitting the confirmation.",
+        ),
+    }).refine(
+      ({ throughEventId, unreadRevision }) => {
+        return (
+          (throughEventId === undefined) === (unreadRevision === undefined)
+        );
+      },
+      {
+        message: "throughEventId and unreadRevision must be supplied together",
+      },
+    ),
     body: c.noBody(),
     responses: {
       200: chatThreadReadStateResponseSchema,
@@ -721,7 +747,8 @@ export const chatThreadMarkReadContract = c.router({
       401: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "Mark a chat thread as read up to the latest run-finish marker",
+    summary:
+      "Mark a chat thread as read through a displayed or latest terminal",
   },
 });
 

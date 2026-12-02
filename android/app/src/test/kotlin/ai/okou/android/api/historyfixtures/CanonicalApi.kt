@@ -11,6 +11,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 internal interface CanonicalApi {
@@ -37,6 +38,8 @@ internal interface CanonicalApi {
     suspend fun `markRead`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
+        @Query("throughEventId") `queryThroughEventId`: String? = null,
+        @Query("unreadRevision") `queryUnreadRevision`: String? = null,
     ): Response<ReadState>
 }
 
