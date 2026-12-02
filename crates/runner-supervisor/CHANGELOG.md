@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.3...runner-supervisor-v0.31.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pi:** classify detail-free provider stream failures ([#52816](https://github.com/okou-ai/okou/issues/52816)) ([ae8c380](https://github.com/okou-ai/okou/commit/ae8c380ec8f41ce9c3220fc04a6810426d24178a))
+
 ## [0.31.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.2...runner-supervisor-v0.31.3) (2026-12-02)
 
 ## [0.31.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.1...runner-supervisor-v0.31.2) (2026-12-02)

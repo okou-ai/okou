@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.897.2](https://github.com/okou-ai/okou/compare/core-v8.897.1...core-v8.897.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* close the dns provider tab after domain setup ([#52831](https://github.com/okou-ai/okou/issues/52831)) ([fb037db](https://github.com/okou-ai/okou/commit/fb037db2c2d85c8aaaba301b05b9ccaf00f976bc))
+* limit okou debug to entry points and default it off ([#52817](https://github.com/okou-ai/okou/issues/52817)) ([931eeb3](https://github.com/okou-ai/okou/commit/931eeb3061c871f5c308d0d44271c2365119c61d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.154.2
+
 ## [8.897.1](https://github.com/okou-ai/okou/compare/core-v8.897.0...core-v8.897.1) (2026-12-02)
 
 

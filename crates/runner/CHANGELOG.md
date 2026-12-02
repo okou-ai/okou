@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.255.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.4...runner-rs-v0.255.5) (2026-12-02)
+
+
+### Refactoring
+
+* **python:** own metadata alias stack scopes ([#52846](https://github.com/okou-ai/okou/issues/52846)) ([cc15ffe](https://github.com/okou-ai/okou/commit/cc15ffe0e04380cdd72db08e4b7caa5fa3f1d0a0))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.3...runner-rs-v0.255.4) (2026-12-02)
 
 ### Release Dependencies
