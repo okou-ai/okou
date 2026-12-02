@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/discord-gateway";
 import { integrationsDiscordMessageContract } from "@okouai/api-contracts/contracts/integrations-discord-message";
 import { integrationsDiscordReadContract } from "@okouai/api-contracts/contracts/integrations-discord-read";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -21,6 +22,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { discordGatewayRoutes } from "../discord-gateway";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
+import { userModelPreferenceRoutes } from "../user-model-preference";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -853,5 +855,153 @@ test(
     await completeDiscordRun(execution);
 
     expect(state).toStrictEqual({ listed: false, metadata: false });
+  },
+);
+
+async function modelDefaultInbox() {
+  const inbox = await discordInbox();
+  const preference = setupApp({ context, routes: userModelPreferenceRoutes })(
+    userModelPreferenceContract,
+  );
+  async function setDefaultModel(selectedModel: string) {
+    createRouteMocks(context).clerk.session(
+      inbox.linked.userId,
+      inbox.linked.orgId,
+      "org:admin",
+    );
+    await accept(
+      preference.update({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { selectedModel, serviceTier: null },
+      }),
+      [200],
+    );
+  }
+  async function finish(
+    execution: Awaited<ReturnType<DiscordInbox["nextExecution"]>>,
+    answer: string,
+  ) {
+    const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+    const callbacks = createWebhookCallbackApi(context);
+    await callbacks.requestAgentEvents(
+      {
+        runId: execution.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 1,
+            message: { content: [{ type: "text", text: answer }] },
+          },
+        ],
+      },
+      headers,
+      [200],
+    );
+    await callbacks.requestAgentComplete(
+      {
+        runId: execution.runId,
+        exitCode: 0,
+        lastEventSequence: 1,
+        completion: {
+          cliAgentType: "claude-code",
+          cliAgentSessionId: `discord-model-${execution.runId}`,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      headers,
+      [200],
+    );
+    await flushWaitUntilForTest();
+  }
+  return { ...inbox, setDefaultModel, finish };
+}
+
+function threadIdOf(
+  execution: Awaited<ReturnType<DiscordInbox["nextExecution"]>>,
+) {
+  const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Expected the Discord input to open a Chat");
+  }
+  return threadId;
+}
+
+test(
+  "discord-ingress-046 (1/2) keeps the guild thread model when a follow-up arrives after the default changes",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await modelDefaultInbox();
+    const mention = inbox.message({
+      channelId: inbox.provider.guildChannelId,
+      content: `<@${inbox.linked.botUserId}> Draft the release notes`,
+    });
+    expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
+    const first = await inbox.nextExecution();
+    await inbox.finish(first, "The release notes draft is ready.");
+    await inbox.setDefaultModel("claude-opus-5-5");
+
+    const followUp = inbox.message({
+      channelId: mention.id,
+      content: `<@${inbox.linked.botUserId}> Add the migration steps`,
+    });
+    expect((await inbox.receive(followUp)).body.outcome).toBe("accepted");
+    const second = await inbox.nextExecution();
+    const [metadata, run] = await Promise.all([
+      createChatFilesBddApi(context).readThreadMetadata(
+        inbox.linked.actor,
+        threadIdOf(first),
+      ),
+      runs.readRun(inbox.linked.actor, second.runId),
+    ]);
+    await completeDiscordRun(second);
+
+    expect(threadIdOf(second)).toBe(threadIdOf(first));
+    expect(metadata).toMatchObject({ selectedModel: "claude-fable-5-1" });
+    expect(run).toMatchObject({ source: { model: "claude-fable-5-1" } });
+    expect(second.prompt).toContain("Add the migration steps");
+  },
+);
+
+test(
+  "discord-ingress-046 (2/2) keeps a DM on its pinned Opus model without importing the earlier private reply",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await modelDefaultInbox();
+    await inbox.setDefaultModel("claude-opus-5-5");
+    const direct = (content: string) => {
+      return inbox.message({
+        channelId: inbox.provider.dmChannelId,
+        guild: false,
+        content,
+      });
+    };
+    expect(
+      (await inbox.receive(direct("Review the private pipeline"))).body.outcome,
+    ).toBe("accepted");
+    const first = await inbox.nextExecution();
+    const privateReply = "The private pipeline has three failing stages.";
+    await inbox.finish(first, privateReply);
+    await inbox.setDefaultModel("claude-fable-5-1");
+
+    expect(
+      (await inbox.receive(direct("Summarize the next steps"))).body.outcome,
+    ).toBe("accepted");
+    const second = await inbox.nextExecution();
+    const [metadata, run] = await Promise.all([
+      createChatFilesBddApi(context).readThreadMetadata(
+        inbox.linked.actor,
+        threadIdOf(first),
+      ),
+      runs.readRun(inbox.linked.actor, second.runId),
+    ]);
+    await completeDiscordRun(second);
+
+    expect(threadIdOf(second)).toBe(threadIdOf(first));
+    expect(metadata).toMatchObject({ selectedModel: "claude-opus-5-5" });
+    expect(run).toMatchObject({ source: { model: "claude-opus-5-5" } });
+    expect(second.prompt).toContain("Summarize the next steps");
+    expect(
+      `${second.prompt}\n${second.appendSystemPrompt ?? ""}`,
+    ).not.toContain(privateReply);
   },
 );
