@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";

@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { command } from "ccstate";
 import { webhookGithubContract } from "@okouai/api-contracts/contracts/webhooks";
+import { githubPullRequestActionSchema } from "@okouai/api-contracts/contracts/workflows";
 
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -14,10 +15,9 @@ import {
   gitHubDeploymentStatusEventSchema,
   gitHubInstallationEventSchema,
   gitHubIssueCommentEventSchema,
-  gitHubPullRequestReviewActionSchema,
   gitHubPullRequestReviewEventSchema,
   gitHubPullRequestEventSchema,
-  gitHubWorkflowJobActionSchema,
+  gitHubWebhookActionSchema,
   gitHubWorkflowJobEventSchema,
   gitHubWorkflowRunEventSchema,
   handleGithubDeploymentStatusEvent$,
@@ -30,6 +30,23 @@ import {
 } from "../services/webhooks-github.service";
 
 const L = logger("WebhookGithubRoute");
+
+function isHandledGithubWebhookEvent(event: string): boolean {
+  switch (event) {
+    case "pull_request":
+    case "issue_comment":
+    case "workflow_job":
+    case "pull_request_review":
+    case "deployment_status":
+    case "workflow_run":
+    case "installation": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+}
 
 interface GithubWebhookHeaders {
   readonly signature: string;
@@ -75,9 +92,21 @@ const postGithubWorkflowRunWebhook$ = command(
     },
     signal: AbortSignal,
   ): Response => {
+    const action = gitHubWebhookActionSchema.safeParse(args.payload);
+    if (!action.success) {
+      L.error("Invalid workflow_run event payload", { error: action.error });
+      return jsonError("Invalid payload structure", 400);
+    }
+    if (action.data.action !== "completed") {
+      return new Response("OK", { status: 200 });
+    }
+
     const parsed = gitHubWorkflowRunEventSchema.safeParse(args.payload);
     if (!parsed.success) {
       return jsonError("Invalid payload structure", 400);
+    }
+    if (parsed.data.workflow_run.conclusion === null) {
+      return new Response("OK", { status: 200 });
     }
 
     const backgroundScheduledAt = now();
@@ -134,6 +163,18 @@ const postGithubPullRequestWebhook$ = command(
     args: GithubBackgroundWebhookArgs,
     signal: AbortSignal,
   ): Response => {
+    const action = gitHubWebhookActionSchema.safeParse(args.payload);
+    if (!action.success) {
+      L.error("Invalid pull_request event payload", { error: action.error });
+      return jsonError("Invalid payload structure", 400);
+    }
+    if (!githubPullRequestActionSchema.safeParse(action.data.action).success) {
+      L.debug("Ignoring unhandled pull_request action", {
+        action: action.data.action,
+      });
+      return new Response("OK", { status: 200 });
+    }
+
     const parsed = gitHubPullRequestEventSchema.safeParse(args.payload);
     if (!parsed.success) {
       L.error("Invalid pull_request event payload", { error: parsed.error });
@@ -166,6 +207,18 @@ const postGithubIssueCommentWebhook$ = command(
     args: GithubBackgroundWebhookArgs,
     signal: AbortSignal,
   ): Response => {
+    const action = gitHubWebhookActionSchema.safeParse(args.payload);
+    if (!action.success) {
+      L.error("Invalid issue_comment event payload", { error: action.error });
+      return jsonError("Invalid payload structure", 400);
+    }
+    if (action.data.action !== "created") {
+      L.debug("Ignoring unhandled issue_comment action", {
+        action: action.data.action,
+      });
+      return new Response("OK", { status: 200 });
+    }
+
     const parsed = gitHubIssueCommentEventSchema.safeParse(args.payload);
     if (!parsed.success) {
       L.error("Invalid issue_comment event payload", { error: parsed.error });
@@ -198,7 +251,7 @@ const postGithubWorkflowJobWebhook$ = command(
     args: GithubBackgroundWebhookArgs,
     signal: AbortSignal,
   ): Response => {
-    const action = gitHubWorkflowJobActionSchema.safeParse(args.payload);
+    const action = gitHubWebhookActionSchema.safeParse(args.payload);
     if (!action.success) {
       L.error("Invalid workflow_job event payload", { error: action.error });
       return jsonError("Invalid payload structure", 400);
@@ -211,6 +264,9 @@ const postGithubWorkflowJobWebhook$ = command(
     if (!parsed.success) {
       L.error("Invalid workflow_job event payload", { error: parsed.error });
       return jsonError("Invalid payload structure", 400);
+    }
+    if (parsed.data.workflow_job.conclusion === null) {
+      return new Response("OK", { status: 200 });
     }
     waitUntil(
       tapError(
@@ -239,7 +295,7 @@ const postGithubPullRequestReviewWebhook$ = command(
     args: GithubBackgroundWebhookArgs,
     signal: AbortSignal,
   ): Response => {
-    const action = gitHubPullRequestReviewActionSchema.safeParse(args.payload);
+    const action = gitHubWebhookActionSchema.safeParse(args.payload);
     if (!action.success) {
       L.error("Invalid pull_request_review event payload", {
         error: action.error,
@@ -287,6 +343,20 @@ const postGithubDeploymentStatusWebhook$ = command(
     args: GithubBackgroundWebhookArgs,
     signal: AbortSignal,
   ): Response => {
+    const action = gitHubWebhookActionSchema.safeParse(args.payload);
+    if (!action.success) {
+      L.error("Invalid deployment_status event payload", {
+        error: action.error,
+      });
+      return jsonError("Invalid payload structure", 400);
+    }
+    if (action.data.action !== "created") {
+      L.debug("Ignoring unhandled deployment_status action", {
+        action: action.data.action,
+      });
+      return new Response("OK", { status: 200 });
+    }
+
     const parsed = gitHubDeploymentStatusEventSchema.safeParse(args.payload);
     if (!parsed.success) {
       L.error("Invalid deployment_status event payload", {
@@ -344,6 +414,15 @@ const postGithubWebhook$ = command(
       return jsonError("Invalid signature", 401);
     }
 
+    if (headers.event === "ping") {
+      return Response.json({ message: "pong" });
+    }
+
+    if (!isHandledGithubWebhookEvent(headers.event)) {
+      L.debug("Ignoring unhandled GitHub event", { event: headers.event });
+      return new Response("OK", { status: 200 });
+    }
+
     const payload = safeJsonParse(body);
     if (
       typeof payload !== "object" ||
@@ -351,10 +430,6 @@ const postGithubWebhook$ = command(
       Array.isArray(payload)
     ) {
       return jsonError("Invalid JSON payload", 400);
-    }
-
-    if (headers.event === "ping") {
-      return Response.json({ message: "pong" });
     }
 
     const backgroundArgs = {
@@ -403,12 +478,7 @@ const postGithubWebhook$ = command(
       );
     }
 
-    if (headers.event === "installation") {
-      return await set(postGithubInstallationWebhook$, payload, signal);
-    }
-
-    L.debug("Ignoring unhandled GitHub event", { event: headers.event });
-    return new Response("OK", { status: 200 });
+    return await set(postGithubInstallationWebhook$, payload, signal);
   },
 );
 

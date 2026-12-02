@@ -21,6 +21,7 @@ import {
   getButtonByName,
   getCatalogMain,
   getCatalogViewport,
+  getRadioByName,
   queryButtonByName,
 } from "./artifact-catalog-test-helpers.ts";
 
@@ -43,9 +44,9 @@ function menuItem(name: string, menu: HTMLElement): HTMLElement {
 }
 
 function collection(name: string): HTMLElement {
-  return getButtonByName(
+  return getRadioByName(
     name,
-    screen.getByRole("group", { name: "Artifact collections" }),
+    screen.getByRole("radiogroup", { name: "Artifact collections" }),
   );
 }
 
@@ -108,11 +109,11 @@ test.each(["Grid view", "List view"])(
       findArtifactAction(document.title),
     ).resolves.toBeInTheDocument();
     if (view === "List view") {
-      click(getButtonByName(view, getCatalogMain()));
+      click(getRadioByName(view, getCatalogMain()));
     }
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -162,10 +163,10 @@ test.each(["Grid view", "List view"])(
       ).toBeInTheDocument();
       expect(getButtonByName("More artifact actions", item)).toBeEnabled();
       expect(collection("Your artifacts")).toHaveAttribute(
-        "aria-pressed",
+        "aria-checked",
         "true",
       );
-      expect(collection("Favorites")).toHaveAttribute("aria-pressed", "false");
+      expect(collection("Favorites")).toHaveAttribute("aria-checked", "false");
       expect(location.pathname).toBe("/artifacts");
       expect(location.search).toBe("");
       expect(
@@ -266,11 +267,11 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
   expect(new URLSearchParams(location.search).get("collection")).toBeNull();
   click(getButtonByName("View favorites"));
   await waitFor(() => {
-    expect(collection("Favorites")).toHaveAttribute("aria-pressed", "true");
+    expect(collection("Favorites")).toHaveAttribute("aria-checked", "true");
   });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
-  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
-    "aria-pressed",
+  expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
     "true",
   );
   expect(
@@ -344,10 +345,10 @@ test.each(["Grid view", "List view"])(
     await expect(
       findArtifactAction(document.title),
     ).resolves.toBeInTheDocument();
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -408,7 +409,7 @@ test.each(["Grid view", "List view"])(
       expect(confirmation).not.toBeInTheDocument();
       expect(getCatalogViewport()).toHaveFocus();
     });
-    expect(collection("Favorites")).toHaveAttribute("aria-pressed", "true");
+    expect(collection("Favorites")).toHaveAttribute("aria-checked", "true");
   },
 );
 
@@ -570,7 +571,7 @@ test("Favorites keeps own, shared, and unavailable entries in favorite order and
       screen.queryByRole("article", { name: "Unavailable artifact" }),
     ).not.toBeInTheDocument();
   });
-  click(getButtonByName("List view", getCatalogMain()));
+  click(getRadioByName("List view", getCatalogMain()));
   await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
   expect(
     within(screen.getByRole("table"))
@@ -720,4 +721,61 @@ test("Favorites preserves category and search filters and lets an empty filtered
   await expect(
     findArtifactAction("Matching sketch.png"),
   ).resolves.toBeInTheDocument();
+});
+
+test("Switching collections shows the loading skeleton until the new collection answers, and Favorites disables sorting", async () => {
+  const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
+  const favoritesAnswered = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [document], nextCursor: "next-page" });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+    return respond(200, { favorites: { [OWN_ID]: false } });
+  });
+  context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
+    await favoritesAnswered.promise;
+    return respond(200, {
+      favorites: [
+        favorite(SHARED_ID, "Starred brief.txt", "2026-11-27T10:00:00Z"),
+      ],
+      nextCursor: null,
+    });
+  });
+  await setupPage({ context, path: "/artifacts", featureSwitches: features });
+  await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
+  expect(
+    getButtonByName("Created Sort ascending", getCatalogMain()),
+  ).toBeEnabled();
+  expect(getButtonByName("Load more", getCatalogMain())).toBeInTheDocument();
+
+  click(collection("Favorites"));
+
+  // Neither the previous collection nor a premature empty state stands in
+  // for Favorites while they load.
+  await expect(
+    screen.findByRole("status", { name: "Loading artifacts" }),
+  ).resolves.toBeInTheDocument();
+  expect(
+    queryButtonByName(`Preview ${document.title}`, getCatalogViewport()),
+  ).toBeUndefined();
+  expect(queryButtonByName("Load more", getCatalogMain())).toBeUndefined();
+  expect(screen.queryByText("No favorites yet")).not.toBeInTheDocument();
+  expect(
+    getButtonByName("Created Sort ascending", getCatalogMain()),
+  ).toBeDisabled();
+
+  favoritesAnswered.resolve();
+  await expect(
+    findArtifactAction("Starred brief.txt"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.queryByRole("status", { name: "Loading artifacts" }),
+  ).not.toBeInTheDocument();
+  expect(collection("Favorites")).toHaveAttribute("aria-checked", "true");
+
+  click(collection("Your artifacts"));
+  await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
+  expect(
+    getButtonByName("Created Sort ascending", getCatalogMain()),
+  ).toBeEnabled();
 });

@@ -8,7 +8,7 @@ import {
 import { connectorAuthMethodIdSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connected-connectors";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq, sql } from "drizzle-orm";
 

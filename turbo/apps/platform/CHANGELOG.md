@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1214.0](https://github.com/okou-ai/okou/compare/app-v0.1213.1...app-v0.1214.0) (2026-12-02)
+
+
+### Features
+
+* **chat:** suggest one follow-up per completed turn on demand ([#52880](https://github.com/okou-ai/okou/issues/52880)) ([8a4e9b4](https://github.com/okou-ai/okou/commit/8a4e9b43e3cd7a2cd0fe82de0dcf54f365e35af0))
+* enable presentation conversion and output format for all users ([#52886](https://github.com/okou-ai/okou/issues/52886)) ([d3eff2e](https://github.com/okou-ai/okou/commit/d3eff2e00c930677d87f65a5725d0e573b7f1f52))
+* retire google slides artifact conversion ([#52896](https://github.com/okou-ai/okou/issues/52896)) ([8762912](https://github.com/okou-ai/okou/commit/8762912e0e8b9493fcc343b3ea4985d91df46f81))
+
+
+### Bug Fixes
+
+* upgrade clerk-js for clock skew, stop presence retries and log auth rejections ([#52862](https://github.com/okou-ai/okou/issues/52862)) ([92f7305](https://github.com/okou-ai/okou/commit/92f7305de00988b50fabc3fc8f4dc58c4c544289))
+
+
+### Performance Improvements
+
+* **app:** render only appended artifact pages and reuse locale formatters ([#52866](https://github.com/okou-ai/okou/issues/52866)) ([a6c0f3b](https://github.com/okou-ai/okou/commit/a6c0f3beea49c0238a3d616b8e3cf992ad7f548b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.0
+    * @okouai/connectors bumped to 3.29.1
+    * @okouai/core bumped to 8.900.0
+    * @okouai/ui bumped to 1.23.6
+
 ## [0.1213.1](https://github.com/okou-ai/okou/compare/app-v0.1213.0...app-v0.1213.1) (2026-12-02)
 
 

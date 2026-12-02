@@ -1006,16 +1006,19 @@ describe("thread activity summary", () => {
     const orgId = `org_${randomUUID()}`;
     const owner: ApiTestUser = {
       userId: `user_${randomUUID()}`,
+      email: `owner-${randomUUID()}@example.test`,
       orgId,
       orgRole: "org:member",
     };
     const colleague: ApiTestUser = {
       userId: `user_${randomUUID()}`,
+      email: `colleague-${randomUUID()}@example.test`,
       orgId,
       orgRole: "org:member",
     };
     const sameUserOtherOrg: ApiTestUser = {
       userId: owner.userId,
+      email: owner.email,
       orgId: `org_${randomUUID()}`,
       orgRole: "org:member",
     };
