@@ -112,17 +112,11 @@ shows its Project. Fade out the overlay in place for 150ms with exit
 acceleration. At reduced motion dismiss immediately. Keep input and
 reading position stable throughout.
 
-On an unknown result, reconcile the original Project, chat and message
-submission. Use the same target, first-message content and identity.
-Replay only if prior nonexecution is established or the same operation
-can produce exactly one group of results. After bounded checks are
-exhausted, preserve the original submission for continued reconciliation
-and keep the draft editable. Keep the unresolved attempt's target bound
-to it. Fold a late receipt into the original submission and retain any
-newer edit. Show only confirmed membership in Inbox. Receipt confirms
-acceptance. Delivery and run completion follow chat state. On confirmed
-failure restore the name, draft, attachments and target selector. If the
-target is invalid, explain in place and let the user choose again.
+On an unknown result, use [first-send confirmation](#first-send-confirmation)
+for the original Project, chat, and message as one submission. Keep the
+original target locked and show only confirmed membership in Inbox. On
+confirmed failure restore the name, draft, attachments and target selector.
+If the target is invalid, explain in place and let the user choose again.
 
 ## Chat Options and references
 
@@ -289,19 +283,16 @@ is unsupported. Return to the originating message.
 ## Send and queue
 
 On explicit Send freeze target, body, references and attachments and move
-them from the draft to one pending message in memory. Show the regular
+them from the draft to one pending message. Show the regular
 end-aligned user bubble immediately. On its outside start reserve 16dp
 with an 8dp gap and a centered 14dp indeterminate native
 `CircularProgressIndicator`, 2dp stroke, default `Primary`, accessible
 name `Sending…`. Keep the same indicator during submit, result check and
 backoff. At reduced motion use a static arc. Keep the new input editable.
 
-- For a first message that also creates a Project, use the
-  [bounded combined-submission recovery](#project-target).
-- For other sends with an unknown result, check the same message by
-  receipt, queue status or history. Continue the shared persistent
-  attempt schedule only for a safe resend of the same snapshot. Continue
-  checking when safe resends are unavailable. A first send continues the same new chat.
+- In an existing chat, check unknown results by receipt, queue status
+  or history. Use the shared send backoff while the same pending message
+  can be safely resent. Continue checking when safe resends are unavailable.
   A terminal refusal settles with its actual result on the message.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
@@ -313,9 +304,31 @@ backoff. At reduced motion use a static arc. Keep the new input editable.
   queue holds messages awaiting delivery and scheduled triggers in
   server order. Withdrawal applies only before message delivery.
   Skip affects exactly one trigger. Stop targets the current run.
-- Pending delivery content may be lost if the process exits before server
-  acceptance. Restart syncs accepted messages and queue from the server.
-  Still-unsent editor drafts follow local recovery.
+- Restart syncs accepted messages and queue from the server. In-flight
+  messages in an existing chat may be lost before acceptance. Still-unsent
+  editor drafts follow local recovery.
+
+### First-send confirmation
+
+For a new chat started from this composer, persist the exact first-message
+submission before the first write. Check an unknown result by the original chat and
+message identities. When the send also creates a Project, keep its original
+identity in that same submission. Use the
+[shared send backoff](../shared/state-and-feedback.md#automatic-retries)
+for safe replays of the exact submission. A replay requires confirmed
+nonexecution or a guarantee that the original submission produces at most
+one result.
+
+When automatic verification ends without a confirmed result, retain the
+original submission across restart and keep the draft editable. Once the
+safe replay window ends, use readback only. A replay conflict that could
+indicate expiry also leaves the outcome unconfirmed. Offer `Check delivery`
+from the original composer. Check the original status on startup and let
+late history or receipts resolve the same submission. Keep newer draft
+edits. Confirmation establishes acceptance, and subsequent chat state
+reports delivery and run completion.
+
+### Queue and Stop
 
 The app bar's end order is Stop, Queue, More, with 4dp action gaps. Show
 Queue when there are items and More at the end. Use `IconButton`, 24dp
@@ -371,12 +384,12 @@ and gesture context and return once.
   short landscape, exercise full-screen review with both actions reachable.
 - Open outside Project, existing Project, and pending-name destinations.
   Check one-line clipped label, focus, IME and no content displacement,
-  including the post-send fade. Simulate lost first-send acknowledgement,
-  same-attempt safe replay and late confirmation. Verify one Project,
-  one chat and one first message and preserve the newer edit. Exhaust
-  verification and confirm the original submission remains available for
-  reconciliation and the draft remains editable. Separately
-  verify confirmed failure preserves the pending name and attachment.
+  including the post-send fade. After a lost first-send receipt, check
+  the same submission with the shared send backoff while replay is safe.
+  Expire the replay window and restart. Verify `Check delivery` checks the
+  original submission without resending. Accept a late receipt and verify
+  one Project, one chat and one first message, with newer edits retained.
+  Verify confirmed failure preserves the pending name and attachments.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
