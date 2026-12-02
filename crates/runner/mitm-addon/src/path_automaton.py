@@ -9,8 +9,8 @@ from firewall_matching.patterns import (
     ParsedSegment,
     SegmentLiteral,
     SegmentParam,
-    _compiled_rule_path_is_valid,
-    compile_path_pattern,
+    ValidatedRulePath,
+    compile_validated_rule_path,
 )
 from path_language import (
     MAX_COMPILE_WORK,
@@ -302,11 +302,15 @@ def append_source_path_segments(
 
 
 def pattern_tokens(pattern: str) -> tuple[int, ...]:
-    compiled = compile_path_pattern(pattern)
-    if compiled is None or not _compiled_rule_path_is_valid(compiled):
+    compiled = compile_validated_rule_path(pattern)
+    if compiled is None:
         raise ValueError("invalid source path pattern")
+    return _rule_tokens(compiled)
+
+
+def _rule_tokens(rule: ValidatedRulePath) -> tuple[int, ...]:
     tokens: list[int] = [_SLASH]
-    append_source_path_segments(tokens, compiled.segments, invalid_segment_message=None)
+    append_source_path_segments(tokens, rule.segments, invalid_segment_message=None)
     return tuple(tokens)
 
 
@@ -428,12 +432,22 @@ class PathCompiler:
     label_bytes: int = 0
     acceptors: dict[tuple[tuple[int, ...], bool], PatternNfa] = field(default_factory=dict)
 
-    def source_tokens(self, pattern: str, *, parameterized: bool) -> tuple[int, ...]:
+    def _charge_source_path(self, pattern: str) -> bytes:
         if len(pattern) > MAX_PATH_CHARACTERS:
             raise AnalysisLimitError("source path character limit")
         data = pattern.encode("utf-8")
         self.budget.charge(len(data))
-        tokens = pattern_tokens(pattern) if parameterized and pattern else tuple(data)
+        return data
+
+    def source_tokens(
+        self, pattern: str | ValidatedRulePath, *, parameterized: bool
+    ) -> tuple[int, ...]:
+        source = pattern if isinstance(pattern, str) else pattern.source
+        data = self._charge_source_path(source)
+        if parameterized and source:
+            tokens = pattern_tokens(pattern) if isinstance(pattern, str) else _rule_tokens(pattern)
+        else:
+            tokens = tuple(data)
         self.validate_tokens(tokens)
         return tokens
 
@@ -486,7 +500,7 @@ class PathCompiler:
         raw_base_path: str,
         *,
         parameterized: bool,
-        rule: str | None = None,
+        rule: str | ValidatedRulePath | None = None,
         typed_base: tuple[int, ...] | None = None,
     ) -> tuple[CompiledForm, ...]:
         """Keep each interpreted prefix cut correlated with its relative route.
@@ -494,13 +508,12 @@ class PathCompiler:
         The URL parser's already-stripped path must not be used here: a single
         optional terminal slash is removed separately from every literal view.
         Greedy base parameters consume the entire remainder in the raw matcher.
+        A validated rule path reuses the matcher's segments and charges its original text.
         """
         if typed_base is None:
             base_tokens = self.source_tokens(raw_base_path, parameterized=parameterized)
         else:
-            if len(raw_base_path) > MAX_PATH_CHARACTERS:
-                raise AnalysisLimitError("source path character limit")
-            self.budget.charge(len(raw_base_path.encode("utf-8")))
+            self._charge_source_path(raw_base_path)
             base_tokens = typed_base
             self.validate_tokens(base_tokens)
         bases = concrete_forms(base_tokens, self.budget)
