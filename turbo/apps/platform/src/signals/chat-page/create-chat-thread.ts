@@ -3837,8 +3837,8 @@ function createThreadComposerSignalsWithContext(
     messageActions,
     cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
-    // A dialog composer replies from another page, which does not show the
-    // thread's follow-up.
+    // A dialog composer opens with its own prepared draft, so it does not
+    // request the thread's follow-up.
     followup:
       context.inPlace === true
         ? noThreadFollowup()
