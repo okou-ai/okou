@@ -8,8 +8,10 @@ import { optionalEnv } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
+import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { prepareGoogleDrivePickerSession$ } from "../services/google-drive-picker.service";
 
 const featureContext$ = createUserFeatureSwitchContext(
   organizationAuthContext$,
@@ -45,6 +47,48 @@ const getConfig$ = command(async ({ set }, signal: AbortSignal) => {
   return response;
 });
 
+const session$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const config = await get(config$);
+  signal.throwIfAborted();
+  if (config.status !== 200) {
+    return config;
+  }
+  const body = await get(bodyResultOf(googleDrivePickerContract.getSession));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const auth = get(organizationAuthContext$);
+  const featureSwitchContext = await get(featureContext$);
+  signal.throwIfAborted();
+  return await set(
+    prepareGoogleDrivePickerSession$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...body.data,
+      clientId: config.body.clientId,
+      featureSwitchContext,
+    },
+    signal,
+  );
+});
+const authenticatedSession$ = authRoute(
+  {
+    accept: ["session"],
+    requireOrganization: true,
+    missingOrganizationStatus: 401,
+  },
+  session$,
+);
+const getSession$ = command(async ({ set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  const response = await set(authenticatedSession$, signal);
+  signal.throwIfAborted();
+  return response;
+});
+
 export const googleDrivePickerRoutes: readonly RouteEntry[] = [
   { route: googleDrivePickerContract.getConfig, handler: getConfig$ },
+  { route: googleDrivePickerContract.getSession, handler: getSession$ },
 ];

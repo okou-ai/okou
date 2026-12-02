@@ -18,4 +18,16 @@ export const googleDrivePickerContract: ClientDescriptor<
       503: true,
     },
   },
+  getSession: {
+    method: "POST",
+    path: "/api/google-drive-picker/session",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
 };

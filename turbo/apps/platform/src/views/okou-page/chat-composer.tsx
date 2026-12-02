@@ -2837,7 +2837,7 @@ function useComposerAddMenuGroups(
   const googleDrivePickerEnabled =
     useLastResolved(googleDrivePickerEnabled$) ?? false;
   const pickerReady = useLoadable(signals.googleDrivePicker.ready$);
-  const pickerConfig =
+  const pickerPreparation =
     pickerReady.state === "hasData" ? pickerReady.data : null;
   const chooseGoogleDriveFiles = useSet(signals.googleDrivePicker.choose$);
   const pageSignal = useGet(pageSignal$);
@@ -2873,11 +2873,11 @@ function useComposerAddMenuGroups(
               label: t(($) => {
                 return $.chat.attachments.googleDrivePicker.action;
               }),
-              disabled: !pickerConfig,
+              disabled: !pickerPreparation,
               onSelect: () => {
-                if (pickerConfig) {
+                if (pickerPreparation) {
                   detach(
-                    chooseGoogleDriveFiles(pickerConfig, pageSignal),
+                    chooseGoogleDriveFiles(pickerPreparation, pageSignal),
                     Reason.DomCallback,
                   );
                 }
@@ -2918,8 +2918,8 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         groups={groups}
         onOpen={() => {
           if (pickerEnabled) {
-            // Prepare before the item click so Google authorization keeps
-            // the browser's user activation instead of awaiting SDK loads.
+            // Resolve the account before the item click so any required
+            // Connector authorization can open with browser user activation.
             detach(preparePicker(pageSignal), Reason.DomCallback);
           }
         }}

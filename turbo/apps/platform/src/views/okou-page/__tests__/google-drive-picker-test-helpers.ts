@@ -5,14 +5,7 @@ import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 
-interface GoogleAuthorization {
-  readonly scope: string;
-  readonly includeGrantedScopes: boolean | undefined;
-  readonly grant: () => void;
-  readonly deny: () => void;
-}
-
-/** Controllable external Google callbacks, with a disposable provider UI. */
+/** Controllable external Picker callbacks and provider UI, not application UI. */
 export function installGoogleSdk(
   context: TestContext,
   { loaded = true }: { readonly loaded?: boolean } = {},
@@ -27,7 +20,8 @@ export function installGoogleSdk(
       },
     ],
   };
-  let authorization = context.mocks.deferred<GoogleAuthorization>();
+  const accessTokens: string[] = [];
+  const scriptRequests: string[] = [];
   const moduleRequested = context.mocks.deferred<gapi.LoadConfig>();
   let pickerCallback:
     ((response: google.picker.ResponseObject) => void) | undefined;
@@ -64,7 +58,8 @@ export function installGoogleSdk(
     setDeveloperKey(_key: string) {
       return this;
     }
-    setOAuthToken(_token: string) {
+    setOAuthToken(token: string) {
+      accessTokens.push(token);
       return this;
     }
     setOrigin(_origin: string) {
@@ -114,46 +109,10 @@ export function installGoogleSdk(
       };
     }
   }
-  const accounts = {
-    oauth2: {
-      initTokenClient: (options: google.accounts.oauth2.TokenClientConfig) => {
-        const respond = (error: string) => {
-          options.callback({
-            access_token: "test-only-browser-token",
-            expires_in: "3600",
-            hd: "",
-            prompt: "select_account",
-            token_type: "Bearer",
-            scope: options.scope,
-            state: "",
-            error,
-            error_description: "",
-            error_uri: "",
-          });
-        };
-        return {
-          requestAccessToken: () => {
-            authorization.resolve({
-              scope: options.scope,
-              includeGrantedScopes: options.include_granted_scopes,
-              grant: () => {
-                respond("");
-              },
-              deny: () => {
-                respond("access_denied");
-              },
-            });
-          },
-        };
-      },
-      hasGrantedAllScopes: (
-        response: google.accounts.oauth2.TokenResponse,
-        scope: string,
-      ) => {
-        return response.scope.split(" ").includes(scope);
-      },
-    },
-  };
+  const initTokenClient = vi.fn<() => never>(() => {
+    throw new Error("Picker must use the Connector session access token");
+  });
+  const accounts = { oauth2: { initTokenClient } };
   const picker = {
     DocsView,
     PickerBuilder,
@@ -170,49 +129,39 @@ export function installGoogleSdk(
 
   vi.stubGlobal("gapi", loaded ? api : undefined);
   vi.stubGlobal("google", loaded ? { accounts, picker } : undefined);
-  if (!loaded) {
-    const append = document.head.append.bind(document.head);
-    vi.spyOn(document.head, "append").mockImplementation((...nodes) => {
-      for (const node of nodes) {
-        if (
-          node instanceof HTMLScriptElement &&
-          [GOOGLE_API_SCRIPT, GOOGLE_IDENTITY_SCRIPT].includes(node.src)
-        ) {
-          // Keep real script nodes/listeners without letting happy-dom fetch
-          // or execute Google code. Tests deliver the browser load event.
-          node.type = "application/json";
-        }
+  const append = document.head.append.bind(document.head);
+  vi.spyOn(document.head, "append").mockImplementation((...nodes) => {
+    for (const node of nodes) {
+      if (
+        node instanceof HTMLScriptElement &&
+        [GOOGLE_API_SCRIPT, GOOGLE_IDENTITY_SCRIPT].includes(node.src)
+      ) {
+        // Keep browser script nodes/listeners, without fetching Google code.
+        // Only the gapi script and Picker module have completion controls.
+        scriptRequests.push(node.src);
+        node.type = "application/json";
       }
-      append(...nodes);
-    });
-  }
+    }
+    append(...nodes);
+  });
 
   return {
-    get authorization() {
-      return authorization.promise;
-    },
-    nextAuthorization: () => {
-      authorization = context.mocks.deferred<GoogleAuthorization>();
-      return authorization.promise;
-    },
-    script: async (kind: "api" | "identity") => {
-      const src = kind === "api" ? GOOGLE_API_SCRIPT : GOOGLE_IDENTITY_SCRIPT;
+    accessTokens,
+    scriptRequests,
+    initTokenClient,
+    script: async () => {
       return await waitFor(() => {
         const script = document.head.querySelector<HTMLScriptElement>(
-          `script[src="${src}"]`,
+          `script[src="${GOOGLE_API_SCRIPT}"]`,
         );
         if (!script) {
-          throw new Error(`Expected the ${kind} Google SDK script request`);
+          throw new Error("Expected the Google API SDK script request");
         }
         return script;
       });
     },
     loadApi: (script: HTMLScriptElement) => {
       vi.stubGlobal("gapi", api);
-      fireEvent.load(script);
-    },
-    loadIdentity: (script: HTMLScriptElement) => {
-      vi.stubGlobal("google", { accounts });
       fireEvent.load(script);
     },
     pickerModule: async () => {
