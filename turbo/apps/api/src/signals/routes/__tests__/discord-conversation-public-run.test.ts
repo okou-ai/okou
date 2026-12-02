@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/discord-gateway";
 import { integrationsDiscordMessageContract } from "@okouai/api-contracts/contracts/integrations-discord-message";
 import { integrationsDiscordReadContract } from "@okouai/api-contracts/contracts/integrations-discord-read";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -20,7 +21,9 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { discordGatewayRoutes } from "../discord-gateway";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
+import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
@@ -755,5 +758,100 @@ test(
       { runId: execution.runId, eventType: "input.prompt" },
     ]);
     expect(JSON.stringify(after)).toContain("Summarize the incident review");
+  },
+);
+
+async function browserDefaultInbox() {
+  const inbox = await discordInbox();
+  const preferences = setupApp({ context, routes: userPreferencesRoutes })(
+    userPreferencesContract,
+  );
+  async function setBrowserDefault(enabled: boolean) {
+    createRouteMocks(context).clerk.session(
+      inbox.linked.userId,
+      inbox.linked.orgId,
+      "org:admin",
+    );
+    await accept(
+      preferences.update({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { cloudBrowserEnabledByDefault: enabled },
+      }),
+      [200],
+    );
+  }
+  async function browserState(threadId: string) {
+    const [threads, metadata] = await Promise.all([
+      discordChatThreads(context, inbox.linked),
+      createChatFilesBddApi(context).readThreadMetadata(
+        inbox.linked.actor,
+        threadId,
+      ),
+    ]);
+    return {
+      listed: threads.find(({ id }) => {
+        return id === threadId;
+      })?.cloudBrowserEnabled,
+      metadata: metadata.cloudBrowserEnabled,
+    };
+  }
+  await setBrowserDefault(true);
+  return { ...inbox, setBrowserDefault, browserState };
+}
+
+test(
+  "discord-ingress-007 (1/2) keeps a guild thread created with the browser enabled after the default is disabled",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await browserDefaultInbox();
+    const mention = inbox.message({
+      channelId: inbox.provider.guildChannelId,
+      content: `<@${inbox.linked.botUserId}> Draft the launch notes`,
+    });
+    expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
+    const first = await inbox.nextExecution();
+    const threadId = executionEnvironment(first).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the guild mention to open a Chat");
+    }
+    await completeDiscordRun(first);
+    await inbox.setBrowserDefault(false);
+
+    const followUp = inbox.message({
+      channelId: mention.id,
+      content: `<@${inbox.linked.botUserId}> Add the rollout owners`,
+    });
+    expect((await inbox.receive(followUp)).body.outcome).toBe("accepted");
+    const second = await inbox.nextExecution();
+    const state = await inbox.browserState(threadId);
+    await completeDiscordRun(second);
+
+    expect(executionEnvironment(second).OKOU_CHAT_THREAD_ID).toBe(threadId);
+    expect(state).toStrictEqual({ listed: true, metadata: true });
+  },
+);
+
+test(
+  "discord-ingress-007 (2/2) starts a new DM with the browser disabled after the default changes",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await browserDefaultInbox();
+    await inbox.setBrowserDefault(false);
+
+    const direct = inbox.message({
+      channelId: inbox.provider.dmChannelId,
+      guild: false,
+      content: "Summarize the open incidents",
+    });
+    expect((await inbox.receive(direct)).body.outcome).toBe("accepted");
+    const execution = await inbox.nextExecution();
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the DM to open a Chat");
+    }
+    const state = await inbox.browserState(threadId);
+    await completeDiscordRun(execution);
+
+    expect(state).toStrictEqual({ listed: false, metadata: false });
   },
 );
