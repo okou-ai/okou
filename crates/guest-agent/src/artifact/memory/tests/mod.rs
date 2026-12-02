@@ -96,8 +96,7 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
             ],
         ];
         let base_version = version(&base_files);
-        let original_files = entries(&ours);
-        let original_version = version(&original_files);
+        let original_version = version(&entries(&ours));
         let expected = [
             ("shared.md", "candidate wins"),
             ("inherited.md", "second head"),
@@ -143,6 +142,7 @@ async fn memory_409_replays_original_delta_through_multiple_real_archive_publica
         let refreshes = Arc::new(AtomicUsize::new(0));
         let prepare_count = Arc::clone(&refreshes);
         let prepared_original = original_version.clone();
+        let original_files = entries(&ours);
         let expected_original_files = serde_json::to_value(&original_files).unwrap();
         server.mock(|when, then| {
             when.method(POST).path("/api/webhooks/run/storages/prepare");
