@@ -1903,6 +1903,9 @@
       },
       "explore": "Explorar",
       "exploreWhatsNew": "Descubre las novedades",
+      "quickActions": {
+        "title": "Acciones rápidas"
+      },
       "research": {
         "description": "Tráfico, anuncios, productos, temas",
         "items": {
@@ -1928,9 +1931,6 @@
         },
         "prompt": "Ayúdame a encontrar: {{task}}. Pregúntame primero por el objetivo, los criterios y el alcance. Devuelve una selección con detalles relevantes y enlaces a las fuentes.",
         "title": "Encontrar personas"
-      },
-      "tools": {
-        "title": "Mis herramientas"
       },
       "workflow": {
         "advanced": {

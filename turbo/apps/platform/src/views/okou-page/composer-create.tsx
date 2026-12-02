@@ -158,8 +158,8 @@ export function ComposerTaskControls({
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
   const task = homeTask ?? selectedTask;
-  // My tools only opens its tray; it sets nothing the run makes.
-  if (task === null || task === "tools") {
+  // Quick actions only opens its tray; it sets nothing the run makes.
+  if (task === null || task === "quickActions") {
     return null;
   }
   return (

@@ -1867,6 +1867,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "看看有什麼新功能",
+      "quickActions": {
+        "title": "快捷操作"
+      },
       "research": {
         "description": "流量、廣告、產品、話題",
         "items": {
@@ -1892,9 +1895,6 @@
         },
         "prompt": "幫我尋找{{task}}。先向我確認目標、篩選條件和範圍，再提供包含相關資訊和來源連結的精選名單。",
         "title": "找人"
-      },
-      "tools": {
-        "title": "我的工具"
       },
       "workflow": {
         "advanced": {

@@ -17,7 +17,7 @@ import type {
 export type HomeWorkflowKind = "scheduled" | "triggers" | "advanced";
 export type HomeExploreKind = "search" | "research";
 /** The tray tabs that open without a composer task. */
-export type HomeTrayKind = HomeExploreKind | "tools";
+export type HomeTrayKind = HomeExploreKind | "quickActions";
 export type HomeCapability = HomeTrayKind | "create" | "workflow";
 
 /** What a capability card or the tray's close control swaps the home to. */
@@ -299,7 +299,7 @@ function createHomeDiscoverySignals(
       switch (capability) {
         case "search":
         case "research":
-        case "tools": {
+        case "quickActions": {
           set(openExplore$, capability);
           break;
         }

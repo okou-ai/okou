@@ -50,5 +50,5 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CustomConnectorReconnectCards = "customConnectorReconnectCards",
   CloudBrowserPanel = "cloudBrowserPanel",
-  ComposerMyTools = "composerMyTools",
+  ComposerQuickActions = "composerQuickActions",
 }

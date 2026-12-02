@@ -126,7 +126,7 @@ function capabilityGroup(task: HomeTask): HomeCapability {
   if (
     task === "search" ||
     task === "research" ||
-    task === "tools" ||
+    task === "quickActions" ||
     task === "workflow"
   ) {
     return task;
@@ -334,7 +334,7 @@ export function CapabilityTray({
                 brings the other set of types in with the choices under them,
                 while a type switch keeps the control and hands its selected
                 layer over. */}
-            {selected !== "tools" && (
+            {selected !== "quickActions" && (
               <CapabilityTabs
                 key={group}
                 signals={signals}
@@ -354,9 +354,9 @@ export function CapabilityTray({
           />
         ) : (
           <CapabilityTrayBody key={selected}>
-            {/* My tools offers no actions yet; its window keeps the tray's
-                height. */}
-            {selected === "tools" ? null : selected === "workflow" ? (
+            {/* Quick actions lists no actions yet; its window keeps the
+                tray's height. */}
+            {selected === "quickActions" ? null : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />

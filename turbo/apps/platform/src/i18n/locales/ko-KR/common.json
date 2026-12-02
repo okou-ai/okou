@@ -1867,6 +1867,9 @@
       },
       "explore": "탐색",
       "exploreWhatsNew": "새로운 소식 보기",
+      "quickActions": {
+        "title": "빠른 작업"
+      },
       "research": {
         "description": "트래픽, 광고, 제품, 주제",
         "items": {
@@ -1892,9 +1895,6 @@
         },
         "prompt": "{{task}} 찾기를 도와주세요. 먼저 대상, 조건, 범위를 확인한 다음 관련 정보와 출처 링크가 포함된 후보 목록을 만들어 주세요.",
         "title": "사람 찾기"
-      },
-      "tools": {
-        "title": "내 도구"
       },
       "workflow": {
         "advanced": {

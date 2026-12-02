@@ -34,9 +34,10 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   const open = useSet(signals.taskChips.home.openCapability$);
   const focusEditor = useSet(signals.editor.focus$);
   const pageSignal = useGet(pageSignal$);
-  const toolsEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ComposerMyTools] ===
-    true;
+  const quickActionsEnabled =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ComposerQuickActions
+    ] === true;
   const labels = {
     search: t(($) => {
       return $.chat.capabilityHome.search.title;
@@ -47,8 +48,8 @@ export function useComposerCapabilities(signals: ComposerSignals) {
     create: t(($) => {
       return $.chat.capabilityHome.create.title;
     }),
-    tools: t(($) => {
-      return $.chat.capabilityHome.tools.title;
+    quickActions: t(($) => {
+      return $.chat.capabilityHome.quickActions.title;
     }),
   };
   const workflow = t(($) => {
@@ -92,14 +93,14 @@ export function useComposerCapabilities(signals: ComposerSignals) {
       keywords: ["workflow"],
       run: run("workflow"),
     },
-    ...(toolsEnabled
+    ...(quickActionsEnabled
       ? [
           {
-            id: "tools",
+            id: "quickActions",
             Icon: LayoutGrid,
-            label: labels.tools,
-            keywords: ["tools"],
-            run: run("tools"),
+            label: labels.quickActions,
+            keywords: ["quick", "actions", "tools"],
+            run: run("quickActions"),
           } as const,
         ]
       : []),

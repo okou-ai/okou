@@ -551,27 +551,27 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
 });
 
 test.each(["Add menu", "slash menu"] as const)(
-  "My tools opens its own tray tab from the %s with ComposerMyTools=true",
+  "Quick actions opens its own tray tab from the %s with ComposerQuickActions=true",
   async (entry) => {
     mockTemplateChat();
     await setupPage({
       context,
       path: "/",
-      featureSwitches: { [FeatureSwitchKey.ComposerMyTools]: true },
+      featureSwitches: { [FeatureSwitchKey.ComposerQuickActions]: true },
     });
     await typeDraft(`${DRAFT} `);
 
     if (entry === "Add menu") {
-      await chooseAddItem("My tools");
+      await chooseAddItem("Quick actions");
     } else {
       await userEvent.setup({ delay: null }).keyboard("/");
       click(
         await waitFor(() => {
           const found = slashMenuItems().find((candidate) => {
-            return candidate.textContent?.trim() === "My tools";
+            return candidate.textContent?.trim() === "Quick actions";
           });
           if (!found) {
-            throw new Error("Expected the My tools slash item");
+            throw new Error("Expected the Quick actions slash item");
           }
           return found;
         }),
@@ -580,7 +580,7 @@ test.each(["Add menu", "slash menu"] as const)(
 
     await waitFor(() => {
       const tab = queryAllByRoleFast("tab").find((candidate) => {
-        return candidate.textContent?.trim() === "My tools";
+        return candidate.textContent?.trim() === "Quick actions";
       });
       expect(tab).toHaveAttribute("aria-selected", "true");
     });

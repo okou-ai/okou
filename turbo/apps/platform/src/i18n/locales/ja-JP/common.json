@@ -1867,6 +1867,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "新機能を見る",
+      "quickActions": {
+        "title": "クイックアクション"
+      },
       "research": {
         "description": "トラフィック、広告、製品、トピック",
         "items": {
@@ -1892,9 +1895,6 @@
         },
         "prompt": "{{task}}を探してください。まず対象、条件、範囲を確認し、関連情報と出典リンクを含む候補リストを作成してください。",
         "title": "人を探す"
-      },
-      "tools": {
-        "title": "マイツール"
       },
       "workflow": {
         "advanced": {
