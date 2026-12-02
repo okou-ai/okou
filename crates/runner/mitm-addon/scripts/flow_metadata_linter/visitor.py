@@ -396,12 +396,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self._add_violations(_metadata_key_expression_violations(self.path, node.slice))
 
     def _visit_argument_defaults(self, args: ast.arguments) -> set[str]:
-        bindings = list(_argument_default_bindings(args))
-        # Visiting a default can rebind an enclosing name. Classify all aliases first.
-        metadata_defaults = {
-            name for name, default in bindings if self._is_metadata_alias_value(default)
-        }
-        for _, default in bindings:
+        metadata_defaults: set[str] = set()
+        for name, default in _argument_default_bindings(args):
+            # Record the captured value before visiting effects on later defaults.
+            if self._is_metadata_alias_value(default):
+                metadata_defaults.add(name)
             self.visit(default)
         return metadata_defaults
 
