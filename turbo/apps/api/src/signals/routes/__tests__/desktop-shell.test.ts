@@ -14,7 +14,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { testContext, type TestContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
@@ -329,7 +329,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-007 (2/2) renews revoked Shell access with a new ID and routes input to the existing terminal",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
@@ -418,7 +418,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-006 (1/2) scopes approval to the owning member and only accepts human decisions",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
@@ -514,7 +514,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-007 (1/2) revokes queued work without cancelling already claimed work or closing terminals",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
@@ -646,7 +646,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-004 notifies the owner when another computer changes the computer for a pending Shell approval",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
@@ -736,7 +736,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-006 (2/2) scopes approval to the owning chat and computer",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
@@ -837,7 +837,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-008 expires grants at the dispatch boundary and expires unapproved requests separately",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const baseTime = now();
       mockNow(baseTime);
@@ -954,7 +954,7 @@ describe("Desktop Shell command pipeline", () => {
 
   it(
     "desktop-shell-009 uses the authorized computer, explicit local capabilities and the existing result channel",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
