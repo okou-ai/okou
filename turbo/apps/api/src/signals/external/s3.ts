@@ -313,8 +313,9 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
 const prefillReader = createS3ClientGetter(() => {
   const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
-  if (!accessKeyId || !secretAccessKey)
+  if (!accessKeyId || !secretAccessKey) {
     throw new Error("Prefill reader credentials are missing");
+  }
   return { accessKeyId, secretAccessKey };
 });
 const prefillReader$ = computed(() => {
@@ -353,7 +354,9 @@ function s3ClientForBucket(
       ? userArtifactsPublicS3Client$
       : userArtifactsS3Client$;
   }
-  if (bucket === env("R2_PREFILL_BUCKET_NAME")) return prefillReader$;
+  if (bucket === env("R2_PREFILL_BUCKET_NAME")) {
+    return prefillReader$;
+  }
   return usePublicEndpoint ? publicS3Client$ : s3Client$;
 }
 

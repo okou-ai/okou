@@ -536,6 +536,18 @@ export const setupClerk$ = command(
   },
 );
 
+function createdOrgOnboardingLocation(): string {
+  if (!location.pathname.startsWith("/sign-")) {
+    return ONBOARDING_PATH;
+  }
+  const params = readAuthRedirectParams(location.search, location.hash);
+  const destination = readAllowedRedirectUrl(params, [location.origin]);
+  return destination?.pathname === ROUTES.onboarding &&
+    destination.searchParams.has("prefill")
+    ? destination.href
+    : ONBOARDING_PATH;
+}
+
 const createdOrgToOnboard$ = state<string | null>(null);
 
 export const prepareCreatedOrgOnboarding$ = command(
@@ -599,24 +611,8 @@ export const watchOrgSwitch$ = command(
         );
         // Preserve only a controlled automation deep link for the workspace
         // just activated. Ordinary switches still return to the home page.
-        const authParams = readAuthRedirectParams(
-          location.search,
-          location.hash,
-        );
-        const destination = readAllowedRedirectUrl(authParams, [
-          location.origin,
-        ]);
-        if (
-          needsOnboarding &&
-          location.pathname.startsWith("/sign-") &&
-          destination?.pathname === ROUTES.onboarding &&
-          destination.searchParams.has("prefill")
-        ) {
-          location.href = destination.href;
-          return;
-        }
         location.href = needsOnboarding
-          ? ONBOARDING_PATH
+          ? createdOrgOnboardingLocation()
           : automation?.workspaceId === newOrgId
             ? automationEventLocation(automation)
             : "/";

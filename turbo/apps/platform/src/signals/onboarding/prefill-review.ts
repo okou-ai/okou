@@ -51,7 +51,9 @@ function createReview(
     };
     checkOwner();
     const { prompt, model, connector, indices } = get(form$);
-    if (!prompt.trim() && !indices.length) return;
+    if (!prompt.trim() && !indices.length) {
+      return;
+    }
 
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
@@ -105,10 +107,14 @@ function createReview(
       sendSignal,
     );
     signal.throwIfAborted();
-    if (!sent) throw new Error("Unable to send this draft");
+    if (!sent) {
+      throw new Error("Unable to send this draft");
+    }
   });
   const submit$ = command(({ get, set }, signal: AbortSignal) => {
-    if (get(busy$)) return Promise.resolve();
+    if (get(busy$)) {
+      return Promise.resolve();
+    }
     set(busy$, true);
     return set(send$, signal).finally(() => {
       set(busy$, false);
@@ -118,7 +124,10 @@ function createReview(
     form$,
     submit$,
     busy$,
-    files: manifest?.files ?? [],
+    files:
+      manifest?.files.map((file, slot) => {
+        return { filename: file.filename, slot };
+      }) ?? [],
     models,
     unavailable: !manifest,
   };
@@ -154,10 +163,12 @@ export const setupPrefillReview$ = command(
     const model = catalog?.resolve(manifest?.model) ?? "";
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
-    if (owner !== get(authenticatedSessionKey$))
+    if (owner !== get(authenticatedSessionKey$)) {
       throw new DOMException("Session changed", "AbortError");
-    if (status.needsOnboarding && set(claimSourcesFirstStartEvent$))
+    }
+    if (status.needsOnboarding && set(claimSourcesFirstStartEvent$)) {
       set(sendEvent$, "onboarding-start");
+    }
     const review = createReview(id ?? null, manifest, models, model, owner);
     set(updatePage$, createElement(PrefillReviewPage, { review }), "none");
     set(

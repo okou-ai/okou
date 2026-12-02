@@ -34,11 +34,16 @@ const readPrefill$ = command(
   async ({ get, set }, id: string, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = await set(requiredAuthContext$, {}, signal);
-    if ("status" in auth) return auth;
-    if (auth.tokenType !== "session")
+    if ("status" in auth) {
+      return auth;
+    }
+    if (auth.tokenType !== "session") {
       return resourceUnavailable("A browser session is required");
+    }
     const bucket = env("R2_PREFILL_BUCKET_NAME");
-    if (!bucket) return unavailable();
+    if (!bucket) {
+      return unavailable();
+    }
     // A preview deployment opts in by provisioning its own private reader.
     if (env("ENV") === "production") {
       const context = auth.orgId
@@ -49,8 +54,9 @@ const readPrefill$ = command(
             signal,
           )
         : { userId: auth.userId };
-      if (!isFeatureEnabled(FeatureSwitchKey.MarketingPrefill, context))
+      if (!isFeatureEnabled(FeatureSwitchKey.MarketingPrefill, context)) {
         return unavailable();
+      }
     }
     if (
       [
@@ -77,14 +83,17 @@ const readPrefill$ = command(
       if (
         isS3NotFoundError(read.error) ||
         read.error instanceof S3ObjectSizeLimitError
-      )
+      ) {
         return unavailable();
+      }
       throw read.error;
     }
     const parsed = prefillManifestSchema.safeParse(
       safeJsonParse(read.value.toString("utf8")),
     );
-    if (!parsed.success) return unavailable();
+    if (!parsed.success) {
+      return unavailable();
+    }
     const manifest = {
       ...parsed.data,
       files: parsed.data.files.map((file) => {
@@ -114,8 +123,9 @@ const readPrefill$ = command(
           head.contentLength !== files[index]?.file.size
         );
       })
-    )
+    ) {
       return unavailable();
+    }
     return { auth, bucket, manifest, files };
   },
 );
@@ -123,7 +133,9 @@ const readPrefill$ = command(
 const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(prefillsContract.resolve));
   signal.throwIfAborted();
-  if (!body.ok) return body.response;
+  if (!body.ok) {
+    return body.response;
+  }
   const result = await set(readPrefill$, body.data.id, signal);
   return "status" in result
     ? result
@@ -133,19 +145,28 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
 const importFiles$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(prefillsContract.importFiles));
   signal.throwIfAborted();
-  if (!body.ok) return body.response;
+  if (!body.ok) {
+    return body.response;
+  }
   const { id, intentId, indices } = body.data;
   const result = await set(readPrefill$, id, signal);
-  if ("status" in result) return result;
+  if ("status" in result) {
+    return result;
+  }
   const { orgId, userId } = result.auth;
-  if (!orgId)
+  if (!orgId) {
     return resourceUnavailable("Choose a workspace before sending files");
+  }
   const rejected = await set(rejectSuspendedOrg$, orgId, signal);
-  if (rejected) return rejected;
+  if (rejected) {
+    return rejected;
+  }
   const files = [];
   for (const index of indices) {
     const entry = result.files[index];
-    if (!entry) return badRequestMessage("Invalid attachment selection");
+    if (!entry) {
+      return badRequestMessage("Invalid attachment selection");
+    }
     files.push(entry);
   }
   const imported = await set(

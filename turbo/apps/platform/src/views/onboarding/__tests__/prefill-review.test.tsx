@@ -1,7 +1,10 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatEventsContract,
+  type ChatEventSendBody,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -24,6 +27,7 @@ function valid() {
       version: 1,
       prompt: initial,
       connector: "gmail",
+      model: "gpt-6-astra",
       files: ["first.txt", "second.txt"].map((filename) => {
         return {
           filename,
@@ -43,7 +47,10 @@ test.each([true, false])(
       onboardingComplete: !needsOnboarding,
     });
     valid();
-    const imported = vi.fn();
+    const imported =
+      vi.fn<
+        (body: { id: string; intentId: string; indices: number[] }) => void
+      >();
     context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
       imported(body);
       return respond(200, { files: [selected] });
@@ -56,7 +63,7 @@ test.each([true, false])(
         expiresAt: "2099-01-01T00:00:00Z",
       });
     });
-    const sent = vi.fn();
+    const sent = vi.fn<(body: ChatEventSendBody) => void>();
     context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
       sent(body);
       return respond(201, {
@@ -69,6 +76,10 @@ test.each([true, false])(
     expect(field).toHaveValue(initial);
     expect(imported).not.toHaveBeenCalled();
     expect(sent).not.toHaveBeenCalled();
+    const picker = screen.getByRole("combobox");
+    expect(picker).toHaveValue("gpt-6-astra");
+    fireEvent.change(picker, { target: { value: "" } });
+    expect(picker).toHaveValue("");
     const checkbox = screen.getByRole("checkbox", { name: "first.txt" });
     click(checkbox);
     expect(checkbox).not.toBeChecked();
@@ -91,8 +102,9 @@ test.each([true, false])(
       "Use the corrected amount [$slack](app://slack)",
     );
     expect(JSON.stringify(body)).toContain("second.txt");
-    for (const hidden of [initial, "first.txt", "untrusted", id, "gmail"])
+    for (const hidden of [initial, "first.txt", "untrusted", id, "gmail"]) {
       expect(JSON.stringify(body)).not.toContain(hidden);
+    }
   },
 );
 test.each(["valid but expired", "not a UUID", "duplicate UUID"])(

@@ -4586,13 +4586,13 @@
     "documentTitles": {
       "make": "Willkommen bei {{brandName}}"
     },
-    "prefillUnavailable": "Dieser Link ist abgelaufen oder ungültig. Du kannst unten eine neue Anfrage eingeben.",
-    "prefillSendFailed": "Der Entwurf konnte nicht gesendet werden. Prüfe die ausgewählten Dateien und versuche es erneut.",
     "handoffUnavailable": "Die verknüpfte Aufgabe konnte nicht wiederhergestellt werden. Du kannst normal fortfahren; dein vorhandener Entwurf bleibt erhalten.",
     "make": {
       "promptLabel": "Onboarding-Eingabeaufforderung",
       "promptTitle": "Passe diese Aufgabe an"
     },
+    "prefillSendFailed": "Der Entwurf konnte nicht gesendet werden. Prüfe die ausgewählten Dateien und versuche es erneut.",
+    "prefillUnavailable": "Dieser Link ist abgelaufen oder ungültig. Du kannst unten eine neue Anfrage eingeben.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Recherchiere im Web, finde Personen und erstelle Bilder mit Okou. Diese Tools sind standardmäßig aktiviert; du kannst sie jetzt oder später anpassen.",

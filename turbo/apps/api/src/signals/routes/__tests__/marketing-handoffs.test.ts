@@ -212,8 +212,8 @@ describe("Marketing content handoff", () => {
       receipt.body.files.map((file) => {
         return file.filename;
       }),
-    ).toEqual(["second.txt"]);
-    expect((await accept(client.importFiles(args), [200])).body).toEqual(
+    ).toStrictEqual(["second.txt"]);
+    expect((await accept(client.importFiles(args), [200])).body).toStrictEqual(
       receipt.body,
     );
     const ownerFile = receipt.body.files[0]!;

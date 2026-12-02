@@ -4584,13 +4584,13 @@
     "documentTitles": {
       "make": "Welcome to {{brandName}}"
     },
-    "prefillUnavailable": "This link has expired or is invalid. You can write a new prompt below.",
-    "prefillSendFailed": "Your draft could not be sent. Check the selected files and try again.",
     "handoffUnavailable": "We couldn’t restore the linked task. You can continue normally; your existing draft is unchanged.",
     "make": {
       "promptLabel": "Onboarding prompt",
       "promptTitle": "Make this task your own"
     },
+    "prefillSendFailed": "Your draft could not be sent. Check the selected files and try again.",
+    "prefillUnavailable": "This link has expired or is invalid. You can write a new prompt below.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Research the web, find people, and create images with Okou. These tools are on by default; you can adjust them now or later.",

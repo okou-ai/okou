@@ -4645,13 +4645,13 @@
     "documentTitles": {
       "make": "Te damos la bienvenida a {{brandName}}"
     },
-    "prefillUnavailable": "El enlace ha caducado o no es válido. Puedes escribir una nueva solicitud abajo.",
-    "prefillSendFailed": "No se pudo enviar el borrador. Revisa los archivos seleccionados e inténtalo de nuevo.",
     "handoffUnavailable": "No pudimos restaurar la tarea del enlace. Puedes continuar con normalidad; tu borrador se ha conservado.",
     "make": {
       "promptLabel": "Prompt de incorporación",
       "promptTitle": "Haz tuya esta tarea"
     },
+    "prefillSendFailed": "No se pudo enviar el borrador. Revisa los archivos seleccionados e inténtalo de nuevo.",
+    "prefillUnavailable": "El enlace ha caducado o no es válido. Puedes escribir una nueva solicitud abajo.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Investiga en la web, encuentra personas y crea imágenes con Okou. Estas herramientas están activadas por defecto; puedes ajustarlas ahora o más adelante.",

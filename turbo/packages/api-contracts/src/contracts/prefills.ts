@@ -63,7 +63,9 @@ export const prefillsContract = c.router({
           .max(MARKETING_HANDOFF_MAX_FILES - 1),
       )
         .max(MARKETING_HANDOFF_MAX_FILES)
-        .refine((indices) => new Set(indices).size === indices.length),
+        .refine((indices) => {
+          return new Set(indices).size === indices.length;
+        }),
     }).strict(),
     responses: { 200: object({ files: array(importedFileSchema) }), ...errors },
   },

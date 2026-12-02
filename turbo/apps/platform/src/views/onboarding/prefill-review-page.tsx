@@ -7,6 +7,44 @@ import type { PrefillReview } from "../../signals/onboarding/prefill-review.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
+function PrefillAttachments({ review }: { review: PrefillReview }) {
+  const { t } = useTranslation();
+  const form = useGet(review.form$);
+  const setForm = useSet(review.form$);
+  return (
+    <fieldset className="grid gap-2">
+      <legend>
+        {t(($) => {
+          return $.chat.attachments.title;
+        })}
+      </legend>
+      {review.files.map(({ filename, slot }) => {
+        return (
+          <label key={slot} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={form.indices.includes(slot)}
+              onChange={(e) => {
+                return setForm({
+                  ...form,
+                  indices: e.target.checked
+                    ? [...form.indices, slot].sort((a, b) => {
+                        return a - b;
+                      })
+                    : form.indices.filter((i) => {
+                        return i !== slot;
+                      }),
+                });
+              }}
+            />
+            {filename}
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
 export function PrefillReviewPage({ review }: { review: PrefillReview }) {
   const { t } = useTranslation();
   const form = useGet(review.form$);
@@ -48,38 +86,7 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
               }}
             />
           </label>
-          {review.files.length > 0 && (
-            <fieldset className="grid gap-2">
-              <legend>
-                {t(($) => {
-                  return $.chat.attachments.title;
-                })}
-              </legend>
-              {review.files.map((file, index) => {
-                return (
-                  <label key={index} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={form.indices.includes(index)}
-                      onChange={(e) => {
-                        return setForm({
-                          ...form,
-                          indices: e.target.checked
-                            ? [...form.indices, index].sort((a, b) => {
-                                return a - b;
-                              })
-                            : form.indices.filter((i) => {
-                                return i !== index;
-                              }),
-                        });
-                      }}
-                    />
-                    {file.filename}
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
+          {review.files.length > 0 && <PrefillAttachments review={review} />}
           {review.models.length > 0 && (
             <label className="grid gap-2">
               {t(($) => {

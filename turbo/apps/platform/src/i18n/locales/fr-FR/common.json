@@ -4645,13 +4645,13 @@
     "documentTitles": {
       "make": "Bienvenue chez {{brandName}}"
     },
-    "prefillUnavailable": "Ce lien a expiré ou est invalide. Vous pouvez saisir une nouvelle demande ci-dessous.",
-    "prefillSendFailed": "L’envoi a échoué. Vérifiez les fichiers sélectionnés et réessayez.",
     "handoffUnavailable": "Impossible de restaurer la tâche liée. Vous pouvez continuer normalement ; votre brouillon est conservé.",
     "make": {
       "promptLabel": "Prompt d’onboarding",
       "promptTitle": "Adaptez cette tâche à vos besoins"
     },
+    "prefillSendFailed": "L’envoi a échoué. Vérifiez les fichiers sélectionnés et réessayez.",
+    "prefillUnavailable": "Ce lien a expiré ou est invalide. Vous pouvez saisir une nouvelle demande ci-dessous.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Faites des recherches sur le Web, trouvez des personnes et créez des images avec Okou. Ces outils sont activés par défaut ; vous pouvez les ajuster maintenant ou plus tard.",
