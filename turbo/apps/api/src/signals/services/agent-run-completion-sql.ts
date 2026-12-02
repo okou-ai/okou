@@ -136,11 +136,9 @@ function outputIdentity(input: CompletionPublicationInput) {
 
 function outputDecision(input: CompletionPublicationInput) {
   const identity = outputIdentity(input);
-  // Keep unbound thread-ID completions until older standalone Pi callbacks
-  // drain and rollback cannot relaunch them (#50929). Bound retries stay exact.
-  const matchesPiSession = sql`(${identity.sessionId}::text = CASE WHEN r.official_workflow_provenance IS NOT NULL
-      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END
-    OR (r.trigger_source = 'proactive' AND ${identity.sessionId}::text = r.id::text))`;
+  const matchesPiSession = sql`(${identity.sessionId}::text = COALESCE(r.framework_session_id,
+    CASE WHEN r.trigger_source = 'proactive' OR r.official_workflow_provenance IS NOT NULL
+      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END))`;
   const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
     AND r.existing_valid AND r.result ? 'storageOutputs'
     AND r.framework = ${identity.type} AND r.framework_session_id = ${identity.sessionId}

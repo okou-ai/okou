@@ -649,18 +649,11 @@ test.each(scenarios)(
     }
     await withMockNowForTest(at, async () => {
       await owned.run(async () => {
-        // An older standalone producer can finish with the hidden thread's ID
-        // before its initialization events have been delivered.
-        const threadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
-        if (!threadId) {
-          throw new Error("Expected the proactive Run's chat thread");
-        }
-        expect(threadId).not.toBe(runId);
         const completed = await fixture.webhooks.requestAgentRunOutputs(
           {
             runId,
             cliAgentType: "pi",
-            cliAgentSessionId: threadId,
+            cliAgentSessionId: runId,
             cliAgentSessionHistoryDisposition: "native_only",
           },
           sandboxHeaders,
@@ -781,6 +774,17 @@ test.each([
     expect(sessionId).toBe(id);
     expect(threadId).not.toBe(sessionId);
     await owned.run(async () => {
+      const output = {
+        runId: id,
+        cliAgentType: "pi",
+        cliAgentSessionId: sessionId,
+        cliAgentSessionHistoryDisposition: "native_only",
+      } as const;
+      await fixture.webhooks.requestAgentRunOutputs(
+        { ...output, cliAgentSessionId: threadId },
+        sandboxHeaders,
+        [400],
+      );
       await fixture.webhooks.requestAgentEvents(
         {
           runId: id,
@@ -797,17 +801,6 @@ test.each([
         [200],
       );
       await flushWaitUntilForTest();
-      const output = {
-        runId: id,
-        cliAgentType: "pi",
-        cliAgentSessionId: sessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      } as const;
-      await fixture.webhooks.requestAgentRunOutputs(
-        { ...output, cliAgentSessionId: threadId },
-        sandboxHeaders,
-        [400],
-      );
       const complete = await fixture.webhooks.requestAgentRunOutputs(
         output,
         sandboxHeaders,
