@@ -24,9 +24,8 @@ from restoring access. A write rejection on a still-readable resource leaves
 its authorized content available. See [workspace entry](../features/workspace.md).
 
 Show predictable local changes immediately. Keep unconfirmed reversible
-projections in memory. Unconfirmed sends in existing chats are temporary.
-The [first-send recovery](../features/composer.md#first-send-confirmation)
-for a new chat persists its original submission. Persist confirmed results.
+projections and [pending sends](../features/composer.md#send-and-queue)
+in memory for the current app process. Persist confirmed results.
 Appearance, drafts and draft attachments intentionally retain their local
 value on failure. Recover confirmed state on process restart and run normal
 sync. For stops, queue withdrawal or skipping a trigger, show the specific
@@ -223,15 +222,15 @@ target, remaining budget, and a known-unexecuted attempt or the specific
 safe-resend guarantee for an exception. Queries and normal sync leave the
 write budget intact.
 
-| Exception                                                                             | Original operation checked                                                                           |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue)                    | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution    |
-| [Create Project](../features/inbox.md#project-management)                             | Same creation, keeping its name if the bounded attempt fails                                         |
-| [First send in a new chat](../features/composer.md#first-send-confirmation)           | Original chat, message, and any new Project. Preserve the original submission and newer draft edits. |
-| [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                  |
-| [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                              |
-| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account, consuming at most one allowance across retries                  |
-| [Connector authorization](../features/connectors.md#authorization)                    | Original OAuth or device-code attempt and its confirmed account                                      |
+| Exception                                                                             | Original operation checked                                                                         |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [Send in an existing chat](../features/composer.md#send-and-queue)                    | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
+| [Create Project](../features/inbox.md#project-management)                             | Same creation, keeping its name if the bounded attempt fails                                       |
+| [First send in a new chat](../features/composer.md#first-send-confirmation)           | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
+| [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                |
+| [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                            |
+| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account, consuming at most one allowance across retries                |
+| [Connector authorization](../features/connectors.md#authorization)                    | Original OAuth or device-code attempt and its confirmed account                                    |
 
 Use actionable copy at the affected field, attachment, task card, operation
 group or pane. Express partial completion with confirmed effects and an

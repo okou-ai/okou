@@ -291,13 +291,15 @@ name `Sending…`. Keep the same indicator during submit, result check and
 backoff. At reduced motion use a static arc. Keep the new input editable.
 
 Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries)
-without a fixed attempt count. Safe resends reuse the original submission
-within its replay window.
+for recoverable failures with no attempt or elapsed-time limit while the
+send remains active in the current app process. Check unknown outcomes
+against the original chat and message before resending. Each resend uses
+the same identifiers and frozen input. The server must deduplicate that
+submission across retries. End the attempt on confirmed acceptance, a
+terminal rejection, loss of access, or the end of the app process.
 
-- In an existing chat, check unknown results by receipt, queue status
-  or history. When the replay window ends, continue checking the original
-  message on the same backoff while the send remains active.
-  A terminal refusal settles with its actual result on the message.
+- In an existing chat, reconcile against the receipt, queue status, or
+  history. A terminal refusal settles with its actual result on the message.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
   arrives. Merge the same message in place when it does. Queue status
@@ -308,26 +310,20 @@ within its replay window.
   queue holds messages awaiting delivery and scheduled triggers in
   server order. Withdrawal applies only before message delivery.
   Skip affects exactly one trigger. Stop targets the current run.
-- Restart syncs accepted messages and queue from the server. In-flight
-  messages in an existing chat may be lost before acceptance. Still-unsent
-  editor drafts follow local recovery.
+- Keep all pending submissions and retry state in memory. When the app
+  process ends, discard that state. The next launch syncs accepted messages
+  and the queue from the server and restores still-unsent editor drafts.
 
 ### First-send confirmation
 
-Persist the exact first-message submission before the first write, whether
-the chat starts outside a Project, inside an existing Project, or with a
-new Project. Check an unknown result by the original chat and message
-identities. A resend requires the original chat identity to remain eligible
-for replay. When the submission creates a Project, its original identity
-must remain eligible too.
-
-When the safe replay window ends or a replay conflict leaves the outcome
-unconfirmed, stop the automatic send loop. Retain the original submission
-across restart and keep the draft editable. At startup or when the user
-taps `Check delivery` in the original composer, query that submission's
-status. Late history or receipts can resolve the same submission. Keep
-newer draft edits. Confirmation establishes acceptance, and subsequent chat
-state reports delivery and run completion.
+Use the same in-memory retry lifecycle for a first-message submission
+outside a Project, inside an existing Project, or with a new Project. Reuse the
+original chat and message identities and, when creating a Project, its
+original identity in every attempt. Confirm the first message and its
+destination together. A late receipt or history update can resolve the
+original submission while it is pending. Keep newer draft edits.
+Confirmation establishes acceptance, and subsequent chat state reports
+delivery and run completion.
 
 ### Queue and Stop
 
@@ -385,15 +381,17 @@ and gesture context and return once.
   short landscape, exercise full-screen review with both actions reachable.
 - Open outside Project, existing Project, and pending-name destinations.
   Check one-line clipped label, focus, IME and no content displacement,
-  including the post-send fade. After a lost first-send receipt, check
-  the same submission with the shared send backoff while replay is safe.
-  Expire the replay window and restart. Verify `Check delivery` checks the
-  original submission without resending. Accept a late receipt and verify
-  one Project, one chat and one first message, with newer edits retained.
+  including the post-send fade. Lose the first-send receipt and verify
+  automatic retries retain the original input and destination. Accept a
+  late receipt and verify one result per submission, including one Project,
+  one chat and one first message for a new Project. Keep newer edits.
   Verify confirmed failure preserves the pending name and attachments.
-- In an existing chat, lose the send receipt and advance past the safe replay window.
-  Verify that scheduled status checks continue for the original message
-  and the client sends no further writes for it.
+- For an existing chat, new chat, and new chat with a new Project, inject
+  recoverable failures through repeated maximum backoff intervals.
+  Verify retries keep the original identifiers. End the app process while
+  pending and relaunch. Verify only server-accepted results and still-unsent
+  drafts are restored. A submission already accepted before process exit
+  appears once through normal sync.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
