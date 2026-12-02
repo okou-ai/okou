@@ -33,7 +33,10 @@ import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { platformScheduleOwnerLastActiveAt$ } from "./platform-schedule-activity.service";
+import {
+  platformScheduleOwnerActiveSince$,
+  platformScheduleOwnerIsActive$,
+} from "./platform-schedule-activity.service";
 import {
   nextProactiveSlot,
   scheduleOwner,
@@ -81,14 +84,28 @@ const DAILY_SLOT_MARGIN_MS = 30 * 60_000;
  * quieter owner, still inside the platform activity window, receives at most
  * one Suggestions occurrence a day; the next manual Run restores the hourly cadence.
  */
-function suggestionsResting(row: Schedule, lastActiveAt: Date, at: Date) {
-  return (
-    row.task === "suggestions" &&
-    lastActiveAt.getTime() < at.getTime() - DAY_MS &&
-    row.lastRunAt !== null &&
-    at.getTime() - row.lastRunAt.getTime() < DAY_MS - DAILY_SLOT_MARGIN_MS
-  );
-}
+const proactiveOwnerServed$ = command(
+  async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
+    if (row.task === "suggestions") {
+      const recent = await set(
+        platformScheduleOwnerActiveSince$,
+        row,
+        new Date(at.getTime() - DAY_MS),
+        signal,
+      );
+      if (recent) {
+        return true;
+      }
+      if (
+        row.lastRunAt &&
+        at.getTime() - row.lastRunAt.getTime() < DAY_MS - DAILY_SLOT_MARGIN_MS
+      ) {
+        return false;
+      }
+    }
+    return set(platformScheduleOwnerIsActive$, row, at, signal);
+  },
+);
 
 const proactiveThread$ = command(
   async (
@@ -183,11 +200,8 @@ const dispatchSlot$ = command(
     const db = set(writeDb$);
     const next = nextProactiveSlot(row, row.task, row.timezone, at);
     const expired = row.task === "morning-brief" && scheduleExpired(anchor, at);
-    const lastActiveAt = expired
-      ? null
-      : await set(platformScheduleOwnerLastActiveAt$, row, at, signal);
     const active =
-      lastActiveAt !== null && !suggestionsResting(row, lastActiveAt, at);
+      !expired && (await set(proactiveOwnerServed$, row, at, signal));
     const cursor = {
       nextRunAt: next,
       deferredAnchorAt: null,

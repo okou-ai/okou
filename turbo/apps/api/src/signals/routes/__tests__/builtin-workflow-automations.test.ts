@@ -929,10 +929,11 @@ test("serves Proactive Suggestions hourly within a day of manual activity and da
   await expect(dispatchAt(firstSlot + hour)).resolves.toMatchObject({
     enqueued: 1,
   });
-  // A day after the last manual Run, one occurrence a day remains.
-  await expect(dispatchAt(firstSlot + 25 * hour)).resolves.toMatchObject({
-    enqueued: 1,
-  });
+  // A day after the last manual Run, one occurrence a day remains. This one
+  // is dispatched late, yet the next day's on-time slot is still served.
+  await expect(
+    dispatchAt(firstSlot + 25 * hour + 10 * 60_000),
+  ).resolves.toMatchObject({ enqueued: 1 });
   await expect(dispatchAt(firstSlot + 26 * hour)).resolves.toMatchObject({
     enqueued: 0,
     inactive: 1,

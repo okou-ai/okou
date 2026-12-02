@@ -1,7 +1,7 @@
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
@@ -29,17 +29,18 @@ const MANUAL_RUN_TRIGGER_SOURCES = [
 
 function platformOwnerActivityCondition(
   owner: { readonly orgId: string; readonly userId: string },
-  at: Date,
+  since: Date,
 ) {
   return and(
     eq(agentRuns.userId, owner.userId),
     eq(agentRuns.orgId, owner.orgId),
     inArray(agentRuns.triggerSource, [...MANUAL_RUN_TRIGGER_SOURCES]),
-    gte(
-      agentRuns.createdAt,
-      new Date(at.getTime() - PLATFORM_SCHEDULE_ACTIVITY_WINDOW_MS),
-    ),
+    gte(agentRuns.createdAt, since),
   );
+}
+
+function activityWindowStart(at: Date) {
+  return new Date(at.getTime() - PLATFORM_SCHEDULE_ACTIVITY_WINDOW_MS);
 }
 
 export function activePlatformScheduleOwnerQuery(
@@ -49,42 +50,40 @@ export function activePlatformScheduleOwnerQuery(
   return new QueryBuilder()
     .select({ id: agentRuns.id })
     .from(agentRuns)
-    .where(platformOwnerActivityCondition(owner, at))
+    .where(platformOwnerActivityCondition(owner, activityWindowStart(at)))
     .limit(1);
 }
 
-/** The owner's latest manual Run in the window, or null when the owner is inactive. */
-export const platformScheduleOwnerLastActiveAt$ = command(
+/** Whether the owner started a manual Run in the same workspace since `since`. */
+export const platformScheduleOwnerActiveSince$ = command(
   async (
     { get },
     owner: { readonly orgId: string; readonly userId: string },
-    at: Date,
+    since: Date,
     signal: AbortSignal,
-  ): Promise<Date | null> => {
+  ): Promise<boolean> => {
     const [manualRun] = await get(db$)
-      .select({ createdAt: agentRuns.createdAt })
+      .select({ id: agentRuns.id })
       .from(agentRuns)
-      .where(platformOwnerActivityCondition(owner, at))
-      .orderBy(desc(agentRuns.createdAt))
+      .where(platformOwnerActivityCondition(owner, since))
       .limit(1);
     signal.throwIfAborted();
-    return manualRun?.createdAt ?? null;
+    return manualRun !== undefined;
   },
 );
 
 export const platformScheduleOwnerIsActive$ = command(
-  async (
+  (
     { set },
     owner: { readonly orgId: string; readonly userId: string },
     at: Date,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const lastActiveAt = await set(
-      platformScheduleOwnerLastActiveAt$,
+    return set(
+      platformScheduleOwnerActiveSince$,
       owner,
-      at,
+      activityWindowStart(at),
       signal,
     );
-    return lastActiveAt !== null;
   },
 );
