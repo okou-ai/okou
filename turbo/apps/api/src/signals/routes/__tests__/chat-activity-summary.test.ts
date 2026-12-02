@@ -2,6 +2,8 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -16,7 +18,9 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
+import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
+import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -41,6 +45,14 @@ describe("thread activity summary", () => {
     context,
     routes: chatThreadActivitySummaryRoutes,
   })(chatThreadActivitySummaryContract);
+  const followupClient = setupAppWithRoutes({
+    context,
+    routes: chatThreadFollowupRoutes,
+  })(chatThreadFollowupContract);
+  const threadsClient = setupAppWithRoutes({
+    context,
+    routes: chatThreadRoutes,
+  })(chatThreadsContract);
 
   function mockSummaryModel(
     handler: (
@@ -978,4 +990,80 @@ describe("thread activity summary", () => {
       expect(input).not.toContain(privateImage);
     },
   );
+
+  it("pf-350 hides another member's, another workspace's, or a missing thread's follow-up before asking the model", async () => {
+    const modelCalls: string[] = [];
+    mockGoogleText();
+    server.use(
+      http.post(VERTEX_TEXT_URL, ({ request }) => {
+        modelCalls.push(request.url);
+        return vertexTextResponse(
+          JSON.stringify({ prompt: "Should never be requested", kind: "talk" }),
+        );
+      }),
+    );
+
+    const orgId = `org_${randomUUID()}`;
+    const owner: ApiTestUser = {
+      userId: `user_${randomUUID()}`,
+      orgId,
+      orgRole: "org:member",
+    };
+    const colleague: ApiTestUser = {
+      userId: `user_${randomUUID()}`,
+      orgId,
+      orgRole: "org:member",
+    };
+    const sameUserOtherOrg: ApiTestUser = {
+      userId: owner.userId,
+      orgId: `org_${randomUUID()}`,
+      orgRole: "org:member",
+    };
+
+    const created = await accept(
+      threadsClient.create({
+        headers: fixture.sessionHeaders(owner),
+        body: { title: "Owner private thread" },
+      }),
+      [201],
+    );
+    const threadId = created.body.id;
+    const userEventId = randomUUID();
+
+    const peerRes = await accept(
+      followupClient.suggest({
+        headers: fixture.sessionHeaders(colleague),
+        params: { id: threadId },
+        body: { userEventId },
+      }),
+      [404],
+    );
+    const otherOrgRes = await accept(
+      followupClient.suggest({
+        headers: fixture.sessionHeaders(sameUserOtherOrg),
+        params: { id: threadId },
+        body: { userEventId },
+      }),
+      [404],
+    );
+    const missingRes = await accept(
+      followupClient.suggest({
+        headers: fixture.sessionHeaders(owner),
+        params: { id: randomUUID() },
+        body: { userEventId },
+      }),
+      [404],
+    );
+
+    expect(peerRes.body).toMatchObject({
+      error: { message: "Chat thread not found" },
+    });
+    expect(otherOrgRes.body).toMatchObject({
+      error: { message: "Chat thread not found" },
+    });
+    expect(missingRes.body).toMatchObject({
+      error: { message: "Chat thread not found" },
+    });
+    expect(modelCalls).toStrictEqual([]);
+  });
 });
