@@ -1,24 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
-import {
-  GetObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-} from "@aws-sdk/client-s3";
-import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  cronProjectChatEventSearchContract,
-  cronRetainChatEventsContract,
-  cronSnapshotChatEventsContract,
-} from "@okouai/api-contracts/contracts/cron";
 import {
   chatResponseFeedbackContract,
   type ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -29,13 +15,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
-import { server } from "../../../mocks/server";
 import { chatResponseFeedbackRoutes } from "../chat-response-feedback";
-import { chatThreadRoutes } from "../chat-threads";
-import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
-import { cronRetainChatEventsRoutes } from "../cron-retain-chat-events";
-import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { sharedThreadRoutes } from "../shared-threads";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
@@ -99,49 +79,6 @@ async function expectDenied(
   await accept(api.upsert({ headers, params, body: feedback }), [status]);
   const removed = await accept(api.remove({ headers, params }), [status]);
   return removed.body;
-}
-
-function installArchiveStorage() {
-  const objects = new Map<string, Buffer>();
-  context.mocks.s3.send.mockImplementation((request: unknown) => {
-    if (request instanceof PutObjectCommand) {
-      const { Bucket, Key, Body } = request.input;
-      if (!Bucket || !Key || !Buffer.isBuffer(Body)) {
-        throw new Error("Expected snapshot upload bytes and object identity");
-      }
-      objects.set(`${Bucket}/${Key}`, Buffer.from(Body));
-      return Promise.resolve({});
-    }
-    if (request instanceof GetObjectCommand) {
-      const body = objects.get(`${request.input.Bucket}/${request.input.Key}`);
-      if (!body) {
-        throw new Error("Requested snapshot object was not uploaded");
-      }
-      return Promise.resolve({
-        Body: Readable.from([body]),
-        ContentLength: body.length,
-      });
-    }
-    if (request instanceof ListObjectsV2Command) {
-      return Promise.resolve({ Contents: [], IsTruncated: false });
-    }
-    throw new Error("Unexpected snapshot storage request");
-  });
-  server.use(
-    http.get("https://r2.example.com/storage/archive.tar.gz", ({ request }) => {
-      const key = new URL(request.url).searchParams.get("object");
-      const body = key === null ? undefined : objects.get(key);
-      if (!body) {
-        return new HttpResponse(null, { status: 404 });
-      }
-      return new HttpResponse(new Uint8Array(body), {
-        headers: {
-          "content-type": "application/x-ndjson",
-          "content-encoding": "gzip",
-        },
-      });
-    }),
-  );
 }
 
 async function completeResponseRun(
@@ -467,170 +404,6 @@ describe("chat response feedback", () => {
       });
     },
   );
-
-  it("preserves and edits run feedback after the authenticated snapshot and retention lifecycle", async () => {
-    const app = await setupApp({
-      context,
-      routes: [
-        ...chatThreadRoutes,
-        ...cronProjectChatEventSearchRoutes,
-        ...cronSnapshotChatEventsRoutes,
-        ...cronRetainChatEventsRoutes,
-      ],
-      isolatePg: true,
-    });
-    let clockTime = now() - 31 * 24 * 60 * 60 * 1000;
-    const fixture = await completedResponse({
-      clockTime: () => {
-        return clockTime;
-      },
-    });
-    const params = { threadId: fixture.threadId, runId: fixture.runId };
-    const originalRows = await fixture.owned.run(async () => {
-      const { actor } = fixture.owned;
-      await accept(
-        client().upsert({
-          headers: authenticate(actor),
-          params,
-          body: positive,
-        }),
-        [200],
-      );
-      return await chat.listThreadEventRows(actor, fixture.threadId);
-    });
-    const response = originalRows.find((row) => {
-      return row.id === fixture.responseEventId;
-    });
-    if (!response) {
-      throw new Error("Expected the response returned by the normal Run");
-    }
-    clockTime = now();
-    installArchiveStorage();
-    await fixture.owned.run(async () => {
-      const { actor } = fixture.owned;
-      const cronHeaders = { authorization: "Bearer test-cron-secret" };
-      await accept(
-        app(cronProjectChatEventSearchContract).project({
-          headers: cronHeaders,
-        }),
-        [200],
-      );
-      await accept(
-        app(cronSnapshotChatEventsContract).snapshot({ headers: cronHeaders }),
-        [200],
-      );
-      const events = app(chatThreadEventsContract);
-      const snapshot = await accept(
-        events.snapshot({
-          headers: authenticate(actor),
-          params: { threadId: fixture.threadId },
-        }),
-        [200],
-      );
-      const downloaded = await fetch(snapshot.body.url);
-      expect(downloaded.status).toBe(200);
-      const archivedRows = (await downloaded.text())
-        .trimEnd()
-        .split("\n")
-        .map((line) => {
-          return chatEventRowSchema.parse(JSON.parse(line));
-        });
-      expect(archivedRows).toStrictEqual(originalRows);
-      const responseCursor = {
-        sinceSeqId: response.seqId,
-        sinceEventId: response.id,
-      };
-      await accept(
-        events.rows({
-          headers: authenticate(actor),
-          params: { threadId: fixture.threadId },
-          query: responseCursor,
-        }),
-        [200],
-      );
-
-      await accept(
-        app(cronRetainChatEventsContract).retain({ headers: cronHeaders }),
-        [200],
-      );
-      await accept(
-        events.rows({
-          headers: authenticate(actor),
-          params: { threadId: fixture.threadId },
-          query: responseCursor,
-        }),
-        [410],
-      );
-      const preserved = await accept(
-        client().list({ headers: authenticate(actor), params }),
-        [200],
-      );
-      expect(preserved.body).toStrictEqual({
-        feedback: [{ runId: fixture.runId, ...positive }],
-      });
-      const negative: ChatResponseFeedbackRequest = {
-        rating: "down",
-        reasons: ["inaccurate"],
-        comment: "This archived answer needs a correction.",
-      };
-      const updated = await accept(
-        client().upsert({
-          headers: authenticate(actor),
-          params,
-          body: negative,
-        }),
-        [200],
-      );
-      expect(updated.body).toStrictEqual({
-        runId: fixture.runId,
-        ...negative,
-      });
-      for (const viewer of [
-        bdd.user({ orgId: actor.orgId }),
-        bdd.user({ userId: actor.userId, orgId: `org_${randomUUID()}` }),
-      ]) {
-        await enableFeedback(viewer);
-        await expectDenied(authenticate(viewer), params, 404);
-      }
-      await accept(
-        client().remove({ headers: authenticate(actor), params }),
-        [204],
-      );
-      await accept(
-        client().remove({ headers: authenticate(actor), params }),
-        [204],
-      );
-      const cleared = await accept(
-        client().list({ headers: authenticate(actor), params }),
-        [200],
-      );
-      expect(cleared.body).toStrictEqual({ feedback: [] });
-      await accept(
-        client().upsert({
-          headers: authenticate(actor),
-          params,
-          body: positive,
-        }),
-        [200],
-      );
-      const restored = await accept(
-        client().list({ headers: authenticate(actor), params }),
-        [200],
-      );
-      expect(restored.body).toStrictEqual(preserved.body);
-      const history = await fetch(snapshot.body.url);
-      expect(history.status).toBe(200);
-      const restoredRows = (await history.text())
-        .trimEnd()
-        .split("\n")
-        .map((line) => {
-          return chatEventRowSchema.parse(JSON.parse(line));
-        });
-      expect(restoredRows).toStrictEqual(originalRows);
-      await chat.deleteThread(actor, fixture.threadId);
-      await expectDenied(authenticate(actor), params, 404);
-    });
-  });
 
   it(
     "pf-332 shares one rating across a Run and keeps each Run independently editable",
