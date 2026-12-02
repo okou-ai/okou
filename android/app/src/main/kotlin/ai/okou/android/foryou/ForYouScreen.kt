@@ -294,7 +294,7 @@ private fun ForYouReadState(model: ForYouModel, state: ForYouState, modifier: Mo
                         R.string.for_you_read_failed,
                         failureLayout = ContentIllustrationLayout.Section,
                     )
-                    TextButton(onClick = model::load) { Text(stringResource(R.string.retry)) }
+                    OutlinedButton(onClick = model::load) { Text(stringResource(R.string.retry)) }
                 }
             state.cards != null ->
                 ContentEmpty(
