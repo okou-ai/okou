@@ -295,8 +295,9 @@ for recoverable failures with no attempt or elapsed-time limit while the
 send remains active in the current app process. Check unknown outcomes
 against the original chat and message before resending. Each resend uses
 the same identifiers and frozen input. The server must deduplicate that
-submission across retries. End the attempt on confirmed acceptance, a
-terminal rejection, loss of access, or the end of the app process.
+submission even after its original events or receipt are pruned. A retry
+preserves confirmed deletions. End the attempt on confirmed acceptance,
+a terminal rejection, loss of access, or the end of the app process.
 
 - In an existing chat, reconcile against the receipt, queue status, or
   history. A terminal refusal settles with its actual result on the message.
@@ -386,12 +387,16 @@ and gesture context and return once.
   late receipt and verify one result per submission, including one Project,
   one chat and one first message for a new Project. Keep newer edits.
   Verify confirmed failure preserves the pending name and attachments.
-- For an existing chat, new chat, and new chat with a new Project, inject
-  recoverable failures through repeated maximum backoff intervals.
-  Verify retries keep the original identifiers. End the app process while
-  pending and relaunch. Verify only server-accepted results and still-unsent
-  drafts are restored. A submission already accepted before process exit
-  appears once through normal sync.
+- For an existing chat, new chat, and new chat with a new Project, use a
+  test clock to age the original submission beyond its event or receipt
+  retention while the send is active. Verify the next safe retry uses the
+  original identifiers. Cover a first write that never arrived and an
+  accepted write whose receipt was lost. Verify one accepted result and
+  that replay preserves any confirmed deletion.
+- End the app process during an unconfirmed send and relaunch. Verify that
+  the abandoned attempt makes no further writes. Restore still-unsent
+  drafts. If the original send was accepted, verify it appears once
+  through normal sync.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
