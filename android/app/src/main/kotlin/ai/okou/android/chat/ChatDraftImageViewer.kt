@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactSaveResult
+import ai.okou.android.artifacts.ArtifactSavedFeedback
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -13,6 +14,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,10 @@ internal fun ChatDraftImageViewer(
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var pickerKey by rememberDraftImageSaveTarget()
     var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
+    val snackbar = remember(selected) { SnackbarHostState() }
+    ArtifactSavedFeedback(snackbar, result?.takeIf { it.first == selected }) {
+        if (result === it) result = null
+    }
     fun current(key: String): Boolean =
         model.draftImageVisit === visit &&
             model.uiState.value.draftKey(target) == visit.draftKey &&
@@ -74,13 +80,18 @@ internal fun ChatDraftImageViewer(
                 writing = true
                 scope.launch {
                     try {
-                        result =
-                            key to
-                                if (current(key)) {
-                                    copyDraftImage(model.attachmentFile(key)) {
-                                        context.contentResolver.openOutputStream(uri, "wt")
-                                    }
-                                } else ArtifactSaveResult.Denied
+                        val outcome =
+                            if (current(key)) {
+                                copyDraftImage(model.attachmentFile(key)) {
+                                    context.contentResolver.openOutputStream(uri, "wt")
+                                }
+                            } else ArtifactSaveResult.Denied
+                        if (
+                            outcome != ArtifactSaveResult.Saved ||
+                                key == visit.keys[pager.settledPage] && current(key)
+                        ) {
+                            result = key to outcome
+                        }
                     } finally {
                         writing = false
                     }
@@ -188,6 +199,7 @@ internal fun ChatDraftImageViewer(
             unavailableLocal = image == null,
             pagingActions = pagingActions,
             saveResult = result?.second?.takeIf { image?.key == result?.first },
+            shareSnackbar = snackbar.takeIf { index == pager.settledPage },
             sharing = sharingKey != null && image?.key == sharingKey && index == pager.settledPage,
         )
     }

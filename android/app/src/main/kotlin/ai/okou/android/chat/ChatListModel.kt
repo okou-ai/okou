@@ -215,19 +215,6 @@ data class ChatListUiState(
 
     internal val projectRenameRejection: ProjectRenameRejection?
         get() = projectList.renameRejection
-
-    // The Project feed and both views of chat membership must have caught up to the deletion.
-    internal val projectDeleteFeedback: List<ProjectDeleteFeedback>
-        get() =
-            projectList.deleteFeedback.filterNot { feedback ->
-                feedback.status == ProjectDeleteStatus.Confirmed &&
-                    (projectsSource != ChatListSource.Network ||
-                        projects.any { it.id == feedback.projectId } ||
-                        source != ChatListSource.Network ||
-                        confirmedThreads.any { it.projectId == feedback.projectId } ||
-                        (confirmedThreads !== threads &&
-                            threads.any { it.projectId == feedback.projectId }))
-            }
 }
 
 private fun ChatListUiState.withRowFailure(failure: ChatRowActionFailure): ChatListUiState =
@@ -1181,18 +1168,6 @@ class ChatListModel(
                     if (action == ChatRowAction.Rename)
                         state.rowActionFailures.filterNot { it.renameThreadId == threadId }
                     else state.rowActionFailures,
-                projectList =
-                    if (movingProject)
-                        state.projectList.copy(
-                            deleteFeedback =
-                                state.projectList.deleteFeedback.filterNot {
-                                    it.status == ProjectDeleteStatus.Confirmed &&
-                                        state.projects.none { project ->
-                                            project.id == it.projectId
-                                        }
-                                },
-                        )
-                    else state.projectList,
                 readIntents =
                     if (intent == null) state.readIntents
                     else state.readIntents + (threadId to intent),
@@ -1848,13 +1823,7 @@ class ChatListModel(
         if (!visible && current()) {
             val state = mutable.value.clearRefreshFailures()
             mutable.value =
-                state.copy(
-                    projectList =
-                        state.projectList.copy(
-                            deleteFeedback =
-                                state.projectList.deleteFeedback.filterNot { it.rejected },
-                        ),
-                )
+                state.copy(projectList = state.projectList.copy(deleteFeedback = emptyList()))
         }
     }
 

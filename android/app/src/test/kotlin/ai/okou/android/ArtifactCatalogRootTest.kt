@@ -2087,6 +2087,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 .isNotEmpty()
         }
         assertEquals(fixture.checklistBody, saved.toString(Charsets.UTF_8.name()))
+        compose.onNodeWithText("File saved").assertDoesNotExist()
     }
 
     @Test

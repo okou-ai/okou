@@ -41,6 +41,7 @@ internal data class ForYouNotice(
     val message: Int,
     val retry: ForYouAction? = null,
     val inPanel: Boolean = false,
+    val isFailure: Boolean = false,
 )
 
 internal data class ForYouState(
@@ -55,6 +56,7 @@ internal data class ForYouState(
     val unavailableSources: Set<String> = emptySet(),
     val sourceTitles: Map<String, String> = emptyMap(),
     val notice: FeedbackReceipt<ForYouNotice>? = null,
+    val refreshFailure: FeedbackReceipt<Int>? = null,
     val openChat: String? = null,
 ) {
     val current: ForYouCard?
@@ -134,7 +136,9 @@ internal constructor(
                 mutable.update { it.copy(selectedId = savedCardId) }
             load()
         } else {
-            mutable.update { it.copy(feedbackOpen = false, notice = null, openChat = null) }
+            mutable.update {
+                it.copy(feedbackOpen = false, notice = null, refreshFailure = null, openChat = null)
+            }
         }
     }
 
@@ -201,7 +205,7 @@ internal constructor(
                         val cards = snapshots.mapNotNull { it.toForYouCard() }
                         requireCurrent()
                         acknowledgeSettledDirections(composer, page.receipts.orEmpty())
-                        mutable.update { it.withCards(cards) }
+                        mutable.update { it.withCards(cards).copy(refreshFailure = null) }
                         null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -214,10 +218,10 @@ internal constructor(
                 mutable.update {
                     if (it.cards == null) it.copy(readFailed = true, initialReadStartedAt = null)
                     else if (error is ApiFailure.Http && error.status == 403)
-                        it.withCards(emptyList()).copy(unreadCount = 0)
+                        it.withCards(emptyList()).copy(unreadCount = 0, refreshFailure = null)
                     else
                         it.copy(
-                            notice = FeedbackReceipt(ForYouNotice(R.string.for_you_read_failed)),
+                            refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
                         )
                 }
             }
@@ -312,6 +316,10 @@ internal constructor(
 
     internal fun dismissNotice(notice: FeedbackReceipt<ForYouNotice>) {
         mutable.update { if (it.notice === notice) it.copy(notice = null) else it }
+    }
+
+    internal fun dismissRefreshFailure(failure: FeedbackReceipt<Int>) {
+        mutable.update { if (it.refreshFailure === failure) it.copy(refreshFailure = null) else it }
     }
 
     internal fun retry(notice: FeedbackReceipt<ForYouNotice>) {
@@ -413,14 +421,14 @@ internal constructor(
                             } != null,
                         )
                         // The input acceptance path consumes custom directions.
-                        remove(card, R.string.for_you_sent)
+                        remove(card)
                     }
                     is ForYouAction.Choose ->
                         choose(composer, card as ForYouCard.Suggestion, action.option, attempt)
                     is ForYouAction.Respond -> {
                         val suggestion = card as ForYouCard.Suggestion
                         val id = feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
-                        val saved = settleIfGone {
+                        settleIfGone {
                             service.feedback(
                                 card.id,
                                 ForYouFeedbackRequest(
@@ -430,7 +438,7 @@ internal constructor(
                                 ),
                             )
                         }
-                        remove(card, R.string.for_you_feedback_saved.takeIf { saved })
+                        remove(card)
                     }
                     ForYouAction.EnableAutomation,
                     ForYouAction.DismissEvent -> {
@@ -442,9 +450,9 @@ internal constructor(
                         settleIfGone { service.dismissEvent(card.id) }
                         remove(
                             card,
-                            if (action == ForYouAction.EnableAutomation)
-                                R.string.for_you_automation_enabled
-                            else R.string.for_you_reminder_dismissed,
+                            R.string.for_you_automation_enabled.takeIf {
+                                action == ForYouAction.EnableAutomation
+                            },
                         )
                     }
                 }
@@ -514,13 +522,7 @@ internal constructor(
             )
         }
         settleIfGone { service.consume(card.id, ForYouConsumeRequest(option.id, card.snapshot)) }
-        val message =
-            when {
-                threadId == null -> R.string.for_you_sent
-                openDestination -> R.string.for_you_draft_ready
-                else -> R.string.for_you_chat_failed
-            }
-        remove(card, message)
+        remove(card, R.string.for_you_chat_failed.takeIf { threadId != null && !openDestination })
         if (openDestination && visible) mutable.update { it.copy(openChat = threadId) }
     }
 
@@ -595,7 +597,7 @@ internal constructor(
         if (visible) mutable.update { it.copy(openChat = source.id) }
     }
 
-    private suspend fun remove(card: ForYouCard, message: Int?) {
+    private suspend fun remove(card: ForYouCard, message: Int? = null) {
         requireCurrent()
         composerReady.await().finishSuggestion(ComposerTarget(suggestionId = card.id))
         feedbackIds.keys.removeAll { it.first == card.id }
@@ -613,18 +615,20 @@ internal constructor(
     private fun announce(message: Int, retry: ForYouAction? = null, inPanel: Boolean = false) {
         if (visible)
             mutable.update {
-                it.copy(notice = FeedbackReceipt(ForYouNotice(message, retry, inPanel)))
+                it.copy(
+                    notice =
+                        FeedbackReceipt(ForYouNotice(message, retry, inPanel, isFailure = true)),
+                )
             }
     }
 
-    private suspend fun settleIfGone(write: suspend () -> Unit): Boolean =
+    private suspend fun settleIfGone(write: suspend () -> Unit) {
         try {
             write()
-            true
         } catch (error: ApiFailure.Http) {
             if (error.status !in setOf(404, 409)) throw error
-            false
         }
+    }
 
     private fun report(error: Exception) {
         if (

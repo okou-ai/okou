@@ -542,6 +542,7 @@ function assistantErrorEventTouchOptions(args: AssistantErrorEventArgs) {
       id: args.threadId,
       userId: args.userId,
       archived: args.threadArchived,
+      hidden: args.threadHidden,
     },
   };
 }
@@ -990,6 +991,7 @@ function runLifecycleMarkerTouchOptions(
       id: args.threadId,
       userId: args.userId,
       archived: args.threadArchived,
+      hidden: args.threadHidden,
     },
   };
 }

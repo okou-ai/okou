@@ -2535,10 +2535,13 @@
       "title": "Artifacts and chats"
     },
     "responseFeedback": {
+      "badResponse": "Bad response",
       "commentLabel": "Additional feedback (optional)",
       "commentPlaceholder": "Tell us what you expected (optional)",
       "description": "Choose a reason or add a note. Both are optional.",
       "dislike": "Dislike response",
+      "goodResponse": "Good response",
+      "label": "Response feedback",
       "like": "Like response",
       "reasons": {
         "formatting": "Poor formatting",

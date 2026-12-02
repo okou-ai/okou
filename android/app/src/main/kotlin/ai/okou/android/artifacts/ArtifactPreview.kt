@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.retryAfter
@@ -269,9 +270,9 @@ internal fun ArtifactPreview(
             val feedback =
                 when (saveResult) {
                     ArtifactSaveResult.Saving -> R.string.artifact_saving
-                    ArtifactSaveResult.Saved -> R.string.artifact_saved
                     ArtifactSaveResult.Denied -> R.string.artifact_save_denied
                     ArtifactSaveResult.Failed -> R.string.artifact_save_failed
+                    ArtifactSaveResult.Saved,
                     null -> R.string.artifact_browser_unavailable.takeIf { browserUnavailable }
                 }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,6 +336,18 @@ private fun ArtifactSourceAction(
                 tint = color,
             )
         }
+    }
+}
+
+@Composable
+internal fun ArtifactSavedFeedback(
+    state: SnackbarHostState,
+    result: Pair<String, ArtifactSaveResult>?,
+    onConsumed: (Pair<String, ArtifactSaveResult>) -> Unit,
+) {
+    if (result?.second != ArtifactSaveResult.Saved) return
+    PaneFeedbackResult(state, result, stringResource(R.string.artifact_saved)) {
+        onConsumed(result)
     }
 }
 

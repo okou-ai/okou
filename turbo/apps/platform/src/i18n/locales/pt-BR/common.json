@@ -2576,10 +2576,13 @@
       "title": "Artefatos e chats"
     },
     "responseFeedback": {
+      "badResponse": "Resposta ruim",
       "commentLabel": "Comentário adicional (opcional)",
       "commentPlaceholder": "Conte o que você esperava (opcional)",
       "description": "Escolha um motivo ou adicione um comentário. Você também pode enviar sem preencher nada.",
       "dislike": "Não gostei da resposta",
+      "goodResponse": "Boa resposta",
+      "label": "Feedback da resposta",
       "like": "Gostei da resposta",
       "reasons": {
         "formatting": "Formatação ruim",

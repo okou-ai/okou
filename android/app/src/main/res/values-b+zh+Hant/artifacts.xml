@@ -44,7 +44,7 @@
     <string name="artifact_view_source">查看來源對話</string>
     <string name="artifact_save">儲存檔案</string>
     <string name="artifact_saving">正在儲存檔案…</string>
-    <string name="artifact_saved">已儲存檔案</string>
+    <string name="artifact_saved">已儲存</string>
     <string name="artifact_save_denied">目前無法下載此檔案</string>
     <string name="artifact_save_failed">無法儲存檔案</string>
     <string name="artifact_open_website">在瀏覽器中開啟</string>

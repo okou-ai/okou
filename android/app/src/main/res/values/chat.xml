@@ -91,15 +91,12 @@
     <string name="chat_project_delete_description">Chats in “%1$s” will move outside Projects. Running tasks will continue.</string>
     <string name="chat_project_delete_pending">Deleting Project…</string>
     <string name="chat_delete_pending">Deleting…</string>
-    <string name="chat_project_deleted">Project deleted and its chats moved outside Projects.</string>
     <string name="chat_project_delete_rejected">Could not delete the Project.</string>
     <string name="chat_row_action_rejected_named">Could not complete “%1$s”.</string>
     <string name="chat_row_action_offline_named">Could not complete “%1$s”. Check your connection and try again.</string>
     <string name="chat_rename_save_failed">Could not save. Your changes are still here.</string>
     <string name="chat_rename_check_result">Check result</string>
     <string name="chat_rename_required">Enter a name.</string>
-    <string name="chat_title_saved">Chat title saved</string>
-    <string name="chat_project_name_saved">Project name saved</string>
     <string name="inline_image_loading">Loading image…</string>
     <string name="inline_image_no_thumbnail">No thumbnail</string>
     <string name="inline_image_unavailable">Image unavailable</string>

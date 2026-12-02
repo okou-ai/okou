@@ -62,6 +62,9 @@ export const loadChatThreadSnapshotProjection$ = command(
           and(
             eq(chatThreads.userId, scope.userId),
             chatThreadOrganizationPredicate(scope.orgId),
+            // The snapshot is the sidebar's base, and no list shows a hidden
+            // thread. Clients resolve one opened by ID through its metadata.
+            eq(chatThreads.hidden, false),
             after === null
               ? undefined
               : lt(

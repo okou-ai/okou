@@ -50,6 +50,41 @@ class WorkspaceFeedbackTimingTest {
     }
 
     @Test
+    fun aSuccessThatYieldsToAnErrorDoesNotAppearAgain() {
+        val snackbar = SnackbarHostState()
+        val result = mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))
+        val error = mutableStateOf<FeedbackReceipt<String>?>(null)
+        compose.setContent {
+            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+            PaneFeedback(
+                errors =
+                    listOf(
+                        error.value?.let { receipt ->
+                            PaneFeedbackError(receipt.order) {
+                                PaneFeedbackFailure(snackbar, receipt, receipt.value) {
+                                    error.value = null
+                                }
+                            }
+                        },
+                    ),
+                result = {
+                    result.value?.let { receipt ->
+                        PaneFeedbackResult(snackbar, receipt, receipt.value) { result.value = null }
+                    }
+                },
+            )
+        }
+        val copied = compose.onNodeWithText("Copied").assertIsDisplayed()
+        compose.runOnIdle { error.value = FeedbackReceipt("Could not refresh") }
+        val failure = compose.onNodeWithText("Could not refresh").assertIsDisplayed()
+        copied.assertDoesNotExist()
+
+        compose.mainClock.advanceTimeBy(5_400)
+        failure.assertDoesNotExist()
+        copied.assertDoesNotExist()
+    }
+
+    @Test
     fun oneTimeFailureHonorsAndroidAccessibilityTimeout() {
         val manager =
             checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))

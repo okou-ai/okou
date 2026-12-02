@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactActionFeedback
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ConnectorSheet
+import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -466,6 +470,8 @@ private fun DraftAttachmentPreview(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val savedMessage = stringResource(R.string.artifact_saved)
     var unavailable by remember(cached) { mutableStateOf(!cached) }
     val text by
         produceState<String?>(null, file, cached) {
@@ -506,33 +512,41 @@ private fun DraftAttachmentPreview(
                                 true
                             }
                         }
+                    if (!unavailable) snackbar.showFeedbackResult(savedMessage)
                 }
         }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(attachment.filename) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (attachment.contentType.isAttachmentImage && !unavailable)
-                    AsyncImage(
-                        model = file,
-                        contentDescription = attachment.filename,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-                        contentScale = ContentScale.Fit,
-                        onError = { unavailable = true },
-                    )
-                Text(attachmentSummary(attachment.contentType, attachment.size))
-                text?.let {
-                    Text(
-                        it,
-                        Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+            Box {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (attachment.contentType.isAttachmentImage && !unavailable)
+                        AsyncImage(
+                            model = file,
+                            contentDescription = attachment.filename,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+                            contentScale = ContentScale.Fit,
+                            onError = { unavailable = true },
+                        )
+                    Text(attachmentSummary(attachment.contentType, attachment.size))
+                    text?.let {
+                        Text(
+                            it,
+                            Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (attachment.failure == AttachmentFailure.TooLarge)
+                        Text(stringResource(R.string.chat_attachment_too_large))
+                    else if (unavailable)
+                        Text(stringResource(R.string.chat_attachment_preview_unavailable))
                 }
-                if (attachment.failure == AttachmentFailure.TooLarge)
-                    Text(stringResource(R.string.chat_attachment_too_large))
-                else if (unavailable)
-                    Text(stringResource(R.string.chat_attachment_preview_unavailable))
+                ArtifactActionFeedback(
+                    snackbar,
+                    Modifier.matchParentSize()
+                        .wrapContentHeight(Alignment.Bottom, unbounded = true),
+                )
             }
         },
         confirmButton = {
@@ -541,7 +555,12 @@ private fun DraftAttachmentPreview(
         dismissButton = {
             if (cached)
                 Row {
-                    TextButton(onClick = { save.launch(attachment.filename) }) {
+                    TextButton(
+                        onClick = {
+                            snackbar.currentSnackbarData?.dismiss()
+                            save.launch(attachment.filename)
+                        },
+                    ) {
                         Text(stringResource(R.string.chat_attachment_save))
                     }
                     if (!attachment.contentType.isAttachmentImage)

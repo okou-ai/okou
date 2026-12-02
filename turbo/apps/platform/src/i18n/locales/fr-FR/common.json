@@ -2576,10 +2576,13 @@
       "title": "Artéfacts et discussions"
     },
     "responseFeedback": {
+      "badResponse": "Mauvaise réponse",
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
       "dislike": "Je n’aime pas cette réponse",
+      "goodResponse": "Bonne réponse",
+      "label": "Évaluer la réponse",
       "like": "J’aime cette réponse",
       "reasons": {
         "formatting": "Mise en forme peu soignée",
