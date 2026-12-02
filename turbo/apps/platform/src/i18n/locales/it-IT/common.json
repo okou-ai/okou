@@ -1679,8 +1679,7 @@
         "action": "Google Drive (demo)",
         "authorizationError": "Impossibile aprire Google Drive. Controlla le autorizzazioni dei popup e le impostazioni delle origini consentite in Google Cloud, poi riprova.",
         "description": "Prova il selettore di file ufficiale di Google. Questa demo mostra solo i file selezionati e non li importa nella chat.",
-        "selected": "File selezionati",
-        "setupError": "Google Picker non è configurato o non è stato possibile caricarlo. Controlla il client Google Cloud, la chiave API, il numero del progetto e le origini consentite."
+        "selected": "File selezionati"
       },
       "imageUnavailable": "[Immagine non disponibile: {{filename}}]",
       "loadingFile": "Caricamento in corso {{filename}}",
@@ -1903,6 +1902,9 @@
       },
       "explore": "Esplora",
       "exploreWhatsNew": "Scopri le novità",
+      "quickActions": {
+        "title": "Azioni rapide"
+      },
       "research": {
         "description": "Traffico, annunci, prodotti, argomenti",
         "items": {

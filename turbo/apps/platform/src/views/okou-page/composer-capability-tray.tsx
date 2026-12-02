@@ -34,6 +34,7 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import type {
   HomeCapability,
   HomeExploreKind,
+  HomeTrayKind,
   HomeWorkflowKind,
 } from "../../signals/okou-page/composer-home.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
@@ -120,9 +121,14 @@ const SCHEDULED_RECOMMENDATIONS = WORKFLOW_RECOMMENDATIONS.filter((item) => {
   );
 });
 
-type HomeTask = ComposerTask | HomeExploreKind;
+type HomeTask = ComposerTask | HomeTrayKind;
 function capabilityGroup(task: HomeTask): HomeCapability {
-  if (task === "search" || task === "research" || task === "workflow") {
+  if (
+    task === "search" ||
+    task === "research" ||
+    task === "quickActions" ||
+    task === "workflow"
+  ) {
     return task;
   }
   return "create";
@@ -328,8 +334,14 @@ export function CapabilityTray({
                 brings the other set of types in with the choices under them,
                 while a type switch keeps the control and hands its selected
                 layer over. */}
-            <CapabilityTabs key={group} signals={signals} selected={selected} />
-            <div className="flex shrink-0 items-center gap-1">
+            {selected !== "quickActions" && (
+              <CapabilityTabs
+                key={group}
+                signals={signals}
+                selected={selected}
+              />
+            )}
+            <div className="ml-auto flex shrink-0 items-center gap-1">
               {closeButton}
             </div>
           </div>
@@ -342,7 +354,9 @@ export function CapabilityTray({
           />
         ) : (
           <CapabilityTrayBody key={selected}>
-            {selected === "workflow" ? (
+            {/* Quick actions lists no actions yet; its window keeps the
+                tray's height. */}
+            {selected === "quickActions" ? null : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />

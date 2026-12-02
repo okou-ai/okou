@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.3](https://github.com/okou-ai/okou/compare/desktop-v0.58.2...desktop-v0.58.3) (2026-12-02)
+
+
+### CI
+
+* **desktop:** scope DMG symbol tests to relevant changes ([#52916](https://github.com/okou-ai/okou/issues/52916)) ([c98da0c](https://github.com/okou-ai/okou/commit/c98da0c9896bfcd67def90813682f47d89794221))
+
 ## [0.58.2](https://github.com/okou-ai/okou/compare/desktop-v0.58.1...desktop-v0.58.2) (2026-12-02)
 
 

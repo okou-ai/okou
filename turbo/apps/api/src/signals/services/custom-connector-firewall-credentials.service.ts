@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 
 import { db$ } from "../external/db";

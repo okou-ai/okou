@@ -50,6 +50,7 @@ describe("isFeatureEnabled", () => {
   });
   it.each([
     FeatureSwitchKey.RemoteDevices,
+    FeatureSwitchKey.IosChatImageStacks,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,

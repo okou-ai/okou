@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.900.0](https://github.com/okou-ai/okou/compare/core-v8.899.1...core-v8.900.0) (2026-12-02)
+
+
+### Features
+
+* enable presentation conversion and output format for all users ([#52886](https://github.com/okou-ai/okou/issues/52886)) ([d3eff2e](https://github.com/okou-ai/okou/commit/d3eff2e00c930677d87f65a5725d0e573b7f1f52))
+* retire google slides artifact conversion ([#52896](https://github.com/okou-ai/okou/issues/52896)) ([8762912](https://github.com/okou-ai/okou/commit/8762912e0e8b9493fcc343b3ea4985d91df46f81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.0
+
 ## [8.899.1](https://github.com/okou-ai/okou/compare/core-v8.899.0...core-v8.899.1) (2026-12-02)
 
 

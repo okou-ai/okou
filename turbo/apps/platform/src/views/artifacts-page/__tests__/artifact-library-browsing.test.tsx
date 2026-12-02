@@ -23,6 +23,7 @@ import {
   getButtonByName,
   getCatalogMain,
   getCatalogViewport,
+  getRadioByName,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
@@ -293,15 +294,15 @@ test("A chosen list or grid view survives actual sidebar navigation away from an
   await expect(
     findArtifactAction("Remembered view.txt"),
   ).resolves.toBeInTheDocument();
-  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
-    "aria-pressed",
+  expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
     "true",
   );
   for (const view of ["List view", "Grid view"]) {
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -333,8 +334,8 @@ test("A chosen list or grid view survives actual sidebar navigation away from an
     ).resolves.toBeInTheDocument();
     expect(window.location.pathname).toBe("/artifacts");
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -386,7 +387,7 @@ test("View preferences belong to the active workspace and are restored after swi
   await expect(
     findArtifactAction("Workspace view.txt"),
   ).resolves.toBeInTheDocument();
-  click(getButtonByName("List view", getCatalogMain()));
+  click(getRadioByName("List view", getCatalogMain()));
   await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
   for (const workspace of [beta, alpha]) {
     click(getButtonByName("Switch workspace"));
@@ -415,8 +416,8 @@ test("View preferences belong to the active workspace and are restored after swi
       expect(
         getButtonByName("Preview Workspace view.txt", getCatalogViewport()),
       ).toBeInTheDocument();
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
       expect(
@@ -481,7 +482,7 @@ test.each(["Grid view", "List view"] as const)(
     await expect(
       findArtifactAction("sourced-report.txt"),
     ).resolves.toBeInTheDocument();
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await expect(
       screen.findByRole(view === "List view" ? "table" : "article", {
         name: view === "List view" ? undefined : "sourced-report.txt",
@@ -602,10 +603,10 @@ test("Local date groups combine accumulated pages in both views without page-loc
     findArtifactAction("Older locally.txt"),
   ).resolves.toBeInTheDocument();
   for (const view of ["Grid view", "List view"]) {
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });
@@ -701,10 +702,10 @@ test("A date group continued by a whole later page stays one section until the n
   ).resolves.toBeInTheDocument();
 
   for (const view of ["Grid view", "List view"]) {
-    click(getButtonByName(view, getCatalogMain()));
+    click(getRadioByName(view, getCatalogMain()));
     await waitFor(() => {
-      expect(getButtonByName(view, getCatalogMain())).toHaveAttribute(
-        "aria-pressed",
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
         "true",
       );
     });

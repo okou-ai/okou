@@ -1,5 +1,5 @@
 {
-  "id": "4b375b0c-f7f5-46e4-bace-439efcb6e243",
+  "id": "b81a3eba-c6db-4589-92fc-5f976ef95dc0",
   "prevId": "0b6fa9cd-24f5-4e7c-b4e6-db4aeebeda38",
   "version": "7",
   "dialect": "postgresql",
@@ -73,13 +73,6 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
@@ -8746,12 +8739,6 @@
           "notNull": true,
           "default": "now()"
         },
-        "last_terminal_at": {
-          "name": "last_terminal_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -8825,40 +8812,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_chat_threads_user_org_last_terminal_id": {
-          "name": "idx_chat_threads_user_org_last_terminal_id",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "last_terminal_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"chat_threads\".\"hidden\" = false AND \"chat_threads\".\"muted\" = false AND \"chat_threads\".\"last_terminal_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -37106,6 +37059,34 @@
           ],
           "isUnique": false,
           "where": "enabled = true",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_workflow_automations_org_event_enabled": {
+          "name": "idx_workflow_automations_org_event_enabled",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"workflow_automations\".\"enabled\" = true AND \"workflow_automations\".\"kind\" = 'event'",
           "concurrently": false,
           "method": "btree",
           "with": {}

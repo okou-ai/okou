@@ -1654,8 +1654,7 @@
         "action": "Google Drive (demo)",
         "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
         "description": "Try Google's official file picker. This demo only shows your selection; it does not import files into your chat.",
-        "selected": "Selected files",
-        "setupError": "Google Picker is not configured or could not load. Check the Google Cloud client, API key, project number, and allowed origins."
+        "selected": "Selected files"
       },
       "imageUnavailable": "[Image unavailable: {{filename}}]",
       "loadingFile": "Loading {{filename}}",
@@ -1873,6 +1872,9 @@
       },
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
+      "quickActions": {
+        "title": "Quick actions"
+      },
       "research": {
         "description": "Traffic, ads, products, topics",
         "items": {

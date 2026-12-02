@@ -4,7 +4,7 @@ import type {
   ConnectorAccountPolicyChoice,
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq } from "drizzle-orm";
 import { object, uuid } from "zod";

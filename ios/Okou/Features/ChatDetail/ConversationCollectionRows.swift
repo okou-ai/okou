@@ -6,12 +6,16 @@ import Textual
 struct ConversationCollectionRow: Equatable, Identifiable {
   let content: Content
   var animatesAvatar = false
+  var stacksImages = false
+  /// The first message owns the visible row. Reading positions can still target any member.
+  var imageContinuations: [ChatMessage] = []
   /// A share group keeps one selection target even when its user messages span midnight.
   var interiorDates: [String: String] = [:]
 
   /// Avatar motion switches between `.animated` and `.still` inside the same fixed avatar frame.
   func hasSameMeasuredLayout(as other: Self) -> Bool {
     content == other.content && interiorDates == other.interiorDates
+      && stacksImages == other.stacksImages && imageContinuations == other.imageContinuations
   }
 
   enum Content: Equatable {

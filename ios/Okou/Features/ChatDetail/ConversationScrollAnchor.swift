@@ -58,7 +58,7 @@ final class ConversationScrollAnchor: NSObject {
     let top = scrollView.bounds.minY + scrollView.adjustedContentInset.top
     let bottom = scrollView.bounds.maxY - scrollView.adjustedContentInset.bottom
     let visible = markers.allObjects
-      .filter { isEligible($0, in: scrollView) && (messageID == nil || $0.messageID == messageID) }
+      .filter { isEligible($0, in: scrollView) && (messageID.map($0.represents) ?? true) }
       .map { ($0.messageID, $0.convert($0.bounds, to: scrollView)) }
       .filter { $0.1.maxY > top && $0.1.minY < bottom }
       .min { $0.1.minY < $1.1.minY }
@@ -170,7 +170,7 @@ final class ConversationScrollAnchor: NSObject {
     guard let position else { return }
     guard
       let marker = markers.allObjects.first(where: {
-        $0.messageID == position.messageID && isEligible($0, in: scrollView)
+        $0.represents(position.messageID) && isEligible($0, in: scrollView)
       })
     else {
       // Materialize a recycled anchor cell before correcting its viewport offset.
@@ -213,6 +213,7 @@ private final class ConversationAnchorFrameTarget: NSObject {
 struct ConversationRowAnchor: UIViewRepresentable {
   let messageID: String
   let anchor: ConversationScrollAnchor
+  var aliases: [String] = []
 
   func makeUIView(context: Context) -> ConversationRowMarker {
     let view = ConversationRowMarker()
@@ -223,6 +224,7 @@ struct ConversationRowAnchor: UIViewRepresentable {
   func updateUIView(_ view: ConversationRowMarker, context: Context) {
     view.anchor?.unregister(view)
     view.messageID = messageID
+    view.aliases = aliases
     view.anchor = anchor
     anchor.register(view)
   }
@@ -235,6 +237,8 @@ struct ConversationRowAnchor: UIViewRepresentable {
 
 final class ConversationRowMarker: UIView {
   fileprivate(set) var messageID = ""
+  fileprivate var aliases: [String] = []
+  fileprivate func represents(_ id: String) -> Bool { messageID == id || aliases.contains(id) }
   fileprivate weak var anchor: ConversationScrollAnchor?
 
   var enclosingScrollView: UIScrollView? {
