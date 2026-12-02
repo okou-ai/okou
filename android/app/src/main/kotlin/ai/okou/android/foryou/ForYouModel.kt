@@ -42,6 +42,7 @@ internal data class ForYouNotice(
     val retry: ForYouAction? = null,
     val inPanel: Boolean = false,
     val isFailure: Boolean = false,
+    val cardId: String? = null,
 )
 
 internal data class ForYouState(
@@ -324,9 +325,8 @@ internal constructor(
 
     internal fun retry(notice: FeedbackReceipt<ForYouNotice>) {
         val action = notice.value.retry ?: return
-        val state = mutable.value
-        val cardId = state.selectedId ?: return
-        if (state.notice === notice) act(cardId, action)
+        val cardId = notice.value.cardId ?: return
+        if (mutable.value.notice === notice) act(cardId, action)
     }
 
     internal fun takeOpenChat(id: String) {
@@ -467,14 +467,24 @@ internal constructor(
                             .pending == null
                 )
                     deckDirty = true
-                if (authorized())
+                if (authorized()) {
+                    val creditAcknowledgement =
+                        card is ForYouCard.CreditExpiry && action == ForYouAction.DismissEvent
+                    val message =
+                        when {
+                            creditAcknowledgement ->
+                                R.string.for_you_credit_expiry_acknowledge_failed
+                            action is ForYouAction.Source || action is ForYouAction.OpenDirection ->
+                                R.string.for_you_chat_failed
+                            else -> R.string.for_you_action_failed
+                        }
                     announce(
-                        if (action is ForYouAction.Source || action is ForYouAction.OpenDirection)
-                            R.string.for_you_chat_failed
-                        else R.string.for_you_action_failed,
-                        action,
-                        action is ForYouAction.Respond && action.inPanel,
+                        message,
+                        retry = action.takeUnless { creditAcknowledgement },
+                        inPanel = action is ForYouAction.Respond && action.inPanel,
+                        cardId = card.id,
                     )
+                }
             } finally {
                 if (authorized()) {
                     mutable.update { it.copy(busy = false) }
@@ -612,12 +622,25 @@ internal constructor(
         deckDirty = true
     }
 
-    private fun announce(message: Int, retry: ForYouAction? = null, inPanel: Boolean = false) {
+    private fun announce(
+        message: Int,
+        retry: ForYouAction? = null,
+        inPanel: Boolean = false,
+        cardId: String? = null,
+    ) {
         if (visible)
             mutable.update {
                 it.copy(
                     notice =
-                        FeedbackReceipt(ForYouNotice(message, retry, inPanel, isFailure = true)),
+                        FeedbackReceipt(
+                            ForYouNotice(
+                                message,
+                                retry,
+                                inPanel,
+                                isFailure = true,
+                                cardId = cardId,
+                            ),
+                        ),
                 )
             }
     }
@@ -662,6 +685,6 @@ internal fun ForYouState.withCards(next: List<ForYouCard>): ForYouState {
         initialReadStartedAt = null,
         direction = direction?.takeIf { it.cardId == nextId },
         feedbackOpen = feedbackOpen && nextId != null && nextId == selectedId,
-        notice = notice?.takeUnless { it.value.retry != null && nextId != selectedId },
+        notice = notice?.takeIf { it.value.cardId == null || it.value.cardId == nextId },
     )
 }

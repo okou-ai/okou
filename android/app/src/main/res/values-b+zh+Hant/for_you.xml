@@ -38,5 +38,6 @@
     <string name="for_you_credit_expiry_week">已購點數將在 7 天內到期</string>
     <string name="for_you_credit_expiry_last_day">已購點數將在 24 小時內到期</string>
     <string name="for_you_credit_expiry_acknowledge">知道了</string>
+    <string name="for_you_credit_expiry_acknowledge_failed">未能確認點數到期提醒</string>
     <string name="for_you_credit_expiry_balance">你有 %1$s 點數將在 %2$s 到期。</string>
 </resources>
