@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import * as workerModule from "../src/worker.js";
@@ -548,6 +549,29 @@ async function requestAppPage(origin) {
   );
   const html = await response.text();
   return { html, response };
+}
+
+// Both consent and cancellation return to the same public, stateless page.
+for (const query of ["", "?error=access_denied&state=provider-state"]) {
+  const response = await worker.fetch(
+    new Request(`https://app.okou.ai/domain-connect/return${query}`),
+    {},
+  );
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /text\/html/u);
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  const [, script] = /<script>([^<]+)<\/script>/u.exec(html) ?? [];
+  assert.ok(script);
+  assert.match(script, /window\.close\(\)/u);
+  const hash = createHash("sha256").update(script).digest("base64");
+  assert.ok(
+    response.headers
+      .get("content-security-policy")
+      .includes(`script-src 'sha256-${hash}'`),
+  );
+  assert.match(html, /close this tab/iu);
+  assert.doesNotMatch(html, /provider-state|access_denied|<script[^>]+src=/iu);
 }
 
 const posthogMetadataUrl =

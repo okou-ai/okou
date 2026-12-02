@@ -1,4 +1,6 @@
 /** Public App destinations; each provider owns its query and authorization state. */
+export const DOMAIN_CONNECT_RETURN_PATH = "/domain-connect/return";
+
 export const CONNECTOR_PERMISSION_PATHS = {
   single: "/connectors/permissions",
   batch: "/connectors/permissions/batch",

@@ -89,6 +89,6 @@ ownership TXT is relative to domain plus host, and verification must match the
 current exact token even when older TXT values remain.
 
 Logo: <https://static.okou.io/public/okou-logo-wordmark-light-339c25e162eb.svg>.
-The redirect to `https://app.okou.ai/artifacts` is navigation only; it does not
-verify ownership or select a website address. Users return to the setup panel
-and click Verify; activation refreshes every 30 seconds while checks are pending.
+After consent or cancellation, `https://app.okou.ai/domain-connect/return`
+closes the provider tab. Users continue in the original setup panel and click
+Verify. The server rechecks every 30 seconds while verification is pending.
