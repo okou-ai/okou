@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -78,7 +79,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         input.performTextInput("Keep this newer draft")
         try {
             compose
-                .onNodeWithContentDescription(app.getString(R.string.composer_retry))
+                .onNode(
+                    androidx.compose.ui.test.hasContentDescription(
+                        app.getString(R.string.composer_retry),
+                    ) and hasClickAction(),
+                    useUnmergedTree = true,
+                )
                 .assertIsEnabled()
                 .performTouchInput { click(center) }
             awaitConversation { app.fixture.inputs.containsKey(eventId) }

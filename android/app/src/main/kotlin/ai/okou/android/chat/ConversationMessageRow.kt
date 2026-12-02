@@ -70,6 +70,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -774,7 +775,12 @@ private fun LegacyFailureCard(message: HistoryMessage) {
 private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() -> Unit)?) {
     val interaction =
         if (retry == null) Modifier.clearAndSetSemantics {}
-        else Modifier.clickable(role = Role.Button, onClick = retry)
+        else {
+            val label = stringResource(R.string.composer_retry)
+            Modifier.clickable(role = Role.Button, onClick = retry).semantics {
+                contentDescription = label
+            }
+        }
     Box(
         modifier.size(16.dp).testTag("message_delivery_indicator").then(interaction),
         contentAlignment = Alignment.Center,
@@ -782,7 +788,7 @@ private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() 
         if (rejected)
             Icon(
                 painterResource(R.drawable.ic_error_circle),
-                contentDescription = retry?.let { stringResource(R.string.composer_retry) },
+                contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.error,
             )
