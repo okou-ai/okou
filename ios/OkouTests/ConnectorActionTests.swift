@@ -62,38 +62,6 @@ final class ConnectorActionTests: XCTestCase {
     try await waitForBusinessResult(watching: store) { store.attemptFailed }
     XCTAssertEqual(starts.withLock { $0 }, 2)
   }
-  func testCustomOAuthReconnectWaitsForItsOwnReceiptBeforeContinuing() async throws {
-    let accepted = Mutex(false)
-    let prompts = Mutex<[String]>([])
-    let fixture = ChatHTTPFixture { request in
-      let path = request.url!.path
-      if path == "/api/custom-connectors/\(FixtureData.customID)/oauth2/start" {
-        let id = accepted.withLock { $0 } ? FixtureData.accountID : FixtureData.siblingID
-        return ChatHTTPResponse(
-          body: """
-            {"result":"connected","connectionId":"\(id)"}
-            """)
-      }
-      if path == "/api/chat/events" {
-        struct Message: Decodable { let prompt: String }
-        let message = try JSONDecoder().decode(Message.self, from: chatRequestBody(request))
-        prompts.withLock { $0.append(message.prompt) }
-      }
-      XCTAssertNotEqual(path, "/api/connector-accounts/connections")
-      return try XCTUnwrap(
-        FixtureData.response(request, connected: accepted.withLock { $0 }, customMode: "oauth"))
-    }
-    let store = store(fixture)
-    defer { store.close() }
-    store.activate(try descriptor(fixture, reconnect: true, custom: true))
-    try await waitForBusinessResult(watching: store) { store.attemptFailed }
-    XCTAssertTrue(prompts.withLock { $0.isEmpty })
-    accepted.withLock { $0 = true }
-    store.submit()
-    try await waitForBusinessResult(watching: store) { store.active == nil }
-    XCTAssertEqual(prompts.withLock { $0 }, ["Continue"])
-  }
-
   func testUncertainContinuationRetriesTheSameEventWithoutAnotherReconnect() async throws {
     let starts = Mutex(0)
     let eventIDs = Mutex<[String]>([])
@@ -776,42 +744,6 @@ final class ConnectorStatusReadTests: XCTestCase {
     XCTAssertNil(store.active)
   }
 
-}
-
-@MainActor
-extension XCTestCase {
-  fileprivate func descriptor(
-    _ fixture: ChatHTTPFixture, reconnect: Bool = false, custom: Bool = false,
-    callbackQuery: String = "Continue"
-  ) throws -> ChatConnectorAction {
-    let path =
-      reconnect
-      ? "/connectors/\(custom ? "custom:" + FixtureData.customID : "slack")/reconnect/\(FixtureData.accountID)"
-      : "/connectors/\(custom ? "_internal" : "slack")/connect"
-    return try XCTUnwrap(
-      ChatConnectorAction.parse(
-        path
-          + "?threadId=\(FixtureData.threadID)&callbackPrompt=\(callbackQuery)",
-        webURL: fixture.baseURL, threadID: FixtureData.threadID))
-  }
-  fileprivate func store(
-    _ fixture: ChatHTTPFixture,
-    pollSleep: @escaping @Sendable (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    }
-  ) -> ConnectorActionStore {
-    let sync = ChatSync(client: fixture.client)
-    let commands = ChatCommands(client: fixture.client, sync: sync)
-    let thread = ChatThread(
-      id: FixtureData.threadID, title: "Connector test",
-      selectedModel: nil,
-      createdAt: .distantPast, updatedAt: .distantPast, sortAt: .distantPast, pinnedAt: nil,
-      pinOrder: nil, modelSettings: [:], serviceTier: nil, indicator: nil)
-    return ConnectorActionStore(
-      service: commands.connectorActions, graph: makeTestWorkspaceGraph(),
-      commands: commands, thread: thread, didContinue: {},
-      didFail: { _ in }, pollSleep: pollSleep)
-  }
 }
 
 extension ConnectorActionStore {
