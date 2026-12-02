@@ -12,10 +12,10 @@ export const browserTimeZone$ = computed(() => {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;
 });
 
-/** The user's preferred zone, falling back to the browser zone. */
+/** The user's preferred zone, a validated IANA zone once preferences load. */
 export const displayTimeZone$ = computed(async (get) => {
   const preferences = await get(userPreferences$);
-  return preferences.timezone || get(browserTimeZone$);
+  return preferences.timezone;
 });
 
 function appDateTimeFormat(options: Intl.DateTimeFormatOptions) {

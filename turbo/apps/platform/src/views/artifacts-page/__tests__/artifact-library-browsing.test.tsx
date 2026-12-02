@@ -722,6 +722,36 @@ test("A date group continued by a whole later page stays one section until the n
   }
 });
 
+test("Scrolling within two viewport heights of the end loads the next Library page", async () => {
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    return respond(
+      200,
+      query.cursor === "older"
+        ? {
+            artifacts: [artifact({ id: SECOND_ID, title: "Older.txt" })],
+            nextCursor: null,
+          }
+        : {
+            artifacts: [artifact({ id: FIRST_ID, title: "Newest.txt" })],
+            nextCursor: "older",
+          },
+    );
+  });
+
+  await setupLibraryPage();
+  await expect(findArtifactAction("Newest.txt")).resolves.toBeInTheDocument();
+
+  const viewport = getCatalogViewport();
+  Object.defineProperties(viewport, {
+    scrollHeight: { configurable: true, value: 5000 },
+    clientHeight: { configurable: true, value: 500 },
+    scrollTop: { configurable: true, value: 3600 },
+  });
+  fireEvent.scroll(viewport);
+
+  await expect(findArtifactAction("Older.txt")).resolves.toBeInTheDocument();
+});
+
 test("Missing and broken thumbnails retain meaningful file or media fallbacks and usable preview actions", async () => {
   const brokenUrl = "https://images.example.test/unavailable-cover.png";
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
