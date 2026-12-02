@@ -1,5 +1,5 @@
 use super::*;
-use crate::cmd::gc::test_support::test_home;
+use crate::cmd::gc::test_support::{old_gc_time, set_mtime, test_home};
 
 #[tokio::test]
 async fn gc_job_logs_deletes_stale() {
@@ -108,26 +108,40 @@ async fn gc_job_logs_respects_age_boundary() {
 }
 
 #[tokio::test]
-async fn gc_job_logs_dry_run() {
-    use std::fs::FileTimes;
-    use std::time::Duration;
-
+async fn gc_job_logs_skips_stale_directories_in_both_modes() {
     let dir = tempfile::tempdir().unwrap();
     let home = test_home(dir.path());
     let logs_dir = home.logs_dir();
-    std::fs::create_dir_all(&logs_dir).unwrap();
 
-    let old_file = logs_dir.join("network-00000000-0000-0000-0000-000000000001.jsonl");
-    std::fs::write(&old_file, r#"{"timestamp":"2026-01-01T00:00:00"}"#).unwrap();
-    let old_time = SystemTime::now() - Duration::from_secs(8 * 24 * 3600);
-    std::fs::File::open(&old_file)
-        .unwrap()
-        .set_times(FileTimes::new().set_modified(old_time))
-        .unwrap();
+    let archive_dir = logs_dir.join("runner-archive.log");
+    let archived_log = archive_dir.join("runner-saved.log");
+    let archived_contents = "archived log";
+    std::fs::create_dir_all(&archive_dir).unwrap();
+    std::fs::write(&archived_log, archived_contents).unwrap();
+    let regular_log = logs_dir.join("network-00000000-0000-0000-0000-000000000001.jsonl");
+    std::fs::write(&regular_log, r#"{"timestamp":"2026-01-01T00:00:00"}"#).unwrap();
+    let old_time = old_gc_time();
+    set_mtime(&archived_log, old_time);
+    set_mtime(&archive_dir, old_time);
+    set_mtime(&regular_log, old_time);
+    let regular_log_bytes = std::fs::metadata(&regular_log).unwrap().blocks() * 512;
 
-    let report = gc_job_logs(&home, true).await.unwrap();
-    assert_eq!(report.activity_count, 1);
-    assert!(old_file.exists(), "dry-run should not delete");
+    let preview = gc_job_logs(&home, true).await.unwrap();
+    assert!(regular_log.is_file());
+    assert_eq!(
+        std::fs::read_to_string(&archived_log).unwrap(),
+        archived_contents
+    );
+
+    let live = gc_job_logs(&home, false).await.unwrap();
+    assert!(!regular_log.exists());
+    assert_eq!(
+        std::fs::read_to_string(&archived_log).unwrap(),
+        archived_contents
+    );
+    assert_eq!(live.activity_count, 1);
+    assert_eq!(live.freed_bytes, regular_log_bytes);
+    assert_eq!(preview, live);
 }
 
 #[tokio::test]

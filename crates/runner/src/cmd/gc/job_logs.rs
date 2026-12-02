@@ -16,7 +16,7 @@ const JOB_LOG_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Delete stale log files (older than [`JOB_LOG_MAX_AGE`]).
 ///
 /// Covers log names matched by [`LogPaths::is_gc_eligible_log`], including
-/// per-job logs and runner instance logs.
+/// per-job logs and runner instance logs. Skips directories in both modes.
 /// Returns the successfully removed or predicted files and their freed bytes.
 pub(super) async fn gc_job_logs(home: &HomePaths, dry_run: bool) -> RunnerResult<GcReport> {
     gc_job_logs_with_clock(home, dry_run, SystemTime::now).await
@@ -47,6 +47,9 @@ async fn gc_job_logs_with_clock(
         let Ok(meta) = entry.metadata().await else {
             continue;
         };
+        if meta.is_dir() {
+            continue;
+        }
 
         let age = meta
             .modified()
