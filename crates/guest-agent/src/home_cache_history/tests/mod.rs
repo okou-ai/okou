@@ -1,8 +1,10 @@
 use super::*;
+use crate::session_history_identity::SessionHistoryIdentityVerifyError;
 use guest_contracts::session_history_identity::{
     SessionHistoryFramework, SessionHistoryIdentity, SessionHistoryIdentityExpectation,
     SessionHistoryRefKind, SessionHistorySourceRef,
 };
+use std::io::{Seek, SeekFrom, Write};
 
 fn owned_home_fixture() -> tempfile::TempDir {
     // The canonical Guest home need not exist in a host/CI test container.
@@ -13,7 +15,7 @@ fn owned_home_fixture() -> tempfile::TempDir {
 }
 
 #[test]
-fn retained_codex_raw_and_zstd_use_real_bytes_and_reject_ambiguity_or_corruption() {
+fn retained_codex_proof_checks_raw_and_zstd_history_and_read_limits() {
     let dir = owned_home_fixture();
     let runtime = dir.path().join("runtime/current");
     let proof_path = dir.path().join("cache/proof.json");
@@ -47,11 +49,12 @@ fn retained_codex_raw_and_zstd_use_real_bytes_and_reject_ambiguity_or_corruption
     let metadata = guest_contracts::runtime_paths::final_session_history_identity_file(&runtime);
     guest_contracts::runtime_paths::write_private(&metadata, identity.to_json_vec().unwrap())
         .unwrap();
+    let compressed = zstd::encode_all(history.as_slice(), 0).unwrap();
     for zstd in [false, true] {
         let _ = std::fs::remove_file(&raw);
         let _ = std::fs::remove_file(&encoded);
         if zstd {
-            std::fs::write(&encoded, zstd::encode_all(history.as_slice(), 0).unwrap()).unwrap();
+            std::fs::write(&encoded, &compressed).unwrap();
         } else {
             std::fs::write(&raw, history).unwrap();
         }
@@ -82,14 +85,37 @@ fn retained_codex_raw_and_zstd_use_real_bytes_and_reject_ambiguity_or_corruption
             corrupt.pop().unwrap();
             std::fs::write(&encoded, corrupt).unwrap();
             assert!(!verify_at_path(&request, &proof_path));
-            std::fs::write(&encoded, zstd::encode_all(history.as_slice(), 0).unwrap()).unwrap();
+
+            let mut expanded = history.to_vec();
+            expanded.push(b'\n');
+            std::fs::write(&encoded, zstd::encode_all(expanded.as_slice(), 0).unwrap()).unwrap();
+            assert!(matches!(
+                verify_retained_home_identity(&identity),
+                Err(SessionHistoryIdentityVerifyError::HistoryMismatch)
+            ));
+            assert!(!verify_at_path(&request, &proof_path));
+
+            // The skippable frame inflates the encoded size without changing decoded bytes.
+            let mut file = std::fs::File::create(&encoded).unwrap();
+            let padding = 256 * 1024 * 1024u32;
+            file.write_all(&0x184D2A50u32.to_le_bytes()).unwrap();
+            file.write_all(&padding.to_le_bytes()).unwrap();
+            file.seek(SeekFrom::Current(i64::from(padding))).unwrap();
+            file.write_all(&compressed).unwrap();
+            drop(file);
+            assert!(matches!(
+                verify_retained_home_identity(&identity),
+                Err(SessionHistoryIdentityVerifyError::HistoryTooLarge)
+            ));
+            assert!(!verify_at_path(&request, &proof_path));
+            std::fs::write(&encoded, &compressed).unwrap();
         }
         std::fs::write(
             if zstd { &raw } else { &encoded },
             if zstd {
-                history.to_vec()
+                history.as_slice()
             } else {
-                zstd::encode_all(history.as_slice(), 0).unwrap()
+                compressed.as_slice()
             },
         )
         .unwrap();

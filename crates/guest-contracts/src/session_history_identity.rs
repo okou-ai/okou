@@ -1,35 +1,14 @@
 //! Shared final session-history identity metadata.
 //!
-//! The guest-agent writes this run-private metadata after a successful
-//! session-history upload. Runner consumes it to decide whether a parked idle
-//! sandbox can safely skip session-history restore on a later same-session run.
+//! The Guest writes this run-private metadata after completion is acknowledged
+//! when retained history is available. The Guest uses it to capture proof before
+//! home-cache publication, and Runner reads it to record the final identity.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Maximum size of the serialized final identity metadata file.
 pub const FINAL_SESSION_HISTORY_IDENTITY_MAX_BYTES: u64 = 16 * 1024;
-
-/// Guest helper exit code for successful final identity verification.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_SUCCESS: i32 = 0;
-/// Guest helper exit code for uncategorized final identity verification failure.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FAILURE: i32 = 1;
-/// Guest helper exit code for invalid command arguments.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_ARGS: i32 = 2;
-/// Guest helper exit code for metadata read failure.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_METADATA_READ: i32 = 3;
-/// Guest helper exit code for invalid metadata.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_METADATA: i32 = 4;
-/// Guest helper exit code for framework/source mismatch.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FRAMEWORK_MISMATCH: i32 = 5;
-/// Guest helper exit code for expected identity mismatch.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_EXPECTED_MISMATCH: i32 = 6;
-/// Guest helper exit code for local history read failure.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_READ: i32 = 7;
-/// Guest helper exit code for local history size/hash mismatch.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_MISMATCH: i32 = 8;
-/// Guest helper exit code for local history exceeding the guest verification budget.
-pub const SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_TOO_LARGE: i32 = 9;
 
 /// Framework that owns session-history bytes.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -234,50 +213,7 @@ impl SessionHistoryIdentity {
     }
 }
 
-impl SessionHistoryFramework {
-    /// Return the stable CLI argument spelling used by runner and guest-agent.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ClaudeCode => "claude-code",
-            Self::Codex => "codex",
-            Self::Pi => "pi",
-            Self::Antigravity => "antigravity",
-        }
-    }
-
-    /// Parse the stable CLI argument spelling used by runner and guest-agent.
-    pub fn parse_cli_arg(value: &str) -> Result<Self, SessionHistoryIdentityError> {
-        match value {
-            "claude-code" => Ok(Self::ClaudeCode),
-            "codex" => Ok(Self::Codex),
-            "pi" => Ok(Self::Pi),
-            "antigravity" => Ok(Self::Antigravity),
-            _ => Err(SessionHistoryIdentityError::InvalidFramework),
-        }
-    }
-}
-
-impl SessionHistoryRefKind {
-    /// Return the stable CLI argument spelling used by runner and guest-agent.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Blob => "blob",
-            Self::LocalHome => "local-home",
-        }
-    }
-
-    /// Parse the stable CLI argument spelling used by runner and guest-agent.
-    pub fn parse_cli_arg(value: &str) -> Result<Self, SessionHistoryIdentityError> {
-        match value {
-            "blob" => Ok(Self::Blob),
-            "local-home" => Ok(Self::LocalHome),
-            _ => Err(SessionHistoryIdentityError::InvalidHistoryRefKind),
-        }
-    }
-}
-
-/// Expected final identity fields supplied by runner when verifying a parked
-/// sandbox's saved session-history metadata.
+/// Expected final identity fields supplied by Runner when verifying retained home history.
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SessionHistoryIdentityExpectation {
@@ -325,20 +261,6 @@ impl SessionHistoryIdentityExpectation {
         Ok(expectation)
     }
 
-    /// Parse expected final identity fields from helper CLI arguments.
-    pub fn from_cli_args(args: [&str; 5]) -> Result<Self, SessionHistoryIdentityError> {
-        let history_size_bytes = args[4]
-            .parse::<u64>()
-            .map_err(|_| SessionHistoryIdentityError::InvalidHistorySize)?;
-        Self::new(
-            SessionHistoryFramework::parse_cli_arg(args[0])?,
-            args[1],
-            SessionHistoryRefKind::parse_cli_arg(args[2])?,
-            args[3],
-            history_size_bytes,
-        )
-    }
-
     /// Validate expected final identity invariants.
     pub fn validate(&self) -> Result<(), SessionHistoryIdentityError> {
         validate_identity_fields(
@@ -378,10 +300,6 @@ pub enum SessionHistoryIdentityError {
     MetadataTooLarge,
     /// Metadata is not valid JSON.
     InvalidJson,
-    /// Framework value is not recognized.
-    InvalidFramework,
-    /// History ref kind value is not recognized.
-    InvalidHistoryRefKind,
     /// Session id hash is not a SHA-256 hex digest.
     InvalidSessionIdHash,
     /// History hash is not a SHA-256 hex digest.
@@ -397,12 +315,6 @@ impl fmt::Display for SessionHistoryIdentityError {
         match self {
             Self::MetadataTooLarge => f.write_str("final session history identity is too large"),
             Self::InvalidJson => f.write_str("final session history identity is invalid JSON"),
-            Self::InvalidFramework => {
-                f.write_str("final session history identity framework is invalid")
-            }
-            Self::InvalidHistoryRefKind => {
-                f.write_str("final session history identity ref kind is invalid")
-            }
             Self::InvalidSessionIdHash => {
                 f.write_str("final session history identity session id hash is invalid")
             }

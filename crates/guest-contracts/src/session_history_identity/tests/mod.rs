@@ -27,9 +27,10 @@ fn cli_framework_projects_to_session_history_wire_values() {
         let projected = SessionHistoryFramework::try_from(framework).unwrap();
 
         assert_eq!(projected, expected);
-        assert_eq!(projected.as_str(), wire_value);
+        assert_eq!(serde_json::to_value(projected).unwrap(), wire_value);
         assert_eq!(
-            SessionHistoryFramework::parse_cli_arg(wire_value).unwrap(),
+            serde_json::from_value::<SessionHistoryFramework>(serde_json::json!(wire_value))
+                .unwrap(),
             expected
         );
     }
@@ -41,25 +42,6 @@ fn valid_source() -> SessionHistorySourceRef {
         working_dir: "/home/user/workspace".to_string(),
         session_id: "session".to_string(),
     }
-}
-
-#[test]
-fn session_history_identity_verify_exit_codes_are_stable() {
-    assert_eq!(
-        [
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_SUCCESS,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FAILURE,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_ARGS,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_METADATA_READ,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_METADATA,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FRAMEWORK_MISMATCH,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_EXPECTED_MISMATCH,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_READ,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_MISMATCH,
-            SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_TOO_LARGE,
-        ],
-        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    );
 }
 
 fn valid_identity() -> SessionHistoryIdentity {
@@ -195,20 +177,25 @@ fn final_identity_debug_redacts_sensitive_fields() {
 }
 
 #[test]
-fn final_identity_expectation_parses_cli_args_and_matches_identity() {
-    let identity = valid_identity();
-    assert_eq!(identity.framework.as_str(), "claude-code");
-    assert_eq!(identity.history_ref_kind.as_str(), "blob");
-    let expectation = SessionHistoryIdentityExpectation::from_cli_args([
-        identity.framework.as_str(),
-        &identity.session_id_hash,
-        identity.history_ref_kind.as_str(),
-        &identity.history_hash,
-        &identity.history_size_bytes.to_string(),
-    ])
-    .unwrap();
-
-    assert!(expectation.matches_identity(&identity));
+fn final_identity_expectation_matches_identity_from_typed_json() {
+    let mut identity = valid_identity();
+    for (kind, wire_value) in [
+        (SessionHistoryRefKind::Blob, "blob"),
+        (SessionHistoryRefKind::LocalHome, "local-home"),
+    ] {
+        identity.history_ref_kind = kind;
+        let expectation: SessionHistoryIdentityExpectation =
+            serde_json::from_value(serde_json::json!({
+                "framework": "claude-code",
+                "sessionIdHash": identity.session_id_hash,
+                "historyRefKind": wire_value,
+                "historyHash": identity.history_hash,
+                "historySizeBytes": identity.history_size_bytes,
+            }))
+            .unwrap();
+        expectation.validate().unwrap();
+        assert!(expectation.matches_identity(&identity));
+    }
 }
 
 #[test]
