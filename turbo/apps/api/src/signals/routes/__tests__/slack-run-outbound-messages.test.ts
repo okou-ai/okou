@@ -207,6 +207,37 @@ async function assertDenied(
 }
 
 test(
+  "integrations-slack-message-002 posts through each organization's own Slack workspace",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const first = await slackSender();
+    const second = await slackSender();
+    if (!first.workspace || !second.workspace) {
+      throw new Error("Expected both organizations' Slack installations");
+    }
+    expect(second.workspace.botToken).not.toBe(first.workspace.botToken);
+
+    await assertDelivery(
+      first.token,
+      "Workspace A update",
+      first.workspace.botToken,
+    );
+    await assertDelivery(
+      second.token,
+      "Workspace B update",
+      second.workspace.botToken,
+    );
+    await expect(
+      assertDelivery(
+        first.token,
+        "Workspace A follow-up",
+        first.workspace.botToken,
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+  },
+);
+
+test(
   "integrations-slack-message-003 keeps an organization without Slack from borrowing another workspace installation",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
