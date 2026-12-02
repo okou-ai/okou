@@ -1,6 +1,6 @@
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
-import type { RoutePath } from "./route-paths";
+import { ROUTES, type RoutePath } from "./route-paths";
 import {
   clerk$,
   clerkUser$,
@@ -475,16 +475,21 @@ export const setupAuthPageWrapper = (
     signal.throwIfAborted();
 
     if (!user) {
-      const signInUrl = new URL(
-        resolveAppAuthUrl("/sign-in", { redirectUrl: location.href }),
+      const authPath =
+        pathname() === ROUTES.onboarding &&
+        new URLSearchParams(search()).has("redeemCode")
+          ? "/sign-up"
+          : "/sign-in";
+      const authUrl = new URL(
+        resolveAppAuthUrl(authPath, { redirectUrl: location.href }),
       );
-      const redirectUrl = signInUrl.searchParams.get("redirect_url");
-      L.info("redirect unauthenticated user to app sign-in", {
+      const redirectUrl = authUrl.searchParams.get("redirect_url");
+      L.info("redirect unauthenticated user to app authentication", {
         currentUrl: redactProofUrl(location.href),
-        signInUrl: redactProofUrl(signInUrl.toString()),
+        authUrl: redactProofUrl(authUrl.toString()),
         redirectUrl: redirectUrl ? redactProofUrl(redirectUrl) : redirectUrl,
       });
-      window.location.href = signInUrl.toString();
+      window.location.href = authUrl.toString();
       return;
     }
 
