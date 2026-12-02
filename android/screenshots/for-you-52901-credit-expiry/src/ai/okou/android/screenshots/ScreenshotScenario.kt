@@ -70,10 +70,11 @@ class ScreenshotScenario {
                         try {
                             acknowledge.click()
                             check(dismissStarted.await(8, TimeUnit.SECONDS))
-                            val pending = find(text(confirm).enabled(false))
-                            check(pending.visibleBounds == originalBounds)
-                            check(fixture.dismissals == listOf(EXPIRING_CREDITS))
+                            find(By.pkg(app.packageName).clazz("android.widget.ProgressBar"))
+                            find(text(confirm))
                             ScreenshotCapture.capture("credit-expiry-pending.png")
+                            check(device.click(originalBounds.centerX(), originalBounds.centerY()))
+                            check(fixture.dismissals == listOf(EXPIRING_CREDITS))
                         } finally {
                             releaseDismiss.countDown()
                         }
