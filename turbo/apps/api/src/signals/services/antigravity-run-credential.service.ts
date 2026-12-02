@@ -9,9 +9,11 @@ import {
 } from "./antigravity-oauth-client";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import {
+  matchingPersonalSubscriptionAccountCiphertexts,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionAccountCiphertextsReadPlan,
   personalSubscriptionCredentialValues,
+  type PersonalSubscriptionAccountCiphertexts,
 } from "./model-provider-account.service";
 
 export class AntigravityAccountUnavailable extends Error {}
@@ -67,25 +69,39 @@ export const refreshAntigravityAccessToken$ = command(
       readonly userId: string;
       readonly accountId: string;
       readonly featureSwitchContext: FeatureSwitchContext;
+      readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
     },
     signal: AbortSignal,
   ): Promise<{
     readonly accessToken: string;
     readonly expiry: Date;
   }> => {
-    const plan = personalSubscriptionAccountCiphertextsReadPlan({
-      orgId: args.orgId,
-      userId: args.userId,
-      type: "antigravity",
-      sourceId: args.accountId,
-    });
-    const rows = await get(db$)
-      .select(plan.columns)
-      .from(plan.from)
-      .leftJoin(plan.join.table, plan.join.on)
-      .where(plan.where);
-    signal.throwIfAborted();
-    const ciphertexts = personalSubscriptionAccountCiphertextsFromRows(rows);
+    const ciphertexts =
+      args.prefetchedCiphertexts !== undefined
+        ? matchingPersonalSubscriptionAccountCiphertexts(
+            args.prefetchedCiphertexts,
+            {
+              orgId: args.orgId,
+              userId: args.userId,
+              type: "antigravity",
+              sourceId: args.accountId,
+            },
+          )
+        : await (async () => {
+            const plan = personalSubscriptionAccountCiphertextsReadPlan({
+              orgId: args.orgId,
+              userId: args.userId,
+              type: "antigravity",
+              sourceId: args.accountId,
+            });
+            const rows = await get(db$)
+              .select(plan.columns)
+              .from(plan.from)
+              .leftJoin(plan.join.table, plan.join.on)
+              .where(plan.where);
+            signal.throwIfAborted();
+            return personalSubscriptionAccountCiphertextsFromRows(rows);
+          })();
     const secret = ciphertexts?.secrets.filter((row) => {
       return row.name === REFRESH_TOKEN_SECRET;
     });
