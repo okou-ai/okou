@@ -816,6 +816,83 @@ describe("Standalone proactive dispatch", () => {
     await flushWaitUntilForTest();
   });
 
+  it("keeps the hidden Morning Brief conversation out of chat search", async () => {
+    const app = await setupApp({
+      context,
+      isolatePg: true,
+      routes: [
+        ...cronProactiveRoutes,
+        ...cronCleanupSandboxesRoutes,
+        ...morningBriefPreferenceRoutes,
+        ...proactiveSuggestionsRoutes,
+      ],
+    });
+    let clockTime = Date.UTC(2030, 0, 2, 4);
+    mockNow(clockTime);
+    const owned = await publicChatActor(context, {
+      // This owner's Morning Brief is due by 06:59 UTC.
+      actor: bdd.user({
+        userId: "user_ts_ci_morning_5",
+        orgId: "org_ts_ci_morning_fixture",
+      }),
+      clockTime: () => {
+        return clockTime;
+      },
+    });
+    const { actor } = owned;
+    const headers = authHeaders(actor);
+    // A recent manual Run keeps the member eligible for platform schedules.
+    const visible = await owned.sendChatRun(actor, {
+      prompt: "Outline my Morning Brief checklist.",
+    });
+    await launchBudgetRun(context, owned, visible);
+    installWorkflowVolumeS3Fixture(context);
+    await bdd.completeOnboarding(actor, { timezone: "UTC" });
+    await accept(
+      app(proactiveSuggestionsContract).updateWithFeed({
+        headers,
+        body: { enabled: false },
+      }),
+      [200],
+    );
+    await accept(
+      app(morningBriefPreferenceContract).update({
+        headers,
+        body: { enabled: true },
+      }),
+      [200],
+    );
+    clockTime = Date.UTC(2030, 0, 2, 6, 59);
+    mockNow(clockTime);
+    await owned.run(() => {
+      return runs.registerDirectRunner(owned.runnerGroup);
+    });
+    const scheduled = createProactiveCronApi(context);
+    await expect(scheduled.dispatch()).resolves.toMatchObject({ enqueued: 1 });
+    const runId = await scheduled.latestRun(actor, "Morning Brief");
+    const { execution, sandboxHeaders } = await owned.runExecution(runId);
+    const hiddenThreadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+    if (!hiddenThreadId) {
+      throw new Error("Expected the Morning Brief thread");
+    }
+    await expect(
+      chat.readThreadMetadata(actor, hiddenThreadId),
+    ).resolves.toMatchObject({ hidden: true });
+    await webhooks.requestAgentComplete(
+      { runId, exitCode: 0 },
+      sandboxHeaders,
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    const { results } = await chat.searchChat(actor, "Morning Brief");
+    expect(
+      results.map(({ chatThreadId }) => {
+        return chatThreadId;
+      }),
+    ).toStrictEqual([visible.threadId]);
+  });
+
   it("claims one hourly slot across simultaneous ticks, cancels unstarted work after opting out and covers search credits on the next Run", async () => {
     const app = await setupApp({
       context,
