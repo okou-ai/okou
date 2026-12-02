@@ -1,4 +1,5 @@
 use super::*;
+use crate::home_image_cache::cap_held_home_states;
 use runner_types::types::{HOME_AFFINITY_VERSION, HomeCacheCapability, MAX_HELD_HOME_STATES};
 
 fn test_active_runs() -> ActiveRuns {
