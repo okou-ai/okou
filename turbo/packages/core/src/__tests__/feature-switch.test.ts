@@ -131,7 +131,6 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
-    FeatureSwitchKey.GoogleSlidesConversion,
     FeatureSwitchKey.PresentationConvert,
     FeatureSwitchKey.PresentationOutputFormat,
   ])("enables %s for everyone and honors Lab overrides", (key) => {
@@ -444,9 +443,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(
       metadata[FeatureSwitchKey.PresentationOutputFormat].rolloutStage,
     ).toBe("released");
-    expect(metadata[FeatureSwitchKey.GoogleSlidesConversion].rolloutStage).toBe(
-      "released",
-    );
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
   });
 });
