@@ -59,6 +59,9 @@ development and implementation conventions.
 
 ## Maintaining the specification
 
+Write the specification and its UI examples in English. Use the existing
+Android English copy for shipped controls.
+
 Record the native component and variant where they affect the design. Use the
 library default for standard color, sizing, and interaction parameters. Record
 each deliberate override with the affected state, theme role or measurement,

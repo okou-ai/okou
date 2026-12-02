@@ -9,22 +9,22 @@ windows. Preserve query, tab, selection and scroll when returning.
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Use Material 3 `PrimaryTabRow`, in order `发现` and `已连接`, with
+Use Material 3 `PrimaryTabRow`, in order `Discover` and `Connected`, with
 equal width and the shared primary-tab style. Leave 8dp to search and
 8dp between search and the category `IconButton`. Use 24dp icon in a
 48 × 48dp target and the shared anchored menu. Keep query and category
 across tabs. Announce active selection.
 
-- Discover starts with Web's cross-category curated `推荐` order,
+- Discover starts with Web's cross-category curated `Recommended` order,
   filtering to workspace-available services. Use the 13/20sp supporting
   group header aligned with row content. A query searches available
   built-in services. A selected category limits its scope.
-  `不限类别` clears category. Clearing the query restores its category
+  `Any category` clears category. Clearing the query restores its category
   list or Recommended when unrestricted.
 - Connected lists services with workspace accounts and also searches
   account names or identifiers. Include expired and permission-update
   accounts. Confirm an empty account result before showing
-  `还没有连接账号` and `发现连接器`. An empty filtered result can clear its
+  `No accounts connected yet` and `Discover connectors`. An empty filtered result can clear its
   query or category. Allow search and category browsing even with
   an empty curated list.
 
@@ -32,7 +32,7 @@ across tabs. Announce active selection.
 
 Show purpose, linked accounts and permissions the service can request.
 Actual permissions are authorized in the service flow. Use
-`连接账号` for the first account and `添加账号` for additional accounts,
+`Connect account` for the first account and `Add account` for additional accounts,
 with the shared tool button variants. Keep service and account display
 stable until a confirmed result, then update its original row.
 
@@ -51,7 +51,7 @@ shared editor for account rename. Trim ends and require a nonblank
 name of at most 255 characters. Cancelling rename, authorization, or
 disconnect restores the account panel and source focus.
 
-`需要重新授权` and `需要更新权限` expose their matching repair.
+`Reauthorization required` and `Permission update required` expose their matching repair.
 Successful repair updates that account. Cancel or failure preserves
 previous state. Keep other accounts available. For disconnect, use
 the shared confirmation with the selected account and impact on chat
@@ -73,13 +73,13 @@ Account and operation copy is 14/20sp with 16dp side insets. Use an
 8dp gap between bottom secondary and primary actions and allow wrap.
 Keep the bottom actions separate from scrolling content.
 
-| Method                | Interaction                                                                                                                                                                                                                       |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser authorization | Hand off to the system browser for actual permission confirmation. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                          |
-| Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `前往服务方`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
-| Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `正在核对…` in the action. Clear temporary values on exit.         |
-| Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                     |
-| No sign-in            | Confirm and check the connection in the same panel.                                                                                                                                                                               |
+| Method                | Interaction                                                                                                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser authorization | Hand off to the system browser for actual permission confirmation. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                    |
+| Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `Continue to provider`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
+| Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `Checking…` in the action. Clear temporary values on exit.                   |
+| Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                               |
+| No sign-in            | Confirm and check the connection in the same panel.                                                                                                                                                                                         |
 
 On verification retain inputs, previous account and configuration,
 step and action slots. Guard duplicate submission. Confirm and update
@@ -100,7 +100,7 @@ scroll body independently, and transition only the affected content.
    empty format, leading mark, typography, and trailing chevron.
    Supporting line includes account count, even if one, and known
    status when available. Rows needing permission repair remain
-   openable. Empty shows `还没有连接账号`. `管理连接器` opens the
+   openable. Empty shows `No accounts connected yet`. `Manage connectors` opens the
    catalog and Back restores overview. Reopen from composer to
    refresh once, showing a same-chat or draft cache when still
    valid. Back from level two uses the current overview.
@@ -123,7 +123,7 @@ Defaults when an explicit chat choice exists.
 Member-level access uses a member policy in place of chat checkboxes.
 Options are disallow, always, one hour, 24 hours, and seven days.
 The policy applies to that member across this workspace's chats and
-drafts. Show effective value and real time remaining, with `已到期`
+drafts. Show effective value and real time remaining, with `Expired`
 on expiry. Keep the previous effective policy while submitting.
 On confirmation update the shared policy for that account.
 

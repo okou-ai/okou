@@ -40,12 +40,12 @@ and focus.
 
 | Source                    | Presentation and destination                                                                                                                                                                                                                                     |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scheduled workflow        | `定时触发`, `循环触发`, or `单次定时触发` plus workflow name. Use concise localized trigger text in the bubble. Open the automation detail.                                                                                                                      |
-| Manual run or debug       | `手动触发` or `调试触发` with workflow name. A workflow command typed by the user is ordinary message content.                                                                                                                                                   |
-| Workflow event            | `事件触发` with workflow name for mail, GitHub, Google Calendar, Forms or Meet, Notion, and webhooks. Use visible event subject, name, or result in the bubble. Open the workflow source detail.                                                                 |
-| Another conversation      | `来自对话` and title. Open the accessible originating turn. Show an available completed, failed or cancelled result for a run-finished trigger. Forwarded text and attachments wrap as regular user content.                                                     |
+| Scheduled workflow        | `Scheduled trigger`, `Loop trigger`, or `One-time scheduled trigger` plus workflow name. Use concise localized trigger text in the bubble. Open the automation detail.                                                                                           |
+| Manual run or debug       | `Manual trigger` or `Debug trigger` with workflow name. A workflow command typed by the user is ordinary message content.                                                                                                                                        |
+| Workflow event            | `Event trigger` with workflow name for mail, GitHub, Google Calendar, Forms or Meet, Notion, and webhooks. Use visible event subject, name, or result in the bubble. Open the workflow source detail.                                                            |
+| Another conversation      | `From chat` and title. Open the accessible originating turn. Show an available completed, failed or cancelled result for a run-finished trigger. Forwarded text and attachments wrap as regular user content.                                                    |
 | External messages and MCP | Name the integration or client and any known conversation. Cover Slack, Discord, WeChat, Feishu, Lark, Teams, Telegram, GitHub, phone messages including WhatsApp, and MCP. Keep original text and attachments, and open a permitted source link when available. |
-| Historical or unavailable | With missing specific type use `工作流触发` and original summary. Use static source if known unavailable. If navigation reveals the failure, show a transient conversation Snackbar.                                                                             |
+| Historical or unavailable | With missing specific type use `Workflow trigger` and original summary. Use static source if known unavailable. If navigation reveals the failure, show a transient conversation Snackbar.                                                                       |
 
 Use confirmed delivered records. Queued triggers appear in Queue and a
 skipped trigger creates no source row. Use Web's ordering of visible body
@@ -95,15 +95,15 @@ between messages and composer. When there is more below or a feedback
 row, fade the last 24dp of the transcript to the page background. Make
 the final message and controls entirely visible at the end.
 
-| Priority   | When                                                                | Target                                  |
-| ---------- | ------------------------------------------------------------------- | --------------------------------------- |
-| `去确认`   | Available confirmation with incomplete visible action               | Reveal and focus its main action        |
-| `有新回复` | Newest reply unseen at a restored old position or after new arrival | Jump to latest and clear when displayed |
-| `查看进度` | Active run and more than 80dp from end                              | Reveal current progress at the end      |
-| `回到最新` | Otherwise more than 80dp from end                                   | End of transcript                       |
+| Priority             | When                                                                | Target                                  |
+| -------------------- | ------------------------------------------------------------------- | --------------------------------------- |
+| `Review and confirm` | Available confirmation with incomplete visible action               | Reveal and focus its main action        |
+| `New reply`          | Newest reply unseen at a restored old position or after new arrival | Jump to latest and clear when displayed |
+| `View progress`      | Active run and more than 80dp from end                              | Reveal current progress at the end      |
+| `Back to latest`     | Otherwise more than 80dp from end                                   | End of transcript                       |
 
 Use a 48dp circle and centered 20dp `arrow_downward` for the icon-only
-state. Label the control `回到最新`. The labelled variant has at least
+state. Label the control `Back to latest`. The labelled variant has at least
 48dp height, 24dp corners, 13/20sp text, a 16dp icon, 12dp horizontal
 and 8dp vertical padding, and a 6dp icon gap. Use `SurfaceContainerLow`,
 `OnSurface`, 1dp `Outline` and low elevation. Put it 8dp above any
@@ -158,14 +158,14 @@ expression for stopped. At reduced motion use the matching static state.
 
 When a run fails or stops before the first reply, keep that same
 identity row and use the terminal avatar. Place the card or
-`任务已停止` 8dp below. Body, summary and reply menu appear only for
+`Task stopped` 8dp below. Body, summary and reply menu appear only for
 usable replies. Historical terminal turns keep their matching expression.
 
 ### Activity and Stop
 
-Use `排队中` while queued. For an active visible chat, update the
+Use `Waiting to start` while queued. For an active visible chat, update the
 current-task activity summary about every 15 seconds and fall back to
-`正在处理` or `正在回复` if unknown or unavailable. End activity polling
+`Working…` or `Replying…` if unknown or unavailable. End activity polling
 on departure and keep summaries scoped to the current task. Before
 the first reply place it below the Okou header after the user message.
 After a reply, place it beneath the latest reply and results, 8dp from
@@ -181,7 +181,7 @@ for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target and
-`OnSurface` with default ripple. Its accessible name is `停止任务`.
+`OnSurface` with default ripple. Its accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
@@ -194,7 +194,7 @@ govern confirmed and failed transitions.
 | Visible replies this turn | Summary                                                                                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Zero                      | No row or reserved space. Use the relevant activity, pending or failure feedback.                                                                           |
-| One                       | Static summary between header and reply. Use known duration, otherwise `正在工作` in progress or `已完成` after end.                                        |
+| One                       | Static summary between header and reply. Use known duration, otherwise `Working` in progress or `Completed` after end.                                      |
 | Two or more               | Expandable summary in place with latest reply still visible. Count each earlier independent reply as a step. Start collapsed and restore expansion by turn. |
 
 Use known execution duration, otherwise elapsed since turn start.
@@ -202,8 +202,8 @@ Exclude pre-start queuing and include waiting for confirmation after
 start. At less than an hour round to seconds, otherwise round to minutes,
 carrying into the next unit. Show up to two successive units at or below
 hours, omitting trailing zero. For example, 59.5 seconds is one minute,
-and 1h 59m 30s is two hours. In progress use `已工作 1 分钟 · 1 个步骤`.
-After the turn ends use `共工作 1 分钟 24 秒 · 2 个步骤`. With only one reply,
+and 1h 59m 30s is two hours. In progress use `Worked for 1 min · 1 step`.
+After the turn ends use `Worked for 1 min 24 sec · 2 steps`. With only one reply,
 omit step count, and with unknown duration use just the count when
 present. Completion, stop, failure or the next delivered user message
 ends the turn.
@@ -230,7 +230,7 @@ while a second reply turns a static row into an expandable one.
 ### Completion and follow-ups
 
 Use the most recent normally completed turn. Show a divider after its
-last reply and results. Display `继续 · 时间` with suggestions, `继续`
+last reply and results. Display `Keep going · time` with suggestions, `Keep going`
 without time, or a stable choice from Web's localized completion copy
 with time separated by “ · ” when there are no suggestions. Use app
 language, device zone and system hour-cycle for date and minute. Omit an
@@ -320,17 +320,17 @@ is saving. Roll back and show the model Snackbar on failure. Recovery
 send is a separate user action. Linked Settings and new-chat actions preserve
 the original draft and card on return.
 
-Show `重置用量并继续` only when the failure and account confirm
+Show `Reset usage and continue` only when the failure and account confirm
 eligibility with a remaining use. The confirmation names the affected
 account and consumption of one reset. Distinguish model usage, reset
 allowance, and Okou credits. After an unknown result use
-`重试原重置` for the original account and operation with at most one
-consumption. Retain the last confirmed count and `待确认`. Use
-`正在重试原重置…` while retrying. When attempts are exhausted explain the
+`Check original reset` for the original account and operation with at most one
+consumption. Retain the last confirmed count and `Unconfirmed`. Use
+`Checking the original request…` while retrying. When attempts are exhausted explain the
 unconfirmed result and allow checking the same reset. On confirmed
 reset, send one continuation only if the turn is still eligible and
 there is no newer pending or queued message. With a newer message,
-use `用量已重置，已发送的消息照常处理` on the open card. Confirmed loss
+use `Usage reset. Sent messages will continue as usual.` on the open card. Confirmed loss
 of eligibility preserves remaining actions.
 
 ## Task confirmations
@@ -362,7 +362,7 @@ border, 12dp corners, 8dp vertical and 12dp horizontal padding.
 Use 14/20sp, medium field labels and supporting values 4dp apart,
 with 12dp between groups. Duration and scheduled time use the shared
 outlined selector. Apply native buttons, 8dp gaps and system insets.
-`跳过` is a default Material 3 `TextButton` where supported.
+`Skip` is a default Material 3 `TextButton` where supported.
 
 - Permissions list service, account, grantee, scope and purpose. Group
   batch permissions by service and show permitted durations. Confirm
@@ -375,13 +375,13 @@ outlined selector. Apply native buttons, 8dp gaps and system insets.
   actual target and impact. Confirm to perform the offered operation.
   Cancel returns without executing. Use the existing accessible details
   page for complex forms and refresh the original request on return.
-- Show `正在提交…` in the same sized action, preventing duplicates.
-  A closed panel can show status on the card. Use `已受理` only for
+- Show `Submitting…` in the same sized action, preventing duplicates.
+  A closed panel can show status on the card. Use `Accepted` only for
   accepted submission. On normal failure or unknown response restore the
   action in place with input and choices preserved. Direct the user to
   the actual external result if duplicate execution would matter.
 - Browser input alone can reconcile its original input operation.
-  Show `正在核对结果` in the existing status row. Use confirmed
+  Show `Checking the result…` in the existing status row. Use confirmed
   completion, cancellation or expiry. Exhausted verification explains
   the uncertainty and preserves context for checking the result.
 - Confirmation elsewhere or expiry updates the original card. An
@@ -404,7 +404,7 @@ tables and text selection separate interaction bounds.
   columns in order. Insert an image description and stable permitted
   link where the image occurred. A linked image copies the outer
   destination. Android 13 and later supply the system clipboard
-  feedback. Earlier releases use `已复制回复` once in a Snackbar.
+  feedback. Earlier releases use `Reply copied` once in a Snackbar.
 - Quoting inserts a reply snapshot and origin as an inline reference,
   or just the selected fragment from Android selection. Preserve
   existing input and allow preview and authorized source navigation.
@@ -427,16 +427,16 @@ tables and text selection separate interaction bounds.
   sender, 14/20sp body 4dp below, and 13/20sp supporting file text.
   Inline images keep their frame and state. Apply the selected scope
   and preserve selection, focus and scroll when changing it.
-- Default to `仅自己` and offer `工作区成员` or `任何知道链接的人` as
-  policy permits. Create the snapshot only on `创建链接`, limited to
+- Default to `Only me` and offer `Workspace members` or `Anyone with the link` as
+  policy permits. Create the snapshot only on `Create link`, limited to
   selected messages. Authorization steps and undelivered queue items
   stay out of the snapshot. Keep an authorized text alternative for
   restricted images. On change of permission retain selection,
   update availability and ask for confirmation.
 - On an unknown snapshot creation check the same request. Use
-  `正在核对…` in the existing action and keep scope, selection and
+  `Checking…` in the existing action and keep scope, selection and
   scroll. Show its original link if found and still accessible.
-  Exhaustion keeps Preview with `未能确认链接已创建`. A further Create
+  Exhaustion keeps Preview with `Could not confirm link creation`. A further Create
   Link with the same selection and scope continues the same creation.
   A changed submitted scope or messages starts a new one. Show
   confirmed effective scope and address, enabling Copy Link, Share
@@ -481,7 +481,7 @@ source editable, and workflow notes remain plain text in details.
 
 ### Image states and access
 
-Use alt text, then an authorized filename, then `图片` for the
+Use alt text, then an authorized filename, then `Image` for the
 accessible description. Start thumbnail work on viewport entry,
 using authorized scoped cache first. Coalesce concurrent reads in
 the same scope. Use permission checks for new referenced media and
@@ -490,12 +490,12 @@ restricted media and its cache on revocation. For public HTTP(S)
 images use Android transport policy, size-appropriate decoding and
 credential-free media requests.
 
-| Status                      | Frame body and action                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Waiting                     | Static icon, description and `正在加载图片`. Offer original only when authorized.                                                          |
-| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art. Share review is static. |
-| Missing or failed thumbnail | Keep the frame, description and `缩略图不可用`. A later visit can load again. Show `查看原图` or `打开链接` if authorized.                 |
-| Restricted or invalid       | Retain public description and `图片不可用` or `图片对所选范围不可见`. Hide restricted addresses and file metadata.                         |
+| Status                      | Frame body and action                                                                                                                           |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                             |
+| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art. Share review is static.      |
+| Missing or failed thumbnail | Keep the frame, description and `Thumbnail unavailable`. A later visit can load again. Show `View original` or `Open link` if authorized.       |
+| Restricted or invalid       | Retain public description and `Image unavailable` or `Image unavailable to the selected audience`. Hide restricted addresses and file metadata. |
 
 The full status, description and operation form one announcement.
 Keep the same position and focus when it changes. An authorized
@@ -527,8 +527,8 @@ medium description up to two lines, 12/16sp status, 4dp gaps, and
 12dp padding. Action text uses the main color.
 
 Below ten base-font units inside the frame use 8dp padding, one
-description line and short status `加载中`, `无缩略图`, `图片不可用`,
-or `范围不可见`, with action on its own line. Omit the placeholder
+description line and short status `Loading`, `No thumbnail`, `Image unavailable`,
+or `Unavailable to this audience`, with action on its own line. Omit the placeholder
 icon. Below six units prioritize status and action while retaining
 the full description for Find and TalkBack. The external-link mark
 is 8dp from the top and end edges, on a 24dp circle with 16dp glyph.
@@ -544,23 +544,23 @@ directly. Retain measured frame, anchor and focus.
 
 Keep fenced code in its reply and syntax-highlight where the
 declared language is supported. Otherwise display source and its
-language label, defaulting to `代码`. HTML and Shell render as source
+language label, defaulting to `Code`. HTML and Shell render as source
 and math follows Markdown rules. Preserve source whitespace, LTR
 ordering, and line breaks. Inline code stays with body text.
 
 - Show all source up to 12 lines, then the first 12 and the footer
-  `显示 12 / N 行` with `查看完整代码`. Count source breaks, with CRLF
+  `Showing 12 / N lines` with `View full code`. Count source breaks, with CRLF
   as one, consecutive empty lines included and a last unterminated
   line included. Append received text even if its fence never closes
   after finish, stop, or interruption. At line 13 add the footer in
   place, then update the count. Color updates preserve geometry.
 - Keep source during local Mermaid rendering. When ready, fit the
-  diagram in the same container with `查看源码` / `收起源码`.
+  diagram in the same container with `Show source` / `Hide source`.
   Preserve source visibility when it has focus, selection, horizontal
   scroll or full-code viewing. Use code preview and full-code
   behavior for expanded source. Diagrams open in single-image viewer
   mode for pan, zoom and Back. On invalid or unsupported diagram keep
-  source and show `暂时无法渲染此图表` once in that block. Rerender
+  source and show `Couldn’t render this diagram` once in that block. Rerender
   after valid source changes.
 - Preview source scrolls horizontally while vertical scrolling
   belongs to the conversation. Full code scrolls independently on
@@ -576,7 +576,7 @@ ordering, and line breaks. Inline code stays with body text.
   focus, or the originating reply when removed.
 - Copy full received fence contents at the time of tap with original
   spacing and line breaks. Android 13+ shows system feedback. Earlier
-  versions show `已复制代码` in the reading region. Show `复制失败`
+  versions show `Code copied` in the reading region. Show `Couldn’t copy code`
   on error. Announce language, preview count and actions as a block.
 
 | Element           | Specification                                                                                                                                                                                                                                                                                                                                                                    |
@@ -592,12 +592,12 @@ ordering, and line breaks. Inline code stays with body text.
 
 Search the loaded snapshot at entry, covering current chat user and
 Okou text, available earlier replies, alt text and visible filenames.
-No query shows `按轮次浏览`, newest request first, and shows the type for
-attachment- or reference-only messages. Use `暂无可查找的消息` when
+No query shows `Browse turns`, newest request first, and shows the type for
+attachment- or reference-only messages. Use `No messages to search` when
 there is nothing loaded to browse. Trim the query, collapse whitespace
 and compare case-insensitively after IME commits. Show count, sender,
 and first excerpt per hit, newest first. Confirm an empty query result
-with shared empty and `仅查找已加载的消息`. Clearing restores browse
+with shared empty and `Only searches loaded messages`. Clearing restores browse
 and input focus. To search earlier messages, first page in the chat
 and reopen Find. Cross-chat messages use workspace search.
 
@@ -612,7 +612,7 @@ Open a hit at its highlighted block, expanding its turn if needed.
 Back first restores results, query and row focus, and then returns to
 the conversation with recent reading position, draft and task state.
 System Back closes IME first, while toolbar Back exits Find directly.
-For a missing hit keep current position and show `这条消息暂不可用`.
+For a missing hit keep current position and show `This message is unavailable.`.
 Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
@@ -625,7 +625,7 @@ related chats if present. Use confirmed per-chat persisted cache
 immediately and sync on open, fetching uncached pages as needed.
 Show ordinary first-page, top bar, and paging feedback. Preview failure
 belongs in the preview. Show full empty only when every section is
-confirmed empty, and `还没有成果` when only the artifact section is
+confirmed empty, and `No artifacts yet` when only the artifact section is
 empty. Remove affected records on revocation.
 
 Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group

@@ -15,8 +15,8 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
   stable. The update's [visual states](app-updates.md#entry-and-presentation)
   fit the first action slot.
 - The entire search pill opens workspace search, with its own focus and
-  accessible name `搜索工作区`. Use one line. At less than five base-font
-  units of text space, shorten the prompt to `搜索`. At less than two units,
+  accessible name `Search workspace`. Use one line. At less than five base-font
+  units of text space, shorten the prompt to `Search`. At less than two units,
   center the search icon. Keep the full accessible name. On search entry,
   replace the workspace button with an equally sized Back button and
   preserve the field geometry.
@@ -35,26 +35,26 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 ## Filters and bulk read
 
-| Filter              | Content                                                                     |
-| ------------------- | --------------------------------------------------------------------------- |
-| `收件箱` / Inbox    | Default. Unarchived chats and applicable Projects.                          |
-| `未读` / Unread     | Unmuted unread chats, including running and individually archived chats.    |
-| `已归档` / Archived | Archived chats and Projects. See [Project management](#project-management). |
-| `已静音` / Muted    | Muted chats, including those independently archived.                        |
+| Filter     | Content                                                                     |
+| ---------- | --------------------------------------------------------------------------- |
+| `Inbox`    | Default. Unarchived chats and applicable Projects.                          |
+| `Unread`   | Unmuted unread chats, including running and individually archived chats.    |
+| `Archived` | Archived chats and Projects. See [Project management](#project-management). |
+| `Muted`    | Muted chats, including those independently archived.                        |
 
 Filters affect the list pane only. Keep each filter's own scroll position.
 Inbox leaves the filter header out. For other filters, show a header on the
 list surface in loading, content, and empty states. Start the title at the
 row text edge using a 16dp matching Outlined icon, an 8dp gap, and
 `OnSurfaceVariant` `labelLarge` (14/20sp, weight 500). Use 4dp top spacing
-and at least 12dp to the trailing `回到收件箱` `TextButton` with default
+and at least 12dp to the trailing `Back to Inbox` `TextButton` with default
 `Primary` color and a 48dp minimum target. Align the trailing text with
 the row's inner end. Allow both sides to wrap at narrow widths or large
 text. Announce the filter name as a section heading. Returning to Inbox
 restores its previous position and list focus.
 
 Use `DropdownMenu`. Its four filter items use the shared 24dp icons, 12dp
-gap and trailing check for current selection. Put `全部标为已读` at the top,
+gap and trailing check for current selection. Put `Mark all as read` at the top,
 with matching alignment. After filter selection return focus to Filter or
 More, whichever opened the menu. System Back in the Filter submenu returns
 to its item in More. Toolbar actions have identical chrome across filters.
@@ -62,7 +62,7 @@ to its item in More. Toolbar actions have identical chrome across filters.
 Enable Mark all read when this workspace has eligible unread chats.
 Include eligible chats inside collapsed Projects. Project the triggered
 set as read immediately while retaining list interactions, filling
-`没有未读聊天` under the header when the last eligible result disappears.
+`No unread chats` under the header when the last eligible result disappears.
 Use the [bulk write settlement](#list-writes-and-undo) below.
 
 ## Chat and Project rows
@@ -132,7 +132,7 @@ provides the same actions.
 ## New chat action and list bottom
 
 Use the standard Material 3 `ExtendedFloatingActionButton` with
-`edit_square` and `新聊天`. Its defaults use `PrimaryContainer` /
+`edit_square` and `New chat`. Its defaults use `PrimaryContainer` /
 `OnPrimaryContainer`, a 56dp height, 80dp minimum width, 16dp corners,
 24dp icon, a 12dp icon gap, 16dp start and 20dp end padding, and
 `labelLarge`. Use the default elevation, Level 3 (6dp) at rest, focus and
@@ -184,7 +184,7 @@ Use the latest toggle if recovery finishes after the user has changed it.
   through server synchronization and return it to its former order.
   Count only newer unread tasks in the Project's summary and Unread
   after archival.
-- Inbox's `上移项目` and `下移项目` move the full group beside the
+- Inbox's `Move Project up` and `Move Project down` move the full group beside the
   adjacent visible Project, including when collapsed. Disable the boundary
   option. Preserve hidden groups' relative order and all child ordering.
   Close the menu on submission and gate repeat actions. Keep focus on a
@@ -193,28 +193,28 @@ Use the latest toggle if recovery finishes after the user has changed it.
   and show the originating list's Snackbar.
 - Home More opens New Project even when the list is empty. Use
   `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
-  adaptive panel, an outlined field labelled `项目名称`, and the
-  `取消` / `创建` action pair. Focus the field on open. Trim ends,
+  adaptive panel, an outlined field labelled `Project name`, and the
+  `Cancel` / `Create` action pair. Focus the field on open. Trim ends,
   require nonblank input, and validate the 120-character limit at
-  submission with `项目名称不能超过 120 个字符` under the field. Short
+  submission with `Project name must be 120 characters or fewer` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
   and returns to More.
 - Create freezes the name and disables repeated submission and close
-  with `正在创建…` in the original action. An unknown result checks the
-  same creation with `正在核对…`. Safe replay belongs to the same
+  with `Creating…` in the original action. An unknown result checks the
+  same creation with `Checking…`. Safe replay belongs to the same
   attempt. On exhaustion or confirmed failure reenable editing and show
-  `未能创建项目，名称已保留` under the field. On confirmation close the
+  `Couldn’t create the project. The name has been kept.` under the field. On confirmation close the
   panel and show one expanded new Project at its server order. Switch
   to Inbox from other filters, scroll into view if needed, and focus
   the new row. Keep the detail pane's chat, position and draft. An
-  expanded empty Project offers `在项目中新建聊天`.
+  expanded empty Project offers `New chat in this Project`.
 - Rename Project uses the same naming panel. Rename Chat shows current
-  name in the field with accessibility name `新名称`. Saving uses
-  `正在保存…` in place. Confirmation closes the form and updates list,
+  name in the field with accessibility name `New name`. Saving uses
+  `Saving…` in place. Confirmation closes the form and updates list,
   search and app bars. Failure keeps new input and confirmed title and
-  uses field guidance `未能保存，修改已保留`.
+  uses field guidance `Could not save. Your changes are still here.`.
 - Project deletion's confirmation explains that its chats move outside
-  the Project and running tasks continue. Show `正在删除…` in the
+  the Project and running tasks continue. Show `Deleting…` in the
   action, or pending feedback under the row if the dialog closed.
   On confirmation keep chat messages, drafts, runs and original pin
   order. Recover an unsent Project conversation from workspace New Chat.
@@ -232,19 +232,19 @@ current filter and order. A separately confirmed matching result settles
 the operation. Show one failure Snackbar from the source pane for a
 failed intended change. See [shared write results](../shared/state-and-feedback.md#write-results-and-reconciliation).
 
-On confirmed chat archive or restore show `已归档` / `已取消归档` with
-Undo. On manual read within Unread show `已标为已读` with Undo after
+On confirmed chat archive or restore show `Chat archived` / `Chat unarchived` with
+Undo. On manual read within Unread show `Chat marked as read` with Undo after
 confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
 Bulk read settles each item independently. Partial failure restores
 failed entries and gives one Snackbar with success and failure counts.
 Complete failure restores the affected set and reports
-`未能将聊天标为已读`.
+`Could not mark chats as read.`.
 
 Start Move from the row or conversation menu. A sole destination can appear
 directly. For multiple destinations use the shared selection panel,
-with `项目外` first for a chat currently in a Project. Cancel restores
+with `Outside Projects` first for a chat currently in a Project. Cancel restores
 the origin. A move into a collapsed group moves focus to its header.
 Retain Project expansion and list anchor. Preserve a global pin order
 across Project moves and deletion. Moving a pin relative to a visible
@@ -256,14 +256,14 @@ confirmation explaining loss of messages and draft, stopping running work,
 and pausing associated automations. On confirmation project the removal.
 Leave an open deleted chat for the list and preserve any other selected
 chat. On failed or unknown result restore the row and show
-`未能删除聊天` in the list. Continue normal sync.
+`Could not delete the chat.` in the list. Continue normal sync.
 
 ## Workspace search
 
 Open and focus the shared search input. Search the current workspace,
 including chats inside Projects and archived chats. Use a full page on
 phone or the start pane alongside the current chat or draft on wide.
-Use the ordered types `全部`, `聊天`, `消息`, `工作流`, `成果`.
+Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`.
 Keep their strip immediately below search. Before a query, All and Chats
 show up to eight recent opens in descending open time, scoped to account
 and workspace and still authorized and unarchived. Otherwise use recent
@@ -280,10 +280,10 @@ Use default IME commitment, focus and clear behavior from [search bars](../share
 Scope remote reads and bounded retry to workspace, query and type. For All,
 preserve successful or cached groups. Search terms and filters retain
 focus during readback. With partial results use the shared bar below
-filters and on terminal failure show `部分搜索结果暂时不可用` once.
+filters and on terminal failure show `Some search results are temporarily unavailable` once.
 With no usable result use the ordinary failure in the results region.
 Complete successful emptiness uses the shared empty state. A single
-empty type offers `搜索全部类型` keeping the query and focusing All.
+empty type offers `Search all types` keeping the query and focusing All.
 Background changes keep the first visible hit at its offset or preserve
 the prior offset if it disappeared. Starting a different query or type
 shows its results from the top.

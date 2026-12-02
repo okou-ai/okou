@@ -32,15 +32,15 @@ Give the whole SDK view a bounded window.
 
 ## Restore or select a workspace
 
-| Condition                          | Screen and behavior                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App launch                         | Use Android SplashScreen for brief local initialization. Restore the known signed-in account and start session renewal in the background. Show Clerk when sign-in or verification is required. Explain a terminal initialization failure.                                                                                                                        |
-| Active workspace restored          | Apply local appearance and resume the last page with available account- and access-scoped persisted data. Verify access and sync in the background. Use the destination's own loading and access recovery.                                                                                                                                                       |
-| Signed in, no active workspace     | Show `正在准备工作区` and read memberships for this session. Show the picker when there are authorized workspaces. Show the no-workspace page after confirmation that the result is empty.                                                                                                                                                                       |
-| Pick and prepare                   | Show accessible workspaces and `退出登录`. The full row opens preparation and blocks duplicate submission until Clerk establishes the session. Show the shared delayed progress and then the selected workspace's cache or list loading. On failure return to the picker, place the error below actions and restore focus to the attempted row.                  |
-| Confirmed empty membership         | Show `还没有可访问的工作区` and filled action `前往 Web 设置工作区`. Hand the configured address to the system browser. Keep `检查工作区` and `退出登录` as secondary text actions. Return from Web triggers a read on the same page. A user can also run the existing check action. On failure or inability to open the browser, explain below the group.       |
-| Membership read failure            | Until there is an active workspace, use shared ongoing backoff. Show `暂时无法加载工作区` and `退出登录` on the third consecutive recoverable failure while retries continue in the foreground, or immediately on terminal read failure. A successful read goes to the current membership result. Once in the workspace, list reads use the list's own feedback. |
-| Confirmed loss of workspace access | Remove the affected content on confirmation. Show `此工作区已无法访问` with `检查访问权限` and `重新登录`. Keep other authorized workspaces available and use their normal reads when selected.                                                                                                                                                                  |
+| Condition                          | Screen and behavior                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App launch                         | Use Android SplashScreen for brief local initialization. Restore the known signed-in account and start session renewal in the background. Show Clerk when sign-in or verification is required. Explain a terminal initialization failure.                                                                                                                                             |
+| Active workspace restored          | Apply local appearance and resume the last page with available account- and access-scoped persisted data. Verify access and sync in the background. Use the destination's own loading and access recovery.                                                                                                                                                                            |
+| Signed in, no active workspace     | Show `Preparing workspace…` and read memberships for this session. Show the picker when there are authorized workspaces. Show the no-workspace page after confirmation that the result is empty.                                                                                                                                                                                      |
+| Pick and prepare                   | Show accessible workspaces and `Sign out`. The full row opens preparation and blocks duplicate submission until Clerk establishes the session. Show the shared delayed progress and then the selected workspace's cache or list loading. On failure return to the picker, place the error below actions and restore focus to the attempted row.                                       |
+| Confirmed empty membership         | Show `No workspace access yet` and filled action `Set up a workspace on the web`. Hand the configured address to the system browser. Keep `Check workspaces` and `Sign out` as secondary text actions. Return from Web triggers a read on the same page. A user can also run the existing check action. On failure or inability to open the browser, explain below the group.         |
+| Membership read failure            | Until there is an active workspace, use shared ongoing backoff. Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure while retries continue in the foreground, or immediately on terminal read failure. A successful read goes to the current membership result. Once in the workspace, list reads use the list's own feedback. |
+| Confirmed loss of workspace access | Remove the affected content on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`. Keep other authorized workspaces available and use their normal reads when selected.                                                                                                                                                                               |
 
 The full-screen picker uses a 16dp outer radius, 1dp theme outline and
 row separators, scrollable contents, and selected name left aligned.
@@ -68,15 +68,15 @@ empty result before showing empty. On confirmed revocation apply access recovery
 | For You                                 | Appears with the [confirmed Inbox result](for-you.md#inbox-entry), including a usable empty result. Once available, the row opens immediately and its content uses its own read state.                                                                |
 
 The composer keeps Send in place, disabled during preparation. New and
-existing chats use the same `＋` rule: open the panel as soon as at least
+existing chats use the same `+` rule: open the panel as soon as at least
 one option meets its own prerequisites. Disable the unavailable items in
-place. When no option is ready, keep `＋` in place disabled. For example,
+place. When no option is ready, keep `+` in place disabled. For example,
 attachments can become ready after access is verified and selection and
 upload are safe, before other initialization finishes. Draft text is saved
 locally. When startup settles, enable each action under its normal condition
 in the same slot. Retain route, scroll, draft, focus, cursor or selection,
 keyboard, and layout. Send only on the user's action. Opening a new chat in
-a ready workspace follows the usual rules, with `＋` available on an
+a ready workspace follows the usual rules, with `+` available on an
 empty draft and Send disabled.
 
 ## Workspace identity and switching
@@ -101,7 +101,7 @@ panel from Settings. Current workspace uses the shared selected-row treatment.
 Selecting a different authorized workspace switches the session scope.
 On confirmation, update Logo, list, search and appearance together, show
 available new-scope cache and sync. Focus the new Logo. On failure retain the
-original workspace and open panel, with `暂时无法切换到此工作区` in the
+original workspace and open panel, with `Couldn’t switch to this workspace.` in the
 panel's operation feedback position. Membership revocation leads to access
 recovery. Selecting the current workspace or cancelling closes the panel
 and returns focus to its trigger. Switching back restores that workspace's
@@ -125,7 +125,7 @@ the initiating page and explain the result.
 - Open New Chat before initialization completes. Focus and enter a draft.
   Open a cached chat that has history and one that lacks it. Verify the
   editable composer and appropriate history for each. Release attachment
-  readiness, then full readiness. Check `＋`, Send, text, selection, focus
+  readiness, then full readiness. Check `+`, Send, text, selection, focus
   and keyboard in place.
 - Verify cached empty and nonempty Inbox and an initial network-only load.
   Check For You opening with cached cards, skeleton, and confirmed empty.

@@ -5,24 +5,24 @@
 Show the normal editable composer on the first frame of new and existing
 chats. Keep input visible while history loads. Apply
 [cold-start readiness](workspace.md#cold-start-entry-and-readiness) to the
-actions. Within a ready workspace, `＋` opens Chat Options from the first
+actions. Within a ready workspace, `+` opens Chat Options from the first
 frame and Send follows draft and attachment eligibility.
 
 Use an end-to-end composer container up to 768dp wide with
 `SurfaceContainerLow`, 20dp corners and 1dp `Outline`. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use 16/26sp
-`OnSurface` text. For empty text show `发消息` with the same size, spacing
+`OnSurface` text. For empty text show `Message` with the same size, spacing
 and line height in supporting color. Align the empty cursor and hint
 starts. Draft and selection include only actual input.
 
-| Area                 | Specification                                                                                                                                                                                                                                                                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outer insets         | 20dp per side on phone, 24dp from 600dp window width. Bottom 14dp on phone, 16dp in two panes shared with Inbox's floating action. Calculate from the available bottom edge after system insets.                                                                                                                                                     |
-| Input interior       | 8dp start, 6dp end. Vertical 5dp per edge in one pane, 3dp in two. Text region has another 2dp start and 10dp end.                                                                                                                                                                                                                                   |
-| Single and multiline | Center a single line in at least 48dp or one line height plus 22dp, whichever is larger. Use 6dp vertical inset for multiple lines, whether wrapped or entered. Anchor expansion upward and scroll within the text area above its cap. A default single-line wide composer has 56dp outer height including border and action area.                   |
-| Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                             |
-| Actions              | `＋` at the start uses the standard `IconButton` with 24dp supporting-color icon, 48dp target, and 8dp from the target's end to input text. Keep 6dp gaps for bottom action layout. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
-| Operation feedback   | Place composer-specific status above input with 8dp horizontal inset, 4dp gap and 14/20sp supporting text. Send progress belongs to the pending bubble. Attachments, queue and task failures use their own regions.                                                                                                                                  |
+| Area                 | Specification                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outer insets         | 20dp per side on phone, 24dp from 600dp window width. Bottom 14dp on phone, 16dp in two panes shared with Inbox's floating action. Calculate from the available bottom edge after system insets.                                                                                                                                                    |
+| Input interior       | 8dp start, 6dp end. Vertical 5dp per edge in one pane, 3dp in two. Text region has another 2dp start and 10dp end.                                                                                                                                                                                                                                  |
+| Single and multiline | Center a single line in at least 48dp or one line height plus 22dp, whichever is larger. Use 6dp vertical inset for multiple lines, whether wrapped or entered. Anchor expansion upward and scroll within the text area above its cap. A default single-line wide composer has 56dp outer height including border and action area.                  |
+| Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                            |
+| Actions              | `+` at the start uses the standard `IconButton` with 24dp supporting-color icon, 48dp target, and 8dp from the target's end to input text. Keep 6dp gaps for bottom action layout. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
+| Operation feedback   | Place composer-specific status above input with 8dp horizontal inset, 4dp gap and 14/20sp supporting text. Send progress belongs to the pending bubble. Attachments, queue and task failures use their own regions.                                                                                                                                 |
 
 Project targeting and For You use a floating destination above the input.
 Keep text space, selection and neighboring message geometry consistent
@@ -37,7 +37,7 @@ scaled 26sp line height plus 16dp. Replace the inline attachment strip
 with a 48 × 48dp attachment-count entry. Use an 18dp
 `folder_open`, 12/16sp count, 2dp gap, 12dp corners, supporting color and
 `Error` for attachment problems. The attachment panel uses the same cards,
-96dp image area, and bottom `完成`.
+96dp image area, and bottom `Done`.
 
 Follow the union of keyboard and navigation insets with the platform
 animation. Preserve composer mode and cap when the keyboard opens.
@@ -76,7 +76,7 @@ scroll and keyboard across resize, Back and returns from other surfaces.
 
 ## Project target
 
-On the new-chat screen, align a single-line `发送到` overlay to the input
+On the new-chat screen, align a single-line `Send to` overlay to the input
 start, 6dp above the frame. Use `SurfaceContainerLow`, 12dp corners,
 8dp horizontal and 3dp vertical padding and a 6dp item gap. Use a
 supporting-color prefix and 16dp icon, and `OnSurface` `labelLarge` target.
@@ -85,17 +85,17 @@ the default pressed and focus treatment, and keep a 48dp minimum target.
 Ellipsize long names and announce the full destination and role.
 Position it as an overlay that follows the input and IME.
 
-| Destination      | Label and selector                                                                            |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| Outside Project  | `发送到 项目外` with chevron. This is the Home default.                                       |
-| Existing Project | `发送到`, folder icon and Project name. This is the default when started inside that Project. |
-| Pending Project  | `发送到`, folder-add icon and chosen name. Keep it in the draft until first send.             |
+| Destination      | Label and selector                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| Outside Project  | `Send to Outside Projects` with chevron. This is the Home default.                             |
+| Existing Project | `Send to`, folder icon and Project name. This is the default when started inside that Project. |
+| Pending Project  | `Send to`, folder-add icon and chosen name. Keep it in the draft until first send.             |
 
-Open the shared selection panel titled `发送到`. Show `项目外`, then
-available Projects in list order, then `新建项目`. Mark the selection.
+Open the shared selection panel titled `Send to`. Show `Outside Projects`, then
+available Projects in list order, then `New project`. Mark the selection.
 Selection closes the panel. Cancel preserves it. Selecting New Project
 opens the name editor, focused and using [Project name validation](inbox.md#project-management).
-Use `项目名称` and `使用此名称`. Reopen a pending name for editing.
+Use `Project name` and `Use this name`. Reopen a pending name for editing.
 Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, references and cursor or selection
 on every change. Restore focus and the previous keyboard state.
@@ -123,7 +123,7 @@ target is invalid, explain in place and let the user choose again.
 
 ## Chat Options and references
 
-`＋` opens the shared adaptive panel. Group entries as Attachments,
+`+` opens the shared adaptive panel. Group entries as Attachments,
 References, and Chat Settings, in that order. Use 16dp outer panel
 padding. Options use 56dp one-line or 72dp two-line minimums, 12dp
 corners, 16/24sp heading and 14/20sp supporting text. Use 24dp icons,
@@ -136,7 +136,7 @@ aligned to the leading icon and 4dp above the first row.
 | Photos and videos, Files | Android system selection with multi-select. See [attachments](#attachments).                                                                                                                                                                                 |
 | Workflow                 | Use the same directory as slash suggestions. Insert editable command at the captured cursor. “Use in chat” from the workflow detail can insert into a new chat. Confirm and run on explicit send.                                                            |
 | Template                 | Search by name and preview. Insert a reference chip into the draft and save template use for send.                                                                                                                                                           |
-| Chat                     | Search accessible chats by name. Insert a reference chip and open its info to reach the original chat or message. If invalid, explain `来源不可用`.                                                                                                          |
+| Chat                     | Search accessible chats by name. Insert a reference chip and open its info to reach the original chat or message. If invalid, explain `Source unavailable`.                                                                                                  |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry once the available set is only Auto and current choice is Auto. Retain the entry for a specific saved model so Auto remains selectable. |
 | Cloud Browser            | New chat shows the local default and permits an explicit choice. Existing chat changes immediately and saves in the background. Enabling Cloud Browser replaces another computer access mode. Failure uses the confirmed option and in-panel reason.         |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) with account availability and default policy.                                                                                                                                              |
@@ -145,8 +145,8 @@ Capture the cursor on open. Insert after a selected range, otherwise at
 the captured caret. Move the caret after the insert. Reference pickers
 use the shared `SearchBar`, with a fixed field and separately scrolling
 results. Preserve the measured panel across filter and readback. Labels
-are specific, such as `搜索可引用的聊天`, `搜索工作流`, and `搜索模板`.
-Mark an existing reference with `已引用` in the picker.
+are specific, such as `Search chats to reference`, `Search workflows`, and `Search templates`.
+Mark an existing reference with `Already referenced` in the picker.
 
 Keep chat, message and template references as whole inline units in
 their original order, wrapping with text. Use a selected background and
@@ -175,8 +175,8 @@ newer valid settings, draft, attachments, panel and focus.
 Trigger when a focused editor has one caret in an ASCII slash command at
 document start or after whitespace. The query extends from slash to
 caret and accepts letters, combining marks, digits and hyphens. For
-example `/发布` and `请执行 /发布` qualify. Treat adjacent text without
-whitespace, full-width `／`, URL/path slash sequences and an active
+example `/launch` and `Run /launch` qualify. Treat adjacent text without
+whitespace, full-width slash (U+FF0F), URL/path slash sequences and an active
 selection as ordinary editing.
 
 Use the authorized chat directory shared with the Workflow reference
@@ -232,8 +232,8 @@ name and purpose joined by “ · ”. The two text lines ellipsize
 independently with complete accessible content. Use the selected theme
 roles and 2dp focus outline for keyboard highlight, and default ripple.
 Status copy uses 12/16sp supporting tone and 8dp side / 12dp vertical
-padding. Use `正在加载工作流`, `暂无可用工作流`, `没有匹配的工作流`, or
-`暂时无法加载工作流` as applicable. Retry boundedly and continue matching
+padding. Use `Loading workflows`, `No workflows available`, `No matching workflows`, or
+`Workflows are temporarily unavailable` as applicable. Retry boundedly and continue matching
 usable data. Open, close and update the candidates in place. Suppress read jump
 while candidates are open, use app bar Stop when its inline target is
 covered, and give Snackbar precedence. Closing preserves text and
@@ -258,23 +258,24 @@ system video playback.
 | Sent message            | Keep text above attachments in the same end-aligned bubble. Bubble width is limited by 292dp and 85% of transcript width. Use 8dp spacing and corners. A single image uses 4:3 with 180dp max height. Multiple images use two columns, 160dp max each, showing the full image. Files follow images, each type in selection order. Filename is 14/20sp, type and state 12/16sp. |
 
 Per-file limit is 512 MiB. Identify the over-limit file while continuing
-the rest. On temporary failure show `等待上传`, preserving the card
+the rest. On temporary failure show `Waiting to upload`, preserving the card
 while the bounded retry runs. After exhaustion, show the actionable
-`上传失败 · 重试` inline in `Error` when safe and readable. A tap starts
+`Upload failed · Retry` inline in `Error` when safe and readable. A tap starts
 one new upload attempt series for that same attachment. Keep focus on
-the same item. An unreadable original shows `重新选择文件` and remove.
+the same item. An unreadable original shows `Choose file again` and remove.
 Use the reason for an invalid selection. Announce the operation, name and
 current state as one attachment action.
 
 Disable Send while any attachment is uploading or waiting to upload or
 retry. After settlement need usable text, a reference or an uploaded
-attachment. Keep Send disabled when all content is failed attachments. With otherwise
-sendable content and permanently failed or unreadable files, Send opens
-the shared confirmation `跳过未上传的附件？`. List number and filenames
-and explain removal from this draft. Use 14/20sp supporting text, 8dp
+attachment. Keep Send disabled when all content is failed attachments. With
+otherwise sendable content and permanently failed or unreadable files, Send
+opens the shared confirmation `Skip attachments that didn’t upload?`.
+List the count and filenames and explain removal from this draft. Use
+14/20sp supporting text, 8dp
 before the list and 20dp start inset. Wrap names and scroll body as one
-unit. `返回编辑` restores all inputs, selection, scroll, IME and Send focus.
-`继续发送` submits only eligible content and removes the listed skipped
+unit. `Return to editing` restores inputs, selection, scroll, IME and Send
+focus. `Continue sending` submits eligible content and removes the skipped
 items. Bind confirmation to the draft and exact files. If either
 eligibility or the set changes before confirm, return for review.
 
@@ -289,7 +290,7 @@ them from the draft to one pending message in memory. Show the regular
 end-aligned user bubble immediately. On its outside start reserve 16dp
 with an 8dp gap and a centered 14dp indeterminate native
 `CircularProgressIndicator`, 2dp stroke, default `Primary`, accessible
-name `发送中`. Keep the same indicator during submit, result check and
+name `Sending…`. Keep the same indicator during submit, result check and
 backoff. At reduced motion use a static arc. Keep the new input editable.
 
 - For an unknown result, check the same message by receipt, queue status
@@ -325,7 +326,7 @@ of summary and supporting type/attachment count. A schedule uses its
 type and workflow name. Use a 24dp supporting leading icon and 24dp
 trailing Close in a 48 × 48dp target whose name specifies item and action.
 Announce the full summary. Keep panel height as rows are added or
-removed. Empty copy `暂无排队项` uses supporting text. Back restores Queue
+removed. Empty copy `No queued items` uses supporting text. Back restores Queue
 focus or the message region if the entry disappeared.
 
 Tapping Close removes just that item optimistically and updates count.
@@ -333,25 +334,25 @@ Keep the nearest available row or the title focused. Stop temporarily
 hides that button while events continue. Coalesce repeat actions and
 use bounded retry for a recoverable, safely repeatable failure.
 On failure or unknown result restore the original active Stop or the
-still-queued row by latest server position and show `未能停止任务`,
-`未能撤回消息` or `未能跳过自动化` in the originating pane/panel. If the
+still-queued row by latest server position and show `Could not stop the task.`,
+`Could not withdraw the message.` or `Could not skip the automation.` in the originating pane/panel. If the
 item delivered or run ended, adopt that result. Keep draft and history
 position throughout.
 
 ## Voice and markup
 
 Expose voice and markup only when the current capability is available.
-`＋ → 语音输入` opens recording. Request system microphone permission at
+`+ → Voice input` opens recording. Request system microphone permission at
 use, show a timer, Cancel, and Finish recording. Keep the panel heading
 and controls in place during transcription. After 250ms show
-`正在转写…` with 14/20sp supporting text, 20dp indeterminate `Primary`
+`Transcribing…` with 14/20sp supporting text, 20dp indeterminate `Primary`
 circular progress and 12dp gap. Insert successful text at the captured
 cursor. Retry the same recording boundedly only when safe. Explain
 timeout, no voice or missing permission in the body and offer Record
 again where needed. Cancellation leaves the prior draft intact.
 
 From the draft image viewer, Markup uses a pen, arrow, and text tools
-with top Back and Undo and bottom `加入草稿`. Confirm discarding
+with top Back and Undo and bottom `Add to draft`. Confirm discarding
 unsaved work on Back. Confirmation replaces the attachment in place with
 one edited copy for upload, preserving the rest of the draft. Keep zoom
 and gesture context and return once.

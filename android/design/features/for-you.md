@@ -1,8 +1,8 @@
 # For You
 
-The localized Inbox entry and detail title in Simplified Chinese are
-`为你推荐`. The feed presents one suggestion, automation event or credit
-reminder at a time for the active workspace.
+Use `For you` for the Inbox entry and detail title. The feed presents a
+suggestion, automation event or credit reminder for the active workspace,
+one card at a time.
 
 ## Inbox entry
 
@@ -17,14 +17,14 @@ exist in this workspace. The container is at least 16 × 16dp, pill shaped,
 with 4dp horizontal padding. Use `labelSmall` (11/16sp) and allow text
 scaling. Use the [theme override](../shared/components.md#color-exceptions)
 `Primary` / `OnPrimary`. Announce the label and count once, for example
-`为你推荐，3 条未读`. At zero keep the complete row without a Badge.
+`For you, 3 unread cards`. At zero keep the complete row without a Badge.
 The chat list's Mark all read applies to chats only.
 
 Appear once the Inbox has a usable result, from matching authorized local
 cache or network confirmation. During the initial unknown list read,
 show only the list feedback. With a confirmed empty Inbox, show the row
-and `还没有聊天` beneath it, both usable from first presentation. The entry
-opens while the feed's independent first read is pending. See
+and `No chats yet` beneath it. The entry opens while the feed's independent
+first read is pending. See
 [cold start](workspace.md#cold-start-entry-and-readiness).
 
 ## Detail and paging
@@ -44,7 +44,7 @@ reachable above system insets.
   `ListItem` for a suggested direction, with its action as the heading
   and tap result as supporting text. Use a trailing chevron for the row
   that opens the original conversation. Use `TextButton` for
-  `自己写方向`, `稍后再看` and `反馈`.
+  `Write your own direction`, `Later` and `Feedback`.
 - Use Compose Foundation `HorizontalPager` for the content region and
   one card per page. Use the component defaults for tracking, fling, snap,
   thresholds, direction, and edge behavior, moving at most one page per
@@ -84,11 +84,12 @@ including a card handled on another device. Once confirmed, remove the
 card and present the next actionable card in order, or the empty state.
 This transition is the send success feedback.
 
-`自己写方向` opens and focuses the shared composer under the card while
-keeping its title and reason. Use the prompt `你想怎么做？`. Above the input
-use the [Send to overlay](composer.md#project-target) background, shape,
-and 6dp bottom gap. Show `发送到`, a 16dp `chat_bubble` or `edit_square`,
-and the existing chat name or `新聊天` in one line. Ellipsize the long name
+`Write your own direction` opens and focuses the shared composer under the
+card while keeping its title and reason. Use the prompt
+`What do you have in mind?`. Above the input use the
+[Send to overlay](composer.md#project-target) background, shape,
+and 6dp bottom gap. Show `Send to`, a 16dp `chat_bubble` or `edit_square`,
+and the existing chat name or `New chat` in one line. Ellipsize the long name
 and announce it in full. Use a separate trailing Close icon button to
 collapse the editor. The overlay and close action follow IME insets.
 Keep the body scrollable and the input above the IME in compact height.
@@ -102,7 +103,7 @@ the card, input and applicable actions.
 
 ## Feedback
 
-Open the shared panel over the current card with `反馈`, as a phone
+Open the shared panel over the current card with `Feedback`, as a phone
 `ModalBottomSheet` or wide centered panel. Use a single-line Material 3
 `ListItem` with a 24dp Material Symbols Outlined leading icon for each
 reason. Use `check_circle`, `block`, `schedule`, `thumb_down`, and
@@ -115,9 +116,9 @@ submission fails, hold the card and panel and place the Snackbar between
 the reasons and Cancel. The original option becomes available again.
 Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
 
-`稍后再看` and `关闭此提醒` update the card list on confirmation. For an
+`Later` and `Dismiss this reminder` update the card list on confirmation. For an
 automation pause, name the affected rule and reason, and use a filled
-`Button` for `重新启用` and a `TextButton` for dismissal. Dismissing the
+`Button` for `Re-enable` and a `TextButton` for dismissal. Dismissing the
 reminder leaves the rule unchanged. Show one success Snackbar for the
 otherwise invisible confirmed re-enable. Opening a conversation exposes
 the result in that destination. While the card is submitting, use local
@@ -127,28 +128,28 @@ Snackbar overlay above the pager or input with its auto-dismiss duration.
 
 ## Purchased credit expiration
 
-Use the same card for `已购积分将在 7 天内到期` and
-`已购积分将在 24 小时内到期`. Format the affected amount and expiration in
-current locale and device time zone.
+Use the same card for `Purchased credits expire within 7 days` and
+`Purchased credits expire within 24 hours`. Format the affected amount and
+expiration in the current locale and device time zone.
 
 Place a full-width Material 3 `OutlinedButton` below the body with
-`知道了` and an 18dp `check_circle` 8dp before the text. Use its native
+`Got it` and an 18dp `check_circle` 8dp before the text. Use its native
 padding, default theme colors and ripple. Baseline visible height is 40dp
 with at least a 48 × 48dp touch area. Apply the common card read rule.
 Keep the button in place and disabled during acknowledgement. On success
 remove the reminder and show the next card or empty. On failure show
-`未能确认积分到期提醒` in a shared Snackbar beneath the card and restore
-`知道了` as the original action.
+`Could not acknowledge the credit expiration reminder` in a shared
+Snackbar beneath the card and restore `Got it` as the original action.
 
 ## Loading, empty, and access
 
 Use the shared first-read threshold and content-sized skeleton when the
 feed has no cache. On a terminal first-read failure keep the title and Back
-and show `暂时无法加载推荐内容` in the body. Recovery uses the existing
+and show `Couldn’t load For you` in the body. Recovery uses the existing
 automatic read triggers under [shared read feedback](../shared/state-and-feedback.md#content-reads).
 With cards already available, preserve them and their scroll on refresh and
 show a Snackbar on final refresh failure. The confirmed empty feed shows
-`暂时没有新内容` and retains the Inbox entry. A workspace change isolates
+`Nothing new for now` and retains the Inbox entry. A workspace change isolates
 read state, cards and unread count. Remove an unavailable source's actions
 or the whole card when the card itself becomes inaccessible.
 
@@ -167,4 +168,4 @@ or the whole card when the card itself becomes inaccessible.
 - Open Feedback and verify the native list row against the panel surface.
   Try paging while the panel or editor is active. Fail and resubmit from
   the original row. Repeat credit acknowledgement failure and recovery
-  from `知道了`.
+  from `Got it`.

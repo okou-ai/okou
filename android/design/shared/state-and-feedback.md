@@ -97,18 +97,18 @@ verification actions continue from their original feature controls.
   Unread has a usable result from its own confirmed unread snapshot.
 - Starting a history page shows the bar immediately. History paging and
   synchronization share one bar below the conversation app bar. Paging wins
-  the accessible label `正在加载更早的消息`. Other sync uses `正在同步消息`.
+  the accessible label `Loading earlier messages…`. Other sync uses `Syncing messages…`.
   A third consecutive new-message sync failure shows the bar immediately.
   Active send, queue, processing, reply, confirmation and recovery feedback
   can supersede a freshness-only bar before it appears. Once visible the bar
   completes the same read lifecycle as usual.
 - Workspace search with partial results shows the bar after 250ms of waiting
-  for the remaining scope, with label `正在搜索`. A new query or result type
+  for the remaining scope, with label `Searching…`. A new query or result type
   has its own timer.
 - Personal Instructions, workflow and connector screens, resource first
   pages, balances, model accounts and subscriptions use the shared read
   rules. A paged resource or artifact list that already has items uses
-  `暂时无法加载更多` at the list end after bounded failure, in 14/20sp
+  `Temporarily unable to load more` at the list end after bounded failure, in 14/20sp
   supporting text with a 12dp gap. Keep existing items anchored and insert
   successful results there. Composer candidates, previews and access loss
   have local feedback. App updates use their own panel.
@@ -154,7 +154,7 @@ above and below 2:3. In a panel align an empty group to the body start.
 | Element | Empty                                                                                              | Terminal load failure                                                                                             |
 | ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space  | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
-| Text    | 16/24sp, weight 500, `OnSurface`. Add 14/20sp supporting text 6dp below and action 8dp below text. | `暂时无法加载` at 16/24sp, weight 500, `OnSurface`                                                                |
+| Text    | 16/24sp, weight 500, `OnSurface`. Add 14/20sp supporting text 6dp below and action 8dp below text. | `Temporarily unable to load` at 16/24sp, weight 500, `OnSurface`                                                  |
 | Gap     | 16dp between art and text, 12dp in compact height and panels                                       | Same 16/12dp gap                                                                                                  |
 
 Use the same transparent art and frame in both themes. Dark theme draws a
@@ -269,11 +269,11 @@ inverse focus emphasis and native Snackbar motion. Default duration is
 five seconds, extended by the system accessibility timeout.
 
 Bind Undo to the exact account, workspace, object and operation. Show
-`撤销` and `关闭提示` for the confirmed [eligible list actions](../features/inbox.md#list-writes-and-undo).
+`Undo` and `Dismiss` for the confirmed [eligible list actions](../features/inbox.md#list-writes-and-undo).
 Closing, timing out, replacing the offer, or leaving the pane preserves the
 committed action. Tapping Undo removes its offer and projects the reversal.
 Use the remaining bounded retry allowance when safe. On failure restore the
-latest confirmation and show `未能撤销` once. If already confirmed in the
+latest confirmation and show `Could not undo the change.` once. If already confirmed in the
 intended state, use that result. Preserve newer changes and other settings.
 Return focus to the original visible row or current list only when focus was
 inside the disappearing hint. Restore by normal sorting and stable anchors.

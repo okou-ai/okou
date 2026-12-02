@@ -21,16 +21,16 @@ Detail starts with name, purpose, command and sharing scope. Use a
 command label with `TertiaryContainer` and `OnTertiaryContainer`,
 8dp corners, 12/16sp text,
 4dp vertical and 8dp horizontal padding. Use equal primary tabs for
-`说明`, `自动化`, and `运行记录`, pinned when they reach the top of
+`Instructions`, `Automations`, and `Run history`, pinned when they reach the top of
 content. Keep each tab's scroll position. Render Instructions as text.
-Pin the filled `在聊天中使用` action to the bottom of the detail.
+Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
 Send. Returning restores the original tab. The editor uses its own
 fixed primary and secondary actions.
 
 ## Workflow editor
 
-Use a top-bar Material 3 `TextButton` for `新建` with native `Primary`.
+Use a top-bar Material 3 `TextButton` for `New` with native `Primary`.
 Open a chat where the user describes the repeated work and confirms
 the instructions to save a private workflow. Enable metadata editing
 when the user can manage the workflow. Keep display name separate
@@ -51,20 +51,20 @@ rule for themselves. System-managed rules are read-only.
 - Each row includes trigger and status. Use 12dp above and below and
   allow status to wrap below the condition. Event rules have source
   and matching conditions. Schedule rules have frequency, local time,
-  and zone label, for example `上海（UTC+8）`.
+  and zone label, for example `Shanghai (UTC+8)`.
 - Save with the [shared form fields](../shared/components.md#outlined-fields-and-form-actions).
   New rules start paused. Enable, pause, and action-required status
   update the same row after server confirmation. Return focus to its
   applicable action. Enabled schedules show the server-confirmed next
   run.
 - Gmail and Google Calendar rules require a usable connection before
-  saving. Keep the edit and `查看连接` next to Save while unavailable.
+  saving. Keep the edit and `View connections` next to Save while unavailable.
   Return from Connectors with the same input and restore Save when
-  eligible. An existing rule needing access shows `需连接` and
-  `查看连接`. An already-enabled rule remains pauseable. Return to that
+  eligible. An existing rule needing access shows `Needs connection` and
+  `View connections`. An already-enabled rule remains pauseable. Return to that
   rule and its available control.
 - On failure or unknown result, keep confirmed values, input and
-  actionable status. Unknown creation uses `未能确认创建` in the editor.
+  actionable status. Unknown creation uses `Could not confirm creation` in the editor.
   Normal sync updates the rules list.
 - Run history uses shared rows in time order with trigger and result.
   Use the shared status label and dot and open the conversation where
@@ -74,7 +74,7 @@ rule for themselves. System-managed rules are read-only.
 
 Use the shared Add/Edit Automation page. Selecting Scheduled presents
 frequency, then weekday or month date when applicable, followed by
-time, and time zone. Use `工作日`, `每天`, `每周`, and `每月` for the
+time and time zone. Use `Weekdays`, `Daily`, `Weekly`, and `Monthly` for the
 four frequency choices. Only weekly and monthly have the extra field.
 Use a native time picker from the outlined time field and the common
 [time zone picker](settings.md#time-zone). Interpret the wall-clock
@@ -82,11 +82,11 @@ time in the saved rule zone. Changing the zone preserves its numeric
 clock value. Server scheduling determines daylight saving behavior
 and the next run.
 
-| Frequency         | Native selection and layout                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Submission                                                                                                                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Weekly `每周`     | A wrapping group of independently selectable Material 3 `FilterChip` controls, Monday through Sunday, labelled `执行日`. Use native visual height, 8dp shape and `labelLarge`. Set minimum touch target to 48 × 48dp, 8dp horizontal gap and 4dp between rows. Grow for large text. Reserve the selected check's slot so other chips stay in place. Use `SecondaryContainer` / `OnSecondaryContainer` selected and `OnSurfaceVariant` with `OutlineVariant` border unselected. Use default disabled treatment and state layers. | Start empty. Require one or more arbitrary distinct days, contiguous or noncontiguous. Compare and show in Monday–Sunday order, ignoring selection order. Focus stays on a toggled chip. TalkBack announces full weekday and state. |
-| Monthly `每月`    | Read-only outlined single-select `执行日期`. Menu lists numbers 1–31 in order, scrolls within the window and brings a current selection into view. Select applies and restores field focus. Cancel or Back retains the original number and focus. Use fixed supporting copy `只在有该日期的月份运行。`                                                                                                                                                                                                                          | Start empty. Choose one day of the month. Skip months without that day. A rule on day 31 skips shorter months. February 29 occurs in leap years.                                                                                    |
-| Weekdays or daily | Frequency, time and time zone, with their usual controls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | No date selection required.                                                                                                                                                                                                         |
+| Frequency         | Native selection and layout                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Submission                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Weekly            | A wrapping group of independently selectable Material 3 `FilterChip` controls, Monday through Sunday, labelled `Run days`. Use native visual height, 8dp shape and `labelLarge`. Set minimum touch target to 48 × 48dp, 8dp horizontal gap and 4dp between rows. Grow for large text. Reserve the selected check's slot so other chips stay in place. Use `SecondaryContainer` / `OnSecondaryContainer` selected and `OnSurfaceVariant` with `OutlineVariant` border unselected. Use default disabled treatment and state layers. | Start empty. Require one or more arbitrary distinct days, contiguous or noncontiguous. Compare and show in Monday–Sunday order, ignoring selection order. Focus stays on a toggled chip. TalkBack announces full weekday and state. |
+| Monthly           | Read-only outlined single-select `Day of month`. Menu lists numbers 1–31 in order, scrolls within the window and brings a current selection into view. Select applies and restores field focus. Cancel or Back retains the original number and focus. Use fixed supporting copy `Runs only in months with this date.`                                                                                                                                                                                                             | Start empty. Choose one day of the month. Skip months without that day. A rule on day 31 skips shorter months. February 29 occurs in leap years.                                                                                    |
+| Weekdays or daily | Frequency, time and time zone, with their usual controls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | No date selection required.                                                                                                                                                                                                         |
 
 Use 16dp between fields. Keep the common outlined frame and 12/16sp
 `OnSurfaceVariant` supporting area 4dp below selection, expanding to

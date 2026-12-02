@@ -39,15 +39,15 @@ with system Back and motion. Keep setting row size and focus during changes.
 
 ## Preference defaults and scope
 
-| Preference                          | Default and confirmed effect                                                                                                                                                                                                                                                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Display mode and palette            | Follow system and Okou default palette. Apply local appearance immediately to the current member's workspace. Eight palettes each have light and dark schemes. Other devices apply Follow system using their own system appearance.                                                                                            |
-| Language                            | Supported device language or English. Apply immediately without losing route, focus or input. Preserve already produced content. Server uses confirmed language for later tasks that need it.                                                                                                                                  |
-| Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `时区已保存，晨报时间未能更新`.                                                                  |
-| Default model and advanced settings | Auto, model's default effort and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                            |
-| Cloud Browser                       | On. Show the optimistic local default in new chat. Server creation uses the synchronized default or the new chat's explicit choice, and chat settings then show the created value.                                                                                                                                             |
-| Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                           |
-| Morning Brief and suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `部分开启` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
+| Preference                          | Default and confirmed effect                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Display mode and palette            | Follow system and Okou default palette. Apply local appearance immediately to the current member's workspace. Eight palettes each have light and dark schemes. Other devices apply Follow system using their own system appearance.                                                                                                     |
+| Language                            | Supported device language or English. Apply immediately without losing route, focus or input. Preserve already produced content. Server uses confirmed language for later tasks that need it.                                                                                                                                           |
+| Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
+| Default model and advanced settings | Auto, model's default effort and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                                     |
+| Cloud Browser                       | On. Show the optimistic local default in new chat. Server creation uses the synchronized default or the new chat's explicit choice, and chat settings then show the created value.                                                                                                                                                      |
+| Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
+| Morning Brief and suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
 
 Show workspace management, billing, invoices, wallet and detailed credit
 records via their existing Web scope and roles. Android sends from the
@@ -70,9 +70,9 @@ Coalesce consecutive writes of one option to the latest remaining value.
 Settle only the submitted edit and preserve subsequent edits. Bounded
 retry applies to safe failures. On refusal, exhaustion or unknown result
 restore the latest confirmed value, or product default without one.
-Show one source Snackbar, for example `未能保存时区，已恢复原值`.
+Show one source Snackbar, for example `Couldn’t save the time zone. Restored the previous time zone.`.
 Appearance keeps its current local value after sync failure and shows
-`外观未能同步，已应用到此设备`. Continue ordinary readback. Resume due fetch
+`Couldn’t sync appearance. Applied it to this device.`. Continue ordinary readback. Resume due fetch
 after leaving Settings and settling active writes. A newer authoritative
 result supersedes an obsolete retry. Restore confirmations and local
 appearance after restart and continue normal sync.
@@ -99,11 +99,11 @@ together during save and readback.
 Use shared [edit baseline and discard](../shared/state-and-feedback.md#editing-and-saving).
 Save is eligible only for a real difference against the latest
 confirmation, including clearing existing Instructions. Submit the
-current complete text. Display `正在保存…` in the original action and
+current complete text. Display `Saving…` in the original action and
 disable duplicates. Update the confirmation and close to the Personal
 Instructions row on success. On failure, including missing response,
 end that attempt according to ordinary write rules and keep edit,
-selection and last confirmation. Show `未能保存，修改已保留` in the
+selection and last confirmation. Show `Couldn’t save. Your changes are kept.` in the
 same field supporting line and restore Cancel and eligible Save.
 Background reads use the same edit comparison. At compact height use
 full-screen scrollable editor with reachable Save and Cancel.
@@ -123,12 +123,12 @@ content on refresh and apply shared failure rules.
 | Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, 16dp horizontal and 12dp vertical padding, 12dp icon gap. Name is 16/24sp weight 600 with 14/20sp supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
 | Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit group and divider for Auto. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                       |
 | Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                            |
-| Slider labels    | `推理强度` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                                       |
+| Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                               |
 | Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, 16dp side and 12dp vertical padding, 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle.                                                                                                                                                                                                                                                       |
 
 Expose Fast Mode only for a specific eligible subscription-backed
 model and a valid server multiplier greater than zero. Use localized
-multiplier in `开启时，ChatGPT 订阅用量为标准档的 X 倍` in both states.
+multiplier in `When on, uses X× as much of your ChatGPT subscription as standard mode` in both states.
 Hide switch and copy together for Auto or confirmed loss of eligibility.
 Read supported models, settings and multipliers from the server.
 
@@ -148,18 +148,18 @@ it without affecting content position or focus.
 
 Show personal workspace subscriptions grouped ChatGPT then Claude.
 Rows display email or recognizable name, available plan, quota
-and `当前使用` as confirmed. Align them on the same start line. Tap a
-different whole row and show `切换中` immediately with stable order and
+and `Currently in use` as confirmed. Align them on the same start line. Tap a
+different whole row and show `Switching…` immediately with stable order and
 focus and one write per provider group. The confirmed account owns
 future runs. Existing runs retain launch configuration and any
 server-scheduled continuation follows ordinary recovery.
 
 Display scoped account and quota cache and refresh on open, foreground
 or Web return. On failure restore confirmed account and
-`未能切换模型账号` via Settings Snackbar. Connection, reauthorization,
+`Unable to switch model accounts.` via Settings Snackbar. Connection, reauthorization,
 and standalone usage reset use Web. An unconnected provider keeps
-its header and `尚未连接账号` with the common management link. When
-both confirmed absent, use shared empty `尚未连接模型账号` and explain
+its header and `No accounts connected` with the common management link. When
+both confirmed absent, use shared empty `No model accounts connected` and explain
 that linking ChatGPT or Claude enables quota and account choice.
 Use the default `TextButton` for the Web manage or connect action.
 Keep prior available data through reads, with shared first-read
@@ -168,7 +168,7 @@ and top bar feedback.
 Use the provider's actual windows for remaining percentage and
 renewal time. With weekly only, show weekly alone. With both, a zero
 week implies zero available in the shorter window. Convert used
-ratio where appropriate. Use `配额暂不可用` or known renewal information
+ratio where appropriate. Use `Quota temporarily unavailable` or known renewal information
 when missing and reserve 0% for a confirmed zero. If available,
 display provider credits separately as amount, unlimited or unavailable.
 Reset count is a separate allowance. During reset show progress and
@@ -194,8 +194,8 @@ details. Show zero only when confirmed.
 Restore confirmed scoped caches and refresh on open, foreground and
 return from Web. Revalidate administrator scope and remove the card
 after confirmed loss. Use top bar loading and shared terminal status,
-with `暂时无法查看余额` Snackbar if previous balance remains readable.
-Use a default `TextButton` for `在 Web 查看积分明细` for expiration,
+with `Unable to view the balance right now.` Snackbar if previous balance remains readable.
+Use a default `TextButton` for `View credit details on Web` for expiration,
 purchase and history. For expiration reminders see [For You](for-you.md#purchased-credit-expiration).
 
 ## Time zone
@@ -251,10 +251,10 @@ waits for confirmation.
 
 Use a shared switch with stable thumb position reflecting the
 projected value, and the default disabled colors while writing.
-Use a reserved status line for `正在更新邮件订阅…` then
-`未能更新邮件订阅` in `Error` when the write fails or remains unclear.
+Use a reserved status line for `Updating email subscription…` then
+`Could not update email subscription.` in `Error` when the write fails or remains unclear.
 Restore the original confirmed value. If the panel closed, report one
-Settings Snackbar. Without a deliverable address, use `邮件不可用`
+Settings Snackbar. Without a deliverable address, use `Email unavailable`
 and direct the user to verify the account email.
 
 ## Acceptance scenarios

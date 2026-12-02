@@ -52,13 +52,13 @@ show the entry without a result.
 
 ### Detail panel
 
-Use the shared adaptive panel titled `应用更新` with 24/32sp title,
+Use the shared adaptive panel titled `App updates` with 24/32sp title,
 24dp side padding and 14/20sp version, size, state and error text.
 Put installed version first. Place the shared result area 8dp down
 and reserve two 20sp lines with 4dp gap. Put known target version
 and size on the first row with 16dp between them, wrapping with
 4dp vertical gap. Put status or failure below. Retain the result
-area during checking and downloading. Use `未知` for absent package
+area during checking and downloading. Use `Unknown` for absent package
 size and preserve it across later steps. Wrap large text and make
 the body scroll when necessary.
 
@@ -95,21 +95,21 @@ errors.
 
 ## Check and download states
 
-| Phase                                                | Home and Settings                                                                                                                                             | Update detail                                                                                                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Initial, no result or known update                   | Normal Home Filter and More, Settings entry without status                                                                                                    | Installed version, `检查更新`                                                                                                                                    |
-| Checking                                             | Settings `检查中`, retain confirmed version state                                                                                                             | Installed version and in-place `检查中`. Reopening joins the same round.                                                                                         |
-| No update confirmed                                  | Settings `已是最新版`                                                                                                                                         | Installed version and `当前已是最新版`                                                                                                                           |
-| Check failed                                         | Settings `检查失败`                                                                                                                                           | Last confirmed version and failure reason, `重新检查` in main action                                                                                             |
-| Compatible update available                          | `下载更新` button starts download. Settings dot and `有新版本`                                                                                                | Installed and target versions and size, `下载更新`                                                                                                               |
-| Higher Android required                              | Update opens detail. Other tasks remain available while current app is supported.                                                                             | Keep versions and explain `此更新需要更高版本的 Android`. Offer `检查版本` or failed-check `重新检查`. Use compatible confirmed targets for download or install. |
-| Preparing and downloading                            | Immediately show localized 0% on tap, even before first byte. Show actual percent in place when received. Tap opens detail. Settings still shows new version. | `准备中` in action until byte progress, then `下载中` with percent. Retain version and size.                                                                     |
-| Download failed or interrupted                       | Download icon opens detail. Settings still shows new version.                                                                                                 | `下载失败` or `下载中断` and `重新下载`. Keep version and size.                                                                                                  |
-| Verified package, waiting for install                | Update icon with `等待安装` semantics                                                                                                                         | `等待安装` until Android handoff can proceed automatically.                                                                                                      |
-| User deferred, denied source permission or cancelled | Update icon continues install                                                                                                                                 | `继续安装`, with verified package retained                                                                                                                       |
-| Install failed                                       | Update icon opens continuation                                                                                                                                | `安装失败`. Use `继续安装` if package remains valid, otherwise clear corrupt package and explain in download area.                                               |
+| Phase                                                | Home and Settings                                                                                                                                             | Update detail                                                                                                                                                                                 |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial, no result or known update                   | Normal Home Filter and More, Settings entry without status                                                                                                    | Installed version, `Check for updates`                                                                                                                                                        |
+| Checking                                             | Settings `Checking…`, retain confirmed version state                                                                                                          | Installed version and in-place `Checking…`. Reopening joins the same round.                                                                                                                   |
+| No update confirmed                                  | Settings `Up to date`                                                                                                                                         | Installed version and `You are up to date`                                                                                                                                                    |
+| Check failed                                         | Settings `Check failed`                                                                                                                                       | Last confirmed version and failure reason, `Retry check` in main action                                                                                                                       |
+| Compatible update available                          | `Download update` button starts download. Settings dot and `New version`                                                                                      | Installed and target versions and size, `Download update`                                                                                                                                     |
+| Higher Android required                              | Update opens detail. Other tasks remain available while current app is supported.                                                                             | Keep versions and explain `This update requires a newer version of Android.`. Offer `Check versions` or failed-check `Retry check`. Use compatible confirmed targets for download or install. |
+| Preparing and downloading                            | Immediately show localized 0% on tap, even before first byte. Show actual percent in place when received. Tap opens detail. Settings still shows new version. | `Preparing…` in action until byte progress, then `Downloading` with percent. Retain version and size.                                                                                         |
+| Download failed or interrupted                       | Download icon opens detail. Settings still shows new version.                                                                                                 | `Download failed` or `The download was interrupted.` and `Retry download`. Keep version and size.                                                                                             |
+| Verified package, waiting for install                | Update icon with `Waiting to install` semantics                                                                                                               | `Waiting to install` until Android handoff can proceed automatically.                                                                                                                         |
+| User deferred, denied source permission or cancelled | Update icon continues install                                                                                                                                 | `Continue installation`, with verified package retained                                                                                                                                       |
+| Install failed                                       | Update icon opens continuation                                                                                                                                | `Android could not install the update.`. Use `Continue installation` if package remains valid, otherwise clear corrupt package and explain in download area.                                  |
 
-`重新检查` and `重新下载` are immediate manual attempts from the
+`Retry check` and `Retry download` are immediate manual attempts from the
 original action. Automatic wait times apply only to automatic
 attempts. A tap during scheduled backoff takes over that next
 attempt and cancels its timer. Exhaustion ends the round and the
@@ -134,8 +134,8 @@ If compatibility requires a newer Android system, explain the
 confirmed system requirement in the same page. Preserve versions
 and size. Download and install need a target that meets both
 minimum supported version and device compatibility. With no
-confirmed target, check and use `检查版本`. Show
-`暂时没有可用更新` when appropriate and place check failure in
+confirmed target, check and use `Check versions`. Show
+`A suitable update is not available yet.` when appropriate and place check failure in
 the body. Retain the fixed action in each state.
 
 After one download tap and package validation, hand off automatically
@@ -143,11 +143,11 @@ to the Android installer while foregrounded. If validation completes
 in background, continue when Okou returns to foreground. Use direct
 install, system confirmation, or install-source permission as
 required by Android. The in-app explanation uses the shared
-confirmation dialog with `稍后` and `前往设置`. On granting permission,
+confirmation dialog with `Later` and `Open Settings`. On granting permission,
 continue the same pending installation. System screens own their UI.
 
 After cancellation, permission denial or install failure, return
-to the origin with the verified package and `继续安装`. Return to
+to the origin with the verified package and `Continue installation`. Return to
 the required page if required. Keep draft, searches, forms and
 reading position. Verify downloaded package during restart and
 clean up old APKs on first start after upgrade. Show installed
