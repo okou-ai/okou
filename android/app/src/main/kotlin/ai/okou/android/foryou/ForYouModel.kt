@@ -41,6 +41,7 @@ internal data class ForYouNotice(
     val message: Int,
     val retry: ForYouAction? = null,
     val inPanel: Boolean = false,
+    val isFailure: Boolean = false,
 )
 
 internal data class ForYouState(
@@ -55,6 +56,7 @@ internal data class ForYouState(
     val unavailableSources: Set<String> = emptySet(),
     val sourceTitles: Map<String, String> = emptyMap(),
     val notice: FeedbackReceipt<ForYouNotice>? = null,
+    val refreshFailure: FeedbackReceipt<Int>? = null,
     val openChat: String? = null,
 ) {
     val current: ForYouCard?
@@ -134,7 +136,9 @@ internal constructor(
                 mutable.update { it.copy(selectedId = savedCardId) }
             load()
         } else {
-            mutable.update { it.copy(feedbackOpen = false, notice = null, openChat = null) }
+            mutable.update {
+                it.copy(feedbackOpen = false, notice = null, refreshFailure = null, openChat = null)
+            }
         }
     }
 
@@ -201,7 +205,7 @@ internal constructor(
                         val cards = snapshots.mapNotNull { it.toForYouCard() }
                         requireCurrent()
                         acknowledgeSettledDirections(composer, page.receipts.orEmpty())
-                        mutable.update { it.withCards(cards) }
+                        mutable.update { it.withCards(cards).copy(refreshFailure = null) }
                         null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -214,10 +218,10 @@ internal constructor(
                 mutable.update {
                     if (it.cards == null) it.copy(readFailed = true, initialReadStartedAt = null)
                     else if (error is ApiFailure.Http && error.status == 403)
-                        it.withCards(emptyList()).copy(unreadCount = 0)
+                        it.withCards(emptyList()).copy(unreadCount = 0, refreshFailure = null)
                     else
                         it.copy(
-                            notice = FeedbackReceipt(ForYouNotice(R.string.for_you_read_failed)),
+                            refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
                         )
                 }
             }
@@ -312,6 +316,10 @@ internal constructor(
 
     internal fun dismissNotice(notice: FeedbackReceipt<ForYouNotice>) {
         mutable.update { if (it.notice === notice) it.copy(notice = null) else it }
+    }
+
+    internal fun dismissRefreshFailure(failure: FeedbackReceipt<Int>) {
+        mutable.update { if (it.refreshFailure === failure) it.copy(refreshFailure = null) else it }
     }
 
     internal fun retry(notice: FeedbackReceipt<ForYouNotice>) {
@@ -613,7 +621,10 @@ internal constructor(
     private fun announce(message: Int, retry: ForYouAction? = null, inPanel: Boolean = false) {
         if (visible)
             mutable.update {
-                it.copy(notice = FeedbackReceipt(ForYouNotice(message, retry, inPanel)))
+                it.copy(
+                    notice =
+                        FeedbackReceipt(ForYouNotice(message, retry, inPanel, isFailure = true)),
+                )
             }
     }
 
