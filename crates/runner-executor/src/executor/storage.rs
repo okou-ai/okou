@@ -247,12 +247,12 @@ async fn download_storages_with_files_inner(
         } else {
             None
         };
-        let inlined = if let Some(input) = ordered {
+        let inlined = if let Some((input, encoding_duration)) = ordered {
             inputs.clear();
             inputs.push(input);
             telemetry.record(
                 "runner_storage_manifest_ordered_pair",
-                Duration::ZERO,
+                encoding_duration,
                 true,
                 None,
             );
@@ -322,7 +322,7 @@ async fn download_storages_with_files_inner(
 fn ordered_storage_input<'a>(
     inputs: &[PreparedStorageInput<'a>],
     archives: &PendingGuestArchives,
-) -> Option<PreparedStorageInput<'a>> {
+) -> Option<(PreparedStorageInput<'a>, Duration)> {
     let [
         PreparedStorageInput::Json {
             bytes: manifest,
@@ -333,10 +333,14 @@ fn ordered_storage_input<'a>(
     else {
         return None;
     };
-    Some(PreparedStorageInput::Archives {
-        bytes: archives.inline_ordered_input(manifest, files)?,
+    // Encoding the pair happens before the per-request apply timer starts.
+    let started = Instant::now();
+    let bytes = archives.inline_ordered_input(manifest, files)?;
+    let input = PreparedStorageInput::Archives {
+        bytes,
         manifest_bytes: manifest.len(),
-    })
+    };
+    Some((input, started.elapsed()))
 }
 
 enum PreparedStorageInput<'a> {
