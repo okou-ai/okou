@@ -1072,3 +1072,18 @@ The linked evidence ledger records each local timing hold and contract blocker. 
 - `webhooks-google-workspace-events-003` can verify that a provider failure leaves the Meet automation disabled.
 
 This continuation changed no dependency manifests, lockfiles or audit workflows. The documented production dependency findings apply to the shared dependencies on main. File size and Knip remain recorded for final cleanup. [Dependency scan](https://github.com/okou-ai/okou/actions/runs/46767829687/job/143073389440) · [File size](https://github.com/okou-ai/okou/actions/runs/46767829711/job/143074061693) · [Knip](https://github.com/okou-ai/okou/actions/runs/46767829711/job/143074231653)
+
+#### Round 81 completion from f06be297
+
+This continuation accepted and pushed 2 distinct IDs. Round 81 reached 50 of 50 and is sealed. The frozen inventory gained 2 rewrites and records 3,223. The broader first sweep remains open. [Round 81 evidence](round-81-evidence.tsv)
+
+All 48 previously accepted evidence rows and every earlier hold match the handoff. The handoff SHA passed eight API shards, ESLint, types and formatting. Both new IDs are ordinary 200 ms cases without a custom timeout, measured on shared PostgreSQL in no-CI shuffled processes.
+
+| Newly accepted ID                      | Local tier | Verification              |
+| -------------------------------------- | ---------: | ------------------------- |
+| `webhooks-google-workspace-events-003` |     200 ms | 158.1 ms non-first median |
+| `subscription-deletion-001`            |     200 ms | 92.4 ms non-first median  |
+
+`webhooks-google-calendar-006` is held. The split rewrite verified the zero-dispatch acknowledgements with one rejected refresh, at a 139.0 ms non-first median. It also verified the reconnect-required account and the successful disable, at 161.0 ms. The reconnect-and-delete segment passed, but its non-first median stayed at 225.7 ms. Omitting the disable made it slower through watch reconciliation. Omitting the notification left the refresh unobserved.
+
+Round 82 continues in [Round 82 evidence](round-82-evidence.tsv). The dependency audit, file size and Knip records above still apply.
