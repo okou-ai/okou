@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1213.0](https://github.com/okou-ai/okou/compare/app-v0.1212.0...app-v0.1213.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
+
+### Bug Fixes
+
+* **platform:** simplify pptx follow-up suggestions ([#52838](https://github.com/okou-ai/okou/issues/52838)) ([031bd6b](https://github.com/okou-ai/okou/commit/031bd6b25ac8d25f2cb139aac2a97bfa4d3c99e8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.156.0
+    * @okouai/core bumped to 8.899.0
+    * @okouai/ui bumped to 1.23.4
+
 ## [0.1212.0](https://github.com/okou-ai/okou/compare/app-v0.1211.0...app-v0.1212.0) (2026-12-02)
 
 
