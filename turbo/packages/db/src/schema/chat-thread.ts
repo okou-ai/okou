@@ -52,6 +52,16 @@ export const chatThreads = pgTable(
         table.lastMessageAt.desc(),
         table.id.desc(),
       ),
+      index("idx_chat_threads_user_org_last_terminal_id")
+        .on(
+          table.userId,
+          table.orgId,
+          table.lastTerminalAt.desc(),
+          table.id.desc(),
+        )
+        .where(
+          sql`${table.hidden} = false AND ${table.muted} = false AND ${table.lastTerminalAt} IS NOT NULL`,
+        ),
     ];
   },
 );

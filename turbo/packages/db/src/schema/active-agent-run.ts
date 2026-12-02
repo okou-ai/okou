@@ -44,6 +44,8 @@ export const activeAgentRuns = pgTable(
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at"),
     debugRun: boolean("debug_run"),
+    /** Immutable launch timestamp for ordering active indicators without touching agent_runs. */
+    createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => {
     return [
