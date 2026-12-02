@@ -816,7 +816,7 @@ describe("Standalone proactive dispatch", () => {
     await flushWaitUntilForTest();
   });
 
-  it("keeps the hidden Morning Brief conversation out of chat search", async () => {
+  it("keeps the hidden Morning Brief conversation out of chat search and sidebar ordering", async () => {
     const app = await setupApp({
       context,
       isolatePg: true,
@@ -891,6 +891,17 @@ describe("Standalone proactive dispatch", () => {
         return chatThreadId;
       }),
     ).toStrictEqual([visible.threadId]);
+
+    // The completed Run no longer reorders a sidebar that cannot show it.
+    const threadEvents = await chat.requestThreadEvents(actor, {}, [200]);
+    if (threadEvents.status !== 200) {
+      throw new Error("Expected the sidebar thread events");
+    }
+    expect(
+      threadEvents.body.events.flatMap((event) => {
+        return event.chatThreadId === hiddenThreadId ? [event.kind] : [];
+      }),
+    ).toStrictEqual(["created"]);
   });
 
   it("claims one hourly slot across simultaneous ticks, cancels unstarted work after opting out and covers search credits on the next Run", async () => {
