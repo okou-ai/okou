@@ -36,6 +36,7 @@ import {
   connectDirectedConnector$,
   continueConnectedConnector$,
   directedConnectSlug$,
+  directedCustomReconnect$,
   directedConnectCustomSlug$,
   directedConnectCustomConnected$,
   directedConnectAccountTarget$,
@@ -63,7 +64,15 @@ import {
   resetCustomConnectorConnectInput$,
 } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
-import { CustomConnectorConnectDialog } from "./components/settings/custom-connector-connect-dialog.tsx";
+import {
+  activeChatConnectorAction$,
+  type CustomReconnectConnectorSignals,
+} from "../../signals/chat-page/connector-action-block.ts";
+import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
+import {
+  CustomConnectorConnectDialog,
+  CustomReconnectDialog,
+} from "./components/settings/custom-connector-connect-dialog.tsx";
 import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
 import {
   defaultBuiltinConnectorAccountOptions,
@@ -847,9 +856,77 @@ function CustomDirectedConnectCard({
   );
 }
 
+function CustomDirectedReconnectCard({
+  signals,
+}: {
+  readonly signals: CustomReconnectConnectorSignals;
+}) {
+  const { t } = useTranslation();
+  const loadable = useLastLoadable(signals.status$);
+  const status =
+    loadable.state === "hasData" && loadable.data.kind === "ready"
+      ? loadable.data
+      : null;
+  const [pending, activate] = useLoadableSet(signals.activate$);
+  const active = useGet(activeChatConnectorAction$);
+  const signal = useGet(pageSignal$);
+  const accountLabel = useConnectorAccountLabel();
+  return (
+    <DirectedCardShell
+      icon={
+        status && (
+          <CustomConnectorIcon
+            id={status.connector.id}
+            displayName={status.connector.displayName}
+            size={20}
+          />
+        )
+      }
+      title={
+        status?.connector.displayName ??
+        t(($) => {
+          return $.connectors.actions.reconnect;
+        })
+      }
+      description={status ? accountLabel(status.account) : ""}
+      isLoading={loadable.state === "loading"}
+    >
+      {status ? (
+        <Button
+          disabled={pending.state === "loading"}
+          onClick={() => {
+            return detach(activate(signal), Reason.DomCallback);
+          }}
+        >
+          {t(($) => {
+            return $.connectors.actions.reconnect;
+          })}
+        </Button>
+      ) : (
+        loadable.state !== "loading" && (
+          <LoadErrorRow
+            message={t(($) => {
+              return $.connectors.accounts.accountsUnavailable;
+            })}
+          />
+        )
+      )}
+      <DirectedActionError loadable={pending} />
+      {active?.kind === "custom-reconnect" &&
+        active.originalUrl === signals.originalUrl && (
+          <CustomReconnectDialog action={active} />
+        )}
+    </DirectedCardShell>
+  );
+}
+
 export function DirectedConnectPage() {
   const customConnectorSlug = useGet(directedConnectCustomSlug$);
   const accountTarget = useGet(directedConnectAccountTarget$);
+  const customReconnect = useGet(directedCustomReconnect$);
+  if (customReconnect) {
+    return <CustomDirectedReconnectCard signals={customReconnect} />;
+  }
   if (customConnectorSlug && accountTarget.kind !== "default") {
     return null;
   }

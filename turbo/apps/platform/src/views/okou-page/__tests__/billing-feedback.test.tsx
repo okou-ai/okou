@@ -1,5 +1,5 @@
 import {
-  billingCheckoutContract,
+  billingCheckoutCompletionContract,
   billingCreditCheckoutContract,
   billingConcurrencyCheckoutContract,
   billingStatusContract,
@@ -689,9 +689,12 @@ test.each([
   "a verified Stripe return retains $entryPoint attribution after a fresh page load",
   async ({ entryPoint, kind, version }) => {
     const telemetry = prepareBilling(true);
-    context.mocks.api(billingCheckoutContract.complete, ({ respond }) => {
-      return respond(200, { completed: true });
-    });
+    context.mocks.api(
+      billingCheckoutCompletionContract.complete,
+      ({ respond }) => {
+        return respond(200, { completed: true });
+      },
+    );
     const id = crypto.randomUUID();
     const params = new URLSearchParams({
       billing: "pro",
@@ -766,9 +769,12 @@ test.each(["", "&billing_attempt_id=invalid&billing_entry_point=unknown"])(
   "a verified return with optional provenance absent or invalid stays unattributed (%s)",
   async (metadata) => {
     const telemetry = prepareBilling(true);
-    context.mocks.api(billingCheckoutContract.complete, ({ respond }) => {
-      return respond(200, { completed: true });
-    });
+    context.mocks.api(
+      billingCheckoutCompletionContract.complete,
+      ({ respond }) => {
+        return respond(200, { completed: true });
+      },
+    );
     await setupPage({
       context,
       path: `/?billing=pro&billing_session_id=cs_unattributed${metadata}`,

@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.898.0](https://github.com/okou-ai/okou/compare/core-v8.897.2...core-v8.898.0) (2026-12-02)
+
+
+### Features
+
+* **api:** force app.vm0.ai clients to upgrade to v0.1211.0 ([#52858](https://github.com/okou-ai/okou/issues/52858)) ([6c7f718](https://github.com/okou-ai/okou/commit/6c7f718817450f0dc6059ff6cab673f365cecdab))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.155.0
+
 ## [8.897.2](https://github.com/okou-ai/okou/compare/core-v8.897.1...core-v8.897.2) (2026-12-02)
 
 

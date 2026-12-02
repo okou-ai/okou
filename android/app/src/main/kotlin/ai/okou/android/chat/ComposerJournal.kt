@@ -30,7 +30,17 @@ data class PendingText(
 )
 
 @Serializable
-data class PendingFirstInput(val request: SendRequestVariant4, val draft: EditableComposerDraft)
+data class PendingFirstInput(
+    val request: SendRequestVariant4,
+    val draft: EditableComposerDraft,
+    val confirmationOnly: Boolean = false,
+)
+
+internal fun PendingFirstInput.canReplayAt(wallMillis: Long): Boolean {
+    val project = request.destination as? SendRequestVariant4DestinationVariant3
+    return isFreshProjectOperationId(request.clientThreadId, wallMillis) &&
+        (project == null || isFreshProjectOperationId(project.projectId, wallMillis))
+}
 
 internal val PendingText.createsChat: Boolean
     get() = create != null || firstInput != null

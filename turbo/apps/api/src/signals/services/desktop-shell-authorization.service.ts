@@ -19,7 +19,7 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
-import { remoteDeviceAllowed, remoteDeviceMode } from "./remote-device-access";
+import { remoteDeviceMode } from "./remote-device-access";
 import { computerUseCommands } from "@okouai/db/schema/computer-use-host";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { env } from "../../lib/env";
@@ -29,17 +29,15 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
   queuedShellCommandCondition,
-  queuedShellGrantDeniedValues,
+  queuedShellAccessDeniedValues,
 } from "./desktop-shell-grant";
 
 const HOUR_MS = 60 * 60 * 1000;
 type Owner = { readonly orgId: string; readonly userId: string };
 type Row = typeof desktopShellAuthorizations.$inferSelect;
 
-function shellHostAllowed(owner: Owner) {
-  return sql`CASE WHEN ${remoteDeviceMode(owner)}
-    THEN ${remoteDeviceAllowed(computerUseHosts)}
-    ELSE ${chatThreads.computerUseHostId} IS NOT DISTINCT FROM ${computerUseHosts.id} END`.mapWith(
+function shellHostSelected() {
+  return sql`${chatThreads.computerUseHostId} IS NOT DISTINCT FROM ${computerUseHosts.id}`.mapWith(
     pgBooleanDecoder,
   );
 }
@@ -73,7 +71,7 @@ export const readDesktopShellAuthorization$ = command(
       .select({
         row: desktopShellAuthorizations,
         computerName: computerUseHosts.displayName,
-        hostAllowed: shellHostAllowed(owner),
+        hostAllowed: shellHostSelected(),
         sourceRunStatus: agentRuns.status,
         chatBusy: exists(
           new QueryBuilder()
@@ -191,7 +189,7 @@ export const createDesktopShellAuthorization$ = command(
           eq(agentRuns.orgId, args.orgId),
           eq(agentRuns.userId, args.userId),
           eq(agentRuns.triggerSource, "web"),
-          shellHostAllowed(args),
+          shellHostSelected(),
         ),
       )
       .limit(1);
@@ -257,6 +255,7 @@ function pendingApprovalCondition(
     scope(owner, authorization.chatThreadId, authorization.computerUseHostId),
     eq(desktopShellAuthorizations.status, "pending"),
     gt(desktopShellAuthorizations.requestExpiresAt, now),
+    not(remoteDeviceMode(owner)),
     exists(
       new QueryBuilder()
         .select({ id: agentRuns.id })
@@ -289,7 +288,7 @@ function pendingApprovalCondition(
             eq(chatThreads.id, authorization.chatThreadId),
             eq(chatThreads.userId, owner.userId),
             eq(chatThreads.orgId, owner.orgId),
-            shellHostAllowed(owner),
+            shellHostSelected(),
             eq(computerUseHosts.orgId, owner.orgId),
             eq(computerUseHosts.userId, owner.userId),
             isNull(computerUseHosts.revokedAt),
@@ -359,7 +358,7 @@ export const retireDesktopShellAuthorization$ = command(
       .returning({ id: desktopShellAuthorizations.id });
     const failed = db
       .update(computerUseCommands)
-      .set(queuedShellGrantDeniedValues(now))
+      .set(queuedShellAccessDeniedValues(now))
       .where(
         and(
           eq(computerUseCommands.shellAuthorizationId, id),

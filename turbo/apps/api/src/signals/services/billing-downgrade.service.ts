@@ -35,7 +35,7 @@ import {
   subscriptionSchedulePhasesReplacingPriceAt,
 } from "./stripe-subscription-schedules.service";
 import {
-  activePriceId,
+  activeLegacyPlanPriceId,
   activeUsagePackPlanPriceId,
   isUsagePackPlanPriceId,
   knownBillingPlanPriceItem,
@@ -412,7 +412,7 @@ async function scheduleDowngradeToPro(
   const currentItem = subscriptionCurrentItem(subscription);
   const proPriceId = isUsagePackPlanPriceId(currentItem.price.id)
     ? activeUsagePackPlanPriceId("pro")
-    : activePriceId("pro");
+    : activeLegacyPlanPriceId("pro");
   if (!proPriceId) {
     throw new Error("Pro plan price ID not configured");
   }

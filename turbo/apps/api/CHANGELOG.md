@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.160.0](https://github.com/okou-ai/okou/compare/api-v2.159.2...api-v2.160.0) (2026-12-02)
+
+
+### Features
+
+* **api:** force app.vm0.ai clients to upgrade to v0.1211.0 ([#52858](https://github.com/okou-ai/okou/issues/52858)) ([6c7f718](https://github.com/okou-ai/okou/commit/6c7f718817450f0dc6059ff6cab673f365cecdab))
+* authorize desktop shell through remote devices ([#52840](https://github.com/okou-ai/okou/issues/52840)) ([21263eb](https://github.com/okou-ai/okou/commit/21263eb4ddcf856b6b35cc06f4c58a61c35be922))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.155.0
+    * @okouai/core bumped to 8.898.0
+    * @okouai/db bumped to 2.78.3
+    * @okouai/pi-agent-runtime bumped to 1.52.140
+
 ## [2.159.2](https://github.com/okou-ai/okou/compare/api-v2.159.1...api-v2.159.2) (2026-12-02)
 
 

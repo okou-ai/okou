@@ -35,9 +35,10 @@ internal class AutomaticReadQueue(val job: Job) {
         discardNext()
     }
 
-    fun observeHistory(terminalAt: String?) {
-        active?.takeUnless { it.confirmation.covers(terminalAt) }?.stopped = true
-        next?.takeUnless { it.confirmation.covers(terminalAt) }?.stopped = true
+    fun observeHistory(boundary: HistoryReadBoundary?) {
+        if (boundary == null) return
+        active?.observeBoundary(boundary)
+        next?.observeBoundary(boundary)
     }
 
     fun discardNext() {
@@ -54,6 +55,14 @@ internal class DisplayedRead(
     val discardProjection: (() -> Unit)?,
 ) {
     var stopped = false
+
+    fun observeBoundary(latest: HistoryReadBoundary) {
+        val displayed = checkNotNull(confirmation.readBoundary)
+        if (latest.seqId <= displayed.seqId) return
+        stopped = true
+        // The indicator timestamp can also include a later terminal that is still unseen.
+        if (latest.watermark <= displayed.watermark) discardProjection?.invoke()
+    }
 }
 
 /** One visible visit, not a workspace cache or a second history synchronizer. */
@@ -82,7 +91,7 @@ internal constructor(
     private var closed = false
     private var automaticRead = true
     private var attempted: HistoryConfirmation? = null
-    private var lastMarked: HistoryCursor? = null
+    private var lastMarked: HistoryReadBoundary? = null
     // Explicit unread waits for a submission already in flight. A retry delay must leave it free.
     internal val pendingAutomaticRead: Job?
         get() = readQueues[threadId]?.submission
@@ -95,11 +104,12 @@ internal constructor(
     }
 
     fun confirmDisplayed(confirmation: HistoryConfirmation) {
+        val boundary = confirmation.readBoundary ?: return
         if (
             !current() ||
                 !automaticRead ||
                 confirmation != currentConfirmation() ||
-                lastMarked == confirmation.cursor ||
+                lastMarked == boundary ||
                 attempted == confirmation
         )
             return
@@ -110,8 +120,7 @@ internal constructor(
             outstanding != null &&
                 !outstanding.stopped &&
                 outstanding.visit === this &&
-                confirmation.readThrough != null &&
-                outstanding.confirmation.readThrough == confirmation.readThrough
+                outstanding.confirmation.readBoundary == boundary
         )
             return
         attempted = confirmation
@@ -186,7 +195,8 @@ internal constructor(
 
     private suspend fun submitRead(queue: AutomaticReadQueue, displayed: DisplayedRead) {
         val confirmation = displayed.confirmation
-        if (lastMarked == confirmation.cursor) {
+        val boundary = checkNotNull(confirmation.readBoundary)
+        if (lastMarked == boundary) {
             publishReadState(confirmation, HistoryReadState.Confirmed)
             return
         }
@@ -212,7 +222,7 @@ internal constructor(
                     }
                 }
             currentCoroutineContext().ensureActive()
-            if (marked) lastMarked = confirmation.cursor
+            if (marked) lastMarked = boundary
             publishReadState(
                 confirmation,
                 if (marked) HistoryReadState.Confirmed else HistoryReadState.Idle,

@@ -64,3 +64,39 @@ struct ConnectorCardHarness: View {
     }
   }
 }
+
+@MainActor
+extension XCTestCase {
+  func descriptor(
+    _ fixture: ChatHTTPFixture, reconnect: Bool = false, custom: Bool = false,
+    callbackQuery: String = "Continue"
+  ) throws -> ChatConnectorAction {
+    let path =
+      reconnect
+      ? "/connectors/\(custom ? "custom:" + ConnectorHTTPFixtures.customID : "slack")/reconnect/\(ConnectorHTTPFixtures.accountID)"
+      : "/connectors/\(custom ? "_internal" : "slack")/connect"
+    return try XCTUnwrap(
+      ChatConnectorAction.parse(
+        path
+          + "?threadId=\(ConnectorHTTPFixtures.threadID)&callbackPrompt=\(callbackQuery)",
+        webURL: fixture.baseURL, threadID: ConnectorHTTPFixtures.threadID))
+  }
+  func store(
+    _ fixture: ChatHTTPFixture,
+    pollSleep: @escaping @Sendable (Duration) async throws -> Void = {
+      try await Task.sleep(for: $0)
+    }
+  ) -> ConnectorActionStore {
+    let sync = ChatSync(client: fixture.client)
+    let commands = ChatCommands(client: fixture.client, sync: sync)
+    let thread = ChatThread(
+      id: ConnectorHTTPFixtures.threadID, title: "Connector test",
+      selectedModel: nil,
+      createdAt: .distantPast, updatedAt: .distantPast, sortAt: .distantPast, pinnedAt: nil,
+      pinOrder: nil, modelSettings: [:], serviceTier: nil, indicator: nil)
+    return ConnectorActionStore(
+      service: commands.connectorActions, graph: makeTestWorkspaceGraph(),
+      commands: commands, thread: thread, didContinue: {},
+      didFail: { _ in }, pollSleep: pollSleep)
+  }
+}

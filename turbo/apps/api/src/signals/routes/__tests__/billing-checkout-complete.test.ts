@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  billingCheckoutContract,
+  billingCheckoutCompletionContract,
   billingStatusContract,
   billingUsagePackCheckoutContract,
   billingUsagePackCreditsContract,
@@ -61,7 +61,7 @@ function setup() {
       ...webhooksStripeRoutes,
     ],
   });
-  const checkout = appFor(billingCheckoutContract);
+  const checkout = appFor(billingCheckoutCompletionContract);
   const usagePackCheckout = appFor(billingUsagePackCheckoutContract);
   const status = appFor(billingStatusContract);
   const credits = appFor(billingUsagePackCreditsContract);
@@ -94,8 +94,27 @@ function setup() {
     });
   }
 
-  /** Starts a Pro plan checkout, which creates the org's Stripe customer. */
+  /**
+   * Starts a Pro plan checkout through the current plan entry, which creates
+   * the org's Stripe customer.
+   */
   async function startProCheckout(customerId: string, sessionId: string) {
+    const prices = context.mocks.stripe.prices.retrieve.getMockImplementation();
+    mockUsagePackCatalog();
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [
+          {
+            role: "org:admin",
+            publicUserData: { userId: admin.userId },
+            createdAt: now(),
+          },
+        ],
+      },
+    );
+    context.mocks.clerk.organizations.getOrganizationInvitationList.mockResolvedValue(
+      { data: [] },
+    );
     context.mocks.stripe.customers.create.mockResolvedValueOnce({
       id: customerId,
     });
@@ -104,16 +123,23 @@ function setup() {
       url: `https://checkout.stripe.test/${sessionId}`,
     });
     await accept(
-      checkout.create({
+      usagePackCheckout.create({
         headers,
         body: {
           tier: "pro",
+          memberUsagePacks: [{ memberId: admin.userId, usagePackUsd: 20 }],
           successUrl: `${APP_ORIGIN}/billing?billing=success`,
           cancelUrl: `${APP_ORIGIN}/billing?billing=canceled`,
         },
       }),
       [200],
     );
+    // Later Stripe deliveries read their own prices, not this checkout's catalog.
+    if (prices) {
+      context.mocks.stripe.prices.retrieve.mockImplementation(prices);
+    } else {
+      context.mocks.stripe.prices.retrieve.mockReset();
+    }
   }
 
   function stripeCustomerFor(customerId: string) {

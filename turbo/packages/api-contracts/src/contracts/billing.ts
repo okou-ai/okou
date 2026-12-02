@@ -133,12 +133,6 @@ const subscriptionPurchasePreviewBaseSchema = object({
   previewToken: string().min(1),
 });
 
-const planPurchasePreviewResponseSchema =
-  subscriptionPurchasePreviewBaseSchema.extend({
-    purchaseType: literal("plan"),
-    trialDays: literal(7).optional(),
-  });
-
 const usagePackPurchasePreviewResponseSchema =
   subscriptionPurchasePreviewBaseSchema.extend({
     purchaseType: literal("usage_pack"),
@@ -197,15 +191,6 @@ const redeemResponseSchema = discriminatedUnion("status", [
 // ---------------------------------------------------------------------------
 
 const stripeRedirectUrlSchema = url().max(5000);
-
-const checkoutRequestSchema = object({
-  tier: zEnum(["pro", "team"]),
-  supportsInAppPreview: boolean().optional(),
-  previewToken: string().min(1).optional(),
-  successUrl: stripeRedirectUrlSchema,
-  cancelUrl: stripeRedirectUrlSchema,
-  trialDays: literal(7).optional(),
-});
 
 const usagePackCatalogItemSchema = object({
   usagePackUsd: usagePackUsdSchema,
@@ -620,46 +605,8 @@ export const billingStatusContract = c.router({
 
 export type BillingStatusContract = typeof billingStatusContract;
 
-/**
- * Contract for POST /api/billing/checkout
- */
-export const billingCheckoutContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/billing/checkout",
-    headers: authHeadersSchema,
-    body: checkoutRequestSchema,
-    responses: {
-      200: union([
-        checkoutResponseSchema,
-        planPurchasePreviewResponseSchema,
-        billingPurchaseConfirmResponseSchema,
-      ]),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      409: apiErrorSchema,
-      500: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Create Stripe checkout session",
-  },
-  confirm: {
-    method: "POST",
-    path: "/api/billing/checkout/confirm",
-    headers: authHeadersSchema,
-    body: object({ previewToken: string().min(1) }),
-    responses: {
-      200: billingPurchaseConfirmResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      409: apiErrorSchema,
-      500: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Confirm a previewed Plan subscription purchase",
-  },
+/** Reconcile an existing hosted checkout; never creates a purchase. */
+export const billingCheckoutCompletionContract = c.router({
   complete: {
     method: "POST",
     path: "/api/billing/checkout/complete",
@@ -677,7 +624,8 @@ export const billingCheckoutContract = c.router({
   },
 });
 
-export type BillingCheckoutContract = typeof billingCheckoutContract;
+export type BillingCheckoutCompletionContract =
+  typeof billingCheckoutCompletionContract;
 
 /**
  * Contract for POST /api/billing/usage-pack-checkout
@@ -1366,12 +1314,8 @@ export const billingFeedbackRewardContract = c.router({
 export type BillingStatusResponse = zInfer<typeof billingStatusResponseSchema>;
 export type AutoRechargeConfig = zInfer<typeof autoRechargeSchema>;
 export type CheckoutResponse = zInfer<typeof checkoutResponseSchema>;
-export type CheckoutRequest = zInfer<typeof checkoutRequestSchema>;
 export type UsagePackCheckoutRequest = zInfer<
   typeof usagePackCheckoutRequestSchema
->;
-export type PlanPurchasePreviewResponse = zInfer<
-  typeof planPurchasePreviewResponseSchema
 >;
 export type UsagePackPurchasePreviewResponse = zInfer<
   typeof usagePackPurchasePreviewResponseSchema

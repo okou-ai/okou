@@ -580,15 +580,20 @@ function unknownConnectorError(request: ConnectorDiagnosticRequest): Error {
 }
 
 function noMatchError(
+  request: ConnectorDiagnosticRequest,
   result: Extract<
     ConnectorCheckDiagnosticResult,
     { readonly outcome: "no-match" }
   >,
 ): Error {
-  return new Error(
+  const message =
     result.scope === "run"
       ? "No connector found for provided URL — no connector configured for the current run matches this URL"
-      : "No connector found for provided URL — no registered connector base URL matches this URL",
+      : "No connector found for provided URL — no registered connector base URL matches this URL";
+  return new Error(
+    result.scope === "run" && request.mode === "url" && !request.target
+      ? `${message}. Retry with --connector <selector> to inspect a specific connector's availability and reconnect status. Use okou connector custom list to find custom UUIDs.`
+      : message,
   );
 }
 
@@ -657,7 +662,7 @@ export function connectorCheckDiagnosticError(
         `Unknown environment name: ${requestedEnvironmentName(request)} — not managed by any connector`,
       );
     case "no-match":
-      return noMatchError(result);
+      return noMatchError(request, result);
     case "ambiguous":
       return ambiguousConnectorError(requireUrlRequest(request), result);
     case "connector-mismatch":

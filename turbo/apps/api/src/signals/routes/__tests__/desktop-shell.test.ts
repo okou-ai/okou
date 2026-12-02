@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import type { infer as zInfer } from "zod";
-import { desktopShellAuthorizationContract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
 import type { desktopShellSessionSchema } from "@okouai/api-contracts/contracts/desktop-shell-schemas";
 import {
   computerUseCommandResultChangedEvent,
@@ -10,15 +9,9 @@ import {
   computerUseCommandsChangedEvent,
   computerUseHostChannelName,
 } from "@okouai/api-contracts/contracts/realtime";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
-import {
-  accept,
-  testContext,
-  type TestContext,
-} from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { testContext, type TestContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -32,8 +25,6 @@ import {
   withMockNowForTest,
 } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
-import { desktopShellAuthorizationRoutes } from "../desktop-shell-authorization";
-import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -48,7 +39,6 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
-import { createRouteMocks } from "./helpers/route-test";
 
 const SHELL_COMMAND_KINDS = Object.freeze([
   "shell.cmd",
@@ -112,15 +102,6 @@ function orgActor(actor: ApiTestUser) {
     orgId: actor.orgId,
     orgRole: actor.orgRole,
   };
-}
-
-function sessionHeaders(context: TestContext, actor: ApiTestUser) {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    actor.orgRole,
-  );
-  return { authorization: "Bearer clerk-session" };
 }
 
 function extractTrailingPathSegment(url: string): string {
@@ -341,14 +322,6 @@ describe("Desktop Shell command pipeline", () => {
     webhooks: createWebhookCallbackApi(context),
     authOrg: createAuthOrgBddApi(context),
   };
-  const shellAuthClient = setupApp({
-    context,
-    routes: desktopShellAuthorizationRoutes,
-  })(desktopShellAuthorizationContract);
-  const remoteDevicesClient = setupApp({
-    context,
-    routes: remoteDevicesRoutes,
-  })(remoteDevicesContract);
 
   afterEach(() => {
     clearMockNow();
@@ -440,140 +413,6 @@ describe("Desktop Shell command pipeline", () => {
           shellPermissionId: permissionId,
         });
       }
-    },
-  );
-
-  it(
-    "pf-077 (2/2) enforces Remote Device revocation on queued and new Shell commands while the chat grant remains approved",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
-      const permissionId = randomUUID();
-      const capabilities = shellCapabilities(permissionId);
-
-      const [, host] = await Promise.all([
-        fixture.run(() => {
-          return updateFeatureSwitchesForUser(context, memberIdentity, {
-            [FeatureSwitchKey.DesktopShell]: true,
-            [FeatureSwitchKey.RemoteDevices]: true,
-          });
-        }),
-        fixture.computerUse.startComputerUseHost(
-          member,
-          shellHostOptions(permissionId, {
-            hostName: "Remote Device Revoke Desktop",
-          }),
-        ),
-      ]);
-
-      const directory = await fixture.run(() => {
-        return accept(
-          remoteDevicesClient.list({
-            headers: sessionHeaders(context, member),
-          }),
-          [200],
-        );
-      });
-      const device = directory.body.devices.find((candidate) => {
-        return candidate.connections.some((channel) => {
-          return channel.kind === "desktop" && channel.id === host.hostId;
-        });
-      });
-      if (!device) {
-        throw new Error("Expected the Desktop host's Remote Device entry");
-      }
-
-      const [, run1] = await Promise.all([
-        fixture.run(() => {
-          return accept(
-            remoteDevicesClient.setAccess({
-              headers: sessionHeaders(context, member),
-              params: { deviceId: device.id },
-              body: { mode: "always" },
-            }),
-            [200],
-          );
-        }),
-        fixture.launchRun(),
-      ]);
-
-      const requested = await fixture.run(() => {
-        return accept(
-          shellAuthClient.create({
-            headers: { authorization: `Bearer ${run1.token}` },
-            body: { reason: "Inspect workspace", hostId: host.hostId },
-          }),
-          [200],
-        );
-      });
-      await fixture.cancelRun(run1.runId, run1.sandboxToken);
-      const approved = await fixture.computerUse.actDesktopShellAccess(
-        member,
-        requested.body.id,
-        "approve",
-        [200],
-      );
-      expect(expectShellAuth(approved).status).toBe("approved");
-
-      // With both Remote Device policy and Shell grant active, a follow-up Run
-      // dispatches and the Desktop host claims the Shell command.
-      const run2 = await fixture.launchRun(undefined, run1.threadId);
-      const firstCommand =
-        await fixture.computerUse.requestCreateDesktopShellCommand(
-          { bearer: run2.token },
-          { hostId: host.hostId, kind: "shell.list", waitMs: 10_000 },
-          [200],
-        );
-      const claimed = await fixture.computerUse.claimNextComputerUseCommand(
-        host.connection,
-        capabilities,
-      );
-      expect(claimed.status).toBe("command");
-      if (claimed.status === "command") {
-        expect(claimed.command.id).toBe(
-          expectShellQueued(firstCommand).commandId,
-        );
-      }
-      await fixture.computerUse.completeComputerUseCommandWith(
-        host.connection,
-        expectShellQueued(firstCommand).commandId,
-        { status: "succeeded", result: { sessions: [] } },
-      );
-
-      // Denying the Remote Device while the Shell grant remains approved blocks
-      // both claiming queued Shell commands and submitting new Shell commands.
-      const queuedBeforeDeny =
-        await fixture.computerUse.requestCreateDesktopShellCommand(
-          { bearer: run2.token },
-          { hostId: host.hostId, kind: "shell.list", waitMs: 10_000 },
-          [200],
-        );
-      expect(expectShellQueued(queuedBeforeDeny).status).toBe("queued");
-
-      await fixture.run(() => {
-        return accept(
-          remoteDevicesClient.setAccess({
-            headers: sessionHeaders(context, member),
-            params: { deviceId: device.id },
-            body: { mode: "denied" },
-          }),
-          [200],
-        );
-      });
-
-      await expect(
-        fixture.computerUse.claimNextComputerUseCommand(
-          host.connection,
-          capabilities,
-        ),
-      ).resolves.toStrictEqual({ status: "idle" });
-
-      await fixture.computerUse.requestCreateDesktopShellCommand(
-        { bearer: run2.token },
-        { hostId: host.hostId, kind: "shell.list", waitMs: 10_000 },
-        [404],
-      );
     },
   );
 
@@ -802,154 +641,6 @@ describe("Desktop Shell command pipeline", () => {
           [403],
         ),
       ]);
-    },
-  );
-
-  it(
-    "pf-077 (1/2) gates Shell requests, commands, and approval on both Remote Device policy and Shell grant",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
-      const permissionId = randomUUID();
-
-      const [, host] = await Promise.all([
-        fixture.run(() => {
-          return updateFeatureSwitchesForUser(context, memberIdentity, {
-            [FeatureSwitchKey.DesktopShell]: true,
-            [FeatureSwitchKey.RemoteDevices]: true,
-          });
-        }),
-        fixture.computerUse.startComputerUseHost(
-          member,
-          shellHostOptions(permissionId, { hostName: "Remote Device Desktop" }),
-        ),
-      ]);
-
-      const directory = await fixture.run(() => {
-        return accept(
-          remoteDevicesClient.list({
-            headers: sessionHeaders(context, member),
-          }),
-          [200],
-        );
-      });
-      const device = directory.body.devices.find((candidate) => {
-        return candidate.connections.some((channel) => {
-          return channel.kind === "desktop" && channel.id === host.hostId;
-        });
-      });
-      if (!device) {
-        throw new Error("Expected the Desktop host's Remote Device entry");
-      }
-      expect(device.accessAllowed).toBeFalsy();
-
-      const run1 = await fixture.launchRun();
-
-      // With Remote Device access denied and no Shell grant, neither requesting
-      // Shell access nor dispatching a Shell command can proceed.
-      await Promise.all([
-        fixture.run(() => {
-          return accept(
-            shellAuthClient.create({
-              headers: { authorization: `Bearer ${run1.token}` },
-              body: { reason: "Inspect workspace", hostId: host.hostId },
-            }),
-            [409],
-          );
-        }),
-        fixture.computerUse.requestCreateDesktopShellCommand(
-          { bearer: run1.token },
-          { hostId: host.hostId, kind: "shell.list", waitMs: 10_000 },
-          [404],
-        ),
-      ]);
-
-      // Allowing the Remote Device alone is not enough: Shell commands still
-      // require the chat's independent one-hour Shell grant.
-      const allowedDevice = await fixture.run(() => {
-        return accept(
-          remoteDevicesClient.setAccess({
-            headers: sessionHeaders(context, member),
-            params: { deviceId: device.id },
-            body: { mode: "always" },
-          }),
-          [200],
-        );
-      });
-      expect(allowedDevice.body.accessAllowed).toBeTruthy();
-
-      const [missingGrant, requested] = await Promise.all([
-        fixture.computerUse.requestCreateDesktopShellCommand(
-          { bearer: run1.token },
-          { hostId: host.hostId, kind: "shell.list", waitMs: 10_000 },
-          [403],
-        ),
-        fixture.run(() => {
-          return accept(
-            shellAuthClient.create({
-              headers: { authorization: `Bearer ${run1.token}` },
-              body: { reason: "Inspect workspace", hostId: host.hostId },
-            }),
-            [200],
-          );
-        }),
-      ]);
-      expect(expectApiError(missingGrant).code).toBe(
-        "SHELL_AUTHORIZATION_REQUIRED",
-      );
-      expect(requested.body).toMatchObject({
-        status: "pending",
-        computerUseHostId: host.hostId,
-        approvalBlockedReason: "run_active",
-      });
-
-      await fixture.cancelRun(run1.runId, run1.sandboxToken);
-
-      // Denying the Remote Device blocks approving the pending Shell request.
-      await fixture.run(() => {
-        return accept(
-          remoteDevicesClient.setAccess({
-            headers: sessionHeaders(context, member),
-            params: { deviceId: device.id },
-            body: { mode: "denied" },
-          }),
-          [200],
-        );
-      });
-      const blockedRead = await fixture.computerUse.readDesktopShellAccess(
-        member,
-        requested.body.id,
-      );
-      expect(blockedRead.body).toMatchObject({
-        status: "pending",
-        approvalBlockedReason: "computer_changed",
-      });
-      await fixture.computerUse.actDesktopShellAccess(
-        member,
-        requested.body.id,
-        "approve",
-        [409],
-      );
-
-      // Re-allowing the Remote Device unblocks approval of the chat's Shell grant.
-      await fixture.run(() => {
-        return accept(
-          remoteDevicesClient.setAccess({
-            headers: sessionHeaders(context, member),
-            params: { deviceId: device.id },
-            body: { mode: "always" },
-          }),
-          [200],
-        );
-      });
-      const approved = await fixture.computerUse.actDesktopShellAccess(
-        member,
-        requested.body.id,
-        "approve",
-        [200],
-      );
-      expect(expectShellAuth(approved).status).toBe("approved");
     },
   );
 

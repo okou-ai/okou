@@ -183,7 +183,8 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
         val updatedUnread = mapOf(CHAT_PERSONAL to "2026-11-14T00:00:00.000Z")
         val service =
             object : Service() {
-                override suspend fun markRead(threadId: String) = ReadState(CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
             }
         service.statusRead = { Indicators(emptyMap(), initialUnread) }
         withCatchUpModel(service) { model ->

@@ -184,9 +184,25 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         permissions: [],
       },
       {
-        base: "https://aicode.googleapis.com/v1alpha:fetchConfig",
+        // Once the grant carries the AI Code scope, agy also runs server-gated
+        // AI Code shadow reads. A read that leaves with the placeholder gets a
+        // 401, agy's refresh is denied, and the turn ends with "Authentication
+        // expired". Scope the whole host so other AI Code paths fail closed
+        // here instead of reaching Google with the placeholder.
+        base: "https://aicode.googleapis.com",
         auth: antigravityAuth,
-        permissions: [{ ...antigravityCloudCodePermission, rules: ["GET /"] }],
+        permissions: [
+          {
+            ...antigravityCloudCodePermission,
+            rules: [
+              "GET /v1alpha:fetchConfig",
+              "GET /v1alpha:fetchLicenses",
+              "GET /v1alpha/remote:listAvailableModels",
+              "GET /v1alpha/remote:getUserAccountSettings",
+              "GET /v1alpha/remote:getUserQuotaSummary",
+            ],
+          },
+        ],
       },
     ],
     defaultPolicies: { unknownPolicy: "deny" },

@@ -12,10 +12,15 @@ import {
 } from "./member-status";
 import {
   isRunBoundConnectorContext,
-  resolveRunConnectorAccountLookups,
+  resolveRunConnectorActionLookups,
   runConnectorAccountUnavailableMessage,
   type RunConnectorAccountLookup,
 } from "./run-account-context";
+import {
+  connectorActionUrl,
+  printCallbackActionUrlExample,
+} from "./action-url";
+import { runConnectorSearchAction } from "./search-guidance";
 import { customConnectorSettingsGuidance } from "./custom-connector-guidance";
 
 type CustomConnectorCheckContext = {
@@ -39,7 +44,7 @@ export async function loadCustomConnectorCheckContext(
   const runBound = isRunBoundConnectorContext();
   const [definition, accounts] = await Promise.all([
     getCustomConnector(customConnectorId),
-    runBound ? resolveRunConnectorAccountLookups([target]) : null,
+    runBound ? resolveRunConnectorActionLookups([target]) : null,
   ]);
   const context = {
     id: customConnectorId,
@@ -116,7 +121,13 @@ function printRunCustomConnectorStatus(
       break;
     case "not-admitted":
       console.log(`No ${context.label} account was admitted for this run.`);
-      console.log("Select an available account, then start a new run.");
+      if (account.chatReconnectAccount) {
+        console.log(
+          "The account selected for this Chat needs to be reconnected before a new run can use it.",
+        );
+      } else {
+        console.log("Select an available account, then start a new run.");
+      }
       break;
     case "metadata-unavailable":
       console.log(`Account used by this run: ${account.connectionId}`);
@@ -170,9 +181,28 @@ export function printCustomConnectorCheckStatus(
     context.kind === "run"
       ? printRunCustomConnectorStatus(context)
       : printCurrentCustomConnectorStatus(context);
+  const action =
+    context.kind === "run"
+      ? runConnectorSearchAction(
+          {
+            kind: "custom",
+            slug: `custom:${context.id}`,
+            label: context.label,
+          },
+          context.account,
+        )
+      : null;
+  if (action?.supportsCallback) {
+    const url = connectorActionUrl({
+      origin: platformOrigin,
+      path: action.path,
+    });
+    console.log(`[${action.label}](${url})`);
+    printCallbackActionUrlExample(url);
+  }
   if (
     !context.definitionAvailable ||
-    needsReview ||
+    (needsReview && !action?.supportsCallback) ||
     context.networkBinding?.status === "unavailable"
   ) {
     console.log(customConnectorSettingsGuidance(context.id, platformOrigin));

@@ -23,8 +23,8 @@
 //! does not cancel its siblings, so a `false` result can coexist with targets
 //! successfully materialized by other tasks. Archives extract in place, so a
 //! failed task may also leave changes written by an earlier entry.
-//! A packed decoded request finishes each batch before the next batch prepares
-//! its targets. A failed batch stops later batches in the request.
+//! A packed decoded request or ordered archive and decoded pair finishes each
+//! batch before the next prepares its targets. A failed batch stops later batches.
 //!
 //! Required cleanup, target preparation, or download failure returns `false`,
 //! preventing launch with incomplete inputs. Earlier filesystem effects are not
@@ -212,14 +212,36 @@ fn run_storage_files_in_context(
     use guest_contracts::storage_files::inline_archives;
     use input_telemetry::{InputPhase, measure_phase, record_payload_size};
 
+    let framed = measure_phase(InputPhase::Frame, || {
+        let (json, payload) = guest_contracts::storage_files::split_input(input)?;
+        let ordered = inline_archives::split_ordered_payload(payload)?;
+        Ok((json, payload, ordered))
+    });
+    let (json, payload, ordered) = framed.map_err(|error| {
+        record_payload_size(None);
+        invalid_binary_input(error)
+    })?;
+    if let Some(ordered) = ordered {
+        run_framed_storage_batch(json, ordered.archives, runtime_dir)?;
+        return run_framed_storage_batch(
+            ordered.decoded_manifest,
+            ordered.decoded_files,
+            runtime_dir,
+        );
+    }
+    run_framed_storage_batch(json, payload, runtime_dir)
+}
+
+fn run_framed_storage_batch(
+    json: &[u8],
+    payload: &[u8],
+    runtime_dir: Option<&Path>,
+) -> Result<(), ApplyFailure> {
+    use guest_contracts::storage_files::inline_archives;
+    use input_telemetry::{InputPhase, measure_phase, record_payload_size};
+
+    record_payload_size(Some(payload.len()));
     let parsed = (|| {
-        let framed = measure_phase(InputPhase::Frame, || {
-            guest_contracts::storage_files::split_input(input)
-        });
-        // Framing returns the actual binary payload slice; an invalid frame
-        // cannot be treated as a zero-byte payload.
-        record_payload_size(framed.as_ref().ok().map(|(_, payload)| payload.len()));
-        let (json, payload) = framed?;
         let manifest = measure_phase(InputPhase::Parse, || {
             manifest::parse(json)
                 .map_err(|_| std::io::Error::other("invalid storage manifest JSON"))
@@ -241,19 +263,17 @@ fn run_storage_files_in_context(
         })?;
         Ok::<_, std::io::Error>((manifest, files, None))
     })();
-    match parsed {
-        Ok((manifest, files, archives)) => {
-            if archives.is_none() && packed_files::is_packed(&manifest) {
-                packed_files::apply(manifest, files, runtime_dir)
-            } else {
-                run_manifest_with_files_in_runtime(manifest, files, archives, runtime_dir)
-            }
-        }
-        Err(error) => {
-            log_error!(LOG_TAG, "Invalid binary storage input: {error}");
-            Err(ApplyFailure::Failed)
-        }
+    let (manifest, files, archives) = parsed.map_err(invalid_binary_input)?;
+    if archives.is_none() && packed_files::is_packed(&manifest) {
+        packed_files::apply(manifest, files, runtime_dir)
+    } else {
+        run_manifest_with_files_in_runtime(manifest, files, archives, runtime_dir)
     }
+}
+
+fn invalid_binary_input(error: std::io::Error) -> ApplyFailure {
+    log_error!(LOG_TAG, "Invalid binary storage input: {error}");
+    ApplyFailure::Failed
 }
 
 fn run_manifest_with_files_in_runtime(
