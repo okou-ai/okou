@@ -2535,10 +2535,13 @@
       "title": "Artefakte und Chats"
     },
     "responseFeedback": {
+      "badResponse": "Schlechte Antwort",
       "commentLabel": "Zusätzliches Feedback (optional)",
       "commentPlaceholder": "Was hattest du erwartet? (optional)",
       "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
       "dislike": "Antwort gefällt mir nicht",
+      "goodResponse": "Gute Antwort",
+      "label": "Antwort bewerten",
       "like": "Antwort gefällt mir",
       "reasons": {
         "formatting": "Schlecht formatiert",
