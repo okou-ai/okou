@@ -118,13 +118,16 @@ test.each([
     const signIn = await screen.findByTestId("clerk-sign-in");
     const expected = new URL(entry, "https://" + appHost);
     expect(formDestination(signIn).href).toBe(expected.href);
-    const switchUrl = signIn.dataset.clerkSignUpUrl;
-    expect(switchUrl).toBeTruthy();
-    expect(new URL(switchUrl!, location.origin).pathname).toBe("/sign-up");
-    await clerkChooses(switchUrl!);
-    const signUp = await screen.findByTestId("clerk-sign-up");
-    expect(formDestination(signUp).href).toBe(expected.href);
-    expect(location.pathname).toBe("/sign-up");
+    await clerkChooses(
+      "/sign-in/create/verify-email-address" + location.search,
+    );
+    expect(location.pathname).toBe("/sign-in/create/verify-email-address");
+    const registration = await screen.findByTestId("clerk-sign-in");
+    expect(registration).toHaveAttribute("data-clerk-with-sign-up", "true");
+    expect(registration).toHaveAttribute(
+      "data-clerk-sign-up-force-redirect-url",
+      expected.href,
+    );
   },
 );
 test("A redeem entry opens sign-up and retains its complete return address when an existing user switches to sign-in", async () => {
@@ -168,6 +171,74 @@ test("A redeem entry opens sign-up and retains its complete return address when 
   expect(location.pathname).toBe("/sign-in");
   expect(formDestination(signIn).href).toBe(expected);
 });
+
+test("A short redeem link carries its code through email verification and switching to sign-in", async () => {
+  const code = "PARTNER+2027&A";
+  const query = new URLSearchParams({ redeemCode: code });
+  const destination = `https://${appHost}/onboarding?${query}`;
+  await visit("/sign-up?" + query);
+  const signUp = await screen.findByTestId("clerk-sign-up");
+  expect(formDestination(signUp).href).toBe(destination);
+  expect(signUp).toHaveAttribute(
+    "data-clerk-sign-in-force-redirect-url",
+    destination,
+  );
+  expect(new URL(location.href).searchParams.get("redirect_url")).toBe(
+    destination,
+  );
+  const switchUrl = signUp.dataset.clerkSignInUrl;
+  expect(switchUrl).toBeTruthy();
+  await clerkChooses("/sign-up/verify-email-address" + location.search);
+  expect(formDestination(await screen.findByTestId("clerk-sign-up")).href).toBe(
+    destination,
+  );
+  await clerkChooses(switchUrl!);
+  const signIn = await screen.findByTestId("clerk-sign-in");
+  expect(formDestination(signIn).href).toBe(destination);
+  expect(signIn).toHaveAttribute(
+    "data-clerk-sign-up-force-redirect-url",
+    destination,
+  );
+});
+
+test("An active session follows a short sign-up link directly to redemption", async () => {
+  const navigation = context.mocks.browser.locationReplace();
+  await startPage({
+    context,
+    host: appHost,
+    path: "/sign-up?redeemCode=WELCOME-2027",
+    auth: { user: { id: "member-erin", fullName: "Erin Ward" } },
+  });
+  await waitFor(() => {
+    expect(navigation.calls).toStrictEqual([
+      `https://${appHost}/onboarding?redeemCode=WELCOME-2027`,
+    ]);
+  });
+});
+
+test.each([
+  ["an invitation", "/sign-up?redeemCode=WELCOME&__clerk_ticket=invite-test"],
+  [
+    "a sibling-site return",
+    "/sign-up?" +
+      new URLSearchParams({
+        redirect_url: "https://www.okou.ai/onboarding?redeemCode=WELCOME",
+      }),
+  ],
+])(
+  "Sign-up keeps %s interactive even with an active session",
+  async (_label, path) => {
+    await setupPage({
+      context,
+      host: appHost,
+      path,
+      auth: { user: { id: "member-erin", fullName: "Erin Ward" } },
+    });
+    await expect(
+      screen.findByTestId("clerk-sign-up"),
+    ).resolves.toBeInTheDocument();
+  },
+);
 
 test.each([
   ["ordinary onboarding", "/onboarding"],
@@ -352,7 +423,11 @@ test("auth-v1-page-005 Hosted sign-in exposes both Clerk return targets, One Tap
     tap = await screen.findByTestId("clerk-google-one-tap");
   expect(form).toBeVisible();
   expect(form.dataset.clerkSignInUrl).toBe("/sign-in");
-  expect(form.dataset.clerkSignUpUrl).toBe("/sign-up");
+  expect(form).toHaveAttribute("data-clerk-with-sign-up", "true");
+  expect(form).toHaveAttribute(
+    "data-clerk-sign-up-force-redirect-url",
+    "https://app.okou.ai/onboarding",
+  );
   expect(formDestination(form).href).toBe("https://app.okou.ai/");
   expect(tap).toHaveAttribute(
     "data-sign-in-force-redirect-url",

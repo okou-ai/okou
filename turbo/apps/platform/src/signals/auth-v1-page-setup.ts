@@ -9,7 +9,8 @@ import {
 import {
   clerk$,
   ensureClerkUiLoaded$,
-  readOAuthConsentContinuation,
+  readActiveSessionContinuation,
+  redeemSignUpParams,
   resolveAuthBrandContext,
 } from "./auth.ts";
 import { updateDocumentTitle$ } from "./document-title.ts";
@@ -18,12 +19,18 @@ import { AuthV1LoadError } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
 import { createAuthV1ClerkSignals } from "./auth-v1-clerk.ts";
+import { historyState$, replaceSearchParams$ } from "./route.ts";
+import { ROUTES } from "./route-paths.ts";
 
 const L = logger("AuthV1");
 
 function setupAuthV1Page(mode: AuthV1PageMode) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     enableViewportZoom(signal);
+    const params = redeemSignUpParams(new URL(location.href));
+    if (params) {
+      set(replaceSearchParams$, params, get(historyState$), location.hash);
+    }
     const authBrand = resolveAuthBrandContext();
     set(
       updateDocumentTitle$,
@@ -40,10 +47,7 @@ function setupAuthV1Page(mode: AuthV1PageMode) {
     // after readiness lets its provider reuse the loaded instance directly.
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    const continuation = readOAuthConsentContinuation(
-      location.search,
-      location.hash,
-    );
+    const continuation = readActiveSessionContinuation(new URL(location.href));
     if (
       location.pathname === `/${mode}` &&
       clerk.user &&
@@ -51,6 +55,10 @@ function setupAuthV1Page(mode: AuthV1PageMode) {
       !clerk.session.currentTask &&
       continuation
     ) {
+      if (continuation.pathname !== ROUTES.oauthConsent) {
+        window.location.replace(continuation.href);
+        return;
+      }
       // The SDK decorates cross-origin development returns with the current
       // browser token. Never send that credential to an unvalidated URL.
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.

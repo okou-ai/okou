@@ -30,9 +30,7 @@ test("auth-v1-page-011 Trusted skeleton navigation survives sign-in, One Tap and
   await openForm("/sign-in?" + new URLSearchParams({ redirect_url: target }));
   const form = await screen.findByTestId("clerk-sign-in");
   expect(form).toHaveAttribute("data-clerk-force-redirect-url", target);
-  const signup = new URL(form.dataset.clerkSignUpUrl ?? "", location.href);
-  expect(signup.pathname).toBe("/sign-up");
-  expect(signup.searchParams.get("redirect_url")).toBe(target);
+  expect(form).toHaveAttribute("data-clerk-sign-up-force-redirect-url", target);
   expect(screen.getByTestId("clerk-google-one-tap")).toHaveAttribute(
     "data-sign-in-force-redirect-url",
     target,
