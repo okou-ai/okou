@@ -82,7 +82,7 @@ internal constructor(
     private var closed = false
     private var automaticRead = true
     private var attempted: HistoryConfirmation? = null
-    private var lastMarked: HistoryCursor? = null
+    private var lastMarked: HistoryReadBoundary? = null
     // Explicit unread waits for a submission already in flight. A retry delay must leave it free.
     internal val pendingAutomaticRead: Job?
         get() = readQueues[threadId]?.submission
@@ -95,12 +95,12 @@ internal constructor(
     }
 
     fun confirmDisplayed(confirmation: HistoryConfirmation) {
+        val boundary = confirmation.readBoundary ?: return
         if (
             !current() ||
                 !automaticRead ||
-                confirmation.readBoundary == null ||
                 confirmation != currentConfirmation() ||
-                lastMarked == confirmation.cursor ||
+                lastMarked == boundary ||
                 attempted == confirmation
         )
             return
@@ -111,7 +111,7 @@ internal constructor(
             outstanding != null &&
                 !outstanding.stopped &&
                 outstanding.visit === this &&
-                outstanding.confirmation.readBoundary == confirmation.readBoundary
+                outstanding.confirmation.readBoundary == boundary
         )
             return
         attempted = confirmation
@@ -186,7 +186,8 @@ internal constructor(
 
     private suspend fun submitRead(queue: AutomaticReadQueue, displayed: DisplayedRead) {
         val confirmation = displayed.confirmation
-        if (lastMarked == confirmation.cursor) {
+        val boundary = checkNotNull(confirmation.readBoundary)
+        if (lastMarked == boundary) {
             publishReadState(confirmation, HistoryReadState.Confirmed)
             return
         }
@@ -212,7 +213,7 @@ internal constructor(
                     }
                 }
             currentCoroutineContext().ensureActive()
-            if (marked) lastMarked = confirmation.cursor
+            if (marked) lastMarked = boundary
             publishReadState(
                 confirmation,
                 if (marked) HistoryReadState.Confirmed else HistoryReadState.Idle,
