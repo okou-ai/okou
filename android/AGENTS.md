@@ -9,9 +9,9 @@ For persisted state, also read [Android local storage](../docs/android/android-l
 
 - Implement and review Android product UI against the
   [Android design specification](design/README.md#maintaining-the-specification).
-  To change the specified user-facing behavior or presentation, update the affected
-  design section before editing the implementation. Verify the result against
-  the updated specification and its acceptance scenarios.
+  Before adding product UI or changing its specified behavior or presentation,
+  add or update the relevant design section. Verify the implementation against
+  the specification and its acceptance scenarios.
 - Use Kotlin and Jetpack Compose. Preserve CCState's single source of truth,
   derived values, semantic actions, render purity and explicit resource owners.
   TypeScript syntax, graph internals and runtime parity are not Android contracts.

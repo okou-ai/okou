@@ -387,12 +387,12 @@ and gesture context and return once.
   late receipt and verify one result per submission, including one Project,
   one chat and one first message for a new Project. Keep newer edits.
   Verify confirmed failure preserves the pending name and attachments.
-- For an existing chat, new chat, and new chat with a new Project, use a
-  test clock to age the original submission beyond its event or receipt
-  retention while the send is active. Verify the next safe retry uses the
-  original identifiers. Cover a first write that never arrived and an
-  accepted write whose receipt was lost. Verify one accepted result and
-  that replay preserves any confirmed deletion.
+- For an existing chat, new chat, and new chat with a new Project, use a test
+  clock to age an active submission beyond event or receipt retention. Cover
+  a first write that never arrived and an accepted write whose receipt was
+  lost. In the accepted case, prune the original event or receipt before the
+  retry. Verify that retry uses the original identifiers, produces only one
+  accepted result, and preserves confirmed deletions.
 - End the app process during an unconfirmed send and relaunch. Verify that
   the abandoned attempt makes no further writes. Restore still-unsent
   drafts. If the original send was accepted, verify it appears once

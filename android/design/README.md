@@ -59,11 +59,10 @@ development and implementation conventions.
 
 ## Maintaining the specification
 
-The Android implementation follows this specification. To change the intended
-user-facing behavior or presentation, update the relevant design section and
-any affected acceptance scenarios first. Then implement and verify the change
-against the updated specification. The design and implementation changes may
-share a PR.
+The Android implementation follows this specification. Before adding product
+UI or changing its specified behavior or presentation, add or update the
+relevant design section and acceptance scenarios. Then implement and verify
+the change against the specification. Design and implementation may share a PR.
 
 Write the specification and its UI examples in English. Use the existing
 Android English copy for shipped controls.
