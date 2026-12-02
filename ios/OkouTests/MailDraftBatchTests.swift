@@ -710,7 +710,9 @@ final class MailDraftBatchTests: XCTestCase {
     XCTAssertEqual(fixture.readCount(Fixture.ids[0]), 1)
     XCTAssertTrue(fixture.postedIDs.isEmpty)
   }
+}
 
+extension MailDraftBatchTests {
   private func cleanUp<Value: Sendable, Failure: Error>(
     _ task: Task<Value, Failure>, in scope: Scope, gates: [ModelResponseGate]
   ) {

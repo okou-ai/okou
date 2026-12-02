@@ -172,9 +172,14 @@ enum MessageActionBody {
   private static func standaloneActionURL(
     _ content: AttributedString, before index: AttributedString.Index
   ) -> Bool {
-    let prefix = String(content[..<index].characters)
-    return !permissionURLIsInMarkup(prefix)
-      && prefix.last.map({ $0.isWhitespace || permissionURLDelimiter($0) }) != false
+    let prefix = content[..<index]
+    guard !permissionURLIsInMarkup(String(prefix.characters)) else { return false }
+    // Foundation joins paragraph characters without a separator; the previous paragraph's
+    // trailing punctuation is not a prefix of this bare URL.
+    if prefix.runs.last?.presentationIntent != content[index...].runs.first?.presentationIntent {
+      return true
+    }
+    return prefix.characters.last.map({ $0.isWhitespace || permissionURLDelimiter($0) }) != false
   }
 
   private static func permissionURLDelimiter(_ character: Character) -> Bool {

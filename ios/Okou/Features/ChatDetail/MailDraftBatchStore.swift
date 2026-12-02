@@ -123,13 +123,14 @@ final class MailDraftBatchStore {
           if let status = card.failureStatus, [401, 403, 426].contains(status) { break }
         } catch is CancellationError {
           break
-        } catch let failure as APIClientError
-          where [401, 403, 426].contains(failure.statusCode ?? 0)
-        {
-          break
         } catch {
-          // The original per-ID read owns the error. Other independently ready items may proceed.
-          continue
+          guard let failure = error as? APIClientError,
+            [401, 403, 426].contains(failure.statusCode ?? 0)
+          else {
+            // The original per-ID read owns the error. Other independently ready items may proceed.
+            continue
+          }
+          break
         }
       }
     }

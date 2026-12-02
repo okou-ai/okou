@@ -269,15 +269,6 @@ final class ConversationStore {
     } catch { show(error) }
   }
 
-  var canRelease: Bool {
-    (!composer.hasContent || composer.isDurable) && composer.voice?.isWorking != true
-      && pending.isEmpty
-      && modelSelection?.isBusy != true
-      && !isLoading && !isSending && stopTask == nil && !isLoadingEarlier
-      && !isRecoveringFailure && !permissionActions.isBusy && !approvals.isBusy
-      && history?.executionState.isActive != true
-  }
-
   func restoreCached() async {
     await reading.restoreCached()
   }
@@ -583,6 +574,15 @@ final class ConversationStore {
 }
 
 extension ConversationStore {
+  var canRelease: Bool {
+    (!composer.hasContent || composer.isDurable) && composer.voice?.isWorking != true
+      && pending.isEmpty
+      && modelSelection?.isBusy != true
+      && !isLoading && !isSending && stopTask == nil && !isLoadingEarlier
+      && !isRecoveringFailure && !permissionActions.isBusy && !approvals.isBusy
+      && history?.executionState.isActive != true
+  }
+
   /// Delivery state that views read: a send in flight, a Stop that was not
   /// confirmed, the last failure, an upgrade requirement, and each pending message's failure.
   struct Delivery: Equatable {
