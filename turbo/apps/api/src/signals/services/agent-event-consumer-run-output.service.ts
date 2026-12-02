@@ -47,6 +47,7 @@ export interface MaterializedChatProjection {
     readonly orgId: string;
   };
   readonly insertedRowCount: number;
+  readonly syncThroughSeqId?: number;
   readonly eventPublished: boolean;
 }
 
@@ -204,6 +205,7 @@ function assistantEventItems(args: {
 
 interface AssistantEventInsertion {
   readonly insertedRowCount: number;
+  readonly syncThroughSeqId: number | undefined;
   readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
@@ -367,6 +369,9 @@ const materializeAdmittedRunOutputEvents$ = command(
       chatProjection: {
         thread,
         insertedRowCount,
+        ...(args.insertion?.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: args.insertion.syncThroughSeqId }
+          : {}),
         eventPublished: args.eventPublished,
       },
     };
@@ -437,6 +442,9 @@ const materializePreparedRunOutputEvents$ = command(
           userId: thread.userId,
           orgId: thread.orgId,
           threadId: thread.chatThreadId,
+          ...(insertion?.syncThroughSeqId !== undefined
+            ? { syncThroughSeqId: insertion.syncThroughSeqId }
+            : {}),
         },
         signal,
       );
@@ -523,6 +531,9 @@ export const publishMaterializedChatProjection$ = command(
         userId: projection.thread.userId,
         orgId: projection.thread.orgId,
         threadId: projection.thread.chatThreadId,
+        ...(projection.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: projection.syncThroughSeqId }
+          : {}),
       },
       signal,
     );

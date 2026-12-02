@@ -39,7 +39,10 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
@@ -456,7 +459,7 @@ describe("chat response feedback", () => {
     });
   });
 
-  it("requires authentication and an organization and stays default-off for members and staff", async () => {
+  it("requires authentication and an organization and stays default-off outside staff workspaces", async () => {
     const params = { threadId: randomUUID(), runId: randomUUID() };
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
@@ -466,14 +469,38 @@ describe("chat response feedback", () => {
     clerk.session(`user_${randomUUID()}`, null);
     await expectDenied({ authorization: "Bearer clerk-session" }, params, 401);
 
-    for (const orgId of [
-      `org_${randomUUID()}`,
-      createUniqueStaffOrgIdFixture(),
-    ]) {
-      const actor = bdd.user({ orgId });
+    for (const orgRole of ["org:admin", "org:member"] as const) {
+      const actor = bdd.user({ orgId: `org_${randomUUID()}`, orgRole });
       const denied = await expectDenied(authenticate(actor), params, 403);
       expect(denied).toMatchObject({ error: { code: "FORBIDDEN" } });
     }
+  });
+
+  it("enables feedback by default for staff and honors a personal opt-out", async () => {
+    const orgId = createUniqueStaffOrgIdFixture();
+    const actor = bdd.user({ orgId });
+    const fixture = await completedResponse({ actor });
+    await fixture.owned.run(async () => {
+      await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
+      const headers = authenticate(actor);
+      const params = { threadId: fixture.threadId, runId: fixture.runId };
+      const api = client();
+      const saved = await accept(
+        api.upsert({ headers, params, body: positive }),
+        [200],
+      );
+      expect(saved.body).toStrictEqual({ runId: fixture.runId, ...positive });
+      await enableFeedback(actor, false);
+      await expectDenied(headers, params, 403);
+      await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
+      const restored = await accept(
+        api.list({ headers, params: { threadId: fixture.threadId } }),
+        [200],
+      );
+      expect(restored.body.feedback).toStrictEqual([
+        { runId: fixture.runId, ...positive },
+      ]);
+    });
   });
 
   it("restores, replaces, and repeat-safely removes run feedback without changing chat history or invoking the model", async () => {

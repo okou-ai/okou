@@ -1,10 +1,12 @@
-import { command } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import type { Element, Root } from "hast";
+import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
 
 import type { AttachmentPreviewSignals } from "../attachment-resource-url.ts";
 import type {
   ArtifactCardSignalsRegistry,
   ArtifactDescriptor,
+  ArtifactSignals,
 } from "./artifact-card-signals.ts";
 import {
   classifyChatAttachment,
@@ -16,26 +18,65 @@ declare module "hast" {
   interface Data {
     /** A video's poster resolves separately from its playback source. */
     videoPosterPreview?: AttachmentPreviewSignals;
+    presentationActions$?: Computed<
+      Promise<readonly PresentationDeliveryAction[]>
+    >;
   }
 }
 
-export function hasPptxArtifact(tree: Root | undefined): boolean {
-  if (!tree) {
-    return false;
-  }
-  const visit = (node: Root | Element): boolean => {
+export const defaultPresentationActions: readonly PresentationDeliveryAction[] =
+  ["notes", "animation", "video"];
+
+export const emptyPresentationActions$ = computed(() => {
+  return Promise.resolve<readonly PresentationDeliveryAction[]>([]);
+});
+
+function pptxArtifacts(tree: Root): readonly ArtifactSignals[] {
+  const artifacts = new Set<ArtifactSignals>();
+  const visit = (node: Root | Element): void => {
     if (
       node.type === "element" &&
       node.data?.card?.kind === "artifact" &&
       node.data.card.signals.filename.toLowerCase().endsWith(".pptx")
     ) {
-      return true;
+      artifacts.add(node.data.card.signals);
     }
-    return node.children.some((child) => {
-      return child.type === "element" && visit(child);
-    });
+    for (const child of node.children) {
+      if (child.type === "element") {
+        visit(child);
+      }
+    }
   };
-  return visit(tree);
+  visit(tree);
+  return [...artifacts];
+}
+
+function presentationActions(
+  artifacts: readonly ArtifactSignals[],
+): Computed<Promise<readonly PresentationDeliveryAction[]>> {
+  return computed(async (get) => {
+    const details = await Promise.all(
+      artifacts.map((artifact) => {
+        return artifact.artifactReads
+          ? get(artifact.artifactReads.detail$)
+          : Promise.resolve(null);
+      }),
+    );
+    const inspections = details.map((detail) => {
+      return detail?.presentationInspection;
+    });
+    const notesPresent = inspections.every((inspection) => {
+      return inspection?.hasSpeakerNotes === true;
+    });
+    const animationsPresent = inspections.every((inspection) => {
+      return inspection?.hasElementAnimations === true;
+    });
+    return [
+      ...(!notesPresent ? (["notes"] as const) : []),
+      ...(!animationsPresent ? (["animation"] as const) : []),
+      "video" as const,
+    ];
+  });
 }
 
 function artifactDescriptor(url: unknown): ArtifactDescriptor | undefined {
@@ -98,5 +139,12 @@ export const embedMarkdownArtifacts$ = command(
       }
     };
     visitNode(tree, false);
+    const presentations = pptxArtifacts(tree);
+    if (presentations.length > 0) {
+      tree.data = {
+        ...tree.data,
+        presentationActions$: presentationActions(presentations),
+      };
+    }
   },
 );

@@ -3,12 +3,12 @@
 //! Directory walks are relative to directory file descriptors and use
 //! no-follow opens. Paths are checked lexically before any component is opened
 //! or created, so parent-directory (`..`) components are rejected before
-//! mutation. Every component must be a directory owned by root or the runner
-//! effective uid. Group/other-writable intermediate components are accepted
-//! only when they have the sticky bit. Final-component rules are mode-specific:
-//! [`DirMode::Private`] normalizes a runner-owned final directory to `0700`,
-//! while the trusted and shared modes reject group/other-writable final
-//! directories.
+//! mutation. Every component must be a directory owned by root or by the
+//! caller's effective UID. Group/other-writable intermediate components are
+//! accepted only when they have the sticky bit. For the final directory,
+//! [`DirMode::Private`] requires the owner to match the effective UID and
+//! normalizes the mode to `0700`. The trusted and shared modes reject
+//! group/other-writable final directories.
 //!
 //! [`DirMode`] selects the final-directory policy and the mode used for
 //! missing components. The caller should choose the policy that matches the
@@ -23,7 +23,8 @@
 //!   queue group directory when missing components should be shared but an
 //!   existing safe final mode should be preserved.
 //! - Use [`DirMode::SharedTrusted`] for a shared directory such as setup state
-//!   when a runner-owned final directory should be normalized to `0755`.
+//!   when a final directory owned by the caller's effective UID should be
+//!   normalized to `0755`.
 //!
 //! Keep policy-specific entry points in caller modules.
 
@@ -50,42 +51,44 @@ const STICKY_BIT: u32 = 0o1000;
 /// Trust and permission policy for a directory walk.
 ///
 /// All modes share the traversal and trust checks documented at the module
-/// level. In particular, intermediate directories may be group/other-writable
-/// only when they have the sticky bit. For the final directory, `Private`
-/// requires runner ownership and normalizes its permission bits, while the
-/// other modes accept root or runner ownership but reject group/other writes.
-/// The mode also determines the permissions used for missing components and
-/// whether a runner-owned final directory is normalized.
+/// level. Each variant determines the permissions used for missing components
+/// and the ownership and permission policy for the final directory.
 pub enum DirMode {
     /// Protect runner-exclusive state with a private final directory.
     ///
-    /// The final directory must be owned by the runner effective uid. Missing
-    /// components are created as `0700`, and an existing runner-owned final
-    /// directory is normalized to `0700` when necessary, regardless of its
-    /// previous permission bits. A root-owned final directory is not accepted
-    /// by this mode.
+    /// The final directory's owner must match the caller's effective UID.
+    /// Missing components are created as `0700`. An existing final directory
+    /// with a matching owner is normalized to `0700` regardless of its
+    /// previous permission bits.
+    ///
+    /// With effective UID 0, a root-owned final directory with mode `0755`
+    /// is normalized to `0700`. For a non-root caller, a root-owned final
+    /// directory fails the ownership check.
     Private,
     /// Trust an existing final directory while creating missing components
     /// privately.
     ///
-    /// The final directory must be root-owned or runner-owned and must not be
-    /// group/other-writable. Missing components are created as `0700`.
-    /// Existing safe final permissions are preserved; this mode does not
-    /// normalize an existing final directory.
+    /// The final directory must be owned by root or by the caller's effective
+    /// UID and have no group or other write bits. Missing components are
+    /// created as `0700`. Existing safe final permissions are preserved.
     TrustedParent,
     /// Trust a shared existing parent while preserving its safe final mode.
     ///
-    /// The final directory must be root-owned or runner-owned and must not be
-    /// group/other-writable. Missing components are created as `0755`.
-    /// Existing safe final permissions are preserved, including for a
-    /// runner-owned final directory.
+    /// The final directory must be owned by root or by the caller's effective
+    /// UID and have no group or other write bits. Missing components are
+    /// created as `0755`. An existing safe final directory keeps its mode,
+    /// even when its owner matches the caller's effective UID.
     SharedTrustedParent,
-    /// Trust a shared directory and normalize its runner-owned final mode.
+    /// Trust a shared directory and normalize the mode of a caller-owned final
+    /// directory.
     ///
-    /// The final directory must be root-owned or runner-owned and must not be
-    /// group/other-writable. Missing components are created as `0755`. An
-    /// existing runner-owned final directory is normalized to `0755`; a
-    /// root-owned final directory remains unchanged when it is already safe.
+    /// The final directory must be owned by root or by the caller's effective
+    /// UID and have no group or other write bits. Missing components are
+    /// created as `0755`. An existing final directory whose owner matches
+    /// the caller's effective UID is normalized to `0755`.
+    ///
+    /// A safe root-owned final directory with mode `0700` becomes `0755`
+    /// at effective UID 0. Its mode is preserved for a non-root caller.
     SharedTrusted,
 }
 
@@ -101,8 +104,9 @@ struct DirWalk<'a> {
 ///
 /// Missing components are created with the mode selected by [`DirMode`]. The
 /// same ownership and permission checks used by [`validate_dir`] are applied
-/// to every component. Depending on the mode, an existing runner-owned final
-/// directory may also be normalized to `0700` or `0755`.
+/// to every component. Depending on the mode, an existing final directory
+/// whose owner matches the effective UID may be normalized to `0700` or
+/// `0755`.
 pub fn ensure_dir(path: &Path, mode: DirMode, context: &str) -> io::Result<()> {
     open_dir_components(path, mode, context, true).map(|_| ())
 }
@@ -111,9 +115,9 @@ pub fn ensure_dir(path: &Path, mode: DirMode, context: &str) -> io::Result<()> {
 ///
 /// This applies the same ownership, path, symlink, and permission checks as
 /// [`ensure_dir`]. It is not necessarily read-only: [`DirMode::Private`] and
-/// [`DirMode::SharedTrusted`] can normalize an existing runner-owned final
-/// directory to their required mode. No component is created when a path is
-/// missing.
+/// [`DirMode::SharedTrusted`] can normalize an existing final directory to
+/// their required mode when its owner matches the effective UID. No component
+/// is created when a path is missing.
 pub fn validate_dir(path: &Path, mode: DirMode, context: &str) -> io::Result<()> {
     open_dir_components(path, mode, context, false).map(|_| ())
 }
