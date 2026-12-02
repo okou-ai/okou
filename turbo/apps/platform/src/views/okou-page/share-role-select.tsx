@@ -22,7 +22,7 @@ export function ShareRoleSelect({
         aria-label={label}
         value={value}
         disabled={disabled}
-        className="h-8 cursor-pointer appearance-none rounded-md bg-transparent pl-2 pr-6 text-xs text-foreground hover:bg-state-hover focus-visible:outline-ring disabled:opacity-50"
+        className="h-8 appearance-none rounded-md bg-transparent pl-2 pr-6 text-xs text-foreground hover:bg-state-hover focus-visible:outline-ring disabled:opacity-50"
         onChange={(event) => {
           if (event.currentTarget.value === "remove") {
             onRemove?.();

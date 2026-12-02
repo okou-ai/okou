@@ -87,7 +87,7 @@ function EditorForm({
           multiple={folder}
           {...(folder ? { webkitdirectory: "" } : {})}
           disabled={saving}
-          className="cursor-pointer rounded-lg border bg-background p-2 text-sm file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-nested-fill file:px-2 file:py-1"
+          className="rounded-lg border bg-background p-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-nested-fill file:px-2 file:py-1"
           onChange={(event) => {
             return select(Array.from(event.currentTarget.files ?? []));
           }}
