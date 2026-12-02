@@ -172,9 +172,14 @@ pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
                     | "GOOGLE_GENAI_USE_VERTEXAI"
                     | "AGY_ADC_AUTH"
                     | "AGY_CLI_DISABLE_AUTO_UPDATE"
+                    | "USE_AICODE"
             )
     });
     values.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
+    // Keep loadCodeAssist and model generation on Cloud Code. agy's
+    // inference-traffic-migration experiment can otherwise move them to AI
+    // Code endpoints that the model-provider firewall does not admit.
+    values.push(("USE_AICODE".into(), "false".into()));
 }
 
 #[cfg(test)]
