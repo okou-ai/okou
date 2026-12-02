@@ -48,8 +48,8 @@ import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts"
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   artifactCatalog$,
+  artifactCatalogArtifacts$,
   artifactCatalogContent$,
-  artifactCatalogFirstPage$,
   artifactCatalogPagingState$,
   artifactCatalogSearch$,
   artifactCatalogDirection$,
@@ -73,9 +73,8 @@ import {
   type ArtifactLibraryView as LibraryView,
 } from "../../signals/artifacts-page/artifact-library-view.ts";
 import type {
-  ArtifactCatalogPageNode,
   CatalogArtifact,
-  CatalogFavorite,
+  CatalogArtifactSignal,
 } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
@@ -229,15 +228,19 @@ function useArtifactPreview(artifact: CatalogArtifact) {
   };
 }
 
-function ArtifactLibraryCard({
-  artifact,
-  selected,
-  scrollIntoView,
-}: {
+interface ArtifactLibraryItemProps {
+  readonly entry: CatalogArtifactSignal;
   readonly artifact: CatalogArtifact;
   readonly selected: boolean;
   readonly scrollIntoView: boolean;
-}) {
+}
+
+function ArtifactLibraryCard({
+  entry,
+  artifact,
+  selected,
+  scrollIntoView,
+}: ArtifactLibraryItemProps) {
   const preview = useArtifactPreview(artifact);
   const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
   const displayKind = artifactGalleryKind(artifact);
@@ -250,7 +253,7 @@ function ArtifactLibraryCard({
       <span
         className={cn(
           "mt-3 flex h-8 min-w-0 items-center pl-4 text-sm font-medium text-foreground",
-          artifact.favorited !== undefined ? "pr-24" : "pr-16",
+          entry.hasFavoriteStatus ? "pr-24" : "pr-16",
         )}
       >
         <span className="truncate">{artifact.title}</span>
@@ -295,16 +298,15 @@ function ArtifactLibraryCard({
       <div className="col-start-2 row-start-2 mr-4">
         <ArtifactCatalogRowActions
           artifact={artifact}
-          verifyOwnership={artifact.favoritedAt !== undefined}
+          favorited$={entry.favorited$}
+          verifyOwnership={entry.favoritedAt !== undefined}
         />
       </div>
       <div className="col-span-2 row-start-3 mx-4 mb-3 mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <span className="truncate">{kindLabel}</span>
         <span aria-hidden="true">·</span>
         <span className="shrink-0">
-          <ArtifactTimestamp
-            value={artifact.favoritedAt ?? artifact.createdAt}
-          />
+          <ArtifactTimestamp value={entry.favoritedAt ?? artifact.createdAt} />
         </span>
       </div>
     </article>
@@ -312,14 +314,11 @@ function ArtifactLibraryCard({
 }
 
 function ArtifactLibraryRow({
+  entry,
   artifact,
   selected,
   scrollIntoView,
-}: {
-  readonly artifact: CatalogArtifact;
-  readonly selected: boolean;
-  readonly scrollIntoView: boolean;
-}) {
+}: ArtifactLibraryItemProps) {
   const preview = useArtifactPreview(artifact);
   const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
   const displayKind = artifactGalleryKind(artifact);
@@ -388,7 +387,7 @@ function ArtifactLibraryRow({
         )}
       </TableCell>
       <TableCell className="hidden px-3 py-3 text-xs text-muted-foreground @3xl:table-cell">
-        <ArtifactTimestamp value={artifact.favoritedAt ?? artifact.createdAt} />
+        <ArtifactTimestamp value={entry.favoritedAt ?? artifact.createdAt} />
       </TableCell>
       <TableCell className="hidden truncate px-3 py-3 text-xs text-muted-foreground @4xl:table-cell">
         {kindLabel}
@@ -402,7 +401,8 @@ function ArtifactLibraryRow({
       >
         <ArtifactCatalogRowActions
           artifact={artifact}
-          verifyOwnership={artifact.favoritedAt !== undefined}
+          favorited$={entry.favorited$}
+          verifyOwnership={entry.favoritedAt !== undefined}
         />
       </TableCell>
     </TableRow>
@@ -588,10 +588,10 @@ function ArtifactLibraryCollectionToggle() {
 }
 
 function UnavailableFavorite({
-  favorite,
+  artifactId,
   view,
 }: {
-  readonly favorite: CatalogFavorite;
+  readonly artifactId: string;
   readonly view: LibraryView;
 }) {
   const { t } = useTranslation();
@@ -600,7 +600,7 @@ function UnavailableFavorite({
   });
   const actions = (
     <ArtifactDeleteMoreMenu>
-      <ArtifactFavoriteMenuItem artifactId={favorite.artifactId} favorited />
+      <ArtifactFavoriteMenuItem artifactId={artifactId} favorited />
     </ArtifactDeleteMoreMenu>
   );
   if (view === "list") {
@@ -689,30 +689,30 @@ interface ArtifactLibraryLayout {
 }
 
 function ArtifactLibraryItem({
-  artifact,
+  entry,
   layout,
 }: {
-  readonly artifact: CatalogArtifact;
+  readonly entry: CatalogArtifactSignal;
   readonly layout: ArtifactLibraryLayout;
 }) {
-  const selected = layout.selectedId === artifact.id;
-  const scrollIntoView = layout.scrollTargetId === artifact.id;
+  const { artifact } = entry;
+  if (!artifact) {
+    return <UnavailableFavorite artifactId={entry.id} view={layout.view} />;
+  }
+  const props: ArtifactLibraryItemProps = {
+    entry,
+    artifact,
+    selected: layout.selectedId === entry.id,
+    scrollIntoView: layout.scrollTargetId === entry.id,
+  };
   return layout.view === "grid" ? (
-    <ArtifactLibraryCard
-      artifact={artifact}
-      selected={selected}
-      scrollIntoView={scrollIntoView}
-    />
+    <ArtifactLibraryCard {...props} />
   ) : (
-    <ArtifactLibraryRow
-      artifact={artifact}
-      selected={selected}
-      scrollIntoView={scrollIntoView}
-    />
+    <ArtifactLibraryRow {...props} />
   );
 }
 
-/** The table head and column sizes; pages render their rows as children. */
+/** The table head and column sizes, around the rows passed as children. */
 function ArtifactLibraryTable({
   favorites,
   hasFavoriteStatus,
@@ -861,6 +861,7 @@ function ArtifactLibraryEmpty() {
 interface ArtifactDateGroup {
   readonly day: number;
   readonly date: Date;
+  readonly artifacts: CatalogArtifactSignal[];
 }
 
 function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
@@ -876,21 +877,27 @@ function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
   return Date.UTC(component("year"), component("month") - 1, component("day"));
 }
 
-/** The distinct calendar days of a page, in server order. */
-function pageDateGroups(
-  node: ArtifactCatalogPageNode,
+function groupArtifactsByDate(
+  artifacts: readonly CatalogArtifactSignal[],
   formatter: Intl.DateTimeFormat,
 ): ArtifactDateGroup[] {
-  const groups: ArtifactDateGroup[] = [];
-  for (const createdAt of node.createdAt) {
-    const date = new Date(createdAt);
+  const groups = new Map<number, ArtifactDateGroup>();
+  for (const entry of artifacts) {
+    // Only the favorites collection, which is not grouped by date, lists
+    // unavailable artifacts.
+    if (!entry.artifact) {
+      continue;
+    }
+    const date = new Date(entry.artifact.createdAt);
     const day = calendarDay(date, formatter);
-    // The server orders by creation time, so a day's artifacts are adjacent.
-    if (groups.at(-1)?.day !== day) {
-      groups.push({ day, date });
+    const group = groups.get(day);
+    if (group) {
+      group.artifacts.push(entry);
+    } else {
+      groups.set(day, { day, date, artifacts: [entry] });
     }
   }
-  return groups;
+  return Array.from(groups.values());
 }
 
 function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
@@ -918,258 +925,25 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
   );
 }
 
-interface ArtifactLibraryDateLayout extends ArtifactLibraryLayout {
-  readonly calendarDayFormat: Intl.DateTimeFormat;
-  readonly dateLabelFormat: Intl.DateTimeFormat;
-  readonly today: number;
-}
-
 /**
- * The cards or rows of one page that fall on `day`. This leaf alone subscribes
- * to the page's artifacts, so a favorite-status refresh renders one page.
+ * The loaded artifacts, one card or row per artifact signal. Load more renders
+ * this list again with the appended artifacts; a favorite change renders only
+ * the favorite controls of the artifact it changed.
  */
-function ArtifactLibraryDateGroupItems({
-  node,
-  day,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly day: number;
-  readonly layout: ArtifactLibraryDateLayout;
-}) {
-  const artifacts = useLastResolved(node.artifacts$);
-  if (!artifacts) {
-    return null;
-  }
-  return artifacts
-    .filter((artifact) => {
-      return (
-        calendarDay(new Date(artifact.createdAt), layout.calendarDayFormat) ===
-        day
-      );
-    })
-    .map((artifact) => {
-      return (
-        <ArtifactLibraryItem
-          key={artifact.id}
-          artifact={artifact}
-          layout={layout}
-        />
-      );
-    });
-}
-
-/**
- * Continues the open date group with the next pages' artifacts on the same
- * day, inside that group's grid or table.
- */
-function ArtifactLibraryDateGroupContinuation({
-  node,
-  day,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly day: number;
-  readonly layout: ArtifactLibraryDateLayout;
-}) {
-  const next = useGet(node.next$);
-  if (!next) {
-    return null;
-  }
-  const groups = pageDateGroups(next, layout.calendarDayFormat);
-  if (groups.length > 0 && groups[0]!.day !== day) {
-    return null;
-  }
-  return (
-    <>
-      <ArtifactLibraryDateGroupItems node={next} day={day} layout={layout} />
-      {groups.length <= 1 && (
-        <ArtifactLibraryDateGroupContinuation
-          node={next}
-          day={day}
-          layout={layout}
-        />
-      )}
-    </>
-  );
-}
-
-/** Renders the date groups that start in the pages after `node`. */
-function ArtifactLibraryNextDateSections({
-  node,
-  day,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly day: number | null;
-  readonly layout: ArtifactLibraryDateLayout;
-}) {
-  const next = useGet(node.next$);
-  if (!next) {
-    return null;
-  }
-  const groups = pageDateGroups(next, layout.calendarDayFormat);
-  const start = groups[0]?.day === day ? 1 : 0;
-  return start < groups.length ? (
-    <ArtifactLibraryDateSections node={next} start={start} layout={layout} />
-  ) : (
-    <ArtifactLibraryNextDateSections node={next} day={day} layout={layout} />
-  );
-}
-
-/**
- * The date groups that start in this page, from its `start`th day. Its last
- * group stays open for the next pages, and the sections after it follow.
- * Nothing here subscribes to the store: appending a page renders only the
- * continuation and next-section slots of the last page.
- */
-function ArtifactLibraryDateSections({
-  node,
-  start,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly start: number;
-  readonly layout: ArtifactLibraryDateLayout;
-}) {
-  const { t } = useTranslation();
-  const groups = pageDateGroups(node, layout.calendarDayFormat);
-  const open = groups.at(-1);
-  return (
-    <>
-      {groups.slice(start).map((group) => {
-        const label =
-          group.day === layout.today
-            ? t(($) => {
-                return $.artifacts.library.today;
-              })
-            : group.day === layout.today - 86_400_000
-              ? t(($) => {
-                  return $.artifacts.library.yesterday;
-                })
-              : layout.dateLabelFormat.format(group.date);
-        return (
-          <section key={group.day} aria-label={label}>
-            <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">
-              {label}
-            </h2>
-            <ArtifactLibraryItems
-              view={layout.view}
-              hasFavoriteStatus={node.hasFavoriteStatus}
-            >
-              <ArtifactLibraryDateGroupItems
-                node={node}
-                day={group.day}
-                layout={layout}
-              />
-              {group === open && (
-                <ArtifactLibraryDateGroupContinuation
-                  node={node}
-                  day={group.day}
-                  layout={layout}
-                />
-              )}
-            </ArtifactLibraryItems>
-          </section>
-        );
-      })}
-      <ArtifactLibraryNextDateSections
-        node={node}
-        day={open?.day ?? null}
-        layout={layout}
-      />
-    </>
-  );
-}
-
-function ArtifactLibraryDateGroups({
-  node,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly layout: ArtifactLibraryLayout;
-}) {
-  const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
-  const dateLabelFormat = useLastResolved(displayLongDateFormat$);
-  if (!calendarDayFormat || !dateLabelFormat) {
-    return null;
-  }
-  return (
-    <TooltipProvider delay={300}>
-      <div data-artifact-library-results className="space-y-7">
-        <ArtifactLibraryDateSections
-          node={node}
-          start={0}
-          layout={{
-            ...layout,
-            calendarDayFormat,
-            dateLabelFormat,
-            today: calendarDay(new Date(now()), calendarDayFormat),
-          }}
-        />
-      </div>
-    </TooltipProvider>
-  );
-}
-
-/** One page of favorites followed by the pages after it. */
-function ArtifactLibraryFavoritePage({
-  node,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly layout: ArtifactLibraryLayout;
-}) {
-  return (
-    <>
-      {node.favorites?.map((favorite) => {
-        return favorite.artifact ? (
-          <ArtifactLibraryItem
-            key={favorite.artifactId}
-            artifact={favorite.artifact}
-            layout={layout}
-          />
-        ) : (
-          <UnavailableFavorite
-            key={favorite.artifactId}
-            favorite={favorite}
-            view={layout.view}
-          />
-        );
-      })}
-      <ArtifactLibraryNextFavoritePage node={node} layout={layout} />
-    </>
-  );
-}
-
-function ArtifactLibraryNextFavoritePage({
-  node,
-  layout,
-}: {
-  readonly node: ArtifactCatalogPageNode;
-  readonly layout: ArtifactLibraryLayout;
-}) {
-  const next = useGet(node.next$);
-  return next ? (
-    <ArtifactLibraryFavoritePage node={next} layout={layout} />
-  ) : null;
-}
-
-/**
- * Loaded results, rendered page by page from the first page. Appending a page
- * leaves this component and the pages already rendered untouched.
- */
-function ArtifactLibraryPages({
+function ArtifactLibraryArtifacts({
   scrollTargetId,
   view,
 }: {
   readonly scrollTargetId?: string | null;
   readonly view: LibraryView;
 }) {
-  const node = useLastResolved(artifactCatalogFirstPage$);
+  const { t } = useTranslation();
+  const artifacts = useLastResolved(artifactCatalogArtifacts$);
+  const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
+  const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
-  if (!node) {
+  if (!artifacts || !calendarDayFormat || !dateLabelFormat) {
     return null;
   }
   const layout: ArtifactLibraryLayout = {
@@ -1178,22 +952,77 @@ function ArtifactLibraryPages({
       open && detail.state === "hasData" ? (detail.data?.id ?? null) : null,
     scrollTargetId,
   };
-  if (node.favorites) {
+  const hasFavoriteStatus = artifacts.some((entry) => {
+    return entry.hasFavoriteStatus;
+  });
+  // Favorites list in the order they were favorited, not by creation date.
+  if (
+    artifacts.some((entry) => {
+      return entry.favoritedAt !== undefined;
+    })
+  ) {
     return (
       <TooltipProvider delay={300}>
         <div data-artifact-library-results>
           <ArtifactLibraryItems
             view={view}
             favorites
-            hasFavoriteStatus={node.hasFavoriteStatus}
+            hasFavoriteStatus={hasFavoriteStatus}
           >
-            <ArtifactLibraryFavoritePage node={node} layout={layout} />
+            {artifacts.map((entry) => {
+              return (
+                <ArtifactLibraryItem
+                  key={entry.id}
+                  entry={entry}
+                  layout={layout}
+                />
+              );
+            })}
           </ArtifactLibraryItems>
         </div>
       </TooltipProvider>
     );
   }
-  return <ArtifactLibraryDateGroups node={node} layout={layout} />;
+  const today = calendarDay(new Date(now()), calendarDayFormat);
+  return (
+    <TooltipProvider delay={300}>
+      <div data-artifact-library-results className="space-y-7">
+        {groupArtifactsByDate(artifacts, calendarDayFormat).map((group) => {
+          const label =
+            group.day === today
+              ? t(($) => {
+                  return $.artifacts.library.today;
+                })
+              : group.day === today - 86_400_000
+                ? t(($) => {
+                    return $.artifacts.library.yesterday;
+                  })
+                : dateLabelFormat.format(group.date);
+          return (
+            <section key={group.day} aria-label={label}>
+              <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">
+                {label}
+              </h2>
+              <ArtifactLibraryItems
+                view={view}
+                hasFavoriteStatus={hasFavoriteStatus}
+              >
+                {group.artifacts.map((entry) => {
+                  return (
+                    <ArtifactLibraryItem
+                      key={entry.id}
+                      entry={entry}
+                      layout={layout}
+                    />
+                  );
+                })}
+              </ArtifactLibraryItems>
+            </section>
+          );
+        })}
+      </div>
+    </TooltipProvider>
+  );
 }
 
 function ArtifactLibraryResults({
@@ -1248,7 +1077,9 @@ function ArtifactLibraryResults({
   if (content.data === "empty") {
     return <ArtifactLibraryEmpty />;
   }
-  return <ArtifactLibraryPages scrollTargetId={scrollTargetId} view={view} />;
+  return (
+    <ArtifactLibraryArtifacts scrollTargetId={scrollTargetId} view={view} />
+  );
 }
 
 function ArtifactLibraryPaging() {
