@@ -638,7 +638,7 @@ test.each(["reopening Add", "selecting Drive again"] as const)(
 );
 
 test.each([404, 403] as const)(
-  "a %s session response reports Drive setup inline while local Attach still accepts files",
+  "a %s session response is reported by its toast while local Attach still accepts files",
   async (status) => {
     const sdk = installGoogleSdk(context, { loaded: false });
     const browser = context.mocks.browser.open();
@@ -672,9 +672,8 @@ test.each([404, 403] as const)(
       },
     });
     const menu = await openAddMenu();
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "Google Picker is not configured or could not load",
-    );
+    await screen.findByText("Drive session is unavailable");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await findPickerItem(menu);
     click(await findFastControl("menuitem", "Attach", menu));
     const localPicker = await picked.promise;
@@ -690,28 +689,52 @@ test.each([404, 403] as const)(
   },
 );
 
+function configureCloud(configured: () => boolean) {
+  context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
+    return configured()
+      ? respond(200, config)
+      : respond(503, {
+          error: {
+            code: "NOT_CONFIGURED",
+            message: "Google Drive Picker is not configured",
+          },
+        });
+  });
+}
+
+test("selecting Drive without Cloud configuration reports each failure by toast without composer text", async () => {
+  installGoogleSdk(context);
+  configurePicker();
+  configureCloud(() => {
+    return false;
+  });
+  await setupPage({ context, path: "/", featureSwitches });
+  const menu = await openAddMenu();
+  await screen.findByText("Google Drive Picker is not configured");
+  click(await findPickerItem(menu));
+  // The selection retries preparation, and that request reports its failure.
+  await waitFor(() => {
+    expect(
+      screen.getAllByText("Google Drive Picker is not configured"),
+    ).toHaveLength(2);
+  });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+});
+
 test.each(["reopening Add", "selecting Drive"] as const)(
-  "missing Cloud configuration is reported inline and %s retries preparation",
+  "missing Cloud configuration is reported by a toast and %s retries preparation",
   async (retry) => {
     installGoogleSdk(context);
     configurePicker();
     let configured = false;
-    context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
-      return configured
-        ? respond(200, config)
-        : respond(503, {
-            error: {
-              code: "NOT_CONFIGURED",
-              message: "Google Drive Picker is not configured",
-            },
-          });
+    configureCloud(() => {
+      return configured;
     });
     await setupPage({ context, path: "/", featureSwitches });
     const menu = await openAddMenu();
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "Google Picker is not configured or could not load",
-    );
+    await screen.findByText("Google Drive Picker is not configured");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     const item = await findPickerItem(menu);
     configured = true;
     if (retry === "reopening Add") {
@@ -721,7 +744,6 @@ test.each(["reopening Add", "selecting Drive"] as const)(
       click(item);
     }
     const picker = await findPicker();
-    expect(alert).not.toBeInTheDocument();
     click(await findFastControl("button", "Select Planning brief", picker));
     await expect(
       screen.findByText("Planning brief"),

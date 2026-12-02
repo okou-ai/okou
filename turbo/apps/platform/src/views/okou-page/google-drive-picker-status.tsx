@@ -20,13 +20,9 @@ export function GoogleDrivePickerStatus({
   }
   return (
     <>
-      {ready.state === "hasError" ? (
-        <p role="alert" className="px-4 pt-3 text-sm text-destructive">
-          {t(($) => {
-            return $.chat.attachments.googleDrivePicker.setupError;
-          })}
-        </p>
-      ) : result.state === "hasError" ? (
+      {/* A failed preparation adds no composer text, including for a selection
+          that waited on it; its failed request already shows a toast. */}
+      {ready.state !== "hasError" && result.state === "hasError" ? (
         <p role="alert" className="px-4 pt-3 text-sm text-destructive">
           {t(($) => {
             return $.chat.attachments.googleDrivePicker.authorizationError;
