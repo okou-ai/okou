@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.26](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.25...ably-subscriber-v2.0.26) (2026-12-02)
+
+
+### Refactoring
+
+* **ably-subscriber:** share close arbitration for active writes ([#52849](https://github.com/okou-ai/okou/issues/52849)) ([ecfa4c0](https://github.com/okou-ai/okou/commit/ecfa4c092094ff6f848dedf9f7fc2f30d43a4f70))
+
 ## [2.0.25](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.24...ably-subscriber-v2.0.25) (2026-12-02)
 
 

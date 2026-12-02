@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.81.3](https://github.com/okou-ai/okou/compare/android-v0.81.2...android-v0.81.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** restore focus when the image model picker becomes unavailable ([#52825](https://github.com/okou-ai/okou/issues/52825)) ([cfb99d5](https://github.com/okou-ai/okou/commit/cfb99d54adc1b4af2edc13e535b1e765006414cd))
+* **api:** add bounded automatic chat read acknowledgments ([#52828](https://github.com/okou-ai/okou/issues/52828)) ([5598f8c](https://github.com/okou-ai/okou/commit/5598f8cfeca7056e4728f4588329a12350e78527))
+* **pi:** classify detail-free provider stream failures ([#52816](https://github.com/okou-ai/okou/issues/52816)) ([ae8c380](https://github.com/okou-ai/okou/commit/ae8c380ec8f41ce9c3220fc04a6810426d24178a))
+
+
+### Refactoring
+
+* retire unused connector access paths ([#52812](https://github.com/okou-ai/okou/issues/52812)) ([167f10c](https://github.com/okou-ai/okou/commit/167f10c886b47db8c71c79541cf659a8fb97a301))
+
 ## [0.81.2](https://github.com/okou-ai/okou/compare/android-v0.81.1...android-v0.81.2) (2026-12-02)
 
 

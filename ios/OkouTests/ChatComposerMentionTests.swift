@@ -43,11 +43,7 @@ final class ChatComposerMentionTests: XCTestCase {
     try await focusMentionInput(input)
     input.insertText("Before @pl after 🌷")
     input.selectedRange = NSRange(location: 10, length: 0)
-    try await eventually(
-      message: "Inline mention candidates; " + mentionState(input, in: host.view)
-    ) {
-      mentionTable(in: host.view)?.visibleCells.first != nil
-    }
+    try await waitForVisibleMentionCandidate(input, in: host.view)
     let first = try XCTUnwrap(mentionTable(in: host.view)?.visibleCells.first)
     XCTAssertTrue(first.accessibilityActivate())
     try await waitForBusinessResult(watching: workspace.newComposer) {
@@ -282,7 +278,7 @@ final class ChatComposerMentionTests: XCTestCase {
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
     input.insertText("@pl")
-    try await eventually { mentionTable(in: host.view)?.visibleCells.first != nil }
+    try await waitForVisibleMentionCandidate(input, in: host.view)
     let retiredRow = try XCTUnwrap(mentionTable(in: host.view)?.visibleCells.first)
     let started = expectation(description: "Structured clipboard provider started")
     let delivery = DelayedProviderTasks(owner: self)

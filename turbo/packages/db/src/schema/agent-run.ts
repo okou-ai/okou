@@ -3,6 +3,7 @@ import type {
   AgentRunSecretNames,
   AgentRunVars,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
+import type { JsonValue } from "@okouai/db/jsonb-contracts/shared";
 
 import {
   pgTable,
@@ -17,6 +18,9 @@ import { sql } from "drizzle-orm";
 
 const migrationColumns = {
   ...agentRunColumns(),
+  officialWorkflowProvenance: jsonb(
+    "official_workflow_provenance",
+  ).$type<JsonValue>(),
   // Retain historical statistics outside application runtime projections.
   artifactResult: varchar("artifact_result", { length: 20 }),
   // Retain historical diagnostics without exposing this column to application
