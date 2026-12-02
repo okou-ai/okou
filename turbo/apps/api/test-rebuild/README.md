@@ -1137,7 +1137,7 @@ This continuation recorded the following holds.
 
 This continuation accepted and pushed 6 distinct IDs. Round 82 has 17 of 50, with 33 to go. The frozen inventory gained 6 rewrites and records 3,240. [Round 82 evidence](round-82-evidence.tsv)
 
-The 11 previously accepted rows match the handoff. Main is synchronized at `12ad8c66`, which includes the `247256a1` release and the dependency audit fixes. The API production source diff is empty, and the inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
+The 11 previously accepted rows match the handoff. Main is synchronized at `5832726c`, which includes the `247256a1` release, the dependency audit fixes and the retired incremental storage prepare. The rebuilt Memory chain test no longer sends the retired `baseVersion` and `changes` fields, and the two removed baseline files stay removed. The API production source diff is empty, and the inherited non-test API differences are unchanged. All tests used the shared PostgreSQL migrated by the CI database command.
 
 | Newly accepted ID                      | Local tier | Verification               |
 | -------------------------------------- | ---------: | -------------------------- |
