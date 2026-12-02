@@ -57,6 +57,10 @@ import {
   WorkflowsHeaderActions,
 } from "./workflow-list-shared.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
+import {
+  PAGE_TOOLBAR_LABEL_CLASS,
+  PAGE_TOOLBAR_TRIGGER_CLASS,
+} from "../components/page-toolbar.ts";
 
 function WorkflowRow({
   workflow,
@@ -251,21 +255,6 @@ function WorkflowListPanel({
   );
 }
 
-/**
- * Toolbar menu triggers share the search field's frame: `neutral` already
- * draws `Input`'s height, radius and hairline, and `bg-input` takes its fill in
- * every theme, so the toolbar reads as one row of controls and stays lighter
- * than the header's page actions. The fill is opaque, so the open state is an
- * overlay like `neutral`'s hover and press.
- *
- * Below a 520px toolbar the labels drop out and each trigger becomes a 36px
- * square beside the search field (`min-w-9` with `px-2`); the active filter
- * count stays visible.
- */
-const TOOLBAR_TRIGGER_CLASS =
-  "min-w-9 shrink-0 gap-1.5 bg-input px-2 aria-expanded:bg-state-hover-overlay @[520px]:px-3";
-const TOOLBAR_LABEL_CLASS = "hidden @[520px]:inline";
-
 function MenuRadioSection<T extends string>({
   label,
   value,
@@ -316,7 +305,7 @@ function FilterDropdown() {
           <Button
             type="button"
             variant="neutral"
-            className={TOOLBAR_TRIGGER_CLASS}
+            className={PAGE_TOOLBAR_TRIGGER_CLASS}
             aria-label={t(($) => {
               return $.workflows.list.filter;
             })}
@@ -324,7 +313,7 @@ function FilterDropdown() {
         }
       >
         <Filter size={16} aria-hidden />
-        <span className={TOOLBAR_LABEL_CLASS}>
+        <span className={PAGE_TOOLBAR_LABEL_CLASS}>
           {t(($) => {
             return $.workflows.list.filters;
           })}
@@ -453,7 +442,7 @@ function SortDropdown({
           <Button
             type="button"
             variant="neutral"
-            className={TOOLBAR_TRIGGER_CLASS}
+            className={PAGE_TOOLBAR_TRIGGER_CLASS}
             aria-label={i18n.t(($) => {
               return $.workflows.list.sort.label;
             })}
@@ -461,7 +450,7 @@ function SortDropdown({
         }
       >
         <ArrowUpDown size={16} aria-hidden />
-        <span className={TOOLBAR_LABEL_CLASS}>
+        <span className={PAGE_TOOLBAR_LABEL_CLASS}>
           {current?.label ??
             i18n.t(($) => {
               return $.workflows.list.sort.label;

@@ -89,7 +89,7 @@ export const gitHubIssueCommentEventSchema = object({
   sender: gitHubUserSchema,
 });
 
-export const gitHubWorkflowJobActionSchema = object({
+export const gitHubWebhookActionSchema = object({
   action: string(),
 });
 
@@ -118,10 +118,6 @@ export const gitHubWorkflowJobEventSchema: ZodType<GithubWorkflowJobEventPayload
     installation: gitHubInstallationRefSchema,
     sender: gitHubUserSchema,
   });
-
-export const gitHubPullRequestReviewActionSchema = object({
-  action: string(),
-});
 
 export const gitHubPullRequestReviewEventSchema: ZodType<GithubPullRequestReviewEventPayload> =
   object({
