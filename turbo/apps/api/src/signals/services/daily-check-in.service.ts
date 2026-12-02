@@ -1,61 +1,9 @@
-import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { dailyCheckIns } from "@okouai/db/schema/daily-check-in";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import type { DailyCheckinStatus } from "@okouai/api-contracts/contracts/get-started";
 import { command } from "ccstate";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
-import { db$, writeDb$ } from "../external/db";
-import { checkinRequestId } from "./marketing-reward-checkin.service";
-
-interface CheckinDay {
-  userId: string;
-  orgId: string;
-  day: string;
-}
-
-/** Both writers reserve the same day. An older outbox or receipt already owns settlement. */
-export const reserveDailyCheckin$ = command(
-  async ({ set }, input: CheckinDay, useApp: boolean, signal: AbortSignal) => {
-    const { userId, orgId, day } = input;
-    const db = set(writeDb$);
-    const requestId = checkinRequestId(userId, day);
-    const oldRequest = db
-      .select({ orgId: backgroundJobs.orgId })
-      .from(backgroundJobs)
-      .where(eq(backgroundJobs.id, requestId));
-    const oldClaim = db
-      .select({ orgId: getStartedClaims.orgId })
-      .from(getStartedClaims)
-      .where(
-        and(
-          eq(getStartedClaims.actorUserId, userId),
-          eq(getStartedClaims.questKey, "checkin"),
-          eq(getStartedClaims.sourceKey, day),
-        ),
-      );
-    const [owner] = await db
-      .insert(dailyCheckIns)
-      .values({
-        requestId,
-        userId,
-        orgId: sql`COALESCE((${oldRequest}), (${oldClaim}), ${orgId})`,
-        utcDay: day,
-        source: useApp
-          ? sql`CASE WHEN EXISTS (${oldRequest}) OR EXISTS (${oldClaim}) THEN 'legacy' ELSE 'app' END`
-          : "legacy",
-      })
-      .onConflictDoUpdate({
-        target: [dailyCheckIns.userId, dailyCheckIns.utcDay],
-        set: { source: sql`${dailyCheckIns.source}` },
-      })
-      .returning({ source: dailyCheckIns.source, orgId: dailyCheckIns.orgId });
-    signal.throwIfAborted();
-    if (!owner) {
-      throw new Error("Missing daily check-in");
-    }
-    return owner;
-  },
-);
+import { db$ } from "../external/db";
 
 export const hasAppCheckins$ = command(
   async ({ get }, userId: string, signal: AbortSignal) => {

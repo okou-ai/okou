@@ -7,7 +7,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed } from "ccstate";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
-  reserveDailyCheckin$,
   dailyCheckinStatus$,
   hasAppCheckins$,
 } from "../services/daily-check-in.service";
@@ -24,10 +23,7 @@ import {
   getStartedUtcDay,
 } from "../services/get-started-rewards.service";
 import { ensureGetStartedRewardWallet$ } from "../services/get-started-wallet.service";
-import {
-  checkinRequestId,
-  requestMarketingRewardCheckin$,
-} from "../services/marketing-reward-checkin.service";
+import { recordDailyCheckin$ } from "../services/marketing-reward-checkin.service";
 import {
   marketingRewardCampaignConfigured,
   readMarketingRewardStatus,
@@ -127,13 +123,17 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
   const db = set(writeDb$);
   const at = nowDate();
   const sourceKey = getStartedUtcDay(at);
-  const owner = await set(
-    reserveDailyCheckin$,
-    { userId: auth.userId, orgId: auth.orgId, day: sourceKey },
-    await get(localCheckins$),
+  const { request, source } = await set(
+    recordDailyCheckin$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      requestedAt: at,
+      useApp: await get(localCheckins$),
+    },
     signal,
   );
-  if (owner.source === "app") {
+  if (source === "app") {
     const receipt =
       get(queryOf(getStartedContract.checkin)).receipt === "completion"
         ? await set(dailyCheckinStatus$, auth.userId, sourceKey, signal)
@@ -142,17 +142,12 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
       status: 202 as const,
       body: {
         status: "pending" as const,
-        requestId: checkinRequestId(auth.userId, sourceKey),
+        requestId: request.id,
         ...(receipt ? { checkin: receipt } : {}),
       },
     };
   }
-  await set(ensureGetStartedRewardWallet$, owner.orgId, signal);
-  const request = await set(
-    requestMarketingRewardCheckin$,
-    { orgId: owner.orgId, userId: auth.userId, requestedAt: at },
-    signal,
-  );
+  await set(ensureGetStartedRewardWallet$, request.orgId, signal);
   waitUntil(
     set(
       deliverMarketingRewardEvents$,
