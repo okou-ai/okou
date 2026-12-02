@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::JsonlResultStatus;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::env::{Framework, GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
 use guest_agent::masker::SecretMasker;
@@ -141,12 +142,13 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         let runtime = runtime(root.path(), &server.base_url, mode)?;
         let dir = root.path().join(mode);
         let token = CancellationToken::new();
-        let execute = common::execute_cli_with_cancellation_for_runtime(
-            &runtime,
-            &masker,
-            common::spawn_dummy_heartbeat(),
-            token.clone(),
-        );
+        let execute =
+            capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
+                &runtime,
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                token.clone(),
+            ));
         let cancel = async {
             if mode == "cancel" {
                 common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
@@ -154,10 +156,11 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             }
             Ok::<_, std::io::Error>(())
         };
-        let (result, cancelled) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(execute, cancel)
-        })
-        .await?;
+        let ((result, debug_payloads), cancelled) =
+            tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::join!(execute, cancel)
+            })
+            .await?;
         cancelled?;
         if mode == "malformed" {
             let err = result.unwrap_err();
@@ -177,14 +180,11 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     );
                     assert!(result.control_error.is_none());
                     let event_requests = server.requests()?;
-                    let mut events = Vec::new();
-                    for req in event_requests
-                        .iter()
-                        .filter(|r| r.path.ends_with("/events"))
-                    {
-                        let body: Value = serde_json::from_str(&req.body)?;
-                        events.extend_from_slice(body["events"].as_array().unwrap());
-                    }
+                    assert_eq!(common::webhook_event_sequences(&event_requests)?, [0, 3, 4]);
+                    let events = debug_payloads
+                        .into_iter()
+                        .map(|payload| serde_json::from_slice::<Value>(&payload))
+                        .collect::<Result<Vec<_>, _>>()?;
                     assert_eq!(
                         events
                             .iter()
@@ -349,6 +349,7 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
         })
         .collect();
     assert_eq!(steered_calls.len(), 1);
+    assert_eq!(common::webhook_event_sequences(&requests)?, [0, 3, 4]);
 
     let mut events = Vec::new();
     for req in requests.iter().filter(|r| r.path.ends_with("/events")) {
@@ -360,14 +361,14 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
             .iter()
             .map(|e| e["type"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["system", "assistant", "user", "assistant", "result"]
+        ["system", "assistant", "result"]
     );
-    assert_eq!(events[3]["message"]["content"][0]["text"], "Steered answer");
-    assert_eq!(events[4]["result"], "Steered answer");
-    assert_eq!(events[4]["num_turns"], 2);
-    assert_eq!(events[4]["usage"]["input_tokens"], 32);
-    assert_eq!(events[4]["usage"]["output_tokens"], 10);
-    assert_eq!(events[4]["usage"]["total_tokens"], 42);
+    assert_eq!(events[1]["message"]["content"][0]["text"], "Steered answer");
+    assert_eq!(events[2]["result"], "Steered answer");
+    assert_eq!(events[2]["num_turns"], 2);
+    assert_eq!(events[2]["usage"]["input_tokens"], 32);
+    assert_eq!(events[2]["usage"]["output_tokens"], 10);
+    assert_eq!(events[2]["usage"]["total_tokens"], 42);
 
     Ok(())
 }

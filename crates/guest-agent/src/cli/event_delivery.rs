@@ -27,7 +27,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-/// Per-run options for event whitelist filtering and local activity snapshot persistence.
+/// Per-run options for debug delivery and local activity snapshot persistence.
 #[derive(Clone, Debug, Default)]
 pub(super) struct EventDeliveryOptions {
     /// Static per-run debug entitlement.
@@ -157,9 +157,8 @@ impl EventDeliverySender {
         masker: &SecretMasker,
     ) -> Result<(), AgentError> {
         let event = events::prepare_event_for_delivery(event, sequence, masker);
-        // All masked canonical events feed the local activity ring buffer so
-        // the Runner can answer live activity queries even when non-debug runs
-        // suppress tool/result HTTP event streaming.
+        // The Runner can answer live activity queries for all masked canonical
+        // events, including those outside the HTTP whitelist.
         {
             let mut store = self
                 .activity_snapshot

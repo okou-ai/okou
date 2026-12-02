@@ -14,39 +14,39 @@ bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock"] }
 flate2 = { workspace = true, features = ["runtime_detection", "rust_backend"] }
 futures-util = { workspace = true, features = ["async-await", "async-await-macro", "std"] }
-process-control-ipc.workspace = true
 guest-contracts.workspace = true
 guest-telemetry.workspace = true
+hex = { workspace = true, features = ["std"] }
 http-body = { workspace = true }
 libc = { workspace = true, features = ["std"] }
 pin-project-lite = { workspace = true }
+process-control-ipc.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls"] }
 runner-rpc-client.workspace = true
 runner-rpc-proto.workspace = true
 rustix = { workspace = true, features = ["fs", "linux_4_11", "process", "std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
-hex = { workspace = true, features = ["std"] }
 sha2 = { workspace = true, features = ["alloc", "oid"] }
+tar = { workspace = true, features = ["xattr"] }
 tempfile = { workspace = true, features = ["getrandom"] }
 thiserror = { workspace = true, features = ["std"] }
-tar = { workspace = true, features = ["xattr"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
 uuid = { workspace = true, features = ["std", "v4", "v5"] }
 zstd.workspace = true
 
 [dev-dependencies]
-guest-telemetry = { workspace = true, features = ["test-support"] }
 cli-test-support = { workspace = true, features = ["test-support"] }
+guest-control-client.workspace = true
+guest-control-proto.workspace = true
+guest-control-server = { workspace = true, features = ["test-support"] }
+guest-telemetry = { workspace = true, features = ["test-support"] }
 httpmock = { workspace = true, features = ["cookies"] }
 raw-http-test-support = { workspace = true, features = ["test-support"] }
 rustix = { workspace = true, features = ["event"] }
 shell-quote.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-guest-control-client.workspace = true
-guest-control-server = { workspace = true, features = ["test-support"] }
-guest-control-proto.workspace = true
 
 [[test]]
 name = "integration"

@@ -35,9 +35,12 @@ impl Sender {
 
     pub(super) fn offer(&self, data: Bytes) {
         let size = data.len() + 1;
-        if size <= MAX_BATCH_BYTES
-            && let Ok(budget) = Arc::clone(&self.budget).try_acquire_many_owned(size as u32)
-        {
+        if size > MAX_BATCH_BYTES {
+            return;
+        }
+        #[cfg(feature = "test-support")]
+        super::test_support::record_debug_event_payload(&data);
+        if let Ok(budget) = Arc::clone(&self.budget).try_acquire_many_owned(size as u32) {
             let _ = self.queue.try_send(Event { data, budget });
         }
     }

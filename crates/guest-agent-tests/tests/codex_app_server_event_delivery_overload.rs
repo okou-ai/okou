@@ -32,7 +32,6 @@ async fn codex_app_server_event_delivery_count_overload_keeps_recent_events()
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     runtime.http = guest_agent::http::HttpClient::with_api_config(
@@ -63,18 +62,18 @@ async fn codex_app_server_event_delivery_count_overload_keeps_recent_events()
         Duration::from_secs(5),
     )
     .await?;
-    let mut warnings = Vec::new();
+    let mut output_indices = Vec::new();
     let mut sequences = Vec::new();
     let mut request = first;
     let result = loop {
         sequences.extend(common::event_request_sequences(&request.request)?);
         let payload: Value = serde_json::from_str(&request.request.body)?;
         for event in payload["events"].as_array().ok_or("missing events")? {
-            if let Some(index) = event["message"]
+            if let Some(index) = event["item"]["text"]
                 .as_str()
-                .and_then(|text| text.strip_prefix("codex-mock warning "))
+                .and_then(|text| text.strip_prefix("codex-mock output "))
             {
-                warnings.push(index.parse::<usize>()?);
+                output_indices.push(index.parse::<usize>()?);
             }
         }
         request.respond(200)?;
@@ -83,13 +82,15 @@ async fn codex_app_server_event_delivery_count_overload_keeps_recent_events()
             next = server.next_request(Duration::from_secs(5)) => request = next?,
         }
     };
-    for index in 129..640 {
-        assert!(
-            warnings.contains(&index),
-            "recent warning {index} was evicted"
-        );
-    }
-    assert!(warnings.len() < 640);
+    assert_eq!(
+        output_indices
+            .iter()
+            .copied()
+            .filter(|index| *index >= 128)
+            .collect::<Vec<_>>(),
+        (128..640).collect::<Vec<_>>()
+    );
+    assert!(output_indices.len() < 640);
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
     assert_eq!(result.last_event_sequence, sequences.last().copied());

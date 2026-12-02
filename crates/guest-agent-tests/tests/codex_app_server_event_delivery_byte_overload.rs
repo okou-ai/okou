@@ -41,7 +41,6 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     runtime.http = guest_agent::http::HttpClient::with_api_config(
@@ -70,10 +69,10 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
         .path()
         .join(common::MOCK_CODEX_EVENT_DELIVERY_LARGE_RELEASE_SOCKET);
     let mut accepted_sequences = Vec::new();
-    let mut stalled_warning = loop {
+    let mut stalled_output = loop {
         let request = tokio::select! {
             result = &mut execution => {
-                return Err(format!("app-server execution ended before the first warning was in flight: {result:?}").into());
+                return Err(format!("app-server execution ended before the first assistant output was in flight: {result:?}").into());
             }
             request = server.next_request(Duration::from_secs(5)) => request?,
         };
@@ -83,17 +82,16 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
             .get("events")
             .and_then(Value::as_array)
             .ok_or("missing delivered events")?;
-        if events
-            .iter()
-            .any(|event| event.get("type").and_then(Value::as_str) == Some("warning"))
-        {
+        if events.iter().any(|event| {
+            event.pointer("/item/type").and_then(Value::as_str) == Some("agent_message")
+        }) {
             break request;
         }
         accepted_sequences.extend(common::event_request_sequences(&request.request)?);
         request.respond(200)?;
     };
-    let stalled_body = std::mem::take(&mut stalled_warning.request.body).into_boxed_str();
-    stalled_warning.respond(500)?;
+    let stalled_body = std::mem::take(&mut stalled_output.request.body).into_boxed_str();
+    stalled_output.respond(500)?;
     for _ in 1..6 {
         let retry = server.next_request(Duration::from_secs(5)).await?;
         assert_eq!(retry.request.body, *stalled_body);
@@ -121,7 +119,7 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
         .await?;
         retry.respond(500)?;
     }
-    let mut delivered_warnings = Vec::new();
+    let mut delivered_outputs = Vec::new();
     let result = loop {
         tokio::select! {
             result = &mut execution => break result???,
@@ -134,9 +132,12 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
                             .and_then(|sequence| u32::try_from(sequence).ok())
                             .ok_or("event omitted a u32 sequenceNumber")?,
                     );
-                    if event.get("type").and_then(Value::as_str) == Some("warning") {
-                        let (index, _) = event.get("message").and_then(Value::as_str).ok_or("missing warning text")?.split_once(':').ok_or("missing warning index")?;
-                        delivered_warnings.push(index.parse::<usize>()?);
+                    if event.pointer("/item/type").and_then(Value::as_str) == Some("agent_message") {
+                        let text = event.pointer("/item/text")
+                            .and_then(Value::as_str)
+                            .ok_or("missing assistant text")?;
+                        let (index, _) = text.split_once(':').ok_or("missing output index")?;
+                        delivered_outputs.push(index.parse::<usize>()?);
                     }
                 }
                 request.respond(200)?;
@@ -146,17 +147,20 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
     if recover_before_eviction {
-        assert_eq!(delivered_warnings, (1..16).collect::<Vec<_>>());
+        assert_eq!(delivered_outputs, (1..16).collect::<Vec<_>>());
         let last = accepted_sequences
             .last()
             .copied()
             .ok_or("no events acknowledged")?;
-        assert_eq!(accepted_sequences, (0..=last).collect::<Vec<_>>());
+        assert_eq!(
+            accepted_sequences,
+            std::iter::once(0).chain(2..=last).collect::<Vec<_>>()
+        );
         assert_eq!(result.last_event_sequence, Some(last));
         assert!(result.event_delivery.is_none());
         return Ok(());
     }
-    assert_eq!(delivered_warnings, (2..16).collect::<Vec<_>>());
+    assert_eq!(delivered_outputs, (2..16).collect::<Vec<_>>());
     let delivery = result
         .event_delivery
         .ok_or("discarded retry omitted diagnostic")?;

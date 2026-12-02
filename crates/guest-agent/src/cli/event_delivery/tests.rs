@@ -296,7 +296,6 @@ async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activ
         EventDeliveryOptions {
             debug_run: false,
             activity_snapshot_path: Some(snapshot_path.clone()),
-            ..EventDeliveryOptions::default()
         },
     )
     .unwrap();
