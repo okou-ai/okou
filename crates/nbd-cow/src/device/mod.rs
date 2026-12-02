@@ -1,7 +1,8 @@
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use crate::error::Result;
-use crate::{cow, cow_io, error, netlink};
+use crate::{NUM_CONNECTIONS, cow, cow_io, error, netlink, server};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -24,6 +25,62 @@ use connection::{
     ConnectedDevice, DeviceOwnership, OwnedDisconnectState, device_ownership,
     disconnect_connected_if_owned_result_critical_section,
 };
+
+/// Moves dispatch tasks and their shutdown signal together from setup to the live device.
+#[derive(Default)]
+struct DispatchTasks {
+    shutdown: CancellationToken,
+    handles: Vec<JoinHandle<()>>,
+}
+
+impl DispatchTasks {
+    fn new() -> Self {
+        Self {
+            shutdown: CancellationToken::new(),
+            handles: Vec::with_capacity(NUM_CONNECTIONS),
+        }
+    }
+
+    fn spawn(&mut self, fd: OwnedFd, cow: cow_io::CowIo) {
+        let shutdown = self.shutdown.clone();
+        self.handles.push(tokio::spawn(async move {
+            if let Err(e) = server::dispatch(fd, cow, shutdown).await {
+                tracing::error!(
+                    target: concat!(module_path!(), "::create"),
+                    "NBD dispatch error: {e}"
+                );
+            }
+        }));
+    }
+
+    fn abort(&mut self) {
+        self.request_abort();
+        self.handles.clear();
+    }
+
+    async fn abort_and_join(&mut self) {
+        self.request_abort();
+        self.join().await;
+    }
+
+    async fn shutdown_and_join(&mut self) {
+        self.shutdown.cancel();
+        self.join().await;
+    }
+
+    fn request_abort(&self) {
+        self.shutdown.cancel();
+        for handle in &self.handles {
+            handle.abort();
+        }
+    }
+
+    async fn join(&mut self) {
+        for handle in self.handles.drain(..) {
+            let _ = handle.await;
+        }
+    }
+}
 
 /// An NBD COW block device backed by a base image and sparse COW file.
 ///
@@ -48,10 +105,8 @@ pub struct NbdCowDevice {
     cow_file: PathBuf,
     /// Shared COW I/O boundary (also held by dispatch tasks).
     cow: cow_io::CowIo,
-    /// Background server task handles (one per connection).
-    server_handles: Vec<JoinHandle<()>>,
-    /// Shutdown signal for all server tasks.
-    shutdown: CancellationToken,
+    /// Dispatch tasks, one per connection, and their shared shutdown signal.
+    dispatch: DispatchTasks,
     /// Set to true after shutdown_inner completes, so Drop doesn't double-disconnect.
     disconnected: bool,
     /// Unique identity recorded by the kernel in `/sys/block/nbdN/backend`.
@@ -117,10 +172,7 @@ impl NbdCowDevice {
             device_index = self.device_index,
             "NBD device abandoned — requires `runner gc` for cleanup"
         );
-        self.shutdown.cancel();
-        for handle in self.server_handles.drain(..) {
-            handle.abort();
-        }
+        self.dispatch.abort();
         self.disconnected = true;
     }
 
@@ -149,13 +201,8 @@ impl NbdCowDevice {
     }
 
     async fn prepare_shutdown(&mut self, save_bitmap: bool) -> Result<()> {
-        // Signal all dispatch tasks to stop
-        self.shutdown.cancel();
-
-        // Wait for all tasks to complete (they will flush on shutdown)
-        for handle in self.server_handles.drain(..) {
-            let _ = handle.await;
-        }
+        // An orderly stop lets dispatch finish flushing before we save the bitmap.
+        self.dispatch.shutdown_and_join().await;
 
         // Tasks are stopped — we have exclusive logical access to the COW layer.
         // Save bitmap before disconnecting if keeping the COW file.
@@ -255,11 +302,7 @@ fn remove_file_if_exists(path: &Path) -> Result<()> {
 /// persistence guarantees.
 impl Drop for NbdCowDevice {
     fn drop(&mut self) {
-        self.shutdown.cancel();
-        // Abort all server tasks (they may be blocked on socket I/O)
-        for handle in self.server_handles.drain(..) {
-            handle.abort();
-        }
+        self.dispatch.abort();
         // Only disconnect if shutdown_inner hasn't already done it AND we
         // still own the device. Another runner's cleanup may have already
         // disconnected our index and a third runner may have recycled it.
