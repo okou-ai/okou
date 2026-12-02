@@ -149,6 +149,7 @@ describe("workflow schema physical identity", () => {
           "idx_workflow_automations_next_run",
           "idx_workflow_automations_official_blueprint_unique",
           "idx_workflow_automations_org",
+          "idx_workflow_automations_org_event_enabled",
           "idx_workflow_automations_workflow",
         ],
         checks: [

@@ -131,6 +131,12 @@ export const mobileBreadcrumb$ = computed(
         }),
         path: ROUTES.connectors,
       },
+      artifacts: {
+        label: i18n.t(($) => {
+          return $.appShell.sidebar.navigation.artifacts;
+        }),
+        path: ROUTES.artifacts,
+      },
     };
     if (route) {
       const nonChatSection = nonChatSections[route];

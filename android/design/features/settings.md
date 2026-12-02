@@ -1,0 +1,279 @@
+# Settings and appearance
+
+## Settings layout
+
+Open from More in Home. Lead with the active workspace and Credits, then
+the grouped settings in the order below. Use a switch for direct toggles
+and a matching child page or panel for multi-value settings. Back restores
+the previous scroll and originating focus. Closing Settings preserves the
+workspace page, draft or conversation.
+
+| Group       | Contents                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list. |
+| Model       | Default Model and Model Accounts for the current member and workspace.                                                               |
+| Tools       | Cloud Browser default and Built-in Tools, including image generation model.                                                          |
+| My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                              |
+| Appearance  | Display mode and palette.                                                                                                            |
+| Region      | Language and time zone.                                                                                                              |
+| Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                      |
+| This device | App Update, using the same state as the Home entry and update detail.                                                                |
+
+Use 720dp maximum content, 24dp side insets, scrollable body and shared
+20/28sp subpage title. Group cards use `SurfaceContainerLow`, 1dp
+`OutlineVariant`, 16dp corners, 24dp between groups, and 13/20sp group
+labels 8dp before their card. Workspace row has a 40dp avatar, 12dp icon
+gap, 16/24sp name and 12/16sp scope. Standard rows have 56dp one-line or
+72dp supporting-text minimum height, 16dp horizontal and 12dp vertical
+padding, 20dp leading icon and 18dp trailing chevron. Title is 16/24sp,
+value and supporting text 14/20sp. Align value at end or below title
+at narrow widths and large text sizes. Preserve disabled value and position.
+
+Use 20dp Material Symbols Outlined: a chip for default and image models,
+person circle for model accounts, shield for security, `paid` for credits,
+sparkle for proactive features, sunrise for Morning Brief, and lightbulb
+for suggestions. Title conveys each setting. Palette panel has 24dp
+swatches and 8dp option gaps, becoming one column when constrained.
+Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
+with system Back and motion. Keep setting row size and focus during changes.
+
+## Preference defaults and scope
+
+| Preference                          | Default and confirmed effect                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Display mode and palette            | Follow system and Okou default palette. Apply local appearance immediately to the current member's workspace. Eight palettes each have light and dark schemes. Other devices apply Follow system using their own system appearance.                                                                                                     |
+| Language                            | Supported device language or English. Apply immediately without losing route, focus or input. Preserve already produced content. Server uses confirmed language for later tasks that need it.                                                                                                                                           |
+| Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
+| Default model and advanced settings | Auto, model's default effort and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                                     |
+| Cloud Browser                       | On. Show the optimistic local default in new chat. Server creation uses the synchronized default or the new chat's explicit choice, and chat settings then show the created value.                                                                                                                                                      |
+| Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
+| Morning Brief and suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
+
+Show workspace management, billing, invoices, wallet and detailed credit
+records via their existing Web scope and roles. Android sends from the
+composer's Send action. Use server-returned eligibility and capability.
+
+## Synchronization and feedback
+
+Restore local scoped preference values or the specified defaults at
+first presentation. Fetch following initial access, when entering a
+workspace for the first time or once due, and every ten foreground
+minutes. On foreground return fetch once if due. Coalesce per workspace.
+Keep local values when a read fails. The whole Settings visit, including
+subpages and panels, pauses periodic reads and invalidates unapplied
+ordinary read results. Independent visible reads for accounts and quota,
+balance, and mail still use their own boundaries.
+
+Apply edits optimistically and keep ordinary pending preferences in
+memory until confirmation. Persist appearance edits immediately.
+Coalesce consecutive writes of one option to the latest remaining value.
+Settle only the submitted edit and preserve subsequent edits. Bounded
+retry applies to safe failures. On refusal, exhaustion or unknown result
+restore the latest confirmed value, or product default without one.
+Show one source Snackbar, for example `Couldn’t save the time zone. Restored the previous time zone.`.
+Appearance keeps its current local value after sync failure and shows
+`Couldn’t sync appearance. Applied it to this device.`. Continue ordinary readback. Resume due fetch
+after leaving Settings and settling active writes. A newer authoritative
+result supersedes an obsolete retry. Restore confirmations and local
+appearance after restart and continue normal sync.
+
+## Personal Instructions
+
+Open the adaptive editor for this member and workspace. Use memory cache
+for confirmed text and version, valid ten minutes after read or save.
+Read on each open. Show valid cache immediately, reserve the full
+editor region otherwise and use ordinary loading/terminal failure.
+A refresh with available text preserves it and uses the panel Snackbar
+on final failure. Expiry while editing preserves the open content.
+
+Use a state-based multiline Material 3 `OutlinedTextField` with
+`TextFieldState`. Its minimum height is the larger of 112dp and two
+scaled lines of 24sp body height plus frame, outline and padding.
+Style headings in 25–20sp bold by Markdown level and apply emphasis,
+quote, monospace code and underlined links over the original text
+through `OutputTransformation`. Preserve all characters, line breaks,
+spaces and offsets. Image syntax remains editable text without media
+fetch. Keep original draft, selection, composition, cursor and scroll
+together during save and readback.
+
+Use shared [edit baseline and discard](../shared/state-and-feedback.md#editing-and-saving).
+Save is eligible only for a real difference against the latest
+confirmation, including clearing existing Instructions. Submit the
+current complete text. Display `Saving…` in the original action and
+disable duplicates. Update the confirmation and close to the Personal
+Instructions row on success. On failure, including missing response,
+end that attempt according to ordinary write rules and keep edit,
+selection and last confirmation. Show `Couldn’t save. Your changes are kept.` in the
+same field supporting line and restore Cancel and eligible Save.
+Background reads use the same edit comparison. At compact height use
+full-screen scrollable editor with reachable Save and Cancel.
+
+## Model panel
+
+Use the same adaptive panel from settings and chat. Show eligible models
+for the current workspace member. Once the catalog confirms Auto is
+the only available model and Auto is selected, hide the entry. Keep
+a saved specific choice visible so it can return to Auto. Auto lets
+Okou choose, with no advanced section. If the catalog is unknown, use a
+confirmed value or placeholder and hold the entry disabled. Keep usable
+choice content on refresh and apply shared failure rules. In Settings,
+hide the entry after the Auto preference is confirmed. Keep an open
+picker available until the user dismisses it.
+
+| Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, 16dp horizontal and 12dp vertical padding, 12dp icon gap. Name is 16/24sp weight 600 with 14/20sp supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
+| Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit group and divider for Auto. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                       |
+| Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                            |
+| Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                               |
+| Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, 16dp side and 12dp vertical padding, 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle.                                                                                                                                                                                                                                                       |
+
+Expose Fast Mode only for a specific eligible subscription-backed
+model and a valid server multiplier greater than zero. Use localized
+multiplier in `When on, uses X× as much of your ChatGPT subscription as standard mode` in both states.
+Hide switch and copy together for Auto or confirmed loss of eligibility.
+Read supported models, settings and multipliers from the server.
+
+Apply each scope's saved or inherited value. Model selection keeps
+the panel open and switches to standard mode for a different model
+or Auto. Returning to a prior model restores supported prior
+effort with standard mode. Effort changes preserve an eligible current
+mode. Confirmed loss of fast-mode capability uses standard mode for
+subsequent requests and runs. If the focused switch disappears,
+focus the selected available model, otherwise Back. Scope settings
+using [per-chat choices](composer.md#per-chat-settings). Default and
+existing chat setting failures undo just the unconfirmed change and
+show one panel Snackbar, or source page Snackbar after return. Overlay
+it without affecting content position or focus.
+
+## Model accounts and quota
+
+Show personal workspace subscriptions grouped ChatGPT then Claude.
+Rows display email or recognizable name, available plan, quota
+and `Currently in use` as confirmed. Align them on the same start line. Tap a
+different whole row and show `Switching…` immediately with stable order and
+focus and one write per provider group. The confirmed account owns
+future runs. Existing runs retain launch configuration and any
+server-scheduled continuation follows ordinary recovery.
+
+Display scoped account and quota cache and refresh on open, foreground
+or Web return. On failure restore confirmed account and
+`Unable to switch model accounts.` via Settings Snackbar. Connection, reauthorization,
+and standalone usage reset use Web. An unconnected provider keeps
+its header and `No accounts connected` with the common management link. When
+both confirmed absent, use shared empty `No model accounts connected` and explain
+that linking ChatGPT or Claude enables quota and account choice.
+Use the default `TextButton` for the Web manage or connect action.
+Keep prior available data through reads, with shared first-read
+and top bar feedback.
+
+Use the provider's actual windows for remaining percentage and
+renewal time. With weekly only, show weekly alone. With both, a zero
+week implies zero available in the shorter window. Convert used
+ratio where appropriate. Use `Quota temporarily unavailable` or known renewal information
+when missing and reserve 0% for a confirmed zero. If available,
+display provider credits separately as amount, unlimited or unavailable.
+Reset count is a separate allowance. During reset show progress and
+use an estimated value only when the allowed change is known, marked
+pending. Failure restores confirmed quota. See
+[recovery reset](conversation.md#failed-replies-and-recovery).
+
+Quota uses a 4dp determinate Material 3 linear indicator with default
+`Primary` fill and `SecondaryContainer` track. Percentage and renewal
+use 14/20sp with tabular digits. A single window spans the quota region.
+Two use columns ordinarily and stack at narrow width or large text.
+Keep the quota display distinct from the account selection action.
+
+## Credit balance
+
+From the workspace card open Okou Credits for the workspace. Use
+separate personal usage-pack and authorized administrator workspace
+cards with distinct scope names. Show confirmed purchase, reward,
+and service-provided breakdown where applicable. Use the Settings
+card surface and shape, 24/32sp tabular main value, and 14/20sp
+details. Show zero only when confirmed.
+
+Restore confirmed scoped caches and refresh on open, foreground and
+return from Web. Revalidate administrator scope and remove the card
+after confirmed loss. Use top bar loading and shared terminal status,
+with `Unable to view the balance right now.` Snackbar if previous balance remains readable.
+Use a default `TextButton` for `View credit details on Web` for expiration,
+purchase and history. For expiration reminders see [For You](for-you.md#purchased-credit-expiration).
+
+## Time zone
+
+Share the native zone panel between Region, missing-zone Morning
+Brief action, and the workflow schedule picker. Source IANA zones
+and UTC from Android ICU. At one common reference instant order by
+effective offset including daylight saving, then localized city,
+then ID. Display localized city and UTC offset with minute precision
+and UTC+0 for zero. An existing alias replaces its canonical row and
+keeps its saved ID, using canonical localization. Missing translation
+or unresolvable zone displays the original ID, and unknown offset goes
+last.
+
+Use the shared text-only single-choice panel, opening at current
+zone and focusing it in keyboard mode. Move focus with arrows. Tap
+or confirm to select. Retain complete city and offset
+for TalkBack. On preference-save failure restore the confirmed zone
+and show Settings feedback. Returning to Morning Brief after success
+enables its switch for the user's next action. Schedule selection
+updates the form under the [rule's own save behavior](workflows.md#schedule-editor).
+
+## Built-in tools and image model
+
+Order Web Search, Data Tools, then Image Generation. Use published
+order and one switch per category containing released tools.
+Use current-language category name, then English, then identifier.
+Web search and image generation have their own groups, with
+same-category tools sharing a switch. Load catalog and member
+preferences independently. Keep stable known groups during refresh
+and use local read feedback in Data Tools while first loading.
+Retain known applicable switches, or wait for the member value before
+enabling an initially unknown one. Each write changes only its tool
+setting for future work, using the shared optimistic and failure rules.
+
+In Image Generation put the switch above the model row. Off retains
+confirmed model with that row disabled. When unset and confirmed,
+the directory's default is GPT Image 2.5 Flare. Use the shared
+public catalog's order, names, and relative prices ($, $$, $$$).
+Keep a saved discontinued model at end as selected until replacement
+confirms. Actual credits are server-determined. Image model choice
+updates immediately, saves separately from text model and advanced
+settings, and restores confirmed value with Snackbar on error.
+
+## Email updates
+
+This account-level subscription applies across workspaces to briefs,
+reminders and workspace updates. Show account recipient and last
+confirmed choice. Refresh on open and foreground. Use normal
+loading and failure and the line below the panel title for refresh.
+Reserve the layout based on explanation and toggle. Unknown state
+waits for confirmation.
+
+Use a shared switch with stable thumb position reflecting the
+projected value, and the default disabled colors while writing.
+Use a reserved status line for `Updating email subscription…` then
+`Could not update email subscription.` in `Error` when the write fails or remains unclear.
+Restore the original confirmed value. If the panel closed, report one
+Settings Snackbar. Without a deliverable address, use `Email unavailable`
+and direct the user to verify the account email.
+
+## Acceptance scenarios
+
+- Change setting scope, switch workspace, and visit Settings across
+  a due refresh. Verify pause, invalidation, pending write settlement,
+  and return to current focus and scroll. Fail an ordinary save and an
+  appearance save and check their different documented outcomes.
+- Edit Instructions with IME composition and selection, then apply
+  background readback, reject save and recover. Verify text offsets,
+  supporting area and short-window actions.
+- Use models with one, two, and several effort values, and capability
+  loss while Fast Mode is focused. Verify the native default slider,
+  pending and refused changes, and continued draft/scroll.
+- Confirm a catalog with only Auto. Open the picker from a saved specific
+  model and select Auto. Keep the picker open after confirmation. Dismiss
+  it and verify that the entry is hidden.
+- Check valid zero, missing data, and one or two quota windows,
+  unauthorized workspace balance, and a timezone with a fractional
+  offset. Verify mail and tool failures in their original slots.

@@ -1,4 +1,4 @@
-import { DropdownMenuItem, IconButton, cn } from "@okouai/ui";
+import { Button, DropdownMenuItem, cn } from "@okouai/ui";
 import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Loader2, Star, StarOff } from "lucide-react";
@@ -29,9 +29,12 @@ export function ArtifactFavoriteButton({
   const loading = operation.state === "loading";
   const Icon = loading ? Loader2 : Star;
   return (
-    <IconButton
+    // Same size and hover layer as the "⋯" beside it in the card's title row.
+    <Button
       showTooltip
       type="button"
+      variant="quiet"
+      size="icon-sm"
       aria-label={t(($) => {
         return favorited
           ? $.artifacts.favorites.remove
@@ -59,7 +62,7 @@ export function ArtifactFavoriteButton({
           loading ? "animate-spin" : favorited && "fill-current",
         )}
       />
-    </IconButton>
+    </Button>
   );
 }
 

@@ -2,7 +2,7 @@ import {
   connectorAccountTargetKey,
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";

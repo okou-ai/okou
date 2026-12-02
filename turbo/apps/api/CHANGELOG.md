@@ -11,6 +11,38 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.162.0](https://github.com/okou-ai/okou/compare/api-v2.161.2...api-v2.162.0) (2026-12-02)
+
+
+### Features
+
+* **chat:** suggest one follow-up per completed turn on demand ([#52880](https://github.com/okou-ai/okou/issues/52880)) ([8a4e9b4](https://github.com/okou-ai/okou/commit/8a4e9b43e3cd7a2cd0fe82de0dcf54f365e35af0))
+* enable presentation conversion and output format for all users ([#52886](https://github.com/okou-ai/okou/issues/52886)) ([d3eff2e](https://github.com/okou-ai/okou/commit/d3eff2e00c930677d87f65a5725d0e573b7f1f52))
+* retire google slides artifact conversion ([#52896](https://github.com/okou-ai/okou/issues/52896)) ([8762912](https://github.com/okou-ai/okou/commit/8762912e0e8b9493fcc343b3ea4985d91df46f81))
+
+
+### Bug Fixes
+
+* **api:** stop using the www origin for api urls and oauth callbacks ([#52893](https://github.com/okou-ai/okou/issues/52893)) ([b9efb97](https://github.com/okou-ai/okou/commit/b9efb97dc4c41c6bdcd7305d56cb8a395a29dfce))
+* upgrade clerk-js for clock skew, stop presence retries and log auth rejections ([#52862](https://github.com/okou-ai/okou/issues/52862)) ([92f7305](https://github.com/okou-ai/okou/commit/92f7305de00988b50fabc3fc8f4dc58c4c544289))
+
+
+### Performance Improvements
+
+* **api:** time chat source run authorization reads ([#52919](https://github.com/okou-ai/okou/issues/52919)) ([90d8841](https://github.com/okou-ai/okou/commit/90d884194558478a6e483149b4caf215cc94af92))
+* **host:** reuse deployment-scoped asset grants for one hour ([#52921](https://github.com/okou-ai/okou/issues/52921)) ([938efaa](https://github.com/okou-ai/okou/commit/938efaa06afd3267cdefe4b1bd3745a5abb95b6f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.0
+    * @okouai/connectors bumped to 3.29.1
+    * @okouai/core bumped to 8.900.0
+    * @okouai/db bumped to 2.79.0
+    * @okouai/pi-agent-runtime bumped to 1.52.143
+
 ## [2.161.2](https://github.com/okou-ai/okou/compare/api-v2.161.1...api-v2.161.2) (2026-12-02)
 
 

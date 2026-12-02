@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.255.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.8...runner-rs-v0.255.9) (2026-12-02)
+
+
+### Refactoring
+
+* **python:** restore metadata visitor traversal state ([#52922](https://github.com/okou-ai/okou/issues/52922)) ([dd6e1ef](https://github.com/okou-ai/okou/commit/dd6e1ef24f562fe4fc0aa5ed69844add10b84ca8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.7...runner-rs-v0.255.8) (2026-12-02)
 
 ### Release Dependencies

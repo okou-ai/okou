@@ -4,6 +4,10 @@ Native Kotlin/Jetpack Compose client shell inside the Okou monorepo. Open this
 directory in Android Studio, or use the checked-in Gradle Wrapper. No pnpm,
 database, API service, account credentials, or local Web server is needed.
 
+The [Android design specification](design/README.md) defines intended product
+behavior, native components, and acceptance scenarios. This README describes
+the current implementation and how to build, test, and release it.
+
 Signed-out launches open the native Clerk login page. A restored active session
 with a selected workspace opens the native conversation list while access is
 checked. The toolbar uses the bundled workspace logo and shows filter and

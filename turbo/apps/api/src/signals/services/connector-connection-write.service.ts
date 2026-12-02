@@ -2,7 +2,7 @@ import type {
   ConnectorAccountMutationIntent,
   ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 
