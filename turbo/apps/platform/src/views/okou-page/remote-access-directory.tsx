@@ -15,8 +15,8 @@ import {
 } from "ccstate-react";
 import { Laptop, Network, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
   connectorsScopeSearchParams,
   setConnectorsScope$,
@@ -53,9 +53,10 @@ import {
 import { RemoteCredentialsPanel } from "./remote-credentials-page.tsx";
 
 function Count({ value }: { readonly value?: number }) {
+  const numberFormat = useGet(numberFormat$);
   return value === undefined ? null : (
     <span className="ml-auto text-xs font-normal tabular-nums text-muted-foreground">
-      {formatLocalizedNumber(value)}
+      {numberFormat.format(value)}
     </span>
   );
 }

@@ -109,13 +109,13 @@ export function selectedComputerUseHostId(
 export function visibleComputerUseHosts<Host extends SelectableComputerUseHost>(
   hosts: readonly Host[],
   selectedHostId: string | null | undefined,
-  locale: string,
+  collator: Intl.Collator,
 ): Host[] {
   const selected = selectedComputerUseHostId(hosts, selectedHostId);
   return sortRemoteHosts(
     hosts.filter((host) => {
       return host.status === "online" || host.id === selected;
     }),
-    locale,
+    collator,
   );
 }

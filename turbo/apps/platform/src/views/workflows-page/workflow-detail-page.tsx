@@ -215,7 +215,13 @@ import {
   cronWallTimeInTimezone,
   type CronTimeOption,
 } from "../../signals/okou-page/cron.ts";
-import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
+import {
+  displayMediumDateFormat$,
+  displayMediumDateTimeFormat$,
+  displayTimeZone$,
+  utcTimeFormat$,
+  utcWeekdayShortFormat$,
+} from "../../signals/locale-formatters.ts";
 import { Link } from "../router/link.tsx";
 import {
   DetailPageBreadcrumbBar,
@@ -249,7 +255,10 @@ import {
   workflowTitle,
 } from "./workflow-shared.tsx";
 import { WorkflowTooltip } from "./workflow-list-shared.tsx";
-import { AutomationListIcon } from "../okou-page/workflow-automations-page.tsx";
+import {
+  AutomationListIcon,
+  type ScheduleLabelFormat,
+} from "../okou-page/workflow-automations-page.tsx";
 import { emptyAutomationsImg } from "../okou-page/platform-assets.ts";
 import {
   automationEventTarget$,
@@ -872,14 +881,13 @@ const WORKFLOW_CRON_MINUTE_OPTIONS: readonly number[] = Array.from(
   },
 );
 
-function workflowDayOfWeekOptions(): readonly (readonly [string, string])[] {
+function workflowDayOfWeekOptions(
+  weekdayFormat: Intl.DateTimeFormat,
+): readonly (readonly [string, string])[] {
   return ["1", "2", "3", "4", "5", "6", "0"].map((value) => {
     return [
       value,
-      new Intl.DateTimeFormat(i18n.resolvedLanguage, {
-        weekday: "short",
-        timeZone: "UTC",
-      }).format(new Date(Date.UTC(2024, 0, 7 + Number(value)))),
+      weekdayFormat.format(new Date(Date.UTC(2024, 0, 7 + Number(value)))),
     ] as const;
   });
 }
@@ -2343,27 +2351,16 @@ function WorkflowSelectedFileEditor({
   );
 }
 
-function browserTimezone(): string {
-  return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-}
-
 function timezoneDisplayName(timezone: string): string {
   return timezone.replace(/_/g, " ");
 }
 
-function formatClockTime(hour: number, minute: number): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(2024, 0, 1, hour, minute)));
-}
-
-function formatDateInTimezone(value: string, timezone: string): string {
-  return new Intl.DateTimeFormat(currentLocale(), {
-    dateStyle: "medium",
-    timeZone: timezone,
-  }).format(new Date(value));
+function formatClockTime(
+  timeFormat: Intl.DateTimeFormat,
+  hour: number,
+  minute: number,
+): string {
+  return timeFormat.format(new Date(Date.UTC(2024, 0, 1, hour, minute)));
 }
 
 function getWorkflowMinuteOptions(currentMinute: number): readonly number[] {
@@ -2591,7 +2588,7 @@ function buildUtcCronExpressionFromFields(
 
 function workflowScheduleTitle(
   automation: WorkflowAutomationSummary,
-  displayTimezone: string,
+  format: ScheduleLabelFormat,
 ): string {
   if (automation.kind !== "schedule") {
     return workflowAutomationTitle(automation);
@@ -2608,23 +2605,26 @@ function workflowScheduleTitle(
     );
   }
   if (schedule.type === "once") {
-    const { hour, minute } = atTimeInTimezone(schedule.atTime, displayTimezone);
+    const { hour, minute } = atTimeInTimezone(
+      schedule.atTime,
+      format.displayTimezone,
+    );
     return i18n.t(
       ($) => {
         return $.workflows.automations.schedule.onceOn;
       },
       {
-        date: formatDateInTimezone(schedule.atTime, displayTimezone),
-        time: formatClockTime(hour, minute),
+        date: format.date.format(new Date(schedule.atTime)),
+        time: formatClockTime(format.time, hour, minute),
       },
     );
   }
 
-  const fields = parseWorkflowCronFields(schedule, displayTimezone);
+  const fields = parseWorkflowCronFields(schedule, format.displayTimezone);
   if (fields.frequency === "custom") {
     return `${schedule.cronExpression} (${AUTOMATION_TIMEZONE})`;
   }
-  const time = formatClockTime(fields.hour, fields.minute);
+  const time = formatClockTime(format.time, fields.hour, fields.minute);
   if (fields.frequency === "every_day") {
     return i18n.t(
       ($) => {
@@ -2649,10 +2649,11 @@ function workflowScheduleTitle(
       { day: fields.dayOfMonth, time },
     );
   }
+  const dayOptions = workflowDayOfWeekOptions(format.weekday);
   const dayLabels = fields.dayOfWeek
     .split(",")
     .map((day) => {
-      return workflowDayOfWeekOptions().find(([value]) => {
+      return dayOptions.find(([value]) => {
         return value === day;
       })?.[1];
     })
@@ -4219,10 +4220,8 @@ function AutomationsSection({
   const createDialog = useGet(workflowAutomationCreateDialog$);
   const setCreateDialog = useSet(setWorkflowAutomationCreateDialog$);
   const userLoadable = useLoadable(user$);
-  const preferences = useLastResolved(userPreferences$);
   const currentUserId =
     userLoadable.state === "hasData" ? (userLoadable.data?.id ?? "") : "";
-  const displayTimezone = preferences?.timezone ?? browserTimezone();
   const automations = detail.automations;
 
   return (
@@ -4241,7 +4240,6 @@ function AutomationsSection({
                   canEditStructure={
                     !readOnly && automation.ownerUserId === currentUserId
                   }
-                  displayTimezone={displayTimezone}
                   showDivider={index < automations.length - 1}
                 />
               );
@@ -4277,7 +4275,6 @@ function AutomationsSection({
       {!readOnly && (
         <WorkflowAutomationCreateDialogs
           workflowId={detail.id}
-          displayTimezone={displayTimezone}
           createDialog={createDialog}
           setCreateDialog={setCreateDialog}
         />
@@ -4311,12 +4308,10 @@ function IntegrationAutomationCreateDialogs({
 
 function WorkflowAutomationCreateDialogs({
   workflowId,
-  displayTimezone,
   createDialog,
   setCreateDialog,
 }: {
   readonly workflowId: string;
-  readonly displayTimezone: string;
   readonly createDialog: WorkflowAutomationCreateDialog;
   readonly setCreateDialog: (dialog: WorkflowAutomationCreateDialog) => void;
 }) {
@@ -4332,14 +4327,8 @@ function WorkflowAutomationCreateDialogs({
   return (
     <>
       <CreateIntervalAutomationDialog {...dialogProps("interval")} />
-      <CreateScheduledAutomationDialog
-        displayTimezone={displayTimezone}
-        {...dialogProps("scheduled")}
-      />
-      <CreateOnceAutomationDialog
-        displayTimezone={displayTimezone}
-        {...dialogProps("once")}
-      />
+      <CreateScheduledAutomationDialog {...dialogProps("scheduled")} />
+      <CreateOnceAutomationDialog {...dialogProps("once")} />
       <CreateGmailNewMessageAutomationDialog {...dialogProps("gmail")} />
       <CreateGmailLabelAppliedAutomationDialog
         {...dialogProps("gmail-label")}
@@ -4885,22 +4874,25 @@ function CreateIntervalAutomationDialog({
 
 function CreateScheduledAutomationDialog({
   workflowId,
-  displayTimezone,
   open,
   onOpenChange,
 }: {
   readonly workflowId: string;
-  readonly displayTimezone: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const cronFields = useGet(createScheduleCronFields$);
   const setCronFields = useSet(setCreateScheduleCronFields$);
   const pageSignal = useGet(pageSignal$);
+  const displayTimezone = useLastResolved(displayTimeZone$);
   const [createLoadable, createScheduleAutomation] = useLoadableSet(
     createWorkflowScheduleAutomation$,
   );
   const creating = createLoadable.state === "loading";
+  if (displayTimezone === undefined) {
+    // Schedule times are entered in the display zone once it resolves.
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -4970,21 +4962,24 @@ function CreateScheduledAutomationDialog({
 
 function CreateOnceAutomationDialog({
   workflowId,
-  displayTimezone,
   open,
   onOpenChange,
 }: {
   readonly workflowId: string;
-  readonly displayTimezone: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const pageSignal = useGet(pageSignal$);
   const setCronFields = useSet(setCreateScheduleCronFields$);
+  const displayTimezone = useLastResolved(displayTimeZone$);
   const [createLoadable, createScheduleAutomation] = useLoadableSet(
     createWorkflowScheduleAutomation$,
   );
   const creating = createLoadable.state === "loading";
+  if (displayTimezone === undefined) {
+    // The run time is labelled with the display zone once it resolves.
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -5466,6 +5461,7 @@ function WorkflowDayOfWeekPicker({
   readonly disabled: boolean;
   readonly onChange: (dayOfWeek: string) => void;
 }) {
+  const weekdayFormat = useGet(utcWeekdayShortFormat$);
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">
@@ -5487,7 +5483,7 @@ function WorkflowDayOfWeekPicker({
           }
         }}
       >
-        {workflowDayOfWeekOptions().map(([value, label]) => {
+        {workflowDayOfWeekOptions(weekdayFormat).map(([value, label]) => {
           return (
             <Toggle
               key={value}
@@ -7603,11 +7599,19 @@ function AutomationRunStat({
 
 function AutomationRowStats({
   automation,
-  displayTimezone,
 }: {
   readonly automation: WorkflowAutomationSummary;
-  readonly displayTimezone: string;
 }) {
+  const runFormat = useLastResolved(displayMediumDateTimeFormat$);
+  if (!runFormat) {
+    // Run times render in the display zone once it resolves.
+    return (
+      <>
+        <div aria-hidden="true" />
+        <div aria-hidden="true" />
+      </>
+    );
+  }
   return (
     <>
       <AutomationRunStat
@@ -7615,10 +7619,7 @@ function AutomationRowStats({
         label={i18n.t(($) => {
           return $.workflows.automations.schedule.last;
         })}
-        value={formatWorkflowAutomationRun(
-          automation.lastRunAt,
-          displayTimezone,
-        )}
+        value={formatWorkflowAutomationRun(automation.lastRunAt, runFormat)}
         emphasized={hasValidRunTimestamp(automation.lastRunAt)}
       />
       {automation.kind === "schedule" ? (
@@ -7629,7 +7630,7 @@ function AutomationRowStats({
           })}
           value={formatWorkflowAutomationNextRun(
             automation.nextRunAt,
-            displayTimezone,
+            runFormat,
           )}
           emphasized={hasValidRunTimestamp(automation.nextRunAt)}
         />
@@ -7708,7 +7709,6 @@ interface AutomationRowProps {
   readonly automation: WorkflowAutomationSummary;
   readonly canOperate: boolean;
   readonly canEditStructure: boolean;
-  readonly displayTimezone: string;
   readonly showDivider: boolean;
 }
 
@@ -7742,7 +7742,6 @@ function AutomationRow({
   automation,
   canOperate,
   canEditStructure,
-  displayTimezone,
   showDivider,
 }: AutomationRowProps) {
   const targetedAutomationId = useGet(targetedWorkflowAutomationId$);
@@ -7750,9 +7749,22 @@ function AutomationRow({
   const editingAutomation = useGet(editingWorkflowAutomation$);
   const setEditingAutomation = useSet(setEditingWorkflowAutomation$);
   const setEditingGoogleCalendarId = useSet(setEditingGoogleCalendarId$);
+  const displayTimezone = useLastResolved(displayTimeZone$);
+  const dateFormat = useLastResolved(displayMediumDateFormat$);
+  const timeFormat = useGet(utcTimeFormat$);
+  const weekdayFormat = useGet(utcWeekdayShortFormat$);
+  if (displayTimezone === undefined || dateFormat === undefined) {
+    // Titles and schedule editing follow the display zone once it resolves.
+    return null;
+  }
   const editing = editingAutomation?.id === automation.id;
   const targeted = targetedAutomationId === automation.id;
-  const title = workflowScheduleTitle(automation, displayTimezone);
+  const title = workflowScheduleTitle(automation, {
+    displayTimezone,
+    date: dateFormat,
+    time: timeFormat,
+    weekday: weekdayFormat,
+  });
   const subtitle = workflowAutomationSubtitle(automation);
   const calendarAutomation = isGoogleCalendarWorkflowAutomation(automation)
     ? automation
@@ -7778,10 +7790,7 @@ function AutomationRow({
           title={title}
           subtitle={subtitle}
         />
-        <AutomationRowStats
-          automation={automation}
-          displayTimezone={displayTimezone}
-        />
+        <AutomationRowStats automation={automation} />
         <AutomationStatusSwitch
           automation={automation}
           title={title}
@@ -7866,7 +7875,7 @@ function hasValidRunTimestamp(value: string | null): boolean {
 
 function formatWorkflowAutomationRun(
   value: string | null,
-  displayTimezone: string,
+  runFormat: Intl.DateTimeFormat,
 ): string {
   if (!value) {
     return i18n.t(($) => {
@@ -7881,16 +7890,12 @@ function formatWorkflowAutomationRun(
     });
   }
 
-  return date.toLocaleString(currentLocale(), {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: displayTimezone,
-  });
+  return runFormat.format(date);
 }
 
 function formatWorkflowAutomationNextRun(
   value: string | null,
-  displayTimezone: string,
+  runFormat: Intl.DateTimeFormat,
 ): string {
   if (!value) {
     return i18n.t(($) => {
@@ -7898,7 +7903,7 @@ function formatWorkflowAutomationNextRun(
     });
   }
 
-  return formatWorkflowAutomationRun(value, displayTimezone);
+  return formatWorkflowAutomationRun(value, runFormat);
 }
 
 function AutomationStatusSwitch({

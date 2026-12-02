@@ -1,6 +1,7 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import type { Computed } from "ccstate";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { emptyArtifactDeletionDetail$ } from "../../signals/artifact-deletion.ts";
@@ -15,12 +16,49 @@ import {
   ArtifactDeleteMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
 
+type FavoriteStatus = Computed<Promise<boolean | undefined>>;
+
+/** The only subscriber to the artifact's status, so a change renders it alone. */
+function CatalogFavoriteButton({
+  artifactId,
+  favorited$,
+}: {
+  readonly artifactId: string;
+  readonly favorited$: FavoriteStatus;
+}) {
+  const favorited = useLastResolved(favorited$);
+  return favorited === undefined ? null : (
+    <ArtifactFavoriteButton artifactId={artifactId} favorited={favorited} />
+  );
+}
+
+function CatalogFavoriteMenuItem({
+  artifactId,
+  favorited$,
+  onSelected,
+}: {
+  readonly artifactId: string;
+  readonly favorited$: FavoriteStatus;
+  readonly onSelected: () => void;
+}) {
+  const favorited = useLastResolved(favorited$);
+  return favorited === undefined ? null : (
+    <ArtifactFavoriteMenuItem
+      artifactId={artifactId}
+      favorited={favorited}
+      onSelected={onSelected}
+    />
+  );
+}
+
 /** Favorites verify ownership before exposing the owner-scoped catalog actions. */
 export function ArtifactCatalogRowActions({
   artifact,
+  favorited$,
   verifyOwnership = false,
 }: {
-  readonly artifact: ArtifactSummary & { readonly favorited?: boolean };
+  readonly artifact: ArtifactSummary;
+  readonly favorited$: FavoriteStatus;
   readonly verifyOwnership?: boolean;
 }) {
   const { t } = useTranslation();
@@ -43,12 +81,7 @@ export function ArtifactCatalogRowActions({
 
   return (
     <div className="inline-flex items-center gap-1">
-      {artifact.favorited !== undefined && (
-        <ArtifactFavoriteButton
-          artifactId={artifact.id}
-          favorited={artifact.favorited}
-        />
-      )}
+      <CatalogFavoriteButton artifactId={artifact.id} favorited$={favorited$} />
       <ArtifactDeleteMoreMenu
         triggerRef={triggerRef}
         onOpenChange={(open, details) => {
@@ -71,13 +104,11 @@ export function ArtifactCatalogRowActions({
             : undefined
         }
       >
-        {artifact.favorited !== undefined && (
-          <ArtifactFavoriteMenuItem
-            artifactId={artifact.id}
-            favorited={artifact.favorited}
-            onSelected={dismiss}
-          />
-        )}
+        <CatalogFavoriteMenuItem
+          artifactId={artifact.id}
+          favorited$={favorited$}
+          onSelected={dismiss}
+        />
         {sourceId && (
           <DropdownMenuItem
             nativeButton={false}

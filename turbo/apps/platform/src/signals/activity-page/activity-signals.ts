@@ -20,6 +20,7 @@ import { groupVisibleGroups, type EventGroup } from "./log-detail-utils.ts";
 import {
   formatActivityClockTime,
   formatActivityDurationMs,
+  type ActivityDurationFormats,
 } from "./activity-time.ts";
 
 const AGENT_EVENTS_PAGE_LIMIT = 100;
@@ -156,13 +157,17 @@ export const activityVisibleGroups$ = computed(async (get) => {
   } satisfies ActivityVisibleGroups;
 });
 
-export function formatLogTime(createdAt: string): string {
-  return formatActivityClockTime(createdAt);
+export function formatLogTime(
+  createdAt: string,
+  clockTimeFormat: Intl.DateTimeFormat,
+): string {
+  return formatActivityClockTime(createdAt, clockTimeFormat);
 }
 
 export function formatDuration(
   startedAt: string | null,
   completedAt: string | null,
+  formats: ActivityDurationFormats,
 ): string | undefined {
   if (!startedAt || !completedAt) {
     return undefined;
@@ -171,5 +176,5 @@ export function formatDuration(
   if (!Number.isFinite(ms) || ms < 0) {
     return undefined;
   }
-  return formatActivityDurationMs(ms);
+  return formatActivityDurationMs(ms, formats);
 }

@@ -18,6 +18,7 @@ import { accept } from "../../lib/accept.ts";
 import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
+import { browserTimeZone$ } from "../locale-formatters.ts";
 import { invalidateAvailableRunModels$ } from "../external/run-models.ts";
 import { reloadUserModelPreference$ } from "../external/user-model-preference.ts";
 import {
@@ -119,8 +120,7 @@ export const completeOnboarding$ = command(
     await set(redeemOnboardingCode$, redeemCode, signal);
 
     const onboardingClient = createClient(onboardingCompleteContract);
-    const timezone =
-      new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const timezone = get(browserTimeZone$) || "UTC";
     // The industry answer can be absent after a resumed run or a prompt
     // handoff.
     const { industry } = get(sourcesFirstDraft$);

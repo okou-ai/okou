@@ -1,9 +1,17 @@
 import type { MemberUsagePackOption } from "../../../../signals/okou-page/settings/usage-pack-pricing-state.ts";
 
-import { formatLocalizedNumber, formatUsd } from "../../../../i18n/format.ts";
 import { i18n } from "../../../../i18n/index.ts";
 
-export function usagePackOptionLabel(item: MemberUsagePackOption): string {
+/** Number and whole-dollar formatters for usage-pack copy. */
+export interface UsagePackFormats {
+  readonly number: Intl.NumberFormat;
+  readonly usdWhole: Intl.NumberFormat;
+}
+
+export function usagePackOptionLabel(
+  item: MemberUsagePackOption,
+  formats: UsagePackFormats,
+): string {
   if (item.usagePackUsd === 0) {
     return i18n.t(($) => {
       return $.billing.plans.usagePacks.noPackage;
@@ -15,9 +23,9 @@ export function usagePackOptionLabel(item: MemberUsagePackOption): string {
       return $.billing.plans.usagePacks.packOption;
     },
     {
-      credits: formatLocalizedNumber(item.totalCredits),
+      credits: formats.number.format(item.totalCredits),
       discount,
-      price: formatUsd(item.priceUsd, 0),
+      price: formats.usdWhole.format(item.priceUsd),
     },
   );
 }

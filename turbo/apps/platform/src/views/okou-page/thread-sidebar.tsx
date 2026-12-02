@@ -4,8 +4,8 @@ import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
 
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -158,6 +158,7 @@ function ThreadArtifactsPanel({
   const openCatalogArtifact = useSet(sidebar.openCatalogArtifact$);
   const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
   const pageSignal = useGet(pageSignal$);
+  const numberFormat = useGet(numberFormat$);
 
   // useLastLoadable keeps the previously resolved pages rendered while the
   // session's background refresh replaces the first page, so reopening the
@@ -232,7 +233,7 @@ function ThreadArtifactsPanel({
           })}
           {artifacts !== null && (
             <span className="text-xs font-normal tabular-nums text-muted-foreground">
-              {formatLocalizedNumber(artifacts.length)}
+              {numberFormat.format(artifacts.length)}
               {hasMore ? "+" : ""}
             </span>
           )}

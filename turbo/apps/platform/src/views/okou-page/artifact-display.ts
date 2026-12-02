@@ -103,7 +103,26 @@ function artifactFormat(meta: ArtifactTitleMetadata): string | null {
   return fileExtension(meta.filename) ?? contentTypeFormat(meta.contentType);
 }
 
-function formatArtifactBytes(bytes: number): string {
+type ArtifactByteUnit = "byte" | "kilobyte" | "megabyte" | "gigabyte";
+
+/** Formatters for artifact subtitles, from `byteFormats$` and `monthDayTimeFormat$`. */
+export interface ArtifactSubtitleFormats {
+  readonly bytes: Readonly<
+    Record<
+      ArtifactByteUnit,
+      {
+        readonly whole: Intl.NumberFormat;
+        readonly oneDecimal: Intl.NumberFormat;
+      }
+    >
+  >;
+  readonly generatedTime: Intl.DateTimeFormat;
+}
+
+function formatArtifactBytes(
+  bytes: number,
+  formats: ArtifactSubtitleFormats["bytes"],
+): string {
   const units = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
   let value = bytes;
   let unitIndex = 0;
@@ -111,24 +130,10 @@ function formatArtifactBytes(bytes: number): string {
     value = value / 1024;
     unitIndex += 1;
   }
-  return new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, {
-    style: "unit",
-    unit: units[unitIndex],
-    unitDisplay: "short",
-    maximumFractionDigits: value >= 10 || unitIndex === 0 ? 0 : 1,
-  }).format(value);
-}
-
-function formatArtifactGeneratedTime(value: string): string {
-  return new Date(value).toLocaleString(
-    i18n.resolvedLanguage ?? i18n.language,
-    {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    },
-  );
+  const unitFormats = formats[units[unitIndex]];
+  return (
+    value >= 10 || unitIndex === 0 ? unitFormats.whole : unitFormats.oneDecimal
+  ).format(value);
 }
 
 function artifactTitleKind(
@@ -278,13 +283,16 @@ export function artifactTitleLink(
     : null;
 }
 
-function hostedSiteSubtitle(meta: ArtifactTitleMetadata): string {
+function hostedSiteSubtitle(
+  meta: ArtifactTitleMetadata,
+  generatedTime: Intl.DateTimeFormat,
+): string {
   const updated = i18n.t(
     ($) => {
       return $.artifacts.metadata.updated;
     },
     {
-      date: formatArtifactGeneratedTime(meta.createdAt),
+      date: generatedTime.format(new Date(meta.createdAt)),
     },
   );
   // The artifact is recorded when the site is published, so its creation time
@@ -297,11 +305,12 @@ function hostedSiteSubtitle(meta: ArtifactTitleMetadata): string {
 export function artifactTitleSubtitle(
   kind: ArtifactDisplayKind,
   meta: ArtifactTitleMetadata,
+  formats: ArtifactSubtitleFormats,
   options: { readonly showSize?: boolean } = {},
 ): string {
   const titleKind = artifactTitleKind(kind, meta.filename, meta.artifactKind);
   if (titleKind === "hosted-site") {
-    return hostedSiteSubtitle(meta);
+    return hostedSiteSubtitle(meta, formats.generatedTime);
   }
   const parts = [artifactKindTitle(titleKind)];
   const format = artifactFormat(meta);
@@ -309,7 +318,7 @@ export function artifactTitleSubtitle(
     parts.push(format);
   }
   if (options.showSize ?? true) {
-    parts.push(formatArtifactBytes(meta.size));
+    parts.push(formatArtifactBytes(meta.size, formats.bytes));
   }
   parts.push(
     i18n.t(
@@ -317,7 +326,7 @@ export function artifactTitleSubtitle(
         return $.artifacts.metadata.generated;
       },
       {
-        date: formatArtifactGeneratedTime(meta.createdAt),
+        date: formats.generatedTime.format(new Date(meta.createdAt)),
       },
     ),
   );

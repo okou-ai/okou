@@ -13,6 +13,10 @@ import type { UserExportStatusResponse } from "@okouai/api-contracts/contracts/u
 import { surfaceVariants, Button, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
+import {
+  durationUnitFormats$,
+  unitListFormat$,
+} from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   startUserExport$,
@@ -35,7 +39,12 @@ type ExportViewState =
 const PRIMARY_ACTION_BUTTON_CLASS =
   "h-9 w-full gap-2 bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed";
 
-function formatDuration(dateStr: string, locale: string, soon: string): string {
+function formatDuration(
+  dateStr: string,
+  soon: string,
+  unitFormats: Readonly<Record<"day" | "hour" | "minute", Intl.NumberFormat>>,
+  listFormat: Intl.ListFormat,
+): string {
   const diffMs = new Date(dateStr).getTime() - now();
   if (!Number.isFinite(diffMs) || diffMs <= 0) {
     return soon;
@@ -49,11 +58,7 @@ function formatDuration(dateStr: string, locale: string, soon: string): string {
     value: number,
     unit: "day" | "hour" | "minute",
   ): string => {
-    return new Intl.NumberFormat(locale, {
-      style: "unit",
-      unit,
-      unitDisplay: "narrow",
-    }).format(value);
+    return unitFormats[unit].format(value);
   };
   const values: string[] = [];
   if (days > 0) {
@@ -69,10 +74,7 @@ function formatDuration(dateStr: string, locale: string, soon: string): string {
   } else {
     values.push(formatUnit(minutes, "minute"));
   }
-  return new Intl.ListFormat(locale, {
-    style: "narrow",
-    type: "unit",
-  }).format(values);
+  return listFormat.format(values);
 }
 
 function deriveViewState(
@@ -149,14 +151,17 @@ function StatusText({
   readonly viewState: ExportViewState;
   readonly data: UserExportStatusResponse | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const unitFormats = useGet(durationUnitFormats$);
+  const listFormat = useGet(unitListFormat$);
   const duration = (date: string) => {
     return formatDuration(
       date,
-      i18n.resolvedLanguage ?? i18n.language,
       t(($) => {
         return $.settings.export.duration.soon;
       }),
+      unitFormats,
+      listFormat,
     );
   };
 

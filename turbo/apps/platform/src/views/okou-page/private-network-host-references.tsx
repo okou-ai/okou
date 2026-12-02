@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useGet } from "ccstate-react";
-import { locale$ } from "../../signals/locale.ts";
+import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
 import type { CloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import { privateNetworkHostCount } from "../../lib/private-network-references.ts";
@@ -14,7 +14,7 @@ export function PrivateNetworkHostReferences({
   >;
 }) {
   const { t } = useTranslation();
-  const locale = useGet(locale$);
+  const collator = useGet(nameCollator$);
   const count = privateNetworkHostCount(config);
   return (
     <div className="grid gap-1 text-sm text-muted-foreground">
@@ -34,7 +34,7 @@ export function PrivateNetworkHostReferences({
       )}
       {count > 0 && (
         <ul className="list-inside list-disc">
-          {sortRemoteHosts(config.sshHosts, locale).map((host) => {
+          {sortRemoteHosts(config.sshHosts, collator).map((host) => {
             return (
               <li key={`ssh:${host.id}`}>
                 <span>{host.displayName}</span> ·{" "}
@@ -44,7 +44,7 @@ export function PrivateNetworkHostReferences({
               </li>
             );
           })}
-          {sortRemoteHosts(config.vncHosts, locale).map((host) => {
+          {sortRemoteHosts(config.vncHosts, collator).map((host) => {
             return (
               <li key={`vnc:${host.id}`}>
                 <span>{host.displayName}</span> ·{" "}

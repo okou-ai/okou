@@ -1,28 +1,29 @@
-import { formatAppNumber } from "../../../i18n/format.ts";
-
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-export function formatSize(bytes: number | undefined | null): string {
+/** Number formatters for {@link formatSize}. */
+export interface SizeFormats {
+  /** `ungroupedNumberFormat$`. */
+  readonly ungrouped: Intl.NumberFormat;
+  /** `oneDecimalFormat$`. */
+  readonly oneDecimal: Intl.NumberFormat;
+}
+
+export function formatSize(
+  bytes: number | undefined | null,
+  formats: SizeFormats,
+): string {
   if (bytes === null || bytes === undefined) {
     return "—";
   }
   if (bytes < 1024) {
-    return `${formatAppNumber(bytes, { useGrouping: false })}B`;
+    return `${formats.ungrouped.format(bytes)}B`;
   }
   if (bytes < 1024 * 1024) {
-    return `${formatAppNumber(bytes / 1024, {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-      useGrouping: false,
-    })}KB`;
+    return `${formats.oneDecimal.format(bytes / 1024)}KB`;
   }
-  return `${formatAppNumber(bytes / (1024 * 1024), {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-    useGrouping: false,
-  })}MB`;
+  return `${formats.oneDecimal.format(bytes / (1024 * 1024))}MB`;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,9 +1,10 @@
-import { useLoadable, useLastLoadable } from "ccstate-react";
+import { useGet, useLoadable, useLastLoadable } from "ccstate-react";
 import { AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SshConnectionObservation } from "@okouai/api-contracts/contracts/ssh-connection-observations";
 import { sshIdentity$, sshObservationsSnapshot$ } from "../../signals/ssh.ts";
-import { i18n, currentLocale } from "../../i18n/index.ts";
+import { i18n } from "../../i18n/index.ts";
+import { mediumDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 
 function useSshObservations():
   | {
@@ -122,6 +123,7 @@ export function SshHostWarning({
 }) {
   const { t } = useTranslation();
   const status = useSshObservations();
+  const dateTimeFormat = useGet(mediumDateTimeFormat$);
   const observation =
     status.kind === "available"
       ? status.observations.find((item) => {
@@ -152,10 +154,7 @@ export function SshHostWarning({
               return $.ssh.connectionStatus.observedAt;
             },
             {
-              time: new Intl.DateTimeFormat(currentLocale(), {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }).format(new Date(observation.observedAt)),
+              time: dateTimeFormat.format(new Date(observation.observedAt)),
             },
           )}
         </time>

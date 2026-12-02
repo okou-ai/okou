@@ -65,6 +65,10 @@ import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
 import { ZoomableArtifactImageCanvas } from "./zoomable-image-canvas.tsx";
 import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
+import {
+  byteFormats$,
+  monthDayTimeFormat$,
+} from "../../signals/locale-formatters.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -80,6 +84,7 @@ import {
   artifactFallbackSubtitle,
   artifactTitleLink,
   artifactTitleSubtitle,
+  type ArtifactSubtitleFormats,
   type ArtifactTitleLink,
 } from "./artifact-display.ts";
 import { ArtifactTitle } from "./artifact-title.tsx";
@@ -261,7 +266,13 @@ export function ArtifactSidebarContent({
   const resourceUrl = resource.state === "hasData" ? resource.data : null;
   const share = useLoadable(artifactRef.shareUrl$);
   const shareUrl = useLastResolved(artifactRef.shareUrl$);
-  const resolvedDisplay = resolveArtifactDisplay(artifactRef, item);
+  const byteFormats = useGet(byteFormats$);
+  const generatedTimeFormat = useGet(monthDayTimeFormat$);
+  const resolvedDisplay = resolveArtifactDisplay(
+    artifactRef,
+    { bytes: byteFormats, generatedTime: generatedTimeFormat },
+    item,
+  );
   const display = {
     ...resolvedDisplay,
     artifactKind: artifactKind ?? resolvedDisplay.artifactKind,
@@ -516,6 +527,7 @@ export function artifactSidebarSyncTarget(params: {
 
 function resolveArtifactDisplay(
   ref: ArtifactRef,
+  formats: ArtifactSubtitleFormats,
   item?: ChatArtifactPreviewItem,
 ): ArtifactDisplay {
   if (item) {
@@ -524,7 +536,7 @@ function resolveArtifactDisplay(
       kind: ref.kind,
       filename: item.file.filename,
       title: item.file.title ?? item.file.filename,
-      subtitle: artifactTitleSubtitle(ref.kind, item.file),
+      subtitle: artifactTitleSubtitle(ref.kind, item.file, formats),
       titleLink: artifactTitleLink(ref.kind, item.file),
       shareAvailable: ref.shareAvailable ?? true,
       artifactKind: item.file.artifactKind,

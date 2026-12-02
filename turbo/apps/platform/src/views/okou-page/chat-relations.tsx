@@ -19,10 +19,13 @@ import type {
   ChatRelationList,
   ResourceChat,
 } from "../../signals/chat-page/chat-relations.ts";
+import { formatCompactChatTimestamp } from "../../i18n/format.ts";
 import {
-  formatChatTimestamp,
-  formatCompactChatTimestamp,
-} from "../../i18n/format.ts";
+  monthDayFormat$,
+  monthDayTimeFormat$,
+  monthDayYearFormat$,
+  timeFormat$,
+} from "../../signals/locale-formatters.ts";
 import { messageDocumentToDisplayText } from "../../signals/okou-page/user-message-document-codec.ts";
 import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -137,13 +140,21 @@ function ChatTitle({
 }
 
 function MessageTime({ value }: { readonly value: string }) {
+  const monthDayTimeFormat = useGet(monthDayTimeFormat$);
+  const timeFormat = useGet(timeFormat$);
+  const monthDayFormat = useGet(monthDayFormat$);
+  const monthDayYearFormat = useGet(monthDayYearFormat$);
   return (
     <time
       dateTime={value}
-      aria-label={formatChatTimestamp(value)}
+      aria-label={monthDayTimeFormat.format(new Date(value))}
       className="shrink-0 tabular-nums"
     >
-      {formatCompactChatTimestamp(value)}
+      {formatCompactChatTimestamp(value, {
+        time: timeFormat,
+        monthDay: monthDayFormat,
+        monthDayYear: monthDayYearFormat,
+      })}
     </time>
   );
 }

@@ -26,7 +26,7 @@ import {
   usagePackCreditsAsync$,
 } from "../../signals/okou-page/billing.ts";
 import { getStartedSummary$ } from "../../signals/okou-page/get-started.ts";
-import { formatLocalizedNumber } from "../../i18n/format.ts";
+import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
 import { SlackMark } from "./components/slack-mark.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
@@ -44,6 +44,7 @@ function useSlackInstalled(): boolean | null {
 }
 
 function useCombinedCreditLabel(): string | null {
+  const numberFormat = useGet(numberFormat$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
   const usagePackLoadable = useLastLoadable(usagePackCreditsAsync$);
   const orgCredits =
@@ -55,7 +56,7 @@ function useCombinedCreditLabel(): string | null {
   if (orgCredits === null || packCredits === null) {
     return null;
   }
-  return formatLocalizedNumber(Math.max(orgCredits, 0) + packCredits);
+  return numberFormat.format(Math.max(orgCredits, 0) + packCredits);
 }
 
 function GrowthCreditMenuItem({ openCredits }: { openCredits: () => void }) {

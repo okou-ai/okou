@@ -24,7 +24,7 @@ import {
   saveAutoRecharge$,
 } from "../../signals/okou-page/billing.ts";
 import { UnsavedBar } from "./unsaved-bar.tsx";
-import { formatUsd } from "../../i18n/format.ts";
+import { usdFormat$ } from "../../signals/locale-formatters.ts";
 
 const CREDITS_PER_DOLLAR = 1000;
 
@@ -60,6 +60,7 @@ export function AutoRechargeSection({
   const discard = useSet(discardAutoRecharge$);
   const [saveLoadable, doSave] = useLoadableSet(saveAutoRecharge$);
   const saving = saveLoadable.state === "loading";
+  const usdFormat = useGet(usdFormat$);
 
   if (!allowed) {
     return null;
@@ -69,7 +70,7 @@ export function AutoRechargeSection({
   const displayEnabled = pendingEnabled !== null ? pendingEnabled : enabled;
   const amountNum = Number(amountValue);
   const amountParsed = Number.isFinite(amountNum) ? amountNum : 0;
-  const dollarAmount = formatUsd(
+  const dollarAmount = usdFormat.format(
     amountParsed > 0 ? amountParsed / CREDITS_PER_DOLLAR : 0,
   );
 

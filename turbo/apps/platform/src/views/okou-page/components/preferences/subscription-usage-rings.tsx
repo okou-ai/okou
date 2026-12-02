@@ -10,9 +10,14 @@ import {
   TooltipTrigger,
   cn,
 } from "@okouai/ui";
+import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
 import { subscriptionUsageWindows } from "../../../../lib/subscription-usage-windows.ts";
+import {
+  numberFormat$,
+  zonedDateTimeFormat$,
+} from "../../../../signals/locale-formatters.ts";
 import { formatSubscriptionUsageReset } from "../../subscription-usage-format.ts";
 
 type SubscriptionUsage = NonNullable<
@@ -42,10 +47,16 @@ export function fallbackSubscriptionUsage(
     : { fiveHour: null, weekly: window };
 }
 
-export function formatAccountUsageReset(provider: ModelProviderResponse) {
+export function formatAccountUsageReset(
+  provider: ModelProviderResponse,
+  dateFormat: Intl.DateTimeFormat,
+  numberFormat: Intl.NumberFormat,
+) {
   const usage = fallbackSubscriptionUsage(provider);
   return formatSubscriptionUsageReset(
     usage?.fiveHour?.resetAt ?? usage?.weekly?.resetAt ?? null,
+    dateFormat,
+    numberFormat,
   );
 }
 
@@ -316,8 +327,14 @@ function SubscriptionUsageWindowDetails({
   readonly tone: ReturnType<typeof usageTone>;
 }) {
   const { t } = useTranslation();
+  const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
   const displayPercent = formatUsagePercent(remaining);
-  const reset = formatSubscriptionUsageReset(window.resetAt);
+  const reset = formatSubscriptionUsageReset(
+    window.resetAt,
+    dateFormat,
+    numberFormat,
+  );
   return (
     <div>
       <div className="flex items-center justify-between gap-4">

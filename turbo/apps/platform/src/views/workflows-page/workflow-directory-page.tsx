@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import type { WorkflowSummary } from "@okouai/api-contracts/contracts/workflows";
 import { ArrowUpDown, Download, Filter, Search, X } from "lucide-react";
 import {
@@ -45,7 +40,6 @@ import {
   type WorkflowSortMode,
   type WorkflowAutomationEntry,
 } from "../../signals/workflows-page/workflows-signals.ts";
-import { userPreferences$ } from "../../signals/okou-page/settings/user-preferences.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
 import { CreateWorkflowAutomationDialog } from "../okou-page/workflow-automations-page.tsx";
@@ -67,11 +61,9 @@ import { PageScrollArea } from "../components/page-scroll-area.tsx";
 function WorkflowRow({
   workflow,
   entries,
-  displayTimezone,
 }: {
   readonly workflow: WorkflowSummary;
   readonly entries: readonly WorkflowAutomationEntry[];
-  readonly displayTimezone: string;
 }) {
   const title = workflowTitle(workflow);
   return (
@@ -127,11 +119,7 @@ function WorkflowRow({
         </Link>
       </WorkflowTooltip>
       <div className="ml-11 flex min-w-0 items-center gap-3 sm:ml-auto sm:max-w-[45%] sm:shrink-0">
-        <ConnectorCell
-          entries={entries}
-          displayTimezone={displayTimezone}
-          redesigned
-        />
+        <ConnectorCell entries={entries} redesigned />
         <VisibilityIcon workflow={workflow} />
       </div>
     </article>
@@ -188,11 +176,9 @@ function WorkflowRowDivider() {
 function WorkflowRowList({
   workflows,
   entriesByWorkflowId,
-  displayTimezone,
 }: {
   readonly workflows: readonly WorkflowSummary[];
   readonly entriesByWorkflowId: WorkflowAutomationEntryMap;
-  readonly displayTimezone: string;
 }) {
   return (
     <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
@@ -203,7 +189,6 @@ function WorkflowRowList({
             <WorkflowRow
               workflow={workflow}
               entries={entriesByWorkflowId.get(workflow.id) ?? []}
-              displayTimezone={displayTimezone}
             />
           </div>
         );
@@ -219,7 +204,6 @@ function WorkflowListPanel({
   emptyTitle,
   emptyAction,
   automationEntriesByWorkflowId,
-  displayTimezone = new Intl.DateTimeFormat().resolvedOptions().timeZone,
 }: {
   readonly workflows: readonly WorkflowSummary[] | null;
   readonly loading: boolean;
@@ -228,7 +212,6 @@ function WorkflowListPanel({
   /** Offered under the description when the list is empty. */
   readonly emptyAction?: ReactNode;
   readonly automationEntriesByWorkflowId?: WorkflowAutomationEntryMap;
-  readonly displayTimezone?: string;
 }) {
   const entriesByWorkflowId =
     automationEntriesByWorkflowId ??
@@ -242,7 +225,6 @@ function WorkflowListPanel({
         <WorkflowRowList
           workflows={workflows}
           entriesByWorkflowId={entriesByWorkflowId}
-          displayTimezone={displayTimezone}
         />
       ) : (
         <div
@@ -669,7 +651,6 @@ export function WorkflowDirectoryPage() {
   const automationEntriesLoadable = useLastLoadable(
     allWorkflowAutomationEntries$,
   );
-  const preferences = useLastResolved(userPreferences$);
   const importSkills = useImportSkills();
   const loading =
     workflowsLoadable.state === "loading" ||
@@ -682,9 +663,6 @@ export function WorkflowDirectoryPage() {
       : [];
   const automationEntriesByWorkflowId =
     workflowAutomationEntryMap(automationEntries);
-  const displayTimezone =
-    preferences?.timezone ??
-    new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const filteredWorkflows = workflows
     ? sortWorkflows(
         applyWorkflowFilters(
@@ -761,7 +739,6 @@ export function WorkflowDirectoryPage() {
                 <WorkflowEmptyAction onImportSkills={importSkills} />
               }
               automationEntriesByWorkflowId={automationEntriesByWorkflowId}
-              displayTimezone={displayTimezone}
             />
           </div>
         </PageScrollArea>

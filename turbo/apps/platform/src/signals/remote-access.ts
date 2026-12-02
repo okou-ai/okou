@@ -9,7 +9,7 @@ import { command, computed, state, type Computed } from "ccstate";
 
 import { accept } from "../lib/accept.ts";
 import { sortRemoteHosts } from "../lib/remote-resource-order.ts";
-import { locale$ } from "./locale.ts";
+import { nameCollator$ } from "./locale-formatters.ts";
 import { apiClient$ } from "./api-client.ts";
 import { clerk$ } from "./auth.ts";
 import { sshIdentity$ } from "./ssh.ts";
@@ -61,12 +61,12 @@ const remoteHostDefaultsData$ = computed(async (get) => {
   return result.body;
 });
 export const remoteHostDefaults$ = computed(async (get) => {
-  const locale = get(locale$);
+  const collator = get(nameCollator$);
   const hosts = await get(remoteHostDefaultsData$);
   return hosts
     ? {
-        ssh: sortRemoteHosts(hosts.ssh, locale),
-        vnc: sortRemoteHosts(hosts.vnc, locale),
+        ssh: sortRemoteHosts(hosts.ssh, collator),
+        vnc: sortRemoteHosts(hosts.vnc, collator),
       }
     : null;
 });
@@ -121,12 +121,12 @@ export function threadRemoteAccess$(
     return result.status === 200 ? result.body : null;
   });
   return computed(async (get) => {
-    const locale = get(locale$);
+    const collator = get(nameCollator$);
     const hosts = await get(data$);
     return hosts
       ? {
-          ssh: sortRemoteHosts(hosts.ssh, locale),
-          vnc: sortRemoteHosts(hosts.vnc, locale),
+          ssh: sortRemoteHosts(hosts.ssh, collator),
+          vnc: sortRemoteHosts(hosts.vnc, collator),
         }
       : null;
   });

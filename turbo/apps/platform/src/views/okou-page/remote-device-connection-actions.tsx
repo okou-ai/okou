@@ -30,6 +30,7 @@ import { ArrowRightLeft, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
+import { durationUnitFormats$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import {
@@ -135,6 +136,7 @@ function MoveConnectionForm({
   readonly onMove: (target: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const durationUnits = useGet(durationUnitFormats$);
   useGet(composerRemoteDeviceClock$);
   const time = now();
   const title = t(
@@ -145,7 +147,7 @@ function MoveConnectionForm({
   );
   const items = destinations.map((dest) => {
     const status = deviceAccessAllowed(dest, time)
-      ? (permissionGrantExpiryText(dest.accessExpiresAt, time, "compact") ??
+      ? (permissionGrantExpiryText(dest.accessExpiresAt, time, durationUnits) ??
         t(($) => {
           return $.connectors.permissions.always;
         }))
