@@ -79,23 +79,16 @@ internal val TextDisposition.hasLeftQueue: Boolean
 @Serializable
 data class TextReceipt(val threadId: String, val eventId: String, val disposition: TextDisposition)
 
-enum class PendingDelivery {
-    Sending,
-    Checking,
-    Unconfirmed,
-}
-
 /** Local presentation of a frozen input while its history row is unavailable. */
 data class ComposerMessagePreview(
     val eventId: String,
     val threadId: String,
     val text: String,
     val disposition: TextDisposition? = null,
-    val pendingDelivery: PendingDelivery? = null,
+    val sending: Boolean = false,
     val sequence: Long? = null,
     val attachments: List<ChatAttachmentReference> = emptyList(),
     val attachmentFiles: Map<String, File> = emptyMap(),
-    internal val keepAcknowledgedBubble: Boolean = disposition == TextDisposition.Accepted,
 )
 
 @Serializable
@@ -140,23 +133,13 @@ internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjec
         }
         .toMap()
 
-internal fun ComposerJournal.withoutOrdinaryPending(): ComposerJournal =
+internal fun ComposerJournal.withoutProcessPending(): ComposerJournal =
     copy(
         entries =
             entries
                 .mapValues { (key, entry) ->
                     val pending = entry.pending
                     when {
-                        pending?.firstInput != null ->
-                            entry.copy(
-                                pending =
-                                    pending.copy(
-                                        started = null,
-                                        draftModel = null,
-                                        attachmentReferences = emptyList(),
-                                        attachmentFiles = emptyMap(),
-                                    ),
-                            )
                         pending != null &&
                             !key.startsWith(SuggestionDraftPrefix) &&
                             pending.eventId != entry.recovery?.send?.clientEventId ->
@@ -178,7 +161,7 @@ internal fun ComposerJournal.restoreDraftsWithoutReplaying(): ComposerJournal {
                 pending.eventId to pending.send.prompt
             }
             .toMap()
-    return withoutOrdinaryPending().copy(retainedDrafts = retainedDrafts + recovered)
+    return withoutProcessPending().copy(retainedDrafts = retainedDrafts + recovered)
 }
 
 internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
@@ -250,7 +233,6 @@ data class ComposerState(
     val recovering: Map<RecoverySelection, RecoveryOperationPhase> = emptyMap(),
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
     val failed: Set<String> = emptySet(),
-    val unobserved: Set<String> = emptySet(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
@@ -298,14 +280,7 @@ data class ComposerState(
         receiptMessages.values.filterTo(this) { it.threadId == threadId }
         journal?.entries?.forEach { (key, entry) ->
             val pending = entry.pending?.takeIf { it.threadId == threadId } ?: return@forEach
-            val delivery =
-                when {
-                    pending.started != null && pending.firstInput == null -> PendingDelivery.Sending
-                    key in checking -> PendingDelivery.Checking
-                    key in busy -> PendingDelivery.Sending
-                    else -> PendingDelivery.Unconfirmed
-                }
-            add(pending.preview(pendingDelivery = delivery))
+            add(pending.preview(sending = key in busy))
         }
     }
 
@@ -350,7 +325,7 @@ internal val PendingText.displayText: String
 
 internal fun PendingText.preview(
     disposition: TextDisposition? = null,
-    pendingDelivery: PendingDelivery? = null,
+    sending: Boolean = false,
     sequence: Long? = null,
 ) =
     ComposerMessagePreview(
@@ -358,7 +333,7 @@ internal fun PendingText.preview(
         threadId,
         displayText,
         disposition,
-        pendingDelivery,
+        sending,
         sequence,
         attachmentReferences.ifEmpty {
             firstInput?.draft?.attachments?.mapNotNull { it.reference }
@@ -366,5 +341,5 @@ internal fun PendingText.preview(
                     .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                     .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
         },
-        attachmentFiles.takeIf { pendingDelivery != null }.orEmpty(),
+        attachmentFiles.takeIf { sending }.orEmpty(),
     )

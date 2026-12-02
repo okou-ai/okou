@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -33,6 +34,41 @@ import org.robolectric.annotation.Config
     application = ComposerRootApplication::class,
 )
 internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
+    @Test
+    fun rejectedExistingChatSendReplacesProgressInTheSameSlot() {
+        val app = compose.activity.application as ComposerRootApplication
+        app.fixture.rejectSend = true
+        app.contextGate.countDown()
+        val target = ComposerTarget(CHAT_PERSONAL)
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val prompt = "Keep this bubble when the server refuses it"
+        compose.onNodeWithTag("message_input").performTextInput(prompt)
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        awaitConversation {
+            app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
+        }
+        val eventId = checkNotNull(editor?.uiState?.value?.entry(target)?.pending).eventId
+        val bubble = compose.onNodeWithTag("message_body_$eventId", useUnmergedTree = true)
+        val indicator = compose.onNodeWithTag("message_delivery_indicator", useUnmergedTree = true)
+        messageDelivery(eventId, "Sending…").assertIsDisplayed()
+        val sendingBubble = bubble.getUnclippedBoundsInRoot()
+        val sendingIndicator = indicator.getUnclippedBoundsInRoot()
+
+        app.sendGate.countDown()
+        awaitConversation {
+            editor?.uiState?.value?.entry(target)?.receipt?.disposition == TextDisposition.Rejected
+        }
+        messageDelivery(eventId, "Sending…").assertDoesNotExist()
+        messageDelivery(eventId, app.getString(R.string.history_rejected)).assertIsDisplayed()
+        messageText(eventId, prompt).assertIsDisplayed()
+        assertEquals(sendingBubble, bubble.getUnclippedBoundsInRoot())
+        assertEquals(sendingIndicator, indicator.getUnclippedBoundsInRoot())
+        compose.onAllNodes(hasText(prompt), useUnmergedTree = true).assertCountEquals(1)
+    }
+
     @Test
     fun firstSendKeepsItsAcknowledgedBubbleWhenQueueStatusArrivesBeforeHistory() =
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true)

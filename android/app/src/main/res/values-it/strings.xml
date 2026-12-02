@@ -78,12 +78,8 @@
     <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
     <string name="composer_project_destination">%1$s. Invia a %2$s</string>
     <string name="composer_local_failed">Impossibile salvare le modifiche alla bozza su questo dispositivo.</string>
-    <string name="composer_unconfirmed">La consegna del messaggio non è confermata.</string>
     <string name="composer_sending">Invio in corso…</string>
-    <string name="composer_checking_delivery">Verifica della consegna…</string>
-    <string name="composer_check">Verifica consegna</string>
     <string name="composer_retry">Riprova lo stesso messaggio</string>
-    <string name="composer_not_observed">Il messaggio non è ancora visibile. La consegna resta non confermata.</string>
     <string name="updates_title">Aggiornamenti app</string>
     <string name="updates_installed">Versione corrente: %1$s</string>
     <string name="updates_current">Hai la versione più recente</string>

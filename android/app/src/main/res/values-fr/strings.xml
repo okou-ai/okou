@@ -78,12 +78,8 @@
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
     <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
     <string name="composer_local_failed">Les modifications du brouillon ne peuvent pas être enregistrées sur cet appareil.</string>
-    <string name="composer_unconfirmed">La remise du message est non confirmée.</string>
     <string name="composer_sending">Envoi en cours…</string>
-    <string name="composer_checking_delivery">Vérification de la livraison…</string>
-    <string name="composer_check">Vérifier la remise</string>
     <string name="composer_retry">Réessayer le même message</string>
-    <string name="composer_not_observed">Le message est encore introuvable. Sa remise reste non confirmée.</string>
     <string name="updates_title">Mises à jour de l’application</string>
     <string name="updates_installed">Version actuelle\u00A0: %1$s</string>
     <string name="updates_current">Vous utilisez la dernière version</string>
