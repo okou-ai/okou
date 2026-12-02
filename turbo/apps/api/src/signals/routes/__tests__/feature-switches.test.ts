@@ -68,6 +68,8 @@ const lark = FeatureSwitchKey.LarkIntegration;
 const realAgent = FeatureSwitchKey.RealAgentInPreview;
 const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
+const mailBatchSend = FeatureSwitchKey.MailBatchSend;
+const mailBatchSendOwnerId = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
 
 describe("/api/feature-switches", () => {
   it("feature-switches-001 stores the Antigravity opt-in only for the individual staff member", async () => {
@@ -253,5 +255,43 @@ describe("/api/feature-switches", () => {
     const afterReset = await read();
     expect(afterReset.switches).not.toHaveProperty(threePointTiming);
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
+  });
+
+  it("pf-357 gates mailBatchSend overrides to its rollout owner and rejects other callers without persisting overrides", async () => {
+    const staffOrgId = createUniqueStaffOrgIdFixture();
+    signIn(mailBatchSendOwnerId, staffOrgId, "org:member");
+
+    await expect(effective(mailBatchSend)).resolves.toBeTruthy();
+    const optedOut = await update({ [mailBatchSend]: false });
+    expect(optedOut.switches[mailBatchSend]).toBeFalsy();
+    expect(optedOut.effectiveSwitches[mailBatchSend]).toBeFalsy();
+    expect(
+      (await update({ [mailBatchSend]: true })).effectiveSwitches[
+        mailBatchSend
+      ],
+    ).toBeTruthy();
+    await reset();
+    await expect(effective(mailBatchSend)).resolves.toBeTruthy();
+
+    for (const [callerId, callerOrgId, role] of [
+      [newUser(), staffOrgId, "org:member"],
+      [newUser(), newOrg(), "org:admin"],
+    ] as const) {
+      signIn(callerId, callerOrgId, role);
+      await expect(effective(mailBatchSend)).resolves.toBeFalsy();
+      const denied = await accept(
+        api().update({
+          headers,
+          body: { switches: { [mailBatchSend]: true, [dummy]: true } },
+        }),
+        [403],
+      );
+      expect(denied.body.error.code).toBe("FORBIDDEN");
+
+      const afterDenied = await read();
+      expect(afterDenied.switches).not.toHaveProperty(mailBatchSend);
+      expect(afterDenied.switches).not.toHaveProperty(dummy);
+      expect(afterDenied.effectiveSwitches[mailBatchSend]).toBeFalsy();
+    }
   });
 });

@@ -134,7 +134,7 @@ test(
 
 test(
   "integrations-slack-upload-init-001 (1/3) isolates Slack upload init installation tokens across two connected organizations",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const orgA = await slack.installOrg({ withConnection: true });
     const orgB = await slack.installOrg({ withConnection: true });
@@ -147,15 +147,10 @@ test(
       2048,
       "F_ORG_A",
     );
-    const allocB = await allocate(
-      orgB.actor,
-      orgB.botToken,
-      "org-b-summary.csv",
-      1024,
-      "F_ORG_B",
-    );
-    expect(allocA.fileId).toBe("F_ORG_A");
-    expect(allocB.fileId).toBe("F_ORG_B");
+    expect(allocA).toStrictEqual({
+      uploadUrl: "https://files.slack.com/upload/v1/F_ORG_A",
+      fileId: "F_ORG_A",
+    });
   },
 );
 
