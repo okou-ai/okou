@@ -16,7 +16,7 @@ import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
@@ -405,9 +405,9 @@ internal fun ModelAccounts(
         accounts == null && state.accounts.unavailable -> SettingsReadError()
         accounts == null -> {
             val showSkeleton =
-                rememberContentReadSkeleton(
+                rememberContentPresentationSkeleton(
                     state.accounts.initialReadStartedAt,
-                    waitingForWorkspace,
+                    preparing = waitingForWorkspace,
                 )
             ModelAccountProvider.entries.forEach { provider ->
                 SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
@@ -682,7 +682,11 @@ private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean
         SettingsReadError()
     } else
         SettingsPlaceholder(
-            visible = rememberContentReadSkeleton(state.initialReadStartedAt, waitingForWorkspace),
+            visible =
+                rememberContentPresentationSkeleton(
+                    state.initialReadStartedAt,
+                    preparing = waitingForWorkspace,
+                ),
         )
 }
 

@@ -12,7 +12,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -84,9 +84,9 @@ internal fun BuiltInToolsPage(
                 SettingsPlaceholder(
                     stringResource(R.string.settings_data_tools),
                     visible =
-                        rememberContentReadSkeleton(
+                        rememberContentPresentationSkeleton(
                             state.catalog.initialReadStartedAt,
-                            waitingForWorkspace = model == null,
+                            preparing = model == null,
                         ),
                 )
         } else {

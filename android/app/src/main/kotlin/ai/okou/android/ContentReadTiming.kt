@@ -32,34 +32,49 @@ internal fun rememberPreparationSkeleton(
         preparationScope,
     )
 
-/** Keep the deadline across model attachment when called inside a destination's initial read. */
 @Composable
 internal fun rememberContentReadSkeleton(
     startedAt: TimeMark?,
-    waitingForWorkspace: Boolean = false,
     readScope: Any? = startedAt,
-): Boolean {
-    val workspaceStart = remember { if (waitingForWorkspace) markContentReadStart() else null }
-    val readStart = workspaceStart ?: startedAt
-    return rememberContentReadFeedbackAfter(
-        ContentReadFeedbackDelayMillis.takeIf { readStart != null },
-        readScope = workspaceStart ?: readScope,
-        startedAt = readStart,
+): Boolean =
+    rememberContentReadFeedbackAfter(
+        ContentReadFeedbackDelayMillis.takeIf { startedAt != null },
+        readScope = readScope,
+        startedAt = startedAt,
     )
-}
 
-/** Call while the same destination is still waiting to present its first result. */
+private data class ContentPresentationStart(
+    val startedAt: TimeMark,
+    val readScope: Any?,
+    val feedbackScope: Any = Any(),
+)
+
+/**
+ * Call while the destination is waiting for its first result. Preparation keeps its deadline until
+ * the first read takes ownership. Pass a stable read scope when several prerequisites form one
+ * presentation. Clearing or replacing an adopted scope ends its feedback.
+ */
 @Composable
 internal fun rememberContentPresentationSkeleton(
     startedAt: TimeMark?,
     preparing: Boolean = false,
+    readScope: Any? = startedAt,
 ): Boolean {
-    var firstStart by remember { mutableStateOf<TimeMark?>(null) }
-    val start = firstStart ?: startedAt ?: if (preparing) markContentReadStart() else null
-    if (firstStart == null && start != null) {
-        SideEffect { firstStart = start }
+    var presentation by remember { mutableStateOf<ContentPresentationStart?>(null) }
+    val retained = presentation?.takeIf { it.readScope == null || it.readScope == readScope }
+    val next =
+        when {
+            retained == null -> {
+                val start = startedAt ?: if (preparing) markContentReadStart() else null
+                start?.let { ContentPresentationStart(it, readScope) }
+            }
+            retained.readScope == readScope -> retained
+            else -> retained.copy(readScope = readScope)
+        }
+    if (presentation != next) {
+        SideEffect { presentation = next }
     }
-    return rememberContentReadSkeleton(start)
+    return rememberContentReadSkeleton(next?.startedAt, next?.feedbackScope)
 }
 
 /**

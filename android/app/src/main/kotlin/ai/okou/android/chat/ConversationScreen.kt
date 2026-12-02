@@ -468,6 +468,7 @@ internal fun ConversationRoute(
                     rememberContentPresentationSkeleton(
                         state.readRound,
                         preparing = !showTimeline,
+                        readScope = Unit,
                     )
                 }
         val jumpIndex = if (pendingFind == null) -1 else foundIndex

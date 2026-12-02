@@ -10,7 +10,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
@@ -122,9 +122,9 @@ private fun EmailSubscriptionSheet(
                 SettingsPlaceholder(
                     stringResource(R.string.settings_email_refreshing),
                     visible =
-                        rememberContentReadSkeleton(
+                        rememberContentPresentationSkeleton(
                             state.read.initialReadStartedAt,
-                            waitingForWorkspace = model == null,
+                            preparing = model == null,
                         ),
                 ) {
                     EmailSubscriptionSwitch(checked = null, email = "", onCheckedChange = null)
