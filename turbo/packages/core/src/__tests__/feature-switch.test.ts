@@ -54,6 +54,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
+    FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.FollowupPlaceholder,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };

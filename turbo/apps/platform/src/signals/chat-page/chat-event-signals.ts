@@ -298,6 +298,7 @@ function createChatEventSetup({
 export interface ChatEventSignals extends ChatEventProjectionSignals {
   readonly threadId: string;
   readonly chatEvents$: Computed<ChatEvent[]>;
+  readonly newResponseRunIds$: Computed<ReadonlySet<string>>;
   readonly lastUsageEventIdByRunId$: Computed<ReadonlyMap<string, string>>;
   readonly hasOptimisticUserMessage$: Computed<boolean>;
   readonly serverRunState$: Computed<RunIndicatorState>;
@@ -323,6 +324,7 @@ export function createChatEventSignals(threadId: string): ChatEventSignals {
   return {
     threadId,
     chatEvents$: events.chatEvents$,
+    newResponseRunIds$: events.newResponseRunIds$,
     lastUsageEventIdByRunId$: events.lastUsageEventIdByRunId$,
     ...createChatEventProjectionSignals(events.chatEvents$),
     hasOptimisticUserMessage$: events.hasOptimisticUserMessage$,
