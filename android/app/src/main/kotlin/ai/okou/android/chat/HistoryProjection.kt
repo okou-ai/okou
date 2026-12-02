@@ -317,19 +317,20 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
 }
 
 /** The event fixes the server's sequence prefix. The watermark covers that same prefix locally. */
-internal data class HistoryReadBoundary(val eventId: String, val watermark: String)
+internal data class HistoryReadBoundary(val eventId: String, val seqId: Long, val watermark: String)
 
 private fun historyReadBoundary(rows: List<HistoryEvent>): HistoryReadBoundary? {
-    var eventId: String? = null
+    var terminal: HistoryEvent? = null
     var watermark: String? = null
     for (row in rows) {
         if (!row.terminal) continue
         // The history and indicator endpoints use the same fixed-width UTC timestamps.
         val at = row.terminalReadAt ?: return null
-        eventId = row.id
+        terminal = row
         if (watermark == null || at > watermark) watermark = at
     }
-    return if (eventId != null && watermark != null) HistoryReadBoundary(eventId, watermark)
+    return if (terminal != null && watermark != null)
+        HistoryReadBoundary(terminal.id, terminal.seqId, watermark)
     else null
 }
 

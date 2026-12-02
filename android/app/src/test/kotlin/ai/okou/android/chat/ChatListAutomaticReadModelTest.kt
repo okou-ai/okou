@@ -212,6 +212,50 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun aLaterTerminalWithTheSameTimestampStaysUnreadWhileTheOlderReadIsPending() = runTest {
+        val receipt = CompletableDeferred<ReadState>()
+        val service = HistoryService().apply { mark = { receipt.await() } }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            val visit = displayLatest(model)
+            runCurrent()
+            assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            service.followingTerminal = CHAT_DATE
+            val latest = model.history.synchronizeNextTerminal()
+            val pending = model.uiState.value
+            assertEquals(HistoryReadState.Pending, visit.readState.value)
+            assertTrue(pending.isUnread(CHAT_IN_PROJECT))
+            assertTrue(CHAT_IN_PROJECT in pending.unreadChatIds())
+            assertTrue(CHAT_IN_PROJECT in pending.projectUnreadChatIds())
+
+            receipt.completeExceptionally(
+                ApiFailure.Http(
+                    400,
+                    "BAD_REQUEST",
+                    "Read boundary overlaps a later terminal event",
+                    null,
+                ),
+            )
+            runCurrent()
+            assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
+            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+
+            service.mark = {
+                service.statusRead = { read }
+                ReadState(CHAT_DATE)
+            }
+            visit.confirmDisplayed(latest)
+            advanceUntilIdle()
+            assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+        }
+    }
+
+    @Test
     fun staleIndicatorsStayHiddenAndAReceiptDoesNotConsumeANewerUnreadTerminal() = runTest {
         val receipt = CompletableDeferred<ReadState>()
         val nextIndicators = CompletableDeferred<Indicators>()
@@ -236,7 +280,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
 
             service.statusRead = { nextIndicators.await() }
-            receipt.complete(ReadState(newer))
+            receipt.complete(ReadState(CHAT_DATE))
             runCurrent()
             assertEquals(mapOf(CHAT_IN_PROJECT to newer), model.uiState.value.indicators?.unreadAt)
             assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))

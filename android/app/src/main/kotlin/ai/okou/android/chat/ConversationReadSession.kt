@@ -35,9 +35,10 @@ internal class AutomaticReadQueue(val job: Job) {
         discardNext()
     }
 
-    fun observeHistory(terminalAt: String?) {
-        active?.takeUnless { it.confirmation.covers(terminalAt) }?.stopped = true
-        next?.takeUnless { it.confirmation.covers(terminalAt) }?.stopped = true
+    fun observeHistory(boundary: HistoryReadBoundary?) {
+        if (boundary == null) return
+        active?.observeBoundary(boundary)
+        next?.observeBoundary(boundary)
     }
 
     fun discardNext() {
@@ -54,6 +55,14 @@ internal class DisplayedRead(
     val discardProjection: (() -> Unit)?,
 ) {
     var stopped = false
+
+    fun observeBoundary(latest: HistoryReadBoundary) {
+        val displayed = checkNotNull(confirmation.readBoundary)
+        if (latest.seqId <= displayed.seqId) return
+        stopped = true
+        // The indicator timestamp can also include a later terminal that is still unseen.
+        if (latest.watermark <= displayed.watermark) discardProjection?.invoke()
+    }
 }
 
 /** One visible visit, not a workspace cache or a second history synchronizer. */

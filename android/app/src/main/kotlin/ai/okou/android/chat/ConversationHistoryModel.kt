@@ -54,10 +54,7 @@ internal constructor(
     val revision: Long,
     val cursor: HistoryCursor,
     internal val readBoundary: HistoryReadBoundary?,
-) {
-    internal fun covers(terminalAt: String?): Boolean =
-        terminalAt == null || readBoundary != null && terminalAt <= readBoundary.watermark
-}
+)
 
 /** Workspace-retained confirmed data. A visible visit owns its separate read session. */
 class ConversationHistoryModel(
@@ -309,7 +306,7 @@ class ConversationHistoryModel(
                         ?: withContext(dispatcher) { projectHistory(next.checkpoint) }
                 requireCurrent(ticket)
                 confirmed = ConfirmedTimeline(next, transcript)
-                readQueues[thread.id]?.observeHistory(transcript.readBoundary?.watermark)
+                readQueues[thread.id]?.observeHistory(transcript.readBoundary)
                 accessEvictions.remove(thread.id)
                 publish(
                     mutable.value.copy(

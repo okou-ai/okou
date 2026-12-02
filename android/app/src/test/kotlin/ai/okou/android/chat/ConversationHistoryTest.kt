@@ -1304,7 +1304,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 1,
                 1,
                 HistoryCursor(HISTORY_LAST_EVENT, 37),
-                HistoryReadBoundary(HISTORY_LAST_EVENT, CHAT_DATE),
+                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
             )
         var preceding: Job? = null
         val service =
@@ -1364,7 +1364,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 1,
                 1,
                 HistoryCursor(HISTORY_LAST_EVENT, 37),
-                HistoryReadBoundary(HISTORY_LAST_EVENT, CHAT_DATE),
+                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
             )
         val service = Service()
         val explicit = CompletableDeferred<Unit>()

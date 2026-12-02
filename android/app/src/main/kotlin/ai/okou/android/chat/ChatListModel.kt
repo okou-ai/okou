@@ -1569,25 +1569,22 @@ class ChatListModel(
         threadId: String,
         displayed: HistoryConfirmation,
     ): Boolean {
+        val boundary = displayed.readBoundary ?: return false
         val unreadAt = mutable.value.displayUnreadAt?.get(threadId)
         // Wait for the newer history to be displayed when indicators are already ahead of it.
-        if (!displayed.covers(unreadAt)) return false
-        val boundary = displayed.readBoundary ?: return false
-        return markReadWithReceipt(threadId, boundary)
+        if (unreadAt != null && unreadAt > boundary.watermark) return false
+        return markReadWithReceipt(threadId, boundary.eventId)
     }
 
     private suspend fun markReadWithReceipt(
         threadId: String,
-        boundary: HistoryReadBoundary? = null,
+        throughEventId: String? = null,
     ): Boolean {
         requireCurrent()
         val previous = readConfirmations[threadId]
-        val lastReadAt = service.markRead(threadId, boundary?.eventId).lastReadAt
+        val lastReadAt = service.markRead(threadId, throughEventId).lastReadAt
         requireCurrent()
-        val receipt = lastReadAt?.let(::chatTimestamp) ?: return false
-        // Scope local reconciliation to this display even if a receipt reports a later watermark.
-        val watermark =
-            if (boundary == null) receipt else minOf(receipt, chatTimestamp(boundary.watermark))
+        val watermark = lastReadAt?.let(::chatTimestamp) ?: return false
         var state = mutable.value
         val undo = previous?.intent?.undoRequest
         if (previous != null && undo != null && readConfirmations[threadId] === previous) {

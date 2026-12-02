@@ -228,9 +228,10 @@ is pending. Submissions for that chat stay ordered. An admitted read can settle
 with bounded retries in its originating workspace after navigation. Its
 `throughEventId` comes from the displayed history and stays fixed across attempts.
 Refreshing the same terminal keeps the current retry budget. Newer synchronized
-terminal history stops an older retry. A success applies its receipt up to the
-displayed terminal timestamp and refreshes independent indicators. The server
-limits its acknowledgment to the requested terminal's sequence prefix.
+terminal history stops an older retry. A later terminal covered by the same
+timestamp withdraws the earlier projection as soon as its history arrives.
+A success applies the server's receipt for the requested terminal's sequence
+prefix and refreshes independent indicators.
 
 An older reading position is stored as a message identifier and viewport offset
 for the local account, workspace and conversation. Returning to the latest
