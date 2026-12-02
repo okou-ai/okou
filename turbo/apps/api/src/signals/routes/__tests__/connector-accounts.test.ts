@@ -17,7 +17,6 @@ import {
   type CreateCustomConnectorBody,
   type CustomConnectorValueInput,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -33,7 +32,6 @@ import {
   manualHttpCustomConnectorCreateBody,
   mockCustomConnectorOAuth2Provider,
 } from "./helpers/api-bdd-connectors";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -984,7 +982,7 @@ describe("connector account lifecycle routes", () => {
     expect((await listAccounts(owner, target)).connections).toStrictEqual([]);
   });
 
-  it("pf-343 marks reconnect-required custom accounts as reconnect-card capable only when requested behind the feature switch", async () => {
+  it("pf-343 marks reconnect-required custom accounts as reconnect-card capable when includeReconnectAction is requested", async () => {
     const owner = newActor();
     const definition: CreateCustomConnectorBody = {
       ...manualHttpCustomConnectorCreateBody({
@@ -1037,10 +1035,8 @@ describe("connector account lifecycle routes", () => {
       { connectionId: healthyId, target },
     ] as const;
 
-    const withSwitchOff = await inspect(as(owner), selections, {
-      includeReconnectAction: "true",
-    });
-    expect(withSwitchOff).toMatchObject([
+    const withoutFlag = await inspect(as(owner), selections);
+    expect(withoutFlag).toMatchObject([
       {
         kind: "available",
         connectionId: staleId,
@@ -1052,23 +1048,14 @@ describe("connector account lifecycle routes", () => {
         connectionStatus: "connected",
       },
     ]);
-    for (const item of withSwitchOff) {
-      expect(item).not.toHaveProperty("supportsReconnectCard");
-    }
-
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.CustomConnectorReconnectCards]: true,
-    });
-
-    const withoutFlag = await inspect(as(owner), selections);
     for (const item of withoutFlag) {
       expect(item).not.toHaveProperty("supportsReconnectCard");
     }
 
-    const withSwitchOn = await inspect(as(owner), selections, {
+    const withFlag = await inspect(as(owner), selections, {
       includeReconnectAction: "true",
     });
-    expect(withSwitchOn).toMatchObject([
+    expect(withFlag).toMatchObject([
       {
         kind: "available",
         connectionId: staleId,
@@ -1081,6 +1068,6 @@ describe("connector account lifecycle routes", () => {
         connectionStatus: "connected",
       },
     ]);
-    expect(withSwitchOn[1]).not.toHaveProperty("supportsReconnectCard");
+    expect(withFlag[1]).not.toHaveProperty("supportsReconnectCard");
   });
 });

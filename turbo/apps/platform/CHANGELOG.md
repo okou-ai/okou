@@ -14,6 +14,38 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1215.0](https://github.com/okou-ai/okou/compare/app-v0.1214.0...app-v0.1215.0) (2026-12-02)
+
+
+### Features
+
+* **platform:** add quick actions composer shell behind a feature switch ([#52932](https://github.com/okou-ai/okou/issues/52932)) ([039c35e](https://github.com/okou-ai/okou/commit/039c35e25637fa759525fd7e0c8a00b1d872b69f))
+
+
+### Bug Fixes
+
+* **api:** put thread id last in browser action urls ([#53030](https://github.com/okou-ai/okou/issues/53030)) ([f70ed1a](https://github.com/okou-ai/okou/commit/f70ed1a7fa7c45962e5f83a575f5025e8a0e82ed))
+* **app:** stabilize response feedback and enable staff rollout ([#52913](https://github.com/okou-ai/okou/issues/52913)) ([beafb28](https://github.com/okou-ai/okou/commit/beafb28a7f82e071bcf6b068daaf9b0d3e5b78a9))
+* **chat:** filter presentation actions by pptx content ([#52988](https://github.com/okou-ai/okou/issues/52988)) ([254a966](https://github.com/okou-ai/okou/commit/254a966f634801f4a96955b6a7cad6b5e79c758d))
+* **platform:** align artifacts page with sibling main tabs and shared tile spec ([#52927](https://github.com/okou-ai/okou/issues/52927)) ([28f0377](https://github.com/okou-ai/okou/commit/28f03771eb6af309aed7c2858ff30a11aabdb5b3))
+* **platform:** keep google drive picker selectable while it prepares ([#52910](https://github.com/okou-ai/okou/issues/52910)) ([1e6c134](https://github.com/okou-ai/okou/commit/1e6c134962f5ca2a2f8efdd6ca605058be4203fa))
+
+
+### Performance Improvements
+
+* **app:** throttle realtime threadListChanged refreshes ([#53024](https://github.com/okou-ai/okou/issues/53024)) ([fbb8e4d](https://github.com/okou-ai/okou/commit/fbb8e4d974150731f1ddd1937c5223691e48cbac))
+* **chat:** coalesce in-flight chat event syncs and honor syncThroughSeqId ([#53029](https://github.com/okou-ai/okou/issues/53029)) ([e0534f5](https://github.com/okou-ai/okou/commit/e0534f501b587f65b9074100242e0a4975d5a1d3))
+* **platform:** serialize cold-start snapshot recovery and stop redundant tail reads ([#53013](https://github.com/okou-ai/okou/issues/53013)) ([b4710e7](https://github.com/okou-ai/okou/commit/b4710e76bfb67f5caa4f20ad895b5fe8853b5245))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+    * @okouai/core bumped to 8.901.0
+    * @okouai/ui bumped to 1.23.7
+
 ## [0.1214.0](https://github.com/okou-ai/okou/compare/app-v0.1213.1...app-v0.1214.0) (2026-12-02)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app-worker",
-  "version": "1.13.10",
+  "version": "1.13.11",
   "private": true,
   "type": "module",
   "scripts": {

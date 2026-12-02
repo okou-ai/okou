@@ -49,7 +49,6 @@ export enum FeatureSwitchKey {
   FollowupPlaceholder = "followupPlaceholder",
   ChatLatestTurnScrollRoom = "chatLatestTurnScrollRoom",
   ChatReplyNameLine = "chatReplyNameLine",
-  CustomConnectorReconnectCards = "customConnectorReconnectCards",
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
 }
