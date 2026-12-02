@@ -55,8 +55,12 @@ export const platformPreviewMessagePdfFontUrls = Object.freeze({
 export const okouMessageAvatarStill = platformStaticAssetUrl(
   "views/okou-page/assets/okou-avatar/still-03b2c9a3000b.webp",
 );
+// The idle loop pre-rendered from idle-50ae6937b88f.svg at 108px, 20 fps,
+// starting at t = 0 like the still. As an SVG image the loop re-ran its CSS
+// keyframes, SVG layout and vector paint on every display frame; frames of a
+// fixed-size WebP are only decoded and swapped.
 export const okouMessageAvatarAnimated = platformStaticAssetUrl(
-  "views/okou-page/assets/okou-avatar/idle-50ae6937b88f.svg",
+  "views/okou-page/assets/okou-avatar/idle-a9d93e838d0f.webp",
 );
 
 export const platformOkouWordmarkDarkImg =
