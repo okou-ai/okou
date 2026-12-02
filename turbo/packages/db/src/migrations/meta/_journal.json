@@ -4166,6 +4166,13 @@
       "when": 1796218003020,
       "tag": "1673_chat_indicators_active_and_terminal_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 1674,
+      "version": "7",
+      "when": 1796222928480,
+      "tag": "1674_backfill_chat_threads_last_terminal_at",
+      "breakpoints": true
     }
   ]
 }
