@@ -1,11 +1,12 @@
 use std::time::Duration;
 
 use aws_sdk_s3::config::{
-    BehaviorVersion, Credentials, Region, retry::RetryConfig, timeout::TimeoutConfig,
+    BehaviorVersion, Credentials, Region, StalledStreamProtectionConfig, retry::RetryConfig,
+    timeout::TimeoutConfig,
 };
 use raw_http_test_support::{
     clock::advance_timer_phase,
-    raw_http::{http_response, join_raw_http_task},
+    raw_http::{http_response, join_raw_http_task, read_http_request},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt, BufReader},
@@ -14,8 +15,8 @@ use tokio::{
 };
 use tokio_util::task::AbortOnDropHandle;
 
-use super::super::R2ImageCache;
-use super::fixtures::small_src_file;
+use super::super::{R2DownloadError, R2ImageCache, download::file_staging_dir};
+use super::fixtures::{regular_template_archive, small_src_file};
 
 async fn read_request(socket: &mut TcpStream) -> (String, Vec<u8>) {
     let mut reader = BufReader::new(socket);
@@ -52,6 +53,92 @@ fn request_url(headers: &str, method: &str) -> url::Url {
     let url = url::Url::parse(&format!("http://fixture{}", words.next().unwrap())).unwrap();
     assert_eq!(url.path(), "/test-bucket/runner-templates/hash.tar.zst");
     url
+}
+
+fn loopback_s3_config(endpoint: String) -> aws_sdk_s3::config::Builder {
+    aws_sdk_s3::Config::builder()
+        .behavior_version(BehaviorVersion::latest())
+        .region(Region::new("auto"))
+        .endpoint_url(endpoint)
+        .force_path_style(true)
+        .credentials_provider(Credentials::new("test", "test", None, None, "test"))
+        .retry_config(RetryConfig::standard().with_max_attempts(1))
+}
+
+#[tokio::test]
+async fn download_headers_and_body_share_transfer_deadline() {
+    const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let config = loopback_s3_config(endpoint)
+        .timeout_config(TimeoutConfig::disabled())
+        .stalled_stream_protection(StalledStreamProtectionConfig::disabled())
+        .build();
+    let cache = R2ImageCache::with_client(
+        aws_sdk_s3::Client::from_conf(config),
+        "test-bucket".to_string(),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let destination = dir.path().join("template.ext4");
+    tokio::fs::write(&destination, b"published-rootfs")
+        .await
+        .unwrap();
+    let staging = file_staging_dir(&destination);
+    let archive = regular_template_archive(b"hello");
+
+    let download = cache.try_download_template_to_file("hash", &destination, 5);
+    tokio::pin!(download);
+    let accept_get = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = read_http_request(&mut socket).await.unwrap();
+        request_url(&request, "GET");
+        socket
+    };
+    let mut socket = tokio::select! {
+        result = &mut download => panic!("download finished before the GET arrived: {result:?}"),
+        socket = tokio::time::timeout(FIXTURE_TIMEOUT, accept_get) => {
+            socket.expect("timed out waiting for the template GET")
+        }
+    };
+
+    advance_timer_phase(Duration::from_secs(20)).await;
+    let send_headers_and_wait_for_staging = async {
+        let headers = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            archive.len()
+        );
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        while !tokio::fs::try_exists(&staging).await.unwrap() {}
+    };
+    tokio::select! {
+        result = &mut download => panic!("download finished before staging appeared: {result:?}"),
+        ready = tokio::time::timeout(FIXTURE_TIMEOUT, send_headers_and_wait_for_staging) => {
+            ready.expect("timed out waiting for extraction staging")
+        }
+    }
+
+    // Each wait fits inside eight minutes. Together they take 481 seconds.
+    advance_timer_phase(Duration::from_secs(461)).await;
+    // The valid archive can still publish if the body gets a fresh deadline.
+    // With the shared deadline, the reader can close before the peer writes it.
+    let (result, body_write) = tokio::time::timeout(FIXTURE_TIMEOUT, async {
+        tokio::join!(&mut download, socket.write_all(&archive))
+    })
+    .await
+    .expect("timed out waiting for the download and response body write");
+    assert!(
+        matches!(result, Err(R2DownloadError::DeadlineExceeded { .. })),
+        "expected the shared transfer deadline to expire: {result:?}; body write: {body_write:?}"
+    );
+    assert_eq!(
+        tokio::fs::read(&destination).await.unwrap(),
+        b"published-rootfs"
+    );
+    assert!(
+        !tokio::fs::try_exists(&staging).await.unwrap(),
+        "expired extraction must clean its staging"
+    );
 }
 
 #[tokio::test]
@@ -126,13 +213,7 @@ async fn upload_parts_allow_slow_responses_without_relaxing_control_requests() {
         }
     }));
 
-    let config = aws_sdk_s3::Config::builder()
-        .behavior_version(BehaviorVersion::latest())
-        .region(Region::new("auto"))
-        .endpoint_url(endpoint)
-        .force_path_style(true)
-        .credentials_provider(Credentials::new("test", "test", None, None, "test"))
-        .retry_config(RetryConfig::standard().with_max_attempts(1))
+    let config = loopback_s3_config(endpoint)
         .timeout_config(
             TimeoutConfig::builder()
                 .connect_timeout(Duration::from_secs(10))
