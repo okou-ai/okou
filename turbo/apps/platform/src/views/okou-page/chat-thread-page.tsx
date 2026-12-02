@@ -68,7 +68,7 @@ import {
   Image,
   ChartLine,
   Video,
-  MoveRight,
+  Sparkles,
   StickyNote,
   File,
   Copy,
@@ -3925,7 +3925,7 @@ function PresentationSuggestions({
   const selectOrAppendComposerText = useSet(
     thread.composer.editor.selectOrAppendText$,
   );
-  const icons = { animation: MoveRight, notes: StickyNote, video: Play };
+  const icons = { animation: Sparkles, notes: StickyNote, video: Play };
   const labels = {
     animation: t(($) => {
       return $.chat.presentationActions.animation;
