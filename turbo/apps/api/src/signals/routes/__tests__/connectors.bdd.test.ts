@@ -7587,7 +7587,7 @@ describe("CONN-02: test-oauth auth-code journey", () => {
     expect(exchangeBody?.get("client_secret")).toBe("test-oauth-secret");
     expect(exchangeBody?.get("code")).toBe("bdd-test-oauth-code");
     expect(exchangeBody?.get("redirect_uri")).toBe(
-      "https://api.okou.ai/api/connectors/test-oauth/callback",
+      "http://localhost:3000/api/connectors/test-oauth/callback",
     );
 
     const oauthConnector = await connectorsApi.readDefaultBuiltinAccount(
