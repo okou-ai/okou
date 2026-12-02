@@ -418,6 +418,7 @@ const publishAssistantErrorEventSignals$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly threadId: string;
+      readonly syncThroughSeqId?: number;
       readonly lifecycleEvent: "failed" | "cancelled";
       readonly hasCancellationRecoveryState: boolean;
     },
@@ -429,6 +430,9 @@ const publishAssistantErrorEventSignals$ = command(
         userId: args.userId,
         orgId: args.orgId,
         threadId: args.threadId,
+        ...(args.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: args.syncThroughSeqId }
+          : {}),
       },
       signal,
     );
@@ -460,6 +464,7 @@ const publishRunLifecycleMarkerSignals$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly threadId: string;
+      readonly syncThroughSeqId?: number;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -469,6 +474,9 @@ const publishRunLifecycleMarkerSignals$ = command(
         userId: args.userId,
         orgId: args.orgId,
         threadId: args.threadId,
+        ...(args.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: args.syncThroughSeqId }
+          : {}),
       },
       signal,
     );
@@ -512,6 +520,7 @@ interface AssistantErrorEventArgs {
 
 interface TerminalEventProjection {
   readonly markerCreatedAt: Date;
+  readonly markerSeqId: number;
   readonly markerInserted: boolean;
   readonly failureReason?: RunFailureReasonToken | null;
   readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
@@ -732,28 +741,29 @@ const insertAssistantErrorEvent$ = command(
           assistantErrorEventInsertSql(input, displayErrorMessage),
         ),
       )[0] ?? null;
-    const event =
-      insertedEvent ??
-      (await readCommittedRunMarker(
-        database,
-        input.runId,
-        assistantErrorEventType(input.lifecycleEvent),
-      ));
+    const existingEvent =
+      insertedEvent !== null
+        ? null
+        : ((await readCommittedRunMarker(
+            database,
+            input.runId,
+            assistantErrorEventType(input.lifecycleEvent),
+          )) ?? null);
     signal.throwIfAborted();
+    const event = insertedEvent ?? existingEvent;
     if (!event) {
       return { outcome: "duplicate", deliveryReceipts: {} };
     }
     const inserted: TerminalEventProjection = {
       markerInserted: insertedEvent !== null,
       markerCreatedAt: event.createdAt,
+      markerSeqId: event.seqId,
       failureReason: resolvedErrorFailureReason(
         input.lifecycleEvent,
         input.failureReason,
         insertedEvent !== null
           ? undefined
-          : "failureReason" in event
-            ? event.failureReason
-            : null,
+          : (existingEvent?.failureReason ?? null),
       ),
       deliveryReceipts: await set(
         registerAssistantErrorDeliveryCallbacks$,
@@ -780,7 +790,11 @@ const insertAssistantErrorEvent$ = command(
         signal,
       );
     }
-    await set(publishAssistantErrorEventSignals$, input, signal);
+    await set(
+      publishAssistantErrorEventSignals$,
+      { ...input, syncThroughSeqId: inserted.markerSeqId },
+      signal,
+    );
     signal.throwIfAborted();
     return assistantErrorEventResult(displayErrorMessage, inserted);
   },
@@ -1082,6 +1096,7 @@ const insertRunLifecycleMarker$ = command(
         return {
           markerInserted: marker !== null,
           markerCreatedAt: persistedMarker.createdAt,
+          markerSeqId: persistedMarker.seqId,
           deliveryReceipts: await set(
             registerRunLifecycleDeliveryCallbacks$,
             input,
@@ -1107,7 +1122,11 @@ const insertRunLifecycleMarker$ = command(
     if (shouldDispatchProjectRecall(args)) {
       await set(dispatchProjectRecall$, args, inserted.markerCreatedAt, signal);
     }
-    await set(publishRunLifecycleMarkerSignals$, args, signal);
+    await set(
+      publishRunLifecycleMarkerSignals$,
+      { ...args, syncThroughSeqId: inserted.markerSeqId },
+      signal,
+    );
     signal.throwIfAborted();
     return {
       outcome: inserted.markerInserted ? "written" : "replayed",

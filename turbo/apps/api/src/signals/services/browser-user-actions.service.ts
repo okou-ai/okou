@@ -295,8 +295,9 @@ function actionUrl(args: {
     `/browser/actions/${encodeURIComponent(args.requestToken)}`,
     env("APP_URL"),
   );
-  url.searchParams.set("threadId", args.threadId);
   url.searchParams.set("callbackPrompt", args.callbackPrompt);
+  // End in the UUID so chat autolinking preserves prompt punctuation.
+  url.searchParams.set("threadId", args.threadId);
   return url.toString();
 }
 

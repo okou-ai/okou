@@ -39,6 +39,7 @@ const RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT = 100;
 
 interface RealtimeInboundMessage {
   readonly name?: string | null;
+  readonly data?: unknown;
 }
 
 function isRealtimeInboundMessage(
@@ -52,6 +53,25 @@ function isRealtimeInboundMessage(
       value.name === null ||
       typeof value.name === "string")
   );
+}
+
+function chatThreadMessageSyncThroughSeqId(
+  message: RealtimeInboundMessage,
+): number | undefined {
+  const { data } = message;
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("syncThroughSeqId" in data)
+  ) {
+    return undefined;
+  }
+  const { syncThroughSeqId } = data;
+  return typeof syncThroughSeqId === "number" &&
+    Number.isSafeInteger(syncThroughSeqId) &&
+    syncThroughSeqId > 0
+    ? syncThroughSeqId
+    : undefined;
 }
 
 const executeCatchUpChatEvent$ = command(
@@ -96,7 +116,7 @@ const executeCatchUpChatEvent$ = command(
     signal.throwIfAborted();
     await Promise.all(
       updatedThreadIds.map((threadId) => {
-        return set(syncActiveChatEvents$, threadId, signal);
+        return set(syncActiveChatEvents$, threadId, undefined, signal);
       }),
     );
     signal.throwIfAborted();
@@ -160,11 +180,17 @@ const handleChatDatabaseRealtimeMessage$ = command(
       ? topic.slice("chatThreadMessageCreated:".length)
       : null;
     if (threadId !== null && threadId.length > 0) {
+      const syncThroughSeqId = chatThreadMessageSyncThroughSeqId(payload);
       // Dispatch the exact thread sync before the broader cache warm.
       // Both run detached so a slow consumer side effect or cache warm cannot
       // hold this realtime payload loop.
       detach(
-        set(syncActiveChatEvents$, threadId, signal),
+        set(
+          syncActiveChatEvents$,
+          threadId,
+          syncThroughSeqId === undefined ? undefined : { syncThroughSeqId },
+          signal,
+        ),
         Reason.Daemon,
         "sync active chat events",
       );

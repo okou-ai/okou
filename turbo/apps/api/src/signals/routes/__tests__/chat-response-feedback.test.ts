@@ -243,7 +243,7 @@ async function completedResponse(
 }
 
 describe("chat response feedback", () => {
-  it("pf-329 requires the signed-in workspace and lets members and staff explicitly enable feedback", async () => {
+  it("pf-329 requires the signed-in workspace, defaults external off and staff on, and honors personal overrides", async () => {
     const params = { threadId: randomUUID(), runId: randomUUID() };
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
@@ -253,34 +253,77 @@ describe("chat response feedback", () => {
     clerk.session(`user_${randomUUID()}`, null);
     await expectDenied({ authorization: "Bearer clerk-session" }, params, 401);
 
-    for (const orgId of [
-      `org_${randomUUID()}`,
-      createUniqueStaffOrgIdFixture(),
-    ]) {
-      const actor = bdd.user({ orgId });
-      const thread = await chat.createThread(actor, {});
-      const owned = { threadId: thread.id, runId: params.runId };
-      const denied = await expectDenied(authenticate(actor), owned, 403);
-      expect(denied).toMatchObject({ error: { code: "FORBIDDEN" } });
-      await enableFeedback(actor);
-      const listed = await accept(
-        client().list({
-          headers: authenticate(actor),
-          params: { threadId: thread.id },
-        }),
-        [200],
-      );
-      expect(listed.body).toStrictEqual({ feedback: [] });
-      expect(listed.headers.get("cache-control")).toBe("private, no-store");
-      await accept(
-        client().upsert({
-          headers: authenticate(actor),
-          params: owned,
-          body: positive,
-        }),
-        [404],
-      );
-    }
+    const external = bdd.user({ orgId: `org_${randomUUID()}` });
+    const externalThread = await chat.createThread(external, {});
+    const externalOwned = { threadId: externalThread.id, runId: params.runId };
+    const externalDenied = await expectDenied(
+      authenticate(external),
+      externalOwned,
+      403,
+    );
+    expect(externalDenied).toMatchObject({ error: { code: "FORBIDDEN" } });
+    await enableFeedback(external);
+    const externalListed = await accept(
+      client().list({
+        headers: authenticate(external),
+        params: { threadId: externalThread.id },
+      }),
+      [200],
+    );
+    expect(externalListed.body).toStrictEqual({ feedback: [] });
+    expect(externalListed.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    await accept(
+      client().upsert({
+        headers: authenticate(external),
+        params: externalOwned,
+        body: positive,
+      }),
+      [404],
+    );
+
+    const staffOrgId = createUniqueStaffOrgIdFixture();
+    const staff = bdd.user({ orgId: staffOrgId });
+    const staffThread = await chat.createThread(staff, {});
+    const staffOwned = { threadId: staffThread.id, runId: params.runId };
+    const staffListed = await accept(
+      client().list({
+        headers: authenticate(staff),
+        params: { threadId: staffThread.id },
+      }),
+      [200],
+    );
+    expect(staffListed.body).toStrictEqual({ feedback: [] });
+    expect(staffListed.headers.get("cache-control")).toBe("private, no-store");
+    await accept(
+      client().upsert({
+        headers: authenticate(staff),
+        params: staffOwned,
+        body: positive,
+      }),
+      [404],
+    );
+
+    await enableFeedback(staff, false);
+    const staffOptedOut = await expectDenied(
+      authenticate(staff),
+      staffOwned,
+      403,
+    );
+    expect(staffOptedOut).toMatchObject({ error: { code: "FORBIDDEN" } });
+    await deleteFeatureSwitchesForUser(context, {
+      ...staff,
+      orgId: staffOrgId,
+    });
+    const staffRestored = await accept(
+      client().list({
+        headers: authenticate(staff),
+        params: { threadId: staffThread.id },
+      }),
+      [200],
+    );
+    expect(staffRestored.body).toStrictEqual({ feedback: [] });
   });
 
   it(
