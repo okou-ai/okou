@@ -51,7 +51,7 @@ function expectValueFree(payload: string, values: readonly string[]): void {
 }
 
 async function setAdminSession(
-  orgId: string = `org_${randomUUID()}`,
+  orgId = `org_${randomUUID()}`,
 ): Promise<SessionFixture> {
   const userId = `user_${randomUUID()}`;
   const fixture = {

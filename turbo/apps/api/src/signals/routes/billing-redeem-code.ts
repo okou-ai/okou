@@ -164,6 +164,28 @@ async function primaryEmailForUser(
   );
 }
 
+async function redemptionConfirmation(
+  response: Response,
+  expectedOrgId: string | undefined,
+  signal: AbortSignal,
+) {
+  const redeemed = { redeemed: true as const };
+  if (expectedOrgId === undefined) {
+    return redeemed;
+  }
+
+  // Older providers can confirm consumption without returning grant details.
+  const received = await settle(response.text(), signal);
+  signal.throwIfAborted();
+  const payload = received.ok ? safeJsonParse(received.value) : undefined;
+  const grant = isRecord(payload) ? payload.redemption : undefined;
+  if (!isRecord(grant) || grant.org_id !== expectedOrgId) {
+    return redeemed;
+  }
+  const gift = giftReceiptSchema.safeParse(grant);
+  return gift.success ? { ...redeemed, gift: gift.data } : redeemed;
+}
+
 const redeemCodeOrgId$ = computed((get) => {
   return get(organizationAuthContext$).orgId;
 });
@@ -209,7 +231,7 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
   if (expectedOrgId !== undefined) {
     const enabled = await get(giftPageEnabled$);
     signal.throwIfAborted();
-    if (!enabled)
+    if (!enabled) {
       return {
         status: 403 as const,
         body: {
@@ -219,6 +241,7 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
           },
         },
       };
+    }
   }
 
   const plan = await get(redeemCodePlan$);
@@ -298,28 +321,13 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
     return providerUnavailable("Redeem service unavailable");
   }
 
-  if (expectedOrgId !== undefined) {
-    // A successful consumption must never become a retryable failure because
-    // an older provider response lacks receipt fields.
-    const received = await settle(result.value.text(), signal);
-    signal.throwIfAborted();
-    const payload = received.ok ? safeJsonParse(received.value) : undefined;
-    const grant = isRecord(payload) ? payload.redemption : undefined;
-    if (isRecord(grant) && grant.org_id === auth.orgId) {
-      const gift = giftReceiptSchema.safeParse(grant);
-      if (gift.success) {
-        return {
-          status: 200 as const,
-          body: { redeemed: true as const, gift: gift.data },
-        };
-      }
-    }
-  }
-
-  return {
-    status: 200 as const,
-    body: { redeemed: true as const },
-  };
+  const body = await redemptionConfirmation(
+    result.value,
+    expectedOrgId,
+    signal,
+  );
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
 });
 
 const redeemCode$ = authRoute(
