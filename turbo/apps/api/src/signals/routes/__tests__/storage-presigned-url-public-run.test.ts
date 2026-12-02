@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
+import {
+  workflowsCollectionContract,
+  workflowsDetailContract,
+} from "@okouai/api-contracts/contracts/workflows";
 import { expect, test } from "vitest";
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -102,6 +105,28 @@ async function signedArchiveOwner(initialClock = now()) {
       await flushWaitUntilForTest();
     });
   }
+  async function queue(prompt: string) {
+    await owner.requestSendEvent(
+      actor,
+      { prompt, hasTextContent: true },
+      [201],
+      {},
+    );
+  }
+  async function settleNext() {
+    return await owner.run(async () => {
+      const execution = await runs.nextReceivedExecution(owner.runnerGroup);
+      await runs.requestCancelRun(actor, execution.runId, [200]);
+      // Settle this Runner before its credential expires when the clock advances.
+      await callbacks.requestAgentComplete(
+        { runId: execution.runId, exitCode: 1, error: "Run cancelled" },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      return execution.startupInputs.contentBundles;
+    });
+  }
   async function publishConnector() {
     const startWrite = context.mocks.s3.send.mock.calls.length;
     const connector = await owner.run(() => {
@@ -162,25 +187,11 @@ async function signedArchiveOwner(initialClock = now()) {
     fail,
     publishConnector,
     async sampleSettledBundles(prompt: string) {
-      await owner.requestSendEvent(
-        actor,
-        { prompt, hasTextContent: true },
-        [201],
-        {},
-      );
-      return await owner.run(async () => {
-        const execution = await runs.nextReceivedExecution(owner.runnerGroup);
-        await runs.requestCancelRun(actor, execution.runId, [200]);
-        // Settle this Runner before its credential expires when the clock advances.
-        await callbacks.requestAgentComplete(
-          { runId: execution.runId, exitCode: 1, error: "Run cancelled" },
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          [200],
-        );
-        await flushWaitUntilForTest();
-        return execution.startupInputs.contentBundles;
-      });
+      await queue(prompt);
+      return await settleNext();
     },
+    queue,
+    settleNext,
     async advance(milliseconds: number) {
       clock += milliseconds;
       await owner.run(() => {
@@ -376,5 +387,75 @@ test(
     expect(refreshed.instructions.downloadUrl).not.toBe(
       original.instructions.downloadUrl,
     );
+  },
+);
+
+test(
+  "storage-presigned-url-cache-014 keeps a queued Run on its Workflow links and gives later Runs the edited package",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await signedArchiveOwner();
+    const name = `queued-workflow-${scene.namespace}`;
+    function headers() {
+      createRouteMocks(context).clerk.session(
+        scene.actor.userId,
+        scene.actor.orgId,
+        scene.actor.orgRole,
+      );
+      return { authorization: "Bearer clerk-session" };
+    }
+    const created = await accept(
+      workflows.create({
+        headers: headers(),
+        body: {
+          name,
+          instruction: "Draft a release update from the attached reference.",
+          files: [
+            { path: "reference.md", content: "The rollout starts Friday." },
+          ],
+          visibility: "public",
+        },
+      }),
+      [201],
+    );
+    function workflowSkill(
+      bundles: RunnerExecutionInput["startupInputs"]["contentBundles"],
+    ) {
+      const [first] = bundles.skills;
+      expect(first?.name).toBe(name);
+      if (!first) {
+        throw new Error("Expected the Workflow as the first skill bundle");
+      }
+      return first;
+    }
+    const cached = workflowSkill(
+      await scene.sampleSettledBundles("Draft the first release update"),
+    );
+
+    await scene.queue("Draft the queued release update");
+    await accept(
+      setupApp({ context, routes: workflowsRoutes })(
+        workflowsDetailContract,
+      ).update({
+        headers: headers(),
+        params: { workflowId: created.body.id },
+        body: { instruction: "# Updated Workflow package" },
+      }),
+      [200],
+    );
+    const queued = workflowSkill(await scene.settleNext());
+    const updated = await scene.sampleSettledBundles(
+      "Draft the next release update",
+    );
+    const following = await scene.sampleSettledBundles(
+      "Draft the following release update",
+    );
+
+    expect(queued).toStrictEqual(cached);
+    expect(workflowSkill(updated).bundle.sha256).not.toBe(cached.bundle.sha256);
+    expect(workflowSkill(updated).bundle.downloadUrl).not.toBe(
+      cached.bundle.downloadUrl,
+    );
+    expect(following).toStrictEqual(updated);
   },
 );
