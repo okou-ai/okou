@@ -158,6 +158,7 @@ class ForYouRootTest {
                 ""
             } == "3 unread cards"
         }
+        val entryBounds = compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot()
         compose.onNodeWithTag("for_you_entry").performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
@@ -194,6 +195,7 @@ class ForYouRootTest {
                 ""
             } == "1 unread card"
         }
+        assertEquals(entryBounds, compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot())
         compose
             .onNodeWithTag("for_you_entry")
             .assert(
