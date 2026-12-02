@@ -35,7 +35,9 @@ interface ReceiveAgentEventsParams {
 }
 
 interface AcceptedAgentEvents {
-  readonly payload: EventConsumerPayload;
+  readonly runId: string;
+  readonly firstSequence: number;
+  readonly lastSequence: number;
   readonly chatProjection: MaterializedChatProjection;
 }
 
@@ -70,9 +72,12 @@ export const publishAcceptedRunEvents$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const startedAt = now();
-    const { payload } = accepted;
-    const range = eventRange(payload.events);
-    const projection = accepted.chatProjection;
+    const {
+      runId,
+      firstSequence,
+      lastSequence,
+      chatProjection: projection,
+    } = accepted;
     if (projection.insertedRowCount > 0 && !projection.eventPublished) {
       waitUntil(
         set(
@@ -90,15 +95,16 @@ export const publishAcceptedRunEvents$ = command(
       set(publishMaterializedChatProjection$, projection, signal),
       (error) => {
         L.error("Optional materialized chat publication failed", {
-          runId: payload.runId,
-          ...range,
+          runId,
+          firstSequence,
+          lastSequence,
           error,
         });
       },
     );
     signal.throwIfAborted();
     L.debug(
-      `Optional events ${range.firstSequence}-${range.lastSequence} dispatched for run ${payload.runId} (${now() - startedAt}ms)`,
+      `Optional events ${firstSequence}-${lastSequence} dispatched for run ${runId} (${now() - startedAt}ms)`,
     );
   },
 );
@@ -192,7 +198,11 @@ export const receiveAgentEvents$ = command(
         },
       },
       acceptedEvents: projectionResult.value.chatProjection
-        ? { payload, chatProjection: projectionResult.value.chatProjection }
+        ? {
+            runId: payload.runId,
+            ...range,
+            chatProjection: projectionResult.value.chatProjection,
+          }
         : undefined,
     };
   },
