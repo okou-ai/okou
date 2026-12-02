@@ -554,18 +554,6 @@ const ROUTE_CONFIG = [
   },
 
   // --- Redirect routes (backward compatibility) ---
-  {
-    path: "/activity/:id",
-    setup: redirectWithId(ROUTES.activityDetail, "activityRunId"),
-  },
-  {
-    path: "/activity/:id/context",
-    setup: redirectWithId(ROUTES.activityDetail, "activityRunId"),
-  },
-  {
-    path: "/activity/:id/network",
-    setup: redirectWithId(ROUTES.activityDetail, "activityRunId"),
-  },
   { path: "/chat/:id", setup: redirectWithId(ROUTES.chat, "threadId") },
   {
     path: "/preferences",
