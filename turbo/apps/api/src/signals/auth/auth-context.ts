@@ -20,7 +20,10 @@ import {
 import { clerkSessionAuth$, clerkSessionRejection$ } from "./clerk-session";
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
-import { AUTH_REJECTION_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import {
+  CLIENT_TYPE_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { AgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
 import {
   cliTokenRecord,
@@ -30,6 +33,7 @@ import {
 import {
   authorization$,
   cookie$,
+  request$,
   route$,
   setResHeader$,
 } from "../context/hono";
@@ -322,6 +326,19 @@ const sessionRejection$ = computed(async (get): Promise<string | null> => {
   return await get(clerkSessionRejection$);
 });
 
+/** Record why a session request was answered 401, for attribution in Axiom. */
+const logSessionRejection$ = command(({ get }, rejection: string): void => {
+  const route = get(route$);
+  const request = get(request$);
+  L.info("Session request rejected", {
+    rejection,
+    method: route.method,
+    route: route.path,
+    client_type: request.header(CLIENT_TYPE_HEADER),
+    client_version: request.header(CLIENT_VERSION_HEADER),
+  });
+});
+
 function missingCapabilityError(capability: Capability): AuthErrorResponse {
   const message =
     capability === "computer-use:write"
@@ -448,7 +465,7 @@ export const requiredAuthContext$ = command(
       if (options.requireOrganization && !authContext.orgId) {
         const status = options.missingOrganizationStatus ?? 400;
         if (status === 401) {
-          set(setResHeader$, AUTH_REJECTION_HEADER, "organization-missing");
+          set(logSessionRejection$, "organization-missing");
         }
         return missingOrganizationError(status);
       }
@@ -465,7 +482,7 @@ export const requiredAuthContext$ = command(
     const rejection = await get(sessionRejection$);
     signal.throwIfAborted();
     if (rejection) {
-      set(setResHeader$, AUTH_REJECTION_HEADER, rejection);
+      set(logSessionRejection$, rejection);
     }
     return {
       status: 401 as const,

@@ -7,7 +7,6 @@ import {
   TokenVerificationError,
   TokenVerificationErrorReason,
 } from "@clerk/backend/errors";
-import type { UnauthenticatedState } from "@clerk/backend/internal";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import { delay } from "signal-timers";
 import { array, number, object, string, url, enum as zEnum } from "zod";
@@ -782,16 +781,6 @@ export interface ClerkSessionIdentity {
   readonly orgRole: string | null;
 }
 
-/**
- * Clerk's own `AuthReason` for an unauthenticated request, or why the API
- * refused a session Clerk accepted. Values are bounded and carry no identity.
- */
-type ClerkSessionRejection =
-  | UnauthenticatedState["reason"]
-  | "authorized-party-invalid"
-  | "authorized-party-hosted-origin"
-  | "user-missing";
-
 export type ClerkSessionAuthentication =
   | {
       readonly identity: ClerkSessionIdentity;
@@ -799,7 +788,11 @@ export type ClerkSessionAuthentication =
     }
   | {
       readonly identity: null;
-      readonly rejection: ClerkSessionRejection;
+      /**
+       * Clerk's own `AuthReason`, or why the API refused a session Clerk
+       * accepted. Bounded values without identity.
+       */
+      readonly rejection: string;
     };
 
 /** The only two fields the Clerk webhook route reads off an event. */
@@ -969,49 +962,30 @@ export async function authenticateClerkSession(
     });
   });
   const durationMs = monotonicNow() - startedAt;
-  if (!verification.ok) {
-    await recordClerkSessionVerification(request, durationMs, "error", null);
-    throw verification.error;
-  }
-  const authentication = sessionAuthentication(verification.value);
-  await recordClerkSessionVerification(
-    request,
-    durationMs,
-    verification.value.isAuthenticated ? "authenticated" : "unauthenticated",
-    authentication.rejection,
-  );
-  return authentication;
-}
-
-async function recordClerkSessionVerification(
-  request: Request,
-  durationMs: number,
-  outcome: "authenticated" | "error" | "unauthenticated",
-  rejection: ClerkSessionRejection | null,
-): Promise<void> {
   await settleIncludingAbort(() => {
     recordApiOperationTimings([
       {
         actionType: "clerk_session_verification",
         durationMs,
-        success: outcome === "authenticated",
+        success: verification.ok && verification.value.isAuthenticated,
         dimensions: {
           verification_mode: "remote_jwks",
-          outcome,
-          ...(rejection ? { rejection } : {}),
+          outcome: !verification.ok
+            ? "error"
+            : verification.value.isAuthenticated
+              ? "authenticated"
+              : "unauthenticated",
           host: new URL(request.url).hostname,
           api_commit_sha: env("GIT_COMMIT_SHA"),
         },
       },
     ]);
   });
-}
+  if (!verification.ok) {
+    throw verification.error;
+  }
+  const requestState = verification.value;
 
-function sessionAuthentication(
-  requestState: Awaited<
-    ReturnType<ReturnType<typeof clerkSdk>["authenticateRequest"]>
-  >,
-): ClerkSessionAuthentication {
   if (!requestState.isAuthenticated) {
     return { identity: null, rejection: requestState.reason };
   }

@@ -9,7 +9,6 @@ import type {
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
 import { validateClientResponse } from "@okouai/api-contracts/client/response-validation";
-import { AUTH_REJECTION_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 
 import { IN_VITEST } from "../env.ts";
 import {
@@ -170,18 +169,11 @@ export function createAuthedContractClient<T extends ClientRouter>(
               );
             },
           );
-          const authRejection =
-            networkResponse.status === 401
-              ? networkResponse.headers.get(AUTH_REJECTION_HEADER)
-              : null;
           recordClientTelemetry(
             measurement,
             {
               ...requestTelemetry,
               response_status_code: networkResponse.status,
-              ...(authRejection === null
-                ? {}
-                : { auth_rejection: authRejection }),
             },
             networkResponse.status >= 500 ? "error" : "success",
           );

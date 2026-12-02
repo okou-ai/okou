@@ -67,8 +67,6 @@ interface HttpRequestTelemetry {
   readonly method: HttpMethod;
   readonly route: string;
   readonly response_status_code?: number;
-  /** The API's bounded reason for rejecting the request's credential. */
-  readonly auth_rejection?: string;
 }
 
 interface MarketingEventSendTelemetry {
@@ -172,11 +170,6 @@ function operationAttributes(
       "db.system": "indexeddb",
       "okou.db.transaction.mode": operation.transaction_mode,
     };
-  }
-  if (operation.event_name === "http.request") {
-    return operation.auth_rejection === undefined
-      ? {}
-      : { "okou.http.auth_rejection": operation.auth_rejection };
   }
   if (operation.event_name !== "indexeddb.transaction") {
     return {};

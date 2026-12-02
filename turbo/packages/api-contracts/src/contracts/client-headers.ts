@@ -4,9 +4,6 @@ export const CLIENT_DISTRIBUTION_HEADER = "X-Client-Distribution";
 export const CLIENT_SESSION_ID_HEADER = "X-Client-Session-Id";
 export const CLIENT_REQUEST_ID_HEADER = "X-Client-Request-Id";
 export const CLIENT_FORCE_UPGRADE_STATUS = 426;
-// Set on an authentication 401 with the bounded reason the credential was
-// rejected, so clients can attribute failures they cannot otherwise tell apart.
-export const AUTH_REJECTION_HEADER = "X-Okou-Auth-Rejection";
 
 // Canonical X-Client-Type wire values emitted by first-party clients.
 export const CLIENT_TYPE_APP = "App";
