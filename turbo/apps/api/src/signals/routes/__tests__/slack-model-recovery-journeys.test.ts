@@ -443,13 +443,13 @@ test(
     mockClaudeCodeTokenEndpoint({
       accountEmail: "primary-recovery@example.test",
     });
-    const [started] = await Promise.all([
-      auth.requestClaudeCodeStart(actor, "personal", [200], {
-        mode: "reconnect",
-        modelProviderId: inbox.primaryId,
-      }),
-      complete(inbox.first, "invalid_credentials"),
-    ]);
+    await complete(inbox.first, "invalid_credentials");
+    const started = await auth.requestClaudeCodeStart(
+      actor,
+      "personal",
+      [200],
+      { mode: "reconnect", modelProviderId: inbox.primaryId },
+    );
     if (started.status !== 200) {
       throw new Error("Expected the member's Claude reconnect session");
     }
