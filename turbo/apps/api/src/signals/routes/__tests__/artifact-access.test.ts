@@ -1202,7 +1202,10 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
     });
   };
   await accept(access(editor, "editor"), [404]);
-  await accept(api(editor).getEditableContent({ headers, params }), [404]);
+  await accept(
+    api(editor).getEditableContent({ extraHeaders: headers, params }),
+    [404],
+  );
   await editorSwitch(owner, true);
   expect((await accept(access(editor, "editor"), [200])).body.share.role).toBe(
     "editor",
@@ -1212,7 +1215,7 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   ]);
   await expect(visible(other)).resolves.toStrictEqual([]);
   const info = await accept(
-    api(editor).getEditableContent({ headers, params }),
+    api(editor).getEditableContent({ extraHeaders: headers, params }),
     [200],
   );
   expect(info.body.revision).toBe(fileId);
@@ -1232,7 +1235,11 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   const stage = async (u: ApiTestUser) => {
     return (
       await accept(
-        api(u).prepareContentEdit({ headers, params, body: fileEdit }),
+        api(u).prepareContentEdit({
+          extraHeaders: headers,
+          params,
+          body: fileEdit,
+        }),
         [200],
       )
     ).body;
@@ -1247,7 +1254,7 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   await expect(visible(editor)).resolves.toStrictEqual([]);
   const commit = (editId: string) => {
     return api(editor).commitContentEdit({
-      headers,
+      extraHeaders: headers,
       params: { ...params, editId },
       body: undefined,
     });
@@ -1276,7 +1283,10 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
     (await accept(scope("public", "editor"), [200])).body.audienceRole,
   ).toBe("viewer");
   await expect(visible(editor)).resolves.toStrictEqual([]);
-  await accept(api(editor).getEditableContent({ headers, params }), [404]);
+  await accept(
+    api(editor).getEditableContent({ extraHeaders: headers, params }),
+    [404],
+  );
   await accept(changeRole(editor, "editor"), [404]);
   await accept(scope("public", "editor"), [200]);
   await expect(visible(external)).resolves.toStrictEqual([]);
@@ -1316,7 +1326,10 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   ]);
   await editorSwitch(owner, false);
   await expect(visible(editor)).resolves.toStrictEqual([]);
-  await accept(api(editor).getEditableContent({ params, headers }), [404]);
+  await accept(
+    api(editor).getEditableContent({ params, extraHeaders: headers }),
+    [404],
+  );
 });
 
 test.each(["hosted-site", "presentation-html"] as const)(
@@ -1341,7 +1354,7 @@ test.each(["hosted-site", "presentation-html"] as const)(
       return app(editor)(artifactAccessContract);
     };
     const initial = await accept(
-      api().getEditableContent({ headers, params }),
+      api().getEditableContent({ extraHeaders: headers, params }),
       [200],
     );
     expect(initial.body).toMatchObject({
@@ -1358,7 +1371,7 @@ test.each(["hosted-site", "presentation-html"] as const)(
     const prepare = () => {
       return accept(
         api().prepareContentEdit({
-          headers,
+          extraHeaders: headers,
           params,
           body: { baseRevision: source.deploymentId, content: bundle },
         }),
@@ -1367,7 +1380,7 @@ test.each(["hosted-site", "presentation-html"] as const)(
     };
     const commitEdit = (editId: string) => {
       return api().commitContentEdit({
-        headers,
+        extraHeaders: headers,
         params: { ...params, editId },
         body: undefined,
       });
@@ -1391,7 +1404,7 @@ test.each(["hosted-site", "presentation-html"] as const)(
     ).toStrictEqual(commit.body);
     await accept(commitEdit(rival.body.editId), [409]);
     const final = await accept(
-      api().getEditableContent({ headers, params }),
+      api().getEditableContent({ extraHeaders: headers, params }),
       [200],
     );
     expect(final.body).toMatchObject({
@@ -1401,7 +1414,7 @@ test.each(["hosted-site", "presentation-html"] as const)(
     const entry = hostedTextFile("/index.html", "Edited HTML");
     const inline = await accept(
       api().prepareContentEdit({
-        headers,
+        extraHeaders: headers,
         params,
         body: {
           baseRevision: final.body.revision,
