@@ -5,23 +5,26 @@ import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { pathParamsOf } from "../context/request";
+import { pathParamsOf, queryOf } from "../context/request";
 import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
-import { notFound } from "../../lib/error";
+import { badRequestMessage, notFound } from "../../lib/error";
 import {
   advanceChatThreadReadCursors$,
   createChatThreadReadPreparation,
 } from "../services/chat-thread-read-state-query";
 import type { RouteEntry } from "../route-entry";
 
+const markReadQuery$ = queryOf(chatThreadMarkReadContract.markRead);
 const markReadPreparation$ = computed((get) => {
   const auth = get(organizationAuthContext$);
   const params = get(pathParamsOf(chatThreadMarkReadContract.markRead));
+  const { throughEventId } = get(markReadQuery$);
   return get(
     createChatThreadReadPreparation({
       threadId: params.id,
       userId: auth.userId,
       orgId: auth.orgId,
+      throughEventId,
     }),
   );
 });
@@ -35,6 +38,16 @@ const markReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const { threadId, userId, orgId, watermark } = prepared;
+  const bounded = get(markReadQuery$).throughEventId !== undefined;
+  if (bounded) {
+    if (watermark === undefined) {
+      return notFound("Read boundary not found");
+    }
+    if (prepared.overlapsLaterTerminal) {
+      return badRequestMessage("Read boundary overlaps a later terminal event");
+    }
+  }
+
   const advanced =
     watermark !== undefined &&
     (prepared.lastReadAt === null || watermark > prepared.lastReadAt) &&
@@ -47,7 +60,8 @@ const markReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     ).length > 0;
   signal.throwIfAborted();
   const lastReadAt =
-    (advanced ? watermark : prepared.lastReadAt)?.toISOString() ?? null;
+    (advanced || bounded ? watermark : prepared.lastReadAt)?.toISOString() ??
+    null;
 
   if (advanced) {
     // Read-state invalidation only. Thread-list shape is unchanged, and every

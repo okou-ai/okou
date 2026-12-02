@@ -625,6 +625,7 @@ internal interface CanonicalApi {
     suspend fun `markRead`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
+        @Query("throughEventId") `queryThroughEventId`: String? = null,
     ): Response<ReadState>
 
     @POST("/api/chat-threads/{id}/mark-unread")
