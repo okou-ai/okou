@@ -75,7 +75,8 @@ another attempt is safe.
 
 Standard reads recover through the existing automatic business triggers.
 Keep Back and the original navigation on terminal read failure. The manual
-retry cases are eligible [attachment uploads](../features/composer.md#attachments)
+retry cases are eligible [attachment uploads](../features/composer.md#attachments),
+[rejected sends in an existing chat](../features/composer.md#send-and-queue),
 and [update check/download](../features/app-updates.md#check-and-download-states).
 Forms reuse Save whenever the current edit can be submitted. Access and
 verification actions continue from their original feature controls.

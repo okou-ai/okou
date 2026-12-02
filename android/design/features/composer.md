@@ -307,7 +307,13 @@ a terminal rejection, loss of access, or the end of the app process.
   history. On definitive rejection, keep the original bubble and replace
   its progress with the centered 14dp Material Symbols Outlined `error`
   icon in the same slot. Use `Error` and announce the `Not sent` state on
-  the bubble. Keep the bubble's content and position.
+  the bubble. Keep the bubble's content and position. When the send request
+  was definitively rejected and the original submission remains safely
+  replayable in memory, the icon is a button labeled `Retry this same message`.
+  Tap it to retry the frozen submission with its original identifiers.
+  Return the same bubble and slot to `Sending…`. Keep any newer draft and
+  allow only one send at a time for the chat. Another definitive rejection
+  restores the retry button while the submission remains eligible.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
   arrives. Merge the same message in place when it does. Queue status
@@ -409,6 +415,11 @@ and gesture context and return once.
   existing chat, verify the same slot shows the error icon and the bubble
   announces `Not sent`. On a first-send rejection, verify the restored
   draft and destination. Check the destination while confirmation is pending.
+- Tap the eligible error icon after a definitive existing-chat send rejection.
+  Verify that the original bubble returns to sending in place, the request
+  keeps its original identifiers and content, and newer draft edits survive.
+  Verify that repeated taps cannot create a second send and that acceptance
+  removes progress in place.
 - For an existing chat, new chat, and new chat with a new Project, use a test
   clock to cover both a write that never arrived and an accepted write whose
   receipt was lost. Within the safe resend window verify every write uses
