@@ -29,7 +29,13 @@ import {
   type MetadataEventResult,
 } from "../external/idb-metadata-event-store.ts";
 import { logger } from "../log.ts";
-import { isAbortError, settle } from "../utils.ts";
+import {
+  createDeferredPromise,
+  detach,
+  isAbortError,
+  Reason,
+  settle,
+} from "../utils.ts";
 import { ChatDatabaseHttpError } from "./http-error.ts";
 import {
   createChatThreadEventSource,
@@ -81,6 +87,36 @@ interface ChatEventRemoteState {
 interface ChatEventRemoteContext {
   readonly client: ChatEventContractClient;
   readonly dataKey: ChatEventDataKey;
+}
+
+interface ChatEventSyncRoundResult {
+  readonly remoteRows: readonly ChatEventRow[];
+  readonly reachedSeqId: number;
+}
+
+interface PendingThreadSync {
+  unconditional: boolean;
+  targetSeqId: number | null;
+  readonly deferred: ReturnType<
+    typeof createDeferredPromise<readonly ChatEventRow[]>
+  >;
+}
+
+interface ActiveThreadSync {
+  pending: PendingThreadSync | null;
+}
+
+async function awaitWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  signal.throwIfAborted();
+  const aborted = createDeferredPromise<never>({ rejection: "owner" }, signal);
+  return await Promise.race([promise, aborted.promise]).finally(() => {
+    if (!aborted.settled()) {
+      aborted.reject(new DOMException("Wait settled", "AbortError"));
+    }
+  });
 }
 
 interface ChatDatabaseEntry {
@@ -203,6 +239,7 @@ function requireChatEventCursor(
 export class ChatDatabaseRuntime {
   private readonly identity: ChatDatabaseIdentity;
   private databaseEntry: ChatDatabaseEntry | null = null;
+  private readonly inFlightChatEventSyncs = new Map<string, ActiveThreadSync>();
   private readonly onVersionChange: () => void;
   private readonly createContractClient: ApiClientFactory;
 
@@ -553,6 +590,7 @@ export class ChatDatabaseRuntime {
         dataKey,
         query.afterSeqId,
         query.consistency,
+        query.syncThroughSeqId,
         signal,
       );
       return result as ChatDatabaseQueryResult<TKey>;
@@ -578,12 +616,17 @@ export class ChatDatabaseRuntime {
     dataKey: ChatEventDataKey,
     afterSeqId: number | null,
     consistency: ChatDatabaseQuery<ChatEventDataKey>["consistency"],
+    syncThroughSeqId: number | undefined,
     signal: AbortSignal,
   ): Promise<ChatEventRow[]> {
     if (consistency === "cache-only") {
       return await this.readChatEventCache(dataKey, afterSeqId, signal);
     }
-    const remoteRows = await this.syncChatEvents(dataKey, signal);
+    const remoteRows = await this.syncChatEvents(
+      dataKey,
+      syncThroughSeqId,
+      signal,
+    );
     signal.throwIfAborted();
     const cached = await this.readChatEventCache(dataKey, afterSeqId, signal);
     const requestedRemoteRows = remoteRows.filter((row) => {
@@ -594,8 +637,147 @@ export class ChatDatabaseRuntime {
 
   private async syncChatEvents(
     dataKey: ChatEventDataKey,
+    syncThroughSeqId: number | undefined,
     signal: AbortSignal,
   ): Promise<readonly ChatEventRow[]> {
+    signal.throwIfAborted();
+    const existing = this.inFlightChatEventSyncs.get(dataKey.threadId);
+    if (existing !== undefined) {
+      if (existing.pending === null) {
+        existing.pending = {
+          unconditional: syncThroughSeqId === undefined,
+          targetSeqId: syncThroughSeqId ?? null,
+          deferred: createDeferredPromise<readonly ChatEventRow[]>(
+            { rejection: "owner" },
+            this.rootSignal,
+          ),
+        };
+      } else if (syncThroughSeqId === undefined) {
+        existing.pending.unconditional = true;
+      } else if (
+        existing.pending.targetSeqId === null ||
+        syncThroughSeqId > existing.pending.targetSeqId
+      ) {
+        existing.pending.targetSeqId = syncThroughSeqId;
+      }
+      return await awaitWithAbort(existing.pending.deferred.promise, signal);
+    }
+
+    const firstDeferred = createDeferredPromise<readonly ChatEventRow[]>(
+      { rejection: "owner" },
+      this.rootSignal,
+    );
+    const active: ActiveThreadSync = { pending: null };
+    this.inFlightChatEventSyncs.set(dataKey.threadId, active);
+    detach(
+      this.driveChatEventSyncLoop(
+        dataKey,
+        syncThroughSeqId,
+        firstDeferred,
+        active,
+      ),
+      Reason.Daemon,
+      "chat event single-flight sync",
+    );
+    return await awaitWithAbort(firstDeferred.promise, signal);
+  }
+
+  private async driveChatEventSyncLoop(
+    dataKey: ChatEventDataKey,
+    initialTargetSeqId: number | undefined,
+    initialDeferred: ReturnType<
+      typeof createDeferredPromise<readonly ChatEventRow[]>
+    >,
+    active: ActiveThreadSync,
+  ): Promise<void> {
+    const runLoop = async (): Promise<void> => {
+      let current: {
+        readonly targetSeqId: number | undefined;
+        readonly deferred: ReturnType<
+          typeof createDeferredPromise<readonly ChatEventRow[]>
+        >;
+      } | null = {
+        targetSeqId: initialTargetSeqId,
+        deferred: initialDeferred,
+      };
+      let accumulatedRows: readonly ChatEventRow[] = [];
+      let reachedSeqId = THREAD_START_SEQ_ID;
+
+      while (current !== null) {
+        const [outcome] = await Promise.allSettled([
+          this.executeChatEventSyncRound(
+            dataKey,
+            current.targetSeqId,
+            this.rootSignal,
+          ),
+        ]);
+        const roundSucceeded = outcome.status === "fulfilled";
+        if (outcome.status === "fulfilled") {
+          accumulatedRows = mergeChatEventRows([
+            accumulatedRows,
+            outcome.value.remoteRows,
+          ]);
+          reachedSeqId = Math.max(reachedSeqId, outcome.value.reachedSeqId);
+          if (!current.deferred.settled()) {
+            current.deferred.resolve(accumulatedRows);
+          }
+        } else {
+          if (!current.deferred.settled()) {
+            current.deferred.reject(outcome.reason);
+          }
+          if (this.rootSignal.aborted) {
+            return;
+          }
+        }
+
+        const next = active.pending;
+        if (next === null) {
+          current = null;
+          continue;
+        }
+        active.pending = null;
+
+        if (
+          roundSucceeded &&
+          !next.unconditional &&
+          next.targetSeqId !== null &&
+          reachedSeqId >= next.targetSeqId
+        ) {
+          if (!next.deferred.settled()) {
+            next.deferred.resolve(accumulatedRows);
+          }
+          current = null;
+          continue;
+        }
+
+        current = {
+          targetSeqId: next.unconditional
+            ? undefined
+            : (next.targetSeqId ?? undefined),
+          deferred: next.deferred,
+        };
+      }
+    };
+
+    await runLoop().finally(() => {
+      if (active.pending !== null && !active.pending.deferred.settled()) {
+        active.pending.deferred.reject(
+          this.rootSignal.aborted
+            ? this.rootSignal.reason
+            : new DOMException("Chat event sync ended", "AbortError"),
+        );
+      }
+      if (this.inFlightChatEventSyncs.get(dataKey.threadId) === active) {
+        this.inFlightChatEventSyncs.delete(dataKey.threadId);
+      }
+    });
+  }
+
+  private async executeChatEventSyncRound(
+    dataKey: ChatEventDataKey,
+    syncThroughSeqId: number | undefined,
+    signal: AbortSignal,
+  ): Promise<ChatEventSyncRoundResult> {
     // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
     const cachedCursorResult = await settle(
       this.runIndexedDbOperation(
@@ -617,6 +799,22 @@ export class ChatDatabaseRuntime {
         "indexeddb.chat-event-cursor.read.error",
         cachedCursorResult.error,
       );
+    }
+
+    if (
+      syncThroughSeqId !== undefined &&
+      cachedCursor !== null &&
+      cachedCursor.lastSeqId >= syncThroughSeqId
+    ) {
+      L.debug("chat-event.sync.skip-watermark", {
+        ...dataKeyDiagnosticDetails(dataKey, this.identity),
+        cachedSeqId: cachedCursor.lastSeqId,
+        syncThroughSeqId,
+      });
+      return {
+        remoteRows: [],
+        reachedSeqId: cachedCursor.lastSeqId,
+      };
     }
 
     const client = this.createContractClient(chatThreadEventsContract);
@@ -648,7 +846,10 @@ export class ChatDatabaseRuntime {
     }
     state = await this.fetchChatEventRows({ client, dataKey }, state, signal);
     await this.persistChatEventRows(dataKey, state, signal);
-    return state.remoteRows;
+    return {
+      remoteRows: state.remoteRows,
+      reachedSeqId: state.cursor.lastSeqId,
+    };
   }
 
   private async persistChatEventRows(
