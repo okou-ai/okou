@@ -129,6 +129,93 @@ function mergePersistentEvents(
   });
 }
 
+function locallyStartedRunIds(
+  events: readonly PersistedChatEvent[],
+  localInputIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const responseRunIds = new Set<string>();
+  const localRunIds = new Set<string>();
+  for (const event of events) {
+    if (event.runId === undefined) {
+      continue;
+    }
+    if (event.eventType === "output.message" && event.content) {
+      responseRunIds.add(event.runId);
+    }
+    if (
+      event.eventType === "input.prompt" &&
+      !responseRunIds.has(event.runId) &&
+      (localInputIds.has(event.id) ||
+        (event.revokesEventId !== undefined &&
+          localInputIds.has(event.revokesEventId)))
+    ) {
+      localRunIds.add(event.runId);
+    }
+  }
+  return localRunIds;
+}
+
+function createResponseFeedbackHistory(
+  persistentEvents$: PersistentChatEvents$,
+) {
+  // The first server catch-up includes uncached history, not just live output.
+  const initialResponseRunIds$ = state<ReadonlySet<string> | null>(null);
+  const initialLocalInputIds$ = state<ReadonlySet<string>>(new Set());
+  const newResponseRunIds$ = computed((get): ReadonlySet<string> => {
+    const events = get(persistentEvents$);
+    const initialRunIds = get(initialResponseRunIds$);
+    if (initialRunIds === null) {
+      return locallyStartedRunIds(events, get(initialLocalInputIds$));
+    }
+    return new Set(
+      events.flatMap((event) => {
+        return event.eventType === "output.message" &&
+          event.content &&
+          event.runId !== undefined &&
+          !initialRunIds.has(event.runId)
+          ? [event.runId]
+          : [];
+      }),
+    );
+  });
+  const captureLocalInputs$ = command(
+    ({ get, set }, inputIds: readonly string[]) => {
+      if (get(initialResponseRunIds$) === null) {
+        set(
+          initialLocalInputIds$,
+          new Set([...get(initialLocalInputIds$), ...inputIds]),
+        );
+      }
+    },
+  );
+  const captureInitialHistory$ = command(
+    ({ get, set }, events: readonly PersistedChatEvent[]) => {
+      if (get(initialResponseRunIds$) !== null) {
+        return;
+      }
+      const localRunIds = locallyStartedRunIds(
+        events,
+        get(initialLocalInputIds$),
+      );
+      set(
+        initialResponseRunIds$,
+        new Set(
+          events.flatMap((event) => {
+            return event.eventType === "output.message" &&
+              event.content &&
+              event.runId !== undefined &&
+              !localRunIds.has(event.runId)
+              ? [event.runId]
+              : [];
+          }),
+        ),
+      );
+      set(initialLocalInputIds$, new Set());
+    },
+  );
+  return { newResponseRunIds$, captureLocalInputs$, captureInitialHistory$ };
+}
+
 function createStoredChatEventsComputed({
   persistentEvents$,
   optimisticEvents$,
@@ -228,6 +315,7 @@ export function createChatEventStorageSignals({
   threadId: string;
 }) {
   const persistentChatEvents$ = state<PersistedChatEvent[]>([]);
+  const feedbackHistory = createResponseFeedbackHistory(persistentChatEvents$);
   const lastUsageEventIdByRunId$ = computed(
     (get): ReadonlyMap<string, string> => {
       const lastUsageEventIdByRunId = new Map<string, string>();
@@ -259,6 +347,9 @@ export function createChatEventStorageSignals({
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
+      if (input.optimisticUserMessageAssociation !== undefined) {
+        set(feedbackHistory.captureLocalInputs$, [input.event.id]);
+      }
       set(appendOptimisticChatEvent$, createOptimisticChatEventEntry(input));
       await set(notifyChatEventsChanged$, chatEvents$, signal);
     },
@@ -269,10 +360,13 @@ export function createChatEventStorageSignals({
       events: PersistedChatEvent[],
       signal: AbortSignal,
     ): Promise<void> => {
+      const persistentEvents = get(persistentChatEvents$);
       if (events.length === 0) {
+        set(feedbackHistory.captureInitialHistory$, persistentEvents);
         return;
       }
-      const persistentEvents = get(persistentChatEvents$);
+      const merged = mergePersistentEvents([persistentEvents, events]);
+      set(feedbackHistory.captureInitialHistory$, merged);
       reportNewCompletedRuns({ persistentEvents, events });
       const pendingUserMessageIds = new Set(
         get(optimisticEvents$).flatMap((entry) => {
@@ -290,9 +384,7 @@ export function createChatEventStorageSignals({
       ) {
         set(reloadBillingStatus$);
       }
-      set(persistentChatEvents$, (previous) => {
-        return mergePersistentEvents([previous, events]);
-      });
+      set(persistentChatEvents$, merged);
       set(reconcileOptimisticChatEvents$, { threadId, events });
       await set(notifyChatEventsChanged$, chatEvents$, signal);
       signal.throwIfAborted();
@@ -306,13 +398,23 @@ export function createChatEventStorageSignals({
   });
   const syncRemoteEvents$ = chatDatabase.sync$;
   const initializeIndexedDbEvents$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+      // Keep first-send lineage before cached input reconciles its optimistic row.
+      set(
+        feedbackHistory.captureLocalInputs$,
+        get(optimisticEvents$).flatMap((entry) => {
+          return entry.optimisticUserMessageAssociation === undefined
+            ? []
+            : [entry.event.id];
+        }),
+      );
       await set(chatDatabase.load$, signal);
     },
   );
 
   return {
     chatEvents$,
+    newResponseRunIds$: feedbackHistory.newResponseRunIds$,
     lastUsageEventIdByRunId$,
     hasOptimisticUserMessage$,
     serverRunState$,

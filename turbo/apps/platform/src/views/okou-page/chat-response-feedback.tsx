@@ -250,11 +250,12 @@ export function ChatResponseFeedbackDialog({
   readonly children: ReactNode;
 }) {
   const mutation = useLoadable(signals.mutation$);
+  const activeMutation = useGet(signals.mutation$);
   const openRunId = useGet(signals.openRunId$);
   const open = useSet(signals.open$);
   const close = useSet(signals.close$);
   const returnFocusRunId = useGet(signals.returnFocusRunId$);
-  const pending = mutation.state === "loading";
+  const pending = activeMutation !== undefined && mutation.state === "loading";
   return (
     <Dialog
       open={openRunId !== null}
@@ -356,13 +357,19 @@ export function ChatResponseFeedbackActions({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const feedback = useLastResolved(signals.feedback$);
+  const isNewRun = useGet(signals.newResponseRunIds$).has(runId);
+  const localFeedback = useGet(signals.localFeedback$);
+  const restoredFeedback = useLastResolved(
+    isNewRun ? signals.localFeedback$ : signals.feedback$,
+  );
+  const feedback = isNewRun ? localFeedback : restoredFeedback;
   const mutation = useLoadable(signals.mutation$);
+  const activeMutation = useGet(signals.mutation$);
   const celebrating = useGet(signals.celebratingRunId$) === runId;
   const dialogOpen = useGet(signals.openRunId$) === runId;
   const [liking, like] = useLoadableSet(signals.like$);
   const rating = feedback?.get(runId)?.rating;
-  const pending = mutation.state === "loading";
+  const pending = activeMutation !== undefined && mutation.state === "loading";
   const disabled = feedback === undefined || pending;
   const feedbackLabel = t(($) => {
     return $.chat.responseFeedback.label;
