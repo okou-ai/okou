@@ -487,10 +487,22 @@ class ForYouRootTest {
             }
         }
         compose.onNodeWithText(label(R.string.for_you_action_failed)).assertIsDisplayed()
+
+        val refreshedTitle = "Prepare the updated research plan"
+        val releaseRefresh = CountDownLatch(1)
+        fixture.beforeCards = { releaseRefresh.await() }
+        fixture.nextSuggestionTitle = refreshedTitle
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
-        compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
+        try {
+            compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
+            awaitText(NEXT_SUGGESTION_TITLE)
+        } finally {
+            releaseRefresh.countDown()
+        }
+
+        // The cached next card can appear before the recovery refresh clears its failure.
+        awaitText(refreshedTitle)
         assertNoSnackbar()
         assertEquals(2, fixture.feedback.size)
         assertEquals(fixture.feedback[0], fixture.feedback[1])
