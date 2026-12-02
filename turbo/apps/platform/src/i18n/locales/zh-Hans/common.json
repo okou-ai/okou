@@ -5368,12 +5368,12 @@
       "features": {
         "creditsPerMonth": "每月 {{credits}} 积分",
         "emailSupport": "邮件支持",
-        "payAsYouGo": "超出后按量付费",
+        "keepUsagePacks": "保留当前成员用量包配置",
         "prioritySupport": "优先支持"
       },
-      "proDescription": "并行运行多个任务，无需排队。",
+      "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
-      "teamDescription": "10 个并行运行和更多积分，支撑团队扩展。"
+      "teamDescription": "升级 Team，支持更多任务并行。"
     }
   },
   "remoteAccessDirectory": {

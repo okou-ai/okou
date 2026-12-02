@@ -6,11 +6,9 @@ import {
   readBillingReturnAttribution,
   recordBillingEntry$,
   type BillingCheckoutAttribution,
-  type BillingEntryPoint,
 } from "../billing-attribution.ts";
 import {
   billingAutoRechargeContract,
-  billingCheckoutContract,
   billingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract,
   billingCreditCheckoutContract,
@@ -27,11 +25,9 @@ import {
 } from "@okouai/api-contracts/client/billing";
 import type {
   BillingStatusResponse,
-  CheckoutRequest,
   ConcurrencySubscriptionChangePreviewResponse,
   CreditPurchasePreviewResponse,
   MemberUsagePack,
-  PlanPurchasePreviewResponse,
   UsagePackCheckoutRequest,
   UsagePackMigrationStateResponse,
   UsagePackPurchasePreviewResponse,
@@ -270,22 +266,13 @@ const internalConcurrencyConfirmDialog$ =
 const internalCreditPurchasePreview$ = state<CreditPurchasePreviewState | null>(
   null,
 );
-type SubscriptionPurchasePreviewState = {
+interface SubscriptionPurchasePreviewState {
   readonly attribution: BillingCheckoutAttribution;
-} & (
-  | {
-      readonly purchaseType: "plan";
-      readonly preview: PlanPurchasePreviewResponse;
-      readonly request: CheckoutRequest;
-      readonly newTab: boolean;
-    }
-  | {
-      readonly purchaseType: "usage_pack";
-      readonly preview: UsagePackPurchasePreviewResponse;
-      readonly request: UsagePackCheckoutRequest;
-      readonly newTab: boolean;
-    }
-);
+  readonly purchaseType: "usage_pack";
+  readonly preview: UsagePackPurchasePreviewResponse;
+  readonly request: UsagePackCheckoutRequest;
+  readonly newTab: boolean;
+}
 const internalSubscriptionPurchasePreview$ =
   state<SubscriptionPurchasePreviewState | null>(null);
 
@@ -697,79 +684,6 @@ function checkoutReturnUrl(): URL {
   return new URL(window.location.pathname, window.location.origin);
 }
 
-export const startCheckout$ = command(
-  async (
-    { get, set },
-    tier: "pro" | "team",
-    newTab: boolean,
-    options: { readonly trialDays?: 7; readonly entryPoint: BillingEntryPoint },
-    signal: AbortSignal,
-  ) => {
-    set(recordBillingEntry$, options.entryPoint);
-    const attribution = set(billingCheckoutAttribution$, "plan", tier);
-    const successUrl = attributeBillingReturnUrl(
-      checkoutReturnUrl(),
-      attribution,
-    );
-    successUrl.searchParams.set("billing", tier);
-    successUrl.searchParams.set("billing_session_id", "{CHECKOUT_SESSION_ID}");
-    const stripeSuccessUrl = successUrl
-      .toString()
-      .replace(
-        "billing_session_id=%7BCHECKOUT_SESSION_ID%7D",
-        "billing_session_id={CHECKOUT_SESSION_ID}",
-      );
-    const cancelUrl = attributeBillingReturnUrl(
-      checkoutReturnUrl(),
-      attribution,
-    );
-    cancelUrl.searchParams.set("billing", "canceled");
-    const createClient = get(apiClient$);
-    const client = createClient(billingCheckoutContract);
-    const request: CheckoutRequest = {
-      tier,
-      supportsInAppPreview: true,
-      successUrl: stripeSuccessUrl,
-      cancelUrl: cancelUrl.toString(),
-      ...(options.trialDays === undefined
-        ? {}
-        : { trialDays: options.trialDays }),
-    };
-    const result = await accept(
-      client.create({
-        body: request,
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
-    signal.throwIfAborted();
-    set(capturePaidOnboardingCheckoutCreated$, "paywall", attribution);
-    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
-    if (!("url" in result.body) && result.body.status === "preview") {
-      set(internalSubscriptionPurchasePreview$, {
-        purchaseType: "plan",
-        attribution,
-        preview: result.body,
-        request,
-        newTab,
-      });
-      return;
-    }
-    if (!("url" in result.body)) {
-      throw new Error("Plan checkout returned an unexpected confirmation");
-    }
-    set(capturePaidOnboardingRedirectToStripe$, "paywall", attribution);
-    signal.throwIfAborted();
-    set(markBillingCheckoutStarted$, "plan", attribution);
-    if (newTab) {
-      window.open(result.body.url, "_blank");
-    } else {
-      window.location.href = result.body.url;
-      // Don't reset loading — page is navigating away
-    }
-  },
-);
-
 export const startUsagePackCheckout$ = command(
   async (
     { get, set },
@@ -856,28 +770,13 @@ export const confirmSubscriptionPurchase$ = command(
     }
     set(markBillingCheckoutStarted$, state.purchaseType, state.attribution);
     const createClient = get(apiClient$);
-    const response =
-      state.purchaseType === "plan"
-        ? await accept(
-            createClient(billingCheckoutContract).create({
-              body: {
-                ...state.request,
-                previewToken: state.preview.previewToken,
-              },
-              fetchOptions: { signal },
-            }),
-            [200],
-          )
-        : await accept(
-            createClient(billingUsagePackCheckoutContract).create({
-              body: {
-                ...state.request,
-                previewToken: state.preview.previewToken,
-              },
-              fetchOptions: { signal },
-            }),
-            [200],
-          );
+    const response = await accept(
+      createClient(billingUsagePackCheckoutContract).create({
+        body: { ...state.request, previewToken: state.preview.previewToken },
+        fetchOptions: { signal },
+      }),
+      [200],
+    );
     signal.throwIfAborted();
     if ("url" in response.body) {
       set(capturePaidOnboardingRedirectToStripe$, "paywall", state.attribution);
@@ -890,16 +789,6 @@ export const confirmSubscriptionPurchase$ = command(
       return;
     }
     if (response.body.status === "preview") {
-      if (
-        state.purchaseType === "plan" &&
-        response.body.purchaseType === "plan"
-      ) {
-        set(internalSubscriptionPurchasePreview$, {
-          ...state,
-          preview: response.body,
-        });
-        return;
-      }
       if (
         state.purchaseType === "usage_pack" &&
         response.body.purchaseType === "usage_pack"

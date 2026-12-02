@@ -484,8 +484,21 @@ test("translated other feedback requires text and sends the localized answer", a
   });
 });
 
-test("the queue upgrade attributes its legacy Stripe checkout", async () => {
+test("the queue upgrade attributes its plan and member-pack Stripe checkout", async () => {
   const telemetry = prepareBilling();
+  context.mocks.data.orgMembers({
+    members: [
+      {
+        userId: "test-user-123",
+        email: "owner@example.test",
+        firstName: "Owner",
+        lastName: null,
+        imageUrl: "",
+        role: "admin",
+        joinedAt: "2026-01-01T00:00:00Z",
+      },
+    ],
+  });
   installQueuePageFixture(context, {
     role: "admin",
     billing: billingStatus({ ...freeBilling(), concurrencyLimit: 1 }),
@@ -497,19 +510,24 @@ test("the queue upgrade attributes its legacy Stripe checkout", async () => {
       memberUsage: [],
     }),
   });
-  context.mocks.api(billingCheckoutContract.create, ({ body, respond }) => {
-    const success = new URL(body.successUrl);
-    expect(success.searchParams.get("billing_entry_point")).toBe(
-      "queue_upgrade",
-    );
-    expect(success.searchParams.get("billing_plan_version")).toBe("legacy");
-    expect(new URL(body.cancelUrl).searchParams.get("billing_attempt_id")).toBe(
-      success.searchParams.get("billing_attempt_id"),
-    );
-    return respond(200, {
-      url: "https://checkout.stripe.com/c/pay/queue-test",
-    });
-  });
+  context.mocks.api(
+    billingUsagePackCheckoutContract.create,
+    ({ body, respond }) => {
+      const success = new URL(body.successUrl);
+      expect(success.searchParams.get("billing_entry_point")).toBe(
+        "queue_upgrade",
+      );
+      expect(success.searchParams.get("billing_plan_version")).toBe(
+        "usage_pack",
+      );
+      expect(
+        new URL(body.cancelUrl).searchParams.get("billing_attempt_id"),
+      ).toBe(success.searchParams.get("billing_attempt_id"));
+      return respond(200, {
+        url: "https://checkout.stripe.com/c/pay/queue-test",
+      });
+    },
+  );
   await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
   const drawer = await screen.findByRole("dialog", {
     name: "Your request is queued",
@@ -536,8 +554,8 @@ test("the queue upgrade attributes its legacy Stripe checkout", async () => {
     expect(events[0]?.properties).toMatchObject({
       billing_attempt_id: entry?.properties?.billing_attempt_id,
       entry_point: "queue_upgrade",
-      checkout_kind: "plan",
-      plan_version: "legacy",
+      checkout_kind: "usage_pack",
+      plan_version: "usage_pack",
     });
   }
 });

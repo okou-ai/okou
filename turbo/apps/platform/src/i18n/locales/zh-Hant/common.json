@@ -5368,12 +5368,12 @@
       "features": {
         "creditsPerMonth": "每月 {{credits}} 積分",
         "emailSupport": "郵件支援",
-        "payAsYouGo": "超出後按量付費",
+        "keepUsagePacks": "保留目前的成員用量包設定",
         "prioritySupport": "優先支援"
       },
-      "proDescription": "並行執行多個任務，無需排隊。",
+      "proDescription": "Pro 方案，包含 {{price}} 的成員用量包。",
       "recommended": "推薦",
-      "teamDescription": "10 個並行執行和更多積分，支撐團隊擴充。"
+      "teamDescription": "升級 Team，支援更多任務並行。"
     }
   },
   "remoteAccessDirectory": {
