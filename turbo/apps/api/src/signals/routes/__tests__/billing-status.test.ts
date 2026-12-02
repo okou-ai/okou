@@ -9,12 +9,20 @@ import { describe, expect, it } from "vitest";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { billingStatusRoutes } from "../billing-status";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
+import { createBddApi } from "./helpers/api-bdd";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+  requireOrgId,
+} from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
+import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import {
   createBillingWebhookFixture,
@@ -29,6 +37,8 @@ import {
 } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
+const bdd = createBddApi(context);
+const chat = createChatEventsFixture(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 const app = setupApp({
@@ -630,4 +640,45 @@ describe("GET /api/billing/status", () => {
     });
     expect("concurrencyUnitAmountCents" in body).toBeFalsy();
   });
+
+  it(
+    "billing-status-005 returns billing status for the Run's agent token with billing read capability",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = bdd.user({ orgRole: "org:admin" });
+      const orgId = requireOrgId(actor);
+      await bdd.bootstrapLimitedFreeOnboarding(actor);
+      await postCreditPurchaseInvoicePaid(context.signal, {
+        orgId,
+        credits: 100_000,
+      });
+      disableStripeBilling();
+      await chat.api.configureRunnerGroup();
+      await chat.api.ensurePersonalSubscriptionModel(actor);
+      const owner = publicRunOwner(context, actor);
+      await owner.run(async () => {
+        const { runId } = await chat.sendChatRun(actor, {
+          prompt: "Check the workspace credit balance",
+        });
+        const execution = await owner.executionInput(runId);
+        context.mocks.clerk.authenticateRequest.mockResolvedValue({
+          isAuthenticated: false,
+        });
+
+        const status = await accept(
+          billingStatus.get({
+            headers: {
+              authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+            },
+          }),
+          [200],
+        );
+
+        expect(status.body.credits).toBe(100_000);
+        await chat.cancelChatRun(actor, runId, {
+          authorization: `Bearer ${execution.sandboxToken}`,
+        });
+      });
+    },
+  );
 });
