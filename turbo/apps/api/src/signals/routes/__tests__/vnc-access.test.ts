@@ -12,6 +12,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { vncAccessRoutes } from "../vnc-access";
@@ -271,6 +272,46 @@ describe("live chat VNC Run inventory", () => {
       );
       expect(rejected.body).toMatchObject({
         error: { code: "VNC_UNAVAILABLE" },
+      });
+    },
+  );
+
+  it(
+    "vnc-access-013 rejects already issued agent tokens with 401 once org membership is gone after the 60s cache",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      useSecretKmsProbe();
+      const baseTime = now();
+      mockNow(baseTime);
+      const member: Actor = {
+        userId: `user_${randomUUID()}`,
+        orgId: `org_${randomUUID()}`,
+        role: "admin",
+      };
+      const host = await createEnabledVncHost(member, "Revoked member host");
+      const run = await startAgentRun(member);
+
+      const before = await accept(
+        vncHosts().list({ headers: run.agentHeaders }),
+        [200],
+      );
+      expect(
+        before.body.hosts.map((item) => {
+          return item.id;
+        }),
+      ).toStrictEqual([host.id]);
+
+      context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
+        { data: [] },
+      );
+      mockNow(baseTime + 61_000);
+
+      const after = await accept(
+        vncHosts().list({ headers: run.agentHeaders }),
+        [401],
+      );
+      expect(after.body).toMatchObject({
+        error: { code: "UNAUTHORIZED" },
       });
     },
   );
