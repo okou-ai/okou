@@ -5,7 +5,6 @@ import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contra
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { googleDriveCatalogItem } from "./chat-navigation-artifact-test-helpers.ts";
 import { artifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
@@ -69,9 +68,6 @@ async function preview() {
     context,
     path,
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.GoogleSlidesConversion]: true,
-    },
   });
   const link = await screen.findByText("Review the file");
   click(link);
@@ -435,33 +431,38 @@ test("chat-navigation-artifact-drive-014 the authorized preview supports saving 
   expect(browser.downloads.at(-1)?.url).toBe(file.url);
 });
 
-test("chat-navigation-artifact-drive-016 a rejected original cannot replace the Slides editor", async () => {
-  installArtifactConversation("routing.pptx", { status: "not_synced" });
+test("chat-navigation-artifact-drive-016 an existing Slides editor remains readable while saving the original", async () => {
+  installArtifactConversation("routing.pptx", {
+    status: "synced",
+    id: "route-slides",
+    name: "Routing slides",
+    mimeType: "application/vnd.google-apps.presentation",
+    webViewLink: slidesUrl,
+  });
   context.mocks.api(
     artifactGoogleDriveContract.uploadFromChat,
     ({ body, respond }) => {
-      return body.mode === "google"
+      return body.mode === "original" && body.connectionId === account
         ? respond(200, {
-            id: "route-slides",
-            name: "Routing slides",
-            mimeType: "application/vnd.google-apps.presentation",
-            webViewLink: slidesUrl,
+            id: "original-route",
+            name: "routing.pptx",
+            webViewLink: null,
           })
-        : respond(403, {
-            error: { code: "FORBIDDEN", message: "Original deck rejected" },
+        : respond(400, {
+            error: { code: "BAD_REQUEST", message: "Wrong original upload" },
           });
     },
   );
   const dialog = await preview();
-  await choose(dialog, "Upload to Google Slides");
-  await screen.findByText("Synced to Google Drive");
-  await choose(dialog, "Upload to Google Drive");
-  await screen.findByText(/Original deck rejected/);
-  const menu = await options(dialog);
+  const initial = await options(dialog);
   await expect(
-    findNamedMenuItem("Open in Google Slides", menu),
+    findNamedMenuItem("Open in Google Slides", initial),
   ).resolves.toHaveAttribute("href", slidesUrl);
-  expect(within(menu).queryByText("Upload to Google Slides")).toBeNull();
+  click(await findNamedMenuItem("Upload to Google Drive", initial));
+  await screen.findByText("Synced to Google Drive");
+  await expect(
+    findNamedMenuItem("Open in Google Slides", await options(dialog)),
+  ).resolves.toHaveAttribute("href", slidesUrl);
 });
 
 test("chat-navigation-artifact-drive-021 authorizing conversion replaces the Docs upload with its editor", async () => {

@@ -1120,8 +1120,6 @@ const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 const GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
 const GOOGLE_DRIVE_UPLOAD_URL =
   "https://www.googleapis.com/upload/drive/v3/files";
-const GOOGLE_SLIDES_PRESENTATIONS_URL =
-  "https://slides.googleapis.com/v1/presentations";
 const GOOGLE_OPENID_USERINFO_URL =
   "https://openidconnect.googleapis.com/v1/userinfo";
 
@@ -1484,57 +1482,6 @@ export function mockGoogleWorkspaceReadback(
     }),
   );
   return { readFileIds, trashedFileIds };
-}
-
-interface GoogleSlidesReadbackRecorder {
-  readonly presentationIds: string[];
-  readonly trashedFileIds: string[];
-}
-
-/**
- * Slides read-back boundary for converted uploads, plus the Drive patch the
- * service uses to discard a deck that converted to nothing.
- */
-export function mockGoogleSlidesReadback(
-  slides: readonly { readonly pageElementCount: number }[],
-  options: { readonly trashAccepted?: boolean } = {},
-): GoogleSlidesReadbackRecorder {
-  const trashAccepted = options.trashAccepted ?? true;
-  const recorded: GoogleSlidesReadbackRecorder = {
-    presentationIds: [],
-    trashedFileIds: [],
-  };
-  server.use(
-    http.get(
-      `${GOOGLE_SLIDES_PRESENTATIONS_URL}/:presentationId`,
-      ({ params }) => {
-        recorded.presentationIds.push(String(params["presentationId"]));
-        return HttpResponse.json({
-          slides: slides.map((slide) => {
-            return {
-              pageElements: Array.from(
-                { length: slide.pageElementCount },
-                () => {
-                  return {};
-                },
-              ),
-            };
-          }),
-        });
-      },
-    ),
-    http.patch(`${GOOGLE_DRIVE_FILES_URL}/:fileId`, ({ params }) => {
-      const fileId = String(params["fileId"]);
-      recorded.trashedFileIds.push(fileId);
-      return trashAccepted
-        ? HttpResponse.json({ id: fileId })
-        : HttpResponse.json(
-            { error: { code: 403, message: "Insufficient permissions" } },
-            { status: 403 },
-          );
-    }),
-  );
-  return recorded;
 }
 
 /**

@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.161.2](https://github.com/okou-ai/okou/compare/api-v2.161.1...api-v2.161.2) (2026-12-02)
+
+
+### Refactoring
+
+* decouple connector defaults from legacy chat eligibility ([#52898](https://github.com/okou-ai/okou/issues/52898)) ([e25cd34](https://github.com/okou-ai/okou/commit/e25cd34b9b0ab3feb48b7cc5ed7c514e0e1f2a9d))
+
+
+### Performance Improvements
+
+* **api:** bound pending chat input scans with terminal watermark ([#52900](https://github.com/okou-ai/okou/issues/52900)) ([6accc22](https://github.com/okou-ai/okou/commit/6accc225d241e8f4db3b4c726c53e9f9f31b7be1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 2.78.6
+
 ## [2.161.1](https://github.com/okou-ai/okou/compare/api-v2.161.0...api-v2.161.1) (2026-12-02)
 
 
