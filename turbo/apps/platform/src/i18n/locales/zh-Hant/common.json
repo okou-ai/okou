@@ -2525,10 +2525,13 @@
       "title": "成果和聊天"
     },
     "responseFeedback": {
+      "badResponse": "回覆不佳",
       "commentLabel": "補充回饋（可選）",
       "commentPlaceholder": "說說你期望的結果（可選）",
       "description": "可以選擇原因或補充留言，也可以直接提交",
       "dislike": "點踩回覆",
+      "goodResponse": "回覆優秀",
+      "label": "回覆意見回饋",
       "like": "點讚回覆",
       "reasons": {
         "formatting": "排版不好",

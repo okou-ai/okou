@@ -12,6 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   OkouAvatar,
   Textarea,
   Tooltip,
@@ -51,7 +55,10 @@ function FeedbackTooltip({
 function FeedbackThanks() {
   const { t } = useTranslation();
   return (
-    <span role="status" className="pointer-events-none absolute inset-0 z-10">
+    <span
+      role="status"
+      className="pointer-events-none absolute inset-0 z-10 grid place-items-center"
+    >
       <OkouAvatar size={28} mood="happy" background={false} />
       <span className="sr-only">
         {t(($) => {
@@ -203,11 +210,17 @@ function FeedbackForm({ signals, pending }: FeedbackProps) {
   );
 }
 
-function FeedbackDialogContent(props: FeedbackProps) {
+function FeedbackDialogContent({
+  finalFocus,
+  ...props
+}: FeedbackProps & {
+  readonly finalFocus: () => HTMLElement | null;
+}) {
   const { t } = useTranslation();
   return (
     <DialogContent
       maxWidth="md"
+      finalFocus={finalFocus}
       closeLabel={t(($) => {
         return $.actions.close;
       })}
@@ -243,6 +256,7 @@ export function ChatResponseFeedbackDialog({
   const open = useSet(signals.open$);
   const close = useSet(signals.close$);
   const remove = useSet(signals.remove$);
+  const returnFocusRunId = useGet(signals.returnFocusRunId$);
   const pending = mutation.state === "loading";
   return (
     <Dialog
@@ -272,7 +286,16 @@ export function ChatResponseFeedbackDialog({
       }}
     >
       {children}
-      <FeedbackDialogContent signals={signals} pending={pending} />
+      <FeedbackDialogContent
+        signals={signals}
+        pending={pending}
+        finalFocus={() => {
+          const runId = returnFocusRunId;
+          return runId === null
+            ? null
+            : document.getElementById(`chat-response-feedback-${runId}`);
+        }}
+      />
     </Dialog>
   );
 }
@@ -289,10 +312,26 @@ export function ChatResponseFeedbackActions({
   const feedback = useLastResolved(signals.feedback$);
   const mutation = useLoadable(signals.mutation$);
   const celebrating = useGet(signals.celebratingRunId$) === runId;
+  const dialogOpen = useGet(signals.openRunId$) === runId;
   const [liking, like] = useLoadableSet(signals.like$);
   const rating = feedback?.get(runId)?.rating;
   const pending = mutation.state === "loading";
   const disabled = feedback === undefined || pending;
+  const feedbackLabel = t(($) => {
+    return $.chat.responseFeedback.label;
+  });
+  const goodResponse = t(($) => {
+    return $.chat.responseFeedback.goodResponse;
+  });
+  const badResponse = t(($) => {
+    return $.chat.responseFeedback.badResponse;
+  });
+  const ratingLabel =
+    rating === "up"
+      ? goodResponse
+      : rating === "down"
+        ? badResponse
+        : undefined;
   const likeLabel =
     rating === "up"
       ? t(($) => {
@@ -310,65 +349,77 @@ export function ChatResponseFeedbackActions({
           return $.chat.responseFeedback.dislike;
         });
   return (
-    <>
-      <span className="relative inline-flex">
+    <span className="relative inline-flex">
+      <DropdownMenu>
         <FeedbackTooltip
-          label={likeLabel}
+          label={ratingLabel ?? feedbackLabel}
           render={
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-xs"
-              iconSize="sm"
+            <DropdownMenuTrigger
+              id={`chat-response-feedback-${runId}`}
               disabled={disabled}
-              pending={liking.state === "loading"}
-              aria-label={likeLabel}
-              aria-pressed={rating === "up"}
-              className={cn(
-                "text-muted-foreground/60",
-                rating === "up" &&
-                  "text-foreground hover:bg-transparent hover:text-muted-foreground active:bg-transparent",
-              )}
-              onClick={() => {
-                detach(like(runId, pageSignal), Reason.DomCallback);
-              }}
-            >
-              {!celebrating && (
-                <ThumbsUp fill={rating === "up" ? "currentColor" : "none"} />
-              )}
-            </Button>
+              render={
+                <Button
+                  type="button"
+                  variant="quiet"
+                  size="icon"
+                  iconSize="md"
+                  highlightWhenOpen
+                  disabled={disabled}
+                  focusableWhenDisabled={pending}
+                  pending={liking.state === "loading"}
+                  aria-label={feedbackLabel}
+                  aria-description={ratingLabel}
+                  className={cn(
+                    "rounded-full border border-transparent text-muted-foreground/60",
+                    rating && "border-border bg-gray-50 text-foreground",
+                  )}
+                >
+                  {!celebrating &&
+                    (rating === "up" ? (
+                      <ThumbsUp aria-hidden />
+                    ) : rating === "down" ? (
+                      <ThumbsDown aria-hidden />
+                    ) : (
+                      <span className="relative size-5" aria-hidden>
+                        <ThumbsUp className="absolute left-0 top-0 origin-top-left scale-65" />
+                        <ThumbsDown className="absolute bottom-0 right-0 origin-bottom-right scale-65" />
+                      </span>
+                    ))}
+                </Button>
+              }
+            />
           }
         />
-        {celebrating && <FeedbackThanks />}
-      </span>
-      <FeedbackTooltip
-        label={dislikeLabel}
-        render={
+        <DropdownMenuContent
+          align="start"
+          // A negative vote hands focus to the existing feedback dialog.
+          finalFocus={dialogOpen ? false : undefined}
+        >
+          <DropdownMenuItem
+            disabled={disabled}
+            aria-description={likeLabel}
+            onClick={() => {
+              detach(like(runId, pageSignal), Reason.DomCallback);
+            }}
+          >
+            <ThumbsUp aria-hidden />
+            {goodResponse}
+          </DropdownMenuItem>
           <DialogTrigger
-            id={`chat-response-feedback-${runId}`}
+            nativeButton={false}
+            role="menuitem"
             data-response-feedback-run-id={runId}
             disabled={disabled}
+            aria-description={dislikeLabel}
             aria-haspopup={rating === "down" ? undefined : "dialog"}
-            render={
-              <Button
-                type="button"
-                variant="quiet"
-                size="icon-xs"
-                iconSize="sm"
-                disabled={disabled}
-                aria-label={dislikeLabel}
-                aria-pressed={rating === "down"}
-                className={cn(
-                  "text-muted-foreground/60",
-                  rating === "down" && "bg-gray-50 text-foreground",
-                )}
-              >
-                <ThumbsDown />
-              </Button>
-            }
-          />
-        }
-      />
-    </>
+            render={<DropdownMenuItem disabled={disabled} />}
+          >
+            <ThumbsDown aria-hidden />
+            {badResponse}
+          </DialogTrigger>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {celebrating && <FeedbackThanks />}
+    </span>
   );
 }

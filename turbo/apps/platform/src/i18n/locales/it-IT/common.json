@@ -2576,10 +2576,13 @@
       "title": "Artefatti e chat"
     },
     "responseFeedback": {
+      "badResponse": "Risposta non soddisfacente",
       "commentLabel": "Commento aggiuntivo (facoltativo)",
       "commentPlaceholder": "Dicci cosa ti aspettavi (facoltativo)",
       "description": "Scegli un motivo o aggiungi un commento. Puoi anche inviare senza compilare nulla.",
       "dislike": "Non mi piace la risposta",
+      "goodResponse": "Buona risposta",
+      "label": "Valuta la risposta",
       "like": "Mi piace la risposta",
       "reasons": {
         "formatting": "Formattazione poco curata",
