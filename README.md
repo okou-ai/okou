@@ -48,7 +48,7 @@
 
 Hand Okou a job, including the long, multi-step ones nobody has time to sit through. It comes back with a **real artifact** you can open, send, and edit.
 
-![An illustration, a presentation, and a website made by Okou](docs/images/readme/finished-work.jpg)
+![The Okou home screen: find people, research, create a presentation, image, document, website, or chart, or set up a workflow](docs/images/readme/product-home.png)
 
 | You get                   | For example                                                                                                                                        |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -113,8 +113,6 @@ One person works out how a job should get done. That becomes something the whole
 | **4. Automate**  | Put it on a schedule or a trigger, and the work starts arriving before anyone asks.                                                    |
 
 Each teammate runs it **with their own permissions**. A shared workflow never borrows someone else's access.
-
-![A saved workflow in Okou, with its automations, instructions, visibility, and a private-copy option](docs/images/readme/workflow-settings.png)
 
 Real workflows other teams run on Okou, each with the finished output attached:
 
