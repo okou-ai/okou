@@ -129,16 +129,6 @@ export function resolveAppAuthUrl(
   return url.toString();
 }
 
-function isAppOAuthConsentUrl(url: URL): boolean {
-  return (
-    url.origin === resolveAppOrigin() &&
-    url.pathname === ROUTES.oauthConsent &&
-    !url.username &&
-    !url.password &&
-    !url.hash
-  );
-}
-
 function getAllowedAuthRedirectOrigins(): AllowedAuthRedirectOrigin[] {
   const self = resolveAppOrigin();
   if (!self) {
@@ -218,11 +208,27 @@ function readAuthRedirectParams(
   return searchParams;
 }
 
-/** A completed session may continue only a plain OAuth login handoff. */
-export function readOAuthConsentContinuation(
-  authSearch: string,
-  authHash: string,
-): URL | null {
+/** Clerk carries redirect_url through verification and sign-in switches. */
+export function redeemSignUpParams(entry: URL): URLSearchParams | null {
+  const code = entry.searchParams.get("redeemCode")?.trim();
+  if (
+    entry.pathname !== ROUTES.signUp ||
+    !code ||
+    readAuthRedirectParams(entry.search, entry.hash).has("redirect_url")
+  ) {
+    return null;
+  }
+  const destination = new URL(ROUTES.onboarding, entry.origin);
+  destination.searchParams.set("redeemCode", code);
+  const params = new URLSearchParams(entry.search);
+  params.delete("redeemCode");
+  params.set("redirect_url", destination.href);
+  return params;
+}
+
+/** Only plain redemption and OAuth entry links can reuse an active session. */
+export function readActiveSessionContinuation(entry: URL): URL | null {
+  const { search: authSearch, hash: authHash } = entry;
   const hashQueryIndex = authHash.indexOf("?");
   const hashPath = authHash.slice(
     0,
@@ -244,8 +250,19 @@ export function readOAuthConsentContinuation(
   ) {
     return null;
   }
-  const url = parseUrl(params.get("redirect_url") ?? "");
-  if (!url || !isAppOAuthConsentUrl(url)) {
+  const url = readAllowedRedirectUrl(params, [entry.origin]);
+  if (!url) {
+    return null;
+  }
+  if (
+    entry.pathname === ROUTES.signUp &&
+    (url.pathname === ROUTES.onboarding ||
+      url.pathname.startsWith(`${ROUTES.onboarding}/`)) &&
+    url.searchParams.get("redeemCode")?.trim()
+  ) {
+    return url;
+  }
+  if (url.pathname !== ROUTES.oauthConsent || url.hash) {
     return null;
   }
   if (

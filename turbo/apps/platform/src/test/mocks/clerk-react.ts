@@ -133,8 +133,10 @@ interface ClerkAuthComponentProps {
   forceRedirectUrl?: string;
   path?: string;
   routing?: string;
+  signInForceRedirectUrl?: string;
   signInUrl?: string;
-  signUpUrl?: string;
+  signUpForceRedirectUrl?: string;
+  withSignUp?: boolean;
 }
 
 function ClerkAuthComponent({
@@ -145,8 +147,10 @@ function ClerkAuthComponent({
   forceRedirectUrl,
   path,
   routing,
+  signInForceRedirectUrl,
   signInUrl,
-  signUpUrl,
+  signUpForceRedirectUrl,
+  withSignUp,
   testId,
 }: ClerkAuthComponentProps & {
   componentName: string;
@@ -171,7 +175,9 @@ function ClerkAuthComponent({
         "data-clerk-logo-placement": appearance?.options?.logoPlacement,
         "data-clerk-routing": routing,
         "data-clerk-sign-in-url": signInUrl,
-        "data-clerk-sign-up-url": signUpUrl,
+        "data-clerk-sign-in-force-redirect-url": signInForceRedirectUrl,
+        "data-clerk-sign-up-force-redirect-url": signUpForceRedirectUrl,
+        "data-clerk-with-sign-up": withSignUp,
         "data-testid": testId,
       },
       mounted ? createElement("span", null, path) : null,

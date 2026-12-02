@@ -47,32 +47,30 @@ function AuthV1PageContent({ mode }: Pick<AuthV1PageProps, "mode">) {
   const activeRoute = useGet(activeRoute$);
   const theme = useGet(theme$);
   const authBrand = resolveAuthBrandContext();
+  const signInUrl = buildAuthModeSwitchUrl(
+    "/sign-in",
+    location.search,
+    undefined,
+    location.hash,
+  );
+  const signInRedirectUrl = buildSignInRedirectUrl(
+    location.search,
+    undefined,
+    location.hash,
+  );
+  const signUpRedirectUrl = buildSignupRedirectUrl(
+    location.search,
+    undefined,
+    location.hash,
+  );
 
   if (mode === "sign-in") {
-    const redirectUrl = buildSignInRedirectUrl(
-      location.search,
-      undefined,
-      location.hash,
-    );
-    const signInUrl = buildAuthModeSwitchUrl(
-      "/sign-in",
-      location.search,
-      undefined,
-      location.hash,
-    );
-    const signUpUrl = buildAuthModeSwitchUrl(
-      "/sign-up",
-      location.search,
-      undefined,
-      location.hash,
-    );
-
     return (
       <>
         {activeRoute === "signIn" && (
           <GoogleOneTap
-            signInForceRedirectUrl={redirectUrl}
-            signUpForceRedirectUrl={redirectUrl}
+            signInForceRedirectUrl={signInRedirectUrl}
+            signUpForceRedirectUrl={signInRedirectUrl}
           />
         )}
         <AuthV1Layout authBrand={authBrand}>
@@ -84,30 +82,19 @@ function AuthV1PageContent({ mode }: Pick<AuthV1PageProps, "mode">) {
             <SignIn
               appearance={getClerkAuthAppearance(authBrand.homeUrl, theme)}
               fallback={<AuthLoadingFallback />}
-              fallbackRedirectUrl={redirectUrl}
-              forceRedirectUrl={redirectUrl}
+              fallbackRedirectUrl={signInRedirectUrl}
+              forceRedirectUrl={signInRedirectUrl}
               path="/sign-in"
               routing="path"
               signInUrl={signInUrl}
-              signUpUrl={signUpUrl}
+              signUpForceRedirectUrl={signUpRedirectUrl}
+              withSignUp
             />
           </div>
         </AuthV1Layout>
       </>
     );
   }
-
-  const redirectUrl = buildSignupRedirectUrl(
-    location.search,
-    undefined,
-    location.hash,
-  );
-  const signInUrl = buildAuthModeSwitchUrl(
-    "/sign-in",
-    location.search,
-    undefined,
-    location.hash,
-  );
 
   return (
     <AuthV1Layout authBrand={authBrand}>
@@ -119,10 +106,11 @@ function AuthV1PageContent({ mode }: Pick<AuthV1PageProps, "mode">) {
         <SignUp
           appearance={getClerkAuthAppearance(authBrand.homeUrl, theme)}
           fallback={<AuthLoadingFallback />}
-          fallbackRedirectUrl={redirectUrl}
-          forceRedirectUrl={redirectUrl}
+          fallbackRedirectUrl={signUpRedirectUrl}
+          forceRedirectUrl={signUpRedirectUrl}
           path="/sign-up"
           routing="path"
+          signInForceRedirectUrl={signInRedirectUrl}
           signInUrl={signInUrl}
         />
       </div>
