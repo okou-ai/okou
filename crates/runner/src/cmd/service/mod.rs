@@ -147,19 +147,23 @@ struct ServiceLogsArgs {
 // Public entry point
 // ---------------------------------------------------------------------------
 
-pub async fn run_service(mut args: ServiceArgs) -> RunnerResult<()> {
-    if let ServiceCommand::Start(args) | ServiceCommand::Install(args) = &mut args.command {
-        if args.env_from_stdin {
-            args.env
-                .extend(read_service_environment(std::io::stdin().lock())?);
-        }
+pub async fn run_service(args: ServiceArgs) -> RunnerResult<()> {
+    let mut stdin_env = Vec::new();
+    if let ServiceCommand::Start(args) | ServiceCommand::Install(args) = &args.command {
         validate_env_vars(&args.env)?;
+        if args.env_from_stdin {
+            stdin_env = read_service_environment(std::io::stdin().lock())?;
+            validate_env_vars(&stdin_env)?;
+        }
     }
 
     match args.command {
-        ServiceCommand::Start(a) => start(a).await,
+        ServiceCommand::Start(a) => start(a, &stdin_env).await,
         ServiceCommand::Stop(a) => stop::run(a).await,
-        ServiceCommand::Install(a) => install::run(a).await,
+        ServiceCommand::Install(mut a) => {
+            a.env.extend(stdin_env);
+            install::run(a).await
+        }
         ServiceCommand::Uninstall(a) => uninstall(a).await,
         ServiceCommand::Drain(a) => drain_resume::run_drain(a).await,
         ServiceCommand::Resume(a) => drain_resume::run_resume(a).await,
@@ -234,6 +238,7 @@ fn systemd_run_command(
     exe_path: &Path,
     config_path: &Path,
     env_vars: &[String],
+    stdin_env: &[String],
     local: bool,
 ) -> tokio::process::Command {
     let mut command = tokio::process::Command::new("systemd-run");
@@ -255,7 +260,8 @@ fn systemd_run_command(
         command.arg(property);
     }
     command.arg(format!("--property=SyslogIdentifier={}", unit.unit_name()));
-    for (key, value) in env_vars.iter().filter_map(|entry| entry.split_once('=')) {
+    command.args(env_vars.iter().map(|entry| format!("--setenv={entry}")));
+    for (key, value) in stdin_env.iter().filter_map(|entry| entry.split_once('=')) {
         command.arg(format!("--setenv={key}")).env(key, value);
     }
     command
@@ -336,7 +342,7 @@ fn touch_service_activation_image_artifacts(
 // ---------------------------------------------------------------------------
 
 /// `service start` — transient unit via systemd-run (CI).
-async fn start(args: ServiceRunArgs) -> RunnerResult<()> {
+async fn start(args: ServiceRunArgs, stdin_env: &[String]) -> RunnerResult<()> {
     let unit = RunnerServiceUnit::from_suffix(&args.name)?;
     let home = HomePaths::new()?;
     let _service_lock = acquire_service_lock(&unit, &home).await?;
@@ -368,6 +374,7 @@ async fn start(args: ServiceRunArgs) -> RunnerResult<()> {
                 &exe_path,
                 &snapshot_path,
                 &args.env,
+                stdin_env,
                 args.local,
             );
 

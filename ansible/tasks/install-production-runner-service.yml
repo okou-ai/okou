@@ -1,0 +1,35 @@
+- name: Configure and start the production Runner service
+  vars:
+    axiom_token_sessions: "{{ lookup('ansible.builtin.env', 'AXIOM_TOKEN_SESSIONS') }}"
+    axiom_token_telemetry: "{{ lookup('ansible.builtin.env', 'AXIOM_TOKEN_TELEMETRY') }}"
+    has_axiom_tokens: "{{ axiom_token_sessions | length > 0 or axiom_token_telemetry | length > 0 }}"
+  block:
+    # Remove the probe in #52863 after retiring rollback targets that predate direct delivery.
+    - name: Check rollback target support for service environment from stdin
+      when: (probe_runner_env_stdin | default(false)) and has_axiom_tokens
+      command: "{{ bin_dir }}/runner service install --help"
+      register: runner_install_help
+      changed_when: false
+
+    - name: Install and start Runner service
+      vars:
+        pass_axiom_environment: >-
+          {{ has_axiom_tokens and (not (probe_runner_env_stdin | default(false)) or
+          '--env-from-stdin' in (runner_install_help.stdout | default(''))) }}
+        axiom_environment: |-
+          AXIOM_TOKEN_SESSIONS={{ axiom_token_sessions }}
+          AXIOM_TOKEN_TELEMETRY={{ axiom_token_telemetry }}
+          AXIOM_DATASET_SUFFIX=prod
+      no_log: "{{ pass_axiom_environment }}"
+      command:
+        cmd: >-
+          {{ bin_dir }}/runner service install
+          --name {{ runner_release }}
+          --config {{ runner_dir }}/runner.yaml
+          {% if sentry_dsn is defined and sentry_dsn %}
+          --env SENTRY_DSN={{ sentry_dsn }}
+          {% endif %}
+          {% if pass_axiom_environment %}
+          --env-from-stdin
+          {% endif %}
+        stdin: "{{ axiom_environment if pass_axiom_environment else omit }}"

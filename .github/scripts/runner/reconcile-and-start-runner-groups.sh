@@ -152,14 +152,15 @@ reconcile_service_on_host() {
   # shellcheck disable=SC2029
   ssh "$REMOTE" "sudo rm -f ${RUNNER_DIR}/status.json"
 
-  local debug_event_env_args=
-  if [[ -n "${AXIOM_TOKEN_SESSIONS:-}" ]]; then
-    debug_event_env_args="--env-from-stdin --env AXIOM_DATASET_SUFFIX=dev"
+  local axiom_env_flag=
+  if [[ -n "${AXIOM_TOKEN_SESSIONS:-}${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
+    axiom_env_flag=--env-from-stdin
   fi
   # shellcheck disable=SC2029
   {
-    if [[ -n "$debug_event_env_args" ]]; then
-      printf 'AXIOM_TOKEN_SESSIONS=%s\n' "$AXIOM_TOKEN_SESSIONS"
+    if [[ -n "$axiom_env_flag" ]]; then
+      printf 'AXIOM_TOKEN_SESSIONS=%s\nAXIOM_TOKEN_TELEMETRY=%s\nAXIOM_DATASET_SUFFIX=dev\n' \
+        "${AXIOM_TOKEN_SESSIONS:-}" "${AXIOM_TOKEN_TELEMETRY:-}"
     fi
   } | ssh "$REMOTE" "sudo ${BIN_DIR}/runner service start \
     --name ${RUNNER_SERVICE_SUFFIX} \
@@ -167,7 +168,7 @@ reconcile_service_on_host() {
     --env VERCEL_AUTOMATION_BYPASS_SECRET=${VERCEL_BYPASS} \
     --env USE_MOCK_CLAUDE=true \
     --env USE_MOCK_CODEX=true \
-    $debug_event_env_args"
+    $axiom_env_flag"
 
   if ! MC=$(read_host_capacity "$HOST" "$RUNNER_SERVICE_SUFFIX"); then
     return 1

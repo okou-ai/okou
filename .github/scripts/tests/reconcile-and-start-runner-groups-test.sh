@@ -82,9 +82,8 @@ case "$*" in
     ;;
   "sudo rm -f ${RUNNER_DIR}/status.json") ;;
   "sudo ${BIN_DIR}/runner service start "*)
-    if [[ "$*" == *" --env-from-stdin --env AXIOM_DATASET_SUFFIX=dev" ]]; then
-      IFS= read -r entry
-      [[ "$entry" == "AXIOM_TOKEN_SESSIONS=fixture-session=token" ]] || exit 1
+    if [[ "$*" == *" --env-from-stdin" ]]; then
+      [[ "$(cat)" == $'AXIOM_TOKEN_SESSIONS=fixture-session=token\nAXIOM_TOKEN_TELEMETRY=fixture-telemetry=token\nAXIOM_DATASET_SUFFIX=dev' ]] || exit 1
       [[ "$RUNNER_SERVICE_REF" == staging ]] || exit 1
     elif [[ "$RUNNER_SERVICE_REF" == staging ]]; then
       exit 1
@@ -186,9 +185,11 @@ run_case() {
   fi
   local service_ref=$job_ref
   local axiom_sessions_token=
+  local axiom_telemetry_token=
   if [[ "$job_ref" == staging-* ]]; then
     service_ref=staging
     axiom_sessions_token=fixture-session=token
+    axiom_telemetry_token=fixture-telemetry=token
   fi
   local host host_index=0
   if [ ! -d "$case_dir" ]; then
@@ -210,6 +211,7 @@ run_case() {
     PATH="${tmp_dir}/bin:$PATH" \
     AWS_METAL_RUNNER_HOSTS=arm-1,x86-1,x86-2 \
     AXIOM_TOKEN_SESSIONS="$axiom_sessions_token" \
+    AXIOM_TOKEN_TELEMETRY="$axiom_telemetry_token" \
     BIN_DIR="/var/lib/vm0-runner/bin/${job_ref}" \
     JOB_REF="$job_ref" \
     METAL_HOSTS=arm-1,x86-1,x86-2 \
@@ -260,7 +262,7 @@ run_case() {
     fi
     grep -Fq -- "--name ${service_ref}-${selected_index}" "${case_dir}/${selected_host}/${service_ref}-${selected_index}" ||
       fail "${case_name}: selected service lost its original inventory index"
-    if grep -Fq -- 'fixture-session=token' "${case_dir}/service.log" "${case_dir}/output"; then
+    if grep -Fq -e 'fixture-session=token' -e 'fixture-telemetry=token' "${case_dir}/service.log" "${case_dir}/output"; then
       fail "${case_name}: Axiom token appeared in command arguments or output"
     fi
     grep -Fq -- "--hostname ${selected_host}" "${case_dir}/${selected_host}/config" ||

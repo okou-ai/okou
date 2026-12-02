@@ -20,10 +20,9 @@
 #
 # Optional Variables:
 #   - sentry_dsn: Forwarded to the systemd unit as SENTRY_DSN
-#   - axiom_token_telemetry / axiom_dataset_suffix:
-#       Forwarded to the systemd unit as AXIOM_TOKEN_TELEMETRY /
-#       AXIOM_DATASET_SUFFIX. Both must be set for Axiom telemetry to activate.
-# The controller's AXIOM_TOKEN_SESSIONS is passed through stdin for debug events.
+#
+# Set AXIOM_TOKEN_SESSIONS and AXIOM_TOKEN_TELEMETRY in the controller environment
+# to configure Axiom debug events and Runner logs, respectively.
 
 - name: Promote Okou Runner
   hosts: all
@@ -37,7 +36,6 @@
     data_dir: /var/lib/vm0-runner
     bin_dir: "{{ data_dir }}/bin/{{ runner_release }}"
     runner_dir: "{{ data_dir }}/runners/{{ runner_release }}"
-    axiom_token_sessions: "{{ lookup('ansible.builtin.env', 'AXIOM_TOKEN_SESSIONS') }}"
 
   tasks:
     - name: Validate runner architecture
@@ -49,25 +47,7 @@
     - name: Install target runner and wait for readiness
       block:
         - name: Install and start runner service
-          no_log: "{{ axiom_token_sessions | length > 0 }}"
-          command:
-            cmd: >
-              {{ bin_dir }}/runner service install
-              --name {{ runner_release }}
-              --config {{ runner_dir }}/runner.yaml
-              {% if sentry_dsn is defined and sentry_dsn %}
-              --env SENTRY_DSN={{ sentry_dsn }}
-              {% endif %}
-              {% if axiom_token_telemetry is defined and axiom_token_telemetry %}
-              --env AXIOM_TOKEN_TELEMETRY={{ axiom_token_telemetry }}
-              {% endif %}
-              {% if axiom_dataset_suffix is defined and axiom_dataset_suffix %}
-              --env AXIOM_DATASET_SUFFIX={{ axiom_dataset_suffix }}
-              {% endif %}
-              {% if axiom_token_sessions %}
-              --env-from-stdin
-              {% endif %}
-            stdin: "{{ 'AXIOM_TOKEN_SESSIONS=' ~ axiom_token_sessions if axiom_token_sessions else '' }}"
+          include_tasks: ../tasks/install-production-runner-service.yml
 
         # ========================================
         # Phase 4: Readiness + health check

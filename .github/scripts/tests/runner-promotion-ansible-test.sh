@@ -92,9 +92,16 @@ case "${1:-}" in
   service)
     case "${2:-}" in
       install)
-        [[ "$*" == *" --env AXIOM_DATASET_SUFFIX=prod --env-from-stdin" ]] || exit 45
-        IFS= read -r entry
-        [[ "$entry" == "AXIOM_TOKEN_SESSIONS=fixture-production=token" ]] || exit 45
+        if [[ "${3:-}" == --help ]]; then
+          if [[ ! -f "$host_dir/legacy-runner" ]]; then
+            printf '%s\n' '--env-from-stdin'
+          fi
+        elif [[ -f "$host_dir/legacy-runner" ]]; then
+          [[ "$*" != *" --env-from-stdin" && -z "$(cat)" ]] || exit 45
+        else
+          [[ "$*" == *" --env-from-stdin" ]] || exit 45
+          [[ "$(cat)" == $'AXIOM_TOKEN_SESSIONS=fixture-production=token\nAXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token\nAXIOM_DATASET_SUFFIX=prod' ]] || exit 45
+        fi
         exit 0
         ;;
       wait-running)
@@ -117,7 +124,11 @@ case "${1:-}" in
         ;;
     esac
     ;;
-  doctor | gc)
+  build)
+    printf '%s\n' rootfs_hash=fixture-rootfs snapshot_hash=fixture-snapshot
+    exit 0
+    ;;
+  config | doctor | gc | setup)
     exit 0
     ;;
 esac
@@ -145,6 +156,9 @@ if [ -f "$data_dir/fail-service-discovery" ]; then
 fi
 
 case "${1:-}" in
+  show)
+    echo inactive
+    ;;
   list-units)
     cat <<'UNITS'
 vm0-runner-v999.0.0.service loaded active running VM0 target
@@ -174,14 +188,15 @@ if grep -Fq -- "flock" "$gc_task"; then
   exit 1
 fi
 
-run_promotion() {
-  local output=$1
-  local warning_dir=$2
+run_production_playbook() {
+  local playbook=$1 output=$2
+  shift 2
   HOME="$test_home" \
     PATH="$fake_bin:$PATH" \
     ANSIBLE_CONFIG="$ansible_config" \
     ANSIBLE_NOCOLOR=1 \
     AXIOM_TOKEN_SESSIONS=fixture-production=token \
+    AXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token \
     ansible-playbook \
       -i "$inventory" \
       --forks 2 \
@@ -189,9 +204,11 @@ run_promotion() {
       -e "runner_host_env_file=$tmp/host.env" \
       -e "runner_version=999.0.0" \
       -e "runner_target=$runner_target" \
-      -e "axiom_dataset_suffix=prod" \
-      -e "promotion_warning_dir=$warning_dir" \
-      "$promote_playbook" >"$output" 2>&1
+      -v "$@" "$playbook" >"$output" 2>&1 </dev/null
+}
+
+run_promotion() {
+  run_production_playbook "$promote_playbook" "$1" -e "promotion_warning_dir=$2"
 }
 
 drain_failure="$data_dir/runner-promotion-a/fail-drain-v101.0.0"
@@ -203,7 +220,7 @@ if ! run_promotion "$tmp/drain-warning-output" "$drain_warning_dir"; then
   exit 1
 fi
 rm -f "$drain_failure"
-if grep -Fq -- 'fixture-production=token' "$invocation_log" "$tmp/drain-warning-output"; then
+if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/drain-warning-output"; then
   echo "Axiom token appeared in Runner arguments or promotion output" >&2
   exit 1
 fi
@@ -262,6 +279,23 @@ done
 assert_line_count "$invocation_log" 0 \
   "gc --keep-latest 6 --protect-version $runner_release"
 
+rm -f "$invocation_log"
+touch "$data_dir/runner-promotion-b/legacy-runner"
+if ! run_production_playbook "$rollback_playbook" "$tmp/rollback-output" \
+  -e rollback_mode=graceful -e official_runner_secret=test -e api_url=https://api.example.test; then
+  cat "$tmp/rollback-output" >&2
+  exit 1
+fi
+assert_line_count "$invocation_log" 2 "service install --help"
+assert_line_count "$invocation_log" 1 \
+  "service install --name $runner_release --config $data_dir/runner-promotion-a/runners/$runner_release/runner.yaml --env-from-stdin"
+assert_line_count "$invocation_log" 1 \
+  "service install --name $runner_release --config $data_dir/runner-promotion-b/runners/$runner_release/runner.yaml"
+if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/rollback-output"; then
+  echo "Axiom token appeared in Runner arguments or rollback output" >&2
+  exit 1
+fi
+
 assert_contains "$release_workflow" \
   "steps.promote-runner.outputs.has_warnings != 'true'"
 assert_contains "$release_workflow" \
@@ -274,6 +308,10 @@ promotion_script="$(
 cat > "$fake_bin/ansible-playbook" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+
+[[ "$AXIOM_TOKEN_SESSIONS" == fixture-production=token ]]
+[[ "$AXIOM_TOKEN_TELEMETRY" == fixture-prod-telemetry=token ]]
+[[ "$*" != *fixture-production=token* && "$*" != *fixture-prod-telemetry=token* ]]
 
 case "$PROMOTION_WORKFLOW_CASE" in
   empty)
@@ -304,7 +342,8 @@ run_promotion_workflow() (
     RUNNER_HOSTS=promotion-test \
     AWS_METAL_RUNNER_USER=runner-test \
     SENTRY_DSN_RUNNER='' \
-    AXIOM_TOKEN_TELEMETRY='' \
+    AXIOM_TOKEN_SESSIONS=fixture-production=token \
+    AXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token \
     RUNNER_VERSION=999.0.0 \
     RUNNER_TARGET="$runner_target" \
     PROMOTION_WORKFLOW_CASE="$case_name" \

@@ -175,6 +175,7 @@ jobs:
           RUNNER_ASSET_CHECKSUM: ${{ matrix.asset_checksum }}
           SENTRY_DSN_RUNNER: ${{ secrets.SENTRY_DSN_RUNNER }}
           AXIOM_TOKEN_SESSIONS: ${{ secrets.AXIOM_TOKEN_SESSIONS }}
+          AXIOM_TOKEN_TELEMETRY: ${{ secrets.AXIOM_TOKEN_TELEMETRY }}
         run: |
           cd ansible
           ansible-playbook \
