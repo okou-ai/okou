@@ -3,7 +3,10 @@ import {
   connectorAccountTargetKey,
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { getAllowedChatConnectorTargetKeys } from "../../lib/api/domains/run-connector-accounts";
+import {
+  listRunConnectorAccounts,
+  getAllowedChatConnectorTargetKeys,
+} from "../../lib/api/domains/run-connector-accounts";
 import {
   customConnectorManagedStatusSchema,
   isIntegrationManagedCustomConnector,
@@ -33,7 +36,7 @@ import {
 import { connectorInspectionType } from "./inspection";
 import {
   isRunBoundConnectorContext,
-  resolveRunConnectorAccountLookups,
+  resolveRunConnectorActionLookups,
 } from "./run-account-context";
 import {
   connectorSearchActionLinks,
@@ -170,12 +173,13 @@ async function loadCheckEvidence(
   target: ConnectorAccountTarget,
   runBound: boolean,
 ) {
+  const inventory = runBound ? listRunConnectorAccounts() : undefined;
   const [definition, accounts, allowedTargets, origin] = await Promise.all([
     target.kind === "custom"
       ? getCustomConnector(target.customConnectorId)
       : null,
-    runBound ? resolveRunConnectorAccountLookups([target]) : null,
-    runBound ? getAllowedChatConnectorTargetKeys() : null,
+    inventory ? resolveRunConnectorActionLookups([target], inventory) : null,
+    inventory ? getAllowedChatConnectorTargetKeys(inventory) : null,
     getPlatformOrigin(),
   ]);
   const account = accounts === null ? null : accounts[0];
@@ -260,19 +264,44 @@ function checkConnectionActions(
   return connectionActions;
 }
 
+async function unadmittedChatReconnectEvidence(
+  target: Extract<ConnectorAccountTarget, { kind: "custom" }>,
+) {
+  const [account] = await resolveRunConnectorActionLookups([target]);
+  if (account?.state !== "not-admitted" || !account.chatReconnectAccount)
+    return null;
+  const [definition, origin] = await Promise.all([
+    getCustomConnector(target.customConnectorId),
+    getPlatformOrigin(),
+  ]);
+  return {
+    account,
+    definition,
+    origin,
+    allowedInChat: true,
+    accountSummary: null,
+    memberStatus: null,
+  };
+}
+
 async function unavailableCustomConnectorEvidence(
   diagnostic: ConnectorCheckDiagnosticResult,
   runBound: boolean,
 ) {
   if (
     diagnostic.outcome !== "target-unavailable" ||
-    diagnostic.reason !== "connector-unavailable" ||
+    (diagnostic.reason !== "connector-unavailable" &&
+      diagnostic.reason !== "not-admitted") ||
     diagnostic.target.kind !== "custom"
   ) {
     return null;
   }
   const target = diagnostic.target;
-  const evidence = await loadCheckEvidence(target, runBound);
+  const evidence =
+    diagnostic.reason === "not-admitted"
+      ? await unadmittedChatReconnectEvidence(target)
+      : await loadCheckEvidence(target, runBound);
+  if (!evidence) return null;
   const label = evidence.definition?.displayName ?? target.customConnectorId;
   return {
     account: evidence.account,

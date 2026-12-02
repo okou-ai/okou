@@ -45,7 +45,10 @@ final class ConnectorAuthorizationFlow: Identifiable {
       && method?.grantKind == "auth-code"
   }
   var startsWithoutForm: Bool {
-    needsConnection && availableMethods.count == 1 && method?.grantKind == "auth-code"
+    if case .reconnect = action.kind, status.custom?.usesBrowserAuthorization == true {
+      return true
+    }
+    return needsConnection && availableMethods.count == 1 && method?.grantKind == "auth-code"
       && method?.manualFields.isEmpty == true && method?.startOptions.isEmpty == true
       && status.builtin?.connectNotice == nil && !supportsProviderApplication
   }

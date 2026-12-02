@@ -748,8 +748,11 @@ describe("custom connector URL diagnostics", () => {
   });
 
   it.each(["text", "json"] as const)(
-    "reports a reconnect-required custom OAuth account when routing is unavailable in %s",
+    "offers a reconnect card for the captured OAuth account when routing is unavailable in %s",
     async (format) => {
+      const threadId = "22222222-2222-4222-8222-222222222222";
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
+      const url = `http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}?threadId=${threadId}`;
       stubDiagnostic({
         outcome: "target-unavailable",
         target: TARGET,
@@ -762,6 +765,7 @@ describe("custom connector URL diagnostics", () => {
             ...account("reconnect-required"),
             authMethod: "oauth",
             reconnectReason: null,
+            supportsReconnectCard: true,
           },
           {
             ...account(),
@@ -783,9 +787,8 @@ describe("custom connector URL diagnostics", () => {
           "The account selected for this run needs to be reconnected.",
         );
         expect(output()).toContain("After reconnecting, start a new run.");
-        expect(output()).toContain(
-          "[Connectors](http://localhost:3000/connectors)",
-        );
+        expect(output()).toContain(url);
+        expect(output()).toContain("callbackPrompt=");
       } else {
         await check("--connector", `custom:${CUSTOM_ID}`, "--json");
         const json: unknown = JSON.parse(output());
@@ -807,9 +810,9 @@ describe("custom connector URL diagnostics", () => {
           actions: expect.arrayContaining([
             expect.objectContaining({
               kind: "link",
-              label: "Review Renamed Acme accounts",
-              url: "http://localhost:3000/connectors",
-              supportsCallback: false,
+              label: expect.stringContaining("Reconnect Renamed Acme"),
+              url,
+              supportsCallback: true,
             }),
           ]),
         });
@@ -819,6 +822,59 @@ describe("custom connector URL diagnostics", () => {
         /Healthy default sibling|account selected for this run is connected|permission-request/,
       );
       expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
+    },
+  );
+
+  it.each([true, false])(
+    "recovers an unadmitted Chat account only when its selection is enabled (%s)",
+    async (enabled) => {
+      const threadId = "22222222-2222-4222-8222-222222222222";
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
+      writeRunConnectorAccountContext(contextPath, []);
+      stubDiagnostic({
+        outcome: "target-unavailable",
+        target: TARGET,
+        reason: "not-admitted",
+      });
+      const selected = {
+        target: TARGET,
+        connectionId: ACCOUNT_ID,
+        displayName: "Selected",
+        enabled,
+        isCurrent: enabled,
+        isDefault: false,
+      };
+      server.use(
+        stubRunConnectorAccountInventory({
+          chatThreadId: threadId,
+          accounts: [
+            selected,
+            {
+              ...selected,
+              connectionId: DEFAULT_ACCOUNT_ID,
+              enabled: true,
+              isCurrent: !enabled,
+              isDefault: true,
+            },
+          ],
+        }),
+        stubRunConnectorAccountInspection([
+          { ...account("reconnect-required"), supportsReconnectCard: true },
+          { ...account(), connectionId: DEFAULT_ACCOUNT_ID },
+        ]),
+      );
+      await check("--connector", `custom:${CUSTOM_ID}`, "--json");
+      const result: unknown = JSON.parse(output());
+      expect(result).toMatchObject({ diagnostic: { reason: "not-admitted" } });
+      if (enabled)
+        expect(result).toMatchObject({
+          account: { state: "not-admitted", connectionId: null },
+        });
+      expect(
+        output().includes(`/reconnect/${ACCOUNT_ID}?threadId=${threadId}`),
+      ).toBe(enabled);
+      expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
+      expect(process.exitCode).toBe(1);
     },
   );
 

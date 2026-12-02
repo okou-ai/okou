@@ -18,9 +18,9 @@ final class ConnectorActionResources {
         // A custom slug is resolved by the service, not substituted for a custom connector ID.
         target = .builtin(slug)
         account = nil
-      case .reconnect(let slug, let id):
+      case .reconnect(let value, let id):
         kind = "reconnect"
-        target = .builtin(slug)
+        target = value
         account = id
       case .select(let value, let id):
         kind = "select"

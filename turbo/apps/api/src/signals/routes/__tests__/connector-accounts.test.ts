@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 
 import {
   CONNECTOR_ACCOUNT_INSPECTION_MAX_SELECTIONS,
@@ -356,7 +359,75 @@ describe("connector account lifecycle routes", () => {
       [200],
     );
     expect(afterUpdate.body).toStrictEqual(beforeUpdate.body);
+    await accept(
+      customConnectorByIdClient().update({
+        headers: authHeaders(),
+        params: { id: definition.id },
+        body: {
+          ...input,
+          oauthConfig: { ...input.oauthConfig, scopes: ["read", "write"] },
+        },
+      }),
+      [200],
+    );
+    const inspect = (includeReconnectAction: boolean) => {
+      return accept(
+        accountClient().inspect({
+          headers: authHeaders(),
+          ...(includeReconnectAction
+            ? { query: { includeReconnectAction: "true" as const } }
+            : {}),
+          body: {
+            selections: [sibling.id, accountId].map((connectionId) => {
+              return {
+                connectionId,
+                target: query,
+              };
+            }),
+          },
+        }),
+        [200],
+      );
+    };
+    const gated = await inspect(true);
+    expect(gated.body.results[0]).toMatchObject({
+      connectionId: sibling.id,
+      connectionStatus: "reconnect-required",
+    });
+    expect(gated.body.results[0]).not.toHaveProperty("supportsReconnectCard");
+    const features = setupApp({ context, routes: featureSwitchesRoutes })(
+      featureSwitchesContract,
+    );
+    await accept(
+      features.update({
+        headers: authHeaders(),
+        body: {
+          switches: { [FeatureSwitchKey.CustomConnectorReconnectCards]: true },
+        },
+      }),
+      [200],
+    );
+    const legacy = await inspect(false);
+    expect(legacy.body).toStrictEqual(gated.body);
+    const enabled = await inspect(true);
+    expect(enabled.body.results).toMatchObject([
+      { connectionId: sibling.id, supportsReconnectCard: true },
+      { connectionId: accountId, supportsReconnectCard: true },
+    ]);
+    mockCustomConnectorOAuth2Provider(context, { initialScope: "read write" });
     await authorize({ intent: "reconnect", connectionId: sibling.id });
+    const reconnected = await inspect(true);
+    expect(reconnected.body.results).toMatchObject([
+      { connectionId: sibling.id, connectionStatus: "connected" },
+      {
+        connectionId: accountId,
+        connectionStatus: "reconnect-required",
+        supportsReconnectCard: true,
+      },
+    ]);
+    expect(reconnected.body.results[0]).not.toHaveProperty(
+      "supportsReconnectCard",
+    );
     const afterReconnect = await accept(
       accountClient().connections({ headers: authHeaders(), query }),
       [200],

@@ -19,10 +19,10 @@ export async function listRunConnectorAccounts() {
     handleError(result, "Failed to read this Run's Chat account access");
   return result.body;
 }
-export async function getAllowedChatConnectorTargetKeys(): Promise<
-  ReadonlySet<string>
-> {
-  const { accounts } = await listRunConnectorAccounts();
+export async function getAllowedChatConnectorTargetKeys(
+  inventory = listRunConnectorAccounts(),
+): Promise<ReadonlySet<string>> {
+  const { accounts } = await inventory;
   return new Set(
     accounts.flatMap((account) => {
       return account.enabled ? [connectorAccountTargetKey(account.target)] : [];

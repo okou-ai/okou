@@ -437,6 +437,55 @@ test("custom-default-reconnect-003 replacing the default secret keeps the health
     return expect(dialog).not.toBeInTheDocument();
   });
 });
+test("an exact custom reconnect link keeps the manual form open after a sibling receipt", async () => {
+  const connector = customConnector({ slug: "_acme-manual" });
+  const selected = customConnectorAccount(connector.id, {
+    displayName: "Work credentials",
+    isDefault: false,
+    connectionStatus: "reconnect-required",
+  });
+  const sibling = customConnectorAccount(connector.id);
+  mockCustomConnectorStory(context, [{ connector, account: selected }]);
+  mockSavedConnectorAccounts(context, () => {
+    return [sibling, selected];
+  });
+  let receiptId = sibling.id;
+  context.mocks.api(
+    customConnectorValuesContract.set,
+    ({ body, params, respond }) => {
+      expect(params.id).toBe(connector.id);
+      expect(body.account).toStrictEqual({
+        intent: "reconnect",
+        connectionId: selected.id,
+      });
+      if (receiptId === selected.id) {
+        selected.connectionStatus = "connected";
+      }
+      return respond(200, { ...connector, connectionId: receiptId });
+    },
+  );
+  await setupPage({
+    context,
+    path: `/connectors/custom:${connector.id}/reconnect/${selected.id}`,
+  });
+  await screen.findByText("Work credentials");
+  click(await findFastControl("button", "Reconnect"));
+  const dialog = await screen.findByRole("dialog");
+  await fill(
+    within(dialog).getByLabelText("Secret", { exact: false }),
+    "replacement",
+  );
+  click(await findFastControl("button", /save|connect/i, dialog));
+  await within(dialog).findByText(
+    /Connector account response identity mismatch/,
+  );
+  receiptId = selected.id;
+  click(await findFastControl("button", /save|connect/i, dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+});
+
 const provider = "https://provider.example.test/consent/local",
   oauthPath = "/connectors/_harbor-records/connect";
 function providerSetup() {

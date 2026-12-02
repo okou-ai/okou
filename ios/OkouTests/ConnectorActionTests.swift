@@ -62,6 +62,38 @@ final class ConnectorActionTests: XCTestCase {
     try await waitForBusinessResult(watching: store) { store.attemptFailed }
     XCTAssertEqual(starts.withLock { $0 }, 2)
   }
+  func testCustomOAuthReconnectWaitsForItsOwnReceiptBeforeContinuing() async throws {
+    let accepted = Mutex(false)
+    let prompts = Mutex<[String]>([])
+    let fixture = ChatHTTPFixture { request in
+      let path = request.url!.path
+      if path == "/api/custom-connectors/\(FixtureData.customID)/oauth2/start" {
+        let id = accepted.withLock { $0 } ? FixtureData.accountID : FixtureData.siblingID
+        return ChatHTTPResponse(
+          body: """
+            {"result":"connected","connectionId":"\(id)"}
+            """)
+      }
+      if path == "/api/chat/events" {
+        struct Message: Decodable { let prompt: String }
+        let message = try JSONDecoder().decode(Message.self, from: chatRequestBody(request))
+        prompts.withLock { $0.append(message.prompt) }
+      }
+      XCTAssertNotEqual(path, "/api/connector-accounts/connections")
+      return try XCTUnwrap(
+        FixtureData.response(request, connected: accepted.withLock { $0 }, customMode: "oauth"))
+    }
+    let store = store(fixture)
+    defer { store.close() }
+    store.activate(try descriptor(fixture, reconnect: true, custom: true))
+    try await waitForBusinessResult(watching: store) { store.attemptFailed }
+    XCTAssertTrue(prompts.withLock { $0.isEmpty })
+    accepted.withLock { $0 = true }
+    store.submit()
+    try await waitForBusinessResult(watching: store) { store.active == nil }
+    XCTAssertEqual(prompts.withLock { $0 }, ["Continue"])
+  }
+
   func testUncertainContinuationRetriesTheSameEventWithoutAnotherReconnect() async throws {
     let starts = Mutex(0)
     let eventIDs = Mutex<[String]>([])
@@ -754,7 +786,7 @@ extension XCTestCase {
   ) throws -> ChatConnectorAction {
     let path =
       reconnect
-      ? "/connectors/slack/reconnect/\(FixtureData.accountID)"
+      ? "/connectors/\(custom ? "custom:" + FixtureData.customID : "slack")/reconnect/\(FixtureData.accountID)"
       : "/connectors/\(custom ? "_internal" : "slack")/connect"
     return try XCTUnwrap(
       ChatConnectorAction.parse(

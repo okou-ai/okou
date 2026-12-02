@@ -1,4 +1,7 @@
 import { command, computed } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   connectorAccountTargetKey,
   connectorAccountsContract,
@@ -103,12 +106,29 @@ const inspectionScope$ = computed(async (get) => {
 });
 const inspectedAccounts$ = connectorAccountsByIds(inspectionScope$);
 
+const inspectionFeatures$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+
 const inspectInner$ = computed(async (get) => {
   const body = await get(bodyResultOf(connectorAccountsContract.inspect));
   if (!body.ok) {
     return body.response;
   }
   const accounts = await get(inspectedAccounts$);
+  const supportsCustomReconnect =
+    get(queryOf(connectorAccountsContract.inspect)).includeReconnectAction ===
+      "true" &&
+    accounts.some((account) => {
+      return (
+        account.target.kind === "custom" &&
+        account.connectionStatus === "reconnect-required"
+      );
+    }) &&
+    isFeatureEnabled(
+      FeatureSwitchKey.CustomConnectorReconnectCards,
+      await get(inspectionFeatures$),
+    );
   const accountsById = new Map(
     accounts.map((account) => {
       return [account.id, account];
@@ -137,6 +157,11 @@ const inspectInner$ = computed(async (get) => {
           externalEmail: account.externalEmail,
           connectionStatus: account.connectionStatus,
           reconnectReason: account.reconnectReason,
+          ...(supportsCustomReconnect &&
+          account.target.kind === "custom" &&
+          account.connectionStatus === "reconnect-required"
+            ? { supportsReconnectCard: true as const }
+            : {}),
           missingRequiredFields: account.missingRequiredFields,
           configuredFieldKeys: account.configuredFieldKeys,
         };
