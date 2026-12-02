@@ -1119,3 +1119,102 @@ test(
     expect(launched).toMatchObject({ source: { model: "gpt-6-astra" } });
   },
 );
+
+test(
+  "discord-ingress-048 changes the existing DM to GPT Astra Fast without changing the member default",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await modelDefaultInbox();
+    const actor = inbox.linked.actor;
+    const direct = (content: string) => {
+      return inbox.message({
+        channelId: inbox.provider.dmChannelId,
+        guild: false,
+        content,
+      });
+    };
+    async function authorizeCodex() {
+      mockCodexDeviceAuthProvider();
+      const auth = createAuthDeviceApiActions(context);
+      const started = await auth.requestCodexStart(actor, "personal", [200], {
+        mode: "add",
+      });
+      if (started.status !== 200) {
+        throw new Error("Expected a public Codex device authorization");
+      }
+      await auth.requestCodexComplete(actor, started.body.sessionToken, [200]);
+    }
+    const preference = setupApp({ context, routes: userModelPreferenceRoutes })(
+      userModelPreferenceContract,
+    );
+    async function readDefault() {
+      createRouteMocks(context).clerk.session(
+        inbox.linked.userId,
+        inbox.linked.orgId,
+        "org:admin",
+      );
+      return (
+        await accept(
+          preference.get({
+            headers: { authorization: "Bearer clerk-session" },
+          }),
+          [200],
+        )
+      ).body;
+    }
+    expect(
+      (await inbox.receive(direct("Draft the release checklist"))).body.outcome,
+    ).toBe("accepted");
+    const first = await inbox.nextExecution();
+    const threadId = threadIdOf(first);
+    await Promise.all([completeDiscordRun(first), authorizeCodex()]);
+    const prior = await readDefault();
+
+    const chat = createChatFilesBddApi(context);
+    await chat.updateThreadModelSelection(actor, threadId, "gpt-6-astra", {
+      codexServiceTier: "fast",
+    });
+    const followUp = direct("Check the rollback steps too");
+    expect((await inbox.receive(followUp)).body.outcome).toBe("accepted");
+    const next = await inbox.nextExecution();
+    const [metadata, listing, defaults, run] = await Promise.all([
+      chat.readThreadMetadata(actor, threadId),
+      discordChatThreads(context, inbox.linked),
+      readDefault(),
+      runs.readRun(actor, next.runId),
+    ]);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      {
+        runId: next.runId,
+        exitCode: 0,
+        completion: {
+          cliAgentType: "codex",
+          cliAgentSessionId: `discord-codex-${next.runId}`,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      { authorization: `Bearer ${next.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    expect(threadIdOf(next)).toBe(threadId);
+    expect(next.prompt).toBe("Check the rollback steps too");
+    expect(next.cliAgentType).toBe("codex");
+    expect(executionEnvironment(next)).toMatchObject({
+      OKOU_CODEX_SERVICE_TIER: "fast",
+    });
+    expect(run).toMatchObject({ source: { model: "gpt-6-astra" } });
+    expect(metadata).toMatchObject({
+      selectedModel: "gpt-6-astra",
+      serviceTier: "priority",
+    });
+    expect(
+      listing.find(({ id }) => {
+        return id === threadId;
+      }),
+    ).toMatchObject({ selectedModel: "gpt-6-astra", serviceTier: "priority" });
+    expect(defaults).toStrictEqual(prior);
+    expect(prior).toMatchObject({ selectedModel: "claude-fable-5-1" });
+  },
+);
