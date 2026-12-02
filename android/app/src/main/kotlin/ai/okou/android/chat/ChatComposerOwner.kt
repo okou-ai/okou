@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.AttachmentStorageRejection
 import ai.okou.android.api.MaxChatAttachmentBytes
@@ -30,6 +32,7 @@ import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelOptions
 import android.net.Uri
+import androidx.annotation.StringRes
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -73,6 +76,31 @@ internal class ChatComposerOwner(
         val workflowCatalog: ComposerWorkflowCatalog? = null,
     ) {
         var retired = false
+
+        data class FirstSendFeedback(
+            val targetKey: String? = null,
+            val failures: List<FeedbackReceipt<Int>> = emptyList(),
+        )
+
+        private val mutableFirstSendFeedback = MutableStateFlow(FirstSendFeedback())
+        val firstSendFeedback = mutableFirstSendFeedback.asStateFlow()
+
+        fun showFirstSendFeedbackFor(targetKey: String?) {
+            if (mutableFirstSendFeedback.value.targetKey != targetKey)
+                mutableFirstSendFeedback.value = FirstSendFeedback(targetKey)
+        }
+
+        fun publishFirstSendFailure(targetKey: String, @StringRes message: Int) {
+            val feedback = mutableFirstSendFeedback.value
+            if (feedback.targetKey == targetKey)
+                mutableFirstSendFeedback.value =
+                    feedback.copy(failures = feedback.failures + FeedbackReceipt(message))
+        }
+
+        fun dismissFirstSendFailure(receipt: FeedbackReceipt<Int>) {
+            val feedback = mutableFirstSendFeedback.value
+            mutableFirstSendFeedback.value = feedback.copy(failures = feedback.failures - receipt)
+        }
 
         val service
             get() = checkNotNull(remoteService)
@@ -1184,14 +1212,11 @@ internal class ChatComposerOwner(
         val state = mutable.value
         if (state.journal == null) return
         val entry = state.entry(target)
-        if (!state.firstInputPending && entry.createdThreadId == null) {
+        if (!state.firstInputPending && entry.createdThreadId == null)
             put(
                 target.key,
                 entry.copy(sendDestination = destination, destinationUnavailable = false),
             )
-            val updated = mutable.value
-            mutable.value = updated.copy(failed = updated.failed - target.key)
-        }
     }
 
     fun acknowledgeProjectChildren(connection: Connection, ids: Set<String>) {
@@ -1241,7 +1266,6 @@ internal class ChatComposerOwner(
                     recovering =
                         recovery?.let { mutable.value.recovering + it } ?: mutable.value.recovering,
                     recoveryFailures = mutable.value.recoveryFailures - key,
-                    failed = mutable.value.failed - key,
                 )
         }
     }
@@ -1822,7 +1846,11 @@ internal class ChatComposerOwner(
         )
         synchronize(op.connection, ServerDraftTarget())
         if (unavailable) op.connection.chatList?.invalidateProjectMetadata()
-        fail(op, error)
+        op.connection.publishFirstSendFailure(
+            op.key,
+            if (unavailable) R.string.composer_project_target_unavailable
+            else R.string.composer_first_send_rejected,
+        )
     }
 
     private suspend fun deliverAutomatically(op: Operation) {
@@ -2301,10 +2329,9 @@ internal class ChatComposerOwner(
             report(op.connection, error)
             val state = mutable.value
             val recovery = op.recovery?.first
-            mutable.value =
-                if (recovery != null && state.journal?.entries?.get(op.key)?.pending == null)
+            if (recovery != null && state.journal?.entries?.get(op.key)?.pending == null)
+                mutable.value =
                     state.copy(recoveryFailures = state.recoveryFailures + (op.key to recovery))
-                else state.copy(failed = state.failed + op.key)
         }
     }
 

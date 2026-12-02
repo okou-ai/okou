@@ -115,8 +115,10 @@ reading position stable throughout.
 On an unknown result, use [first-send confirmation](#first-send-confirmation)
 for the original Project, chat, and message as one submission. Keep the
 original target locked and show only confirmed membership in Inbox. On
-confirmed failure restore the name, draft, attachments and target selector.
-If the target is invalid, explain in place and let the user choose again.
+definitive rejection keep the restored destination visible in `Send to` and
+re-enable the selector. If the selected Project is unavailable, keep Send
+disabled until the user selects a destination again, including after the
+failure Snackbar disappears.
 
 ## Chat Options and references
 
@@ -343,8 +345,17 @@ Keep the destination label visible and its selection locked until the attempt
 settles. Use the same bubble and progress indicator for all first-send
 destinations. When acceptance remains unknown and the original IDs are no
 longer safe to resend, continue checking those IDs with the shared backoff
-for the lifetime of the active attempt. On a definitive rejection, restore
-the editable draft and destination and show the existing failure feedback.
+for the lifetime of the active attempt.
+
+On definitive rejection, return to the new-chat editor and restore the
+submitted draft, attachments, references and destination. Keep edits made
+while sending. Show the [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
+once for each rejection in the originating detail pane. Use
+`Couldn’t send. Your draft is kept.` for an ordinary rejection and
+`This project is unavailable. Choose another destination.` when the
+selected Project becomes unavailable. Place the Snackbar above `Send to`
+with an 8dp gap and leave the chooser reachable. The Snackbar takes no
+layout space and follows the shared timeout and accessibility behavior.
 
 ### Queue and Stop
 
@@ -406,15 +417,23 @@ and gesture context and return once.
   automatic retries retain the original input and destination. Accept a
   late receipt and verify one result per submission, including one Project,
   one chat and one first message for a new Project. Keep newer edits.
-  Verify confirmed failure preserves the pending name and attachments.
+  Verify rejection preserves the pending name, attachments and newer edits.
 - Hold an existing-chat write and each first-send destination through a slow
   response, unknown result, status check and backoff. Verify one original
   bubble and one `Sending…` indicator with the same geometry and semantics
   throughout, including the static arc at reduced motion. Verify late
   acceptance removes progress in place. On a definitive rejection in an
   existing chat, verify the same slot shows the error icon and the bubble
-  announces `Not sent`. On a first-send rejection, verify the restored
-  draft and destination. Check the destination while confirmation is pending.
+  announces `Not sent`. Check the destination while confirmation is pending.
+- Reject a first send outside Projects, to an existing Project and with a
+  pending Project. Verify the restored editor shows one shared Snackbar above
+  `Send to` without moving the input. Let it expire and reject a retry. Verify
+  the new failure appears once. Leave the originating pane and verify its
+  notice disappears. Settle another rejection off-pane and verify the draft
+  is restored without displaying the notice on the other pane or on return.
+- Reject a first send because its Project is unavailable. Verify the
+  unavailable-Project Snackbar and the retained destination. Let it expire,
+  verify Send is still disabled, and select a destination to re-enable Send.
 - Tap the eligible error icon after a definitive existing-chat send rejection.
   Verify that the original bubble returns to sending in place, the request
   keeps its original identifiers and content, and newer draft edits survive.

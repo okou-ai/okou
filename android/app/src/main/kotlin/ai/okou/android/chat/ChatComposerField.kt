@@ -222,14 +222,6 @@ internal fun ChatComposerField(
                         else R.drawable.ic_folder,
                         onSelect = openDestination,
                         selectionEnabled = !workspaceSendPending && state.journal != null,
-                        notice =
-                            when {
-                                entry.destinationUnavailable ->
-                                    stringResource(R.string.composer_project_target_unavailable)
-                                entry.pending == null && target.key in state.failed ->
-                                    stringResource(R.string.composer_first_send_rejected)
-                                else -> null
-                            },
                     )
                 }
     if (sendProjects != null && choosingDestination && !workspaceSendPending) {

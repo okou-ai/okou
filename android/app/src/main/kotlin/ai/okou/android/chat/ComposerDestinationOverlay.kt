@@ -8,9 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,12 +37,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -68,7 +64,6 @@ internal data class ComposerDestination(
     val endInset: Dp = 0.dp,
     val onSelect: (() -> Unit)? = null,
     val selectionEnabled: Boolean = true,
-    val notice: String? = null,
 )
 
 @Composable
@@ -108,42 +103,29 @@ internal fun ComposerDestinationOverlay(
         content = {
             composer(if (label != null) CardAnchor else Modifier)
             if (label != null) {
-                Column(
+                DestinationLabel(
+                    label,
+                    destination != null,
                     Modifier.graphicsLayer {
                         alpha = if (destination != null) 1f else opacity.value
                     },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    label.notice?.let {
-                        val colors = MaterialTheme.colorScheme
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .background(colors.inverseSurface, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        ) {
-                            Text(
-                                it,
-                                color = colors.inverseOnSurface,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    DestinationLabel(label, destination != null)
-                }
+                )
             }
         },
     ) { measurables, constraints ->
         val card = measurables[0].measure(constraints)
         val labelWidth = (card.width - (label?.endInset ?: 0.dp).roundToPx()).coerceAtLeast(0)
-        val hint = measurables.getOrNull(1)?.measure(Constraints(maxWidth = labelWidth))
-        val cardTop = if (hint != null) card[CardTop] else AlignmentLine.Unspecified
+        val destinationLabel = measurables.getOrNull(1)?.measure(Constraints(maxWidth = labelWidth))
+        val cardTop = if (destinationLabel != null) card[CardTop] else AlignmentLine.Unspecified
         // The scroller reports the card's top, which can extend above its clipped viewport.
         layout(card.width, card.height) {
             card.placeRelative(0, 0)
-            if (hint != null && cardTop != AlignmentLine.Unspecified) {
+            if (destinationLabel != null && cardTop != AlignmentLine.Unspecified) {
                 val visibleCardTop = cardTop.coerceAtLeast(0)
-                hint.placeRelative(0, visibleCardTop - hint.height - DestinationGap.roundToPx())
+                destinationLabel.placeRelative(
+                    0,
+                    visibleCardTop - destinationLabel.height - DestinationGap.roundToPx(),
+                )
             }
         }
     }
@@ -153,6 +135,7 @@ internal fun ComposerDestinationOverlay(
 private fun DestinationLabel(
     destination: ComposerDestination,
     visible: Boolean,
+    modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -161,7 +144,8 @@ private fun DestinationLabel(
     val contentAlpha = if (destination.selectionEnabled) 1f else 0.38f
     fun Color.contentColor() = copy(alpha = alpha * contentAlpha)
     Row(
-        Modifier.testTag("composer_destination")
+        modifier
+            .testTag("composer_destination")
             .then(
                 if (action == null) Modifier.clearAndSetSemantics { hideFromAccessibility() }
                 else
