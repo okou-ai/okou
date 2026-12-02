@@ -1990,6 +1990,114 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
     },
   );
 
+  it("pf-349 translates canonical Google Workspace conversionUnsupportedConversionPath rejections to safe HTTP 400 copy", async () => {
+    const actor = fixture.bdd.user();
+    const storage = fixture.chatCallbacks.acceptChatObjectStorage();
+    installHostedUploadTransport(context, storage);
+    const [thread] = await Promise.all([
+      createThread(actor),
+      connectDrive(actor, "conversion-failure-owner"),
+    ]);
+
+    const source = simpleWordDocument();
+    const memberHeaders = fixture.sessionHeaders(actor);
+    const prepared = await accept(
+      uploads.prepare({
+        headers: memberHeaders,
+        body: {
+          filename: "report.docx",
+          contentType: wordMime,
+          size: source.byteLength,
+        },
+      }),
+      [200],
+    );
+    if (!("uploadUrl" in prepared.body)) {
+      throw new Error("Expected a direct upload URL for report.docx");
+    }
+    const transfer = await fetch(prepared.body.uploadUrl, {
+      method: "PUT",
+      headers: prepared.body.uploadHeaders,
+      body: new Uint8Array(source),
+    });
+    expect(transfer.status).toBe(200);
+    await accept(
+      uploads.complete({
+        headers: memberHeaders,
+        body: { id: prepared.body.id, contentType: wordMime },
+      }),
+      [200],
+    );
+    const artifactId = prepared.body.id;
+
+    let rejectionBody = JSON.stringify({
+      error: {
+        errors: [{ reason: "conversionUnsupportedConversionPath" }],
+      },
+    });
+    mockGoogleDriveArtifactUpload(
+      { id: "unexpected-converted", name: "report.docx" },
+      {
+        sessionResponse: () => {
+          return new HttpResponse(rejectionBody, {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      },
+    );
+
+    const standard = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "google" },
+        [400],
+      ),
+      [400],
+    );
+    expect(standard.body.error.message).toBe(
+      "Google could not convert this document or spreadsheet",
+    );
+
+    rejectionBody = JSON.stringify({
+      error: {
+        message: "x".repeat(18_000),
+        errors: [{ reason: "conversionUnsupportedConversionPath" }],
+      },
+    });
+    const largeCanonical = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "google" },
+        [400],
+      ),
+      [400],
+    );
+    expect(largeCanonical.body.error.message).toBe(
+      "Google could not convert this document or spreadsheet",
+    );
+
+    rejectionBody = JSON.stringify({
+      error: {
+        details: [{ reason: "conversionUnsupportedConversionPath" }],
+      },
+    });
+    const detailsOnly = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "google" },
+        [400],
+      ),
+      [400],
+    );
+    expect(detailsOnly.body.error.message).toBe(
+      "Google Drive upload failed with HTTP 400",
+    );
+  });
+
   it(
     "chat-threads.bdd-073 asks the user to reconnect when the folder lookup lacks Drive consent",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
