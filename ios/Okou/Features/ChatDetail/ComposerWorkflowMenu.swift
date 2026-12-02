@@ -78,7 +78,7 @@ private struct ComposerWorkflowContent: View {
           }
           suggestions.insert(workflow)
         },
-        didDisplay: { owner in suggestions.registerRows(owner) { result } },
+        didDisplay: { owner in suggestions.registerRows(owner, result: result) },
         didDismantle: suggestions.unregisterRows
       )
       // A new search owns fresh native scroll and self-sizing state.
