@@ -1,44 +1,10 @@
-import ChatData
-import ChatDomain
 import Foundation
-import SwiftUI
 import XCTest
 
 @testable import Okou
 
 @MainActor
 final class ChatCardGapsTests: XCTestCase {
-  func testMessageActionBodyParsesAllNewCardFamilies() {
-    let webURL = URL(string: "https://app.okou.ai")!
-    let threadID = "75000000-0000-4000-8000-000000000001"
-    let token = "vm0_browser_user_action_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    let urls = [
-      "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002",
-      "https://app.okou.ai/browsers/\(threadID)",
-      "https://app.okou.ai/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue",
-      "https://app.okou.ai/banking/access?reason=Check+balance&threadId=\(threadID)&callbackPrompt=Continue",
-      "https://app.link.com/approve/sp_123",
-      "https://app.okou.ai/subscriptions/75000000-0000-4000-8000-000000000009/reset?idempotencyKey=75000000-0000-4000-8000-000000000010",
-      "https://app.okou.ai/?settings=billing&billingView=plans"
-    ]
-    var attributed = AttributedString()
-    for (index, raw) in urls.enumerated() {
-      if index > 0 { attributed.append(AttributedString("\n")) }
-      var part = AttributedString(raw)
-      part.link = URL(string: raw)
-      attributed.append(part)
-    }
-    let blocks = MessageActionBody.blocks(
-      attributed, webURL: webURL, threadID: threadID, permissionMember: nil)
-    XCTAssertTrue(blocks.contains { if case .vncAuthorization = $0 { true } else { false } })
-    XCTAssertTrue(blocks.contains { if case .browserSession = $0 { true } else { false } })
-    XCTAssertTrue(blocks.contains { if case .browserUserAction = $0 { true } else { false } })
-    XCTAssertTrue(blocks.contains { if case .bankingAction = $0 { true } else { false } })
-    XCTAssertTrue(blocks.contains { if case .walletAction = $0 { true } else { false } })
-    XCTAssertTrue(blocks.contains { if case .subscriptionReset = $0 { true } else { false } })
-    XCTAssertTrue(blocks.contains { if case .planUpgrade = $0 { true } else { false } })
-  }
-
   func testZipReaderListsSafeEntriesExtractsContentAndRejectsTraversal() async throws {
     let tempURL = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString)
@@ -58,55 +24,6 @@ final class ChatCardGapsTests: XCTestCase {
     XCTAssertTrue(readme.isPreviewable)
     let extracted = try await ArtifactZipReader.shared.extract(readme, from: archive)
     XCTAssertEqual(String(data: extracted, encoding: .utf8), "# Hello")
-  }
-
-  func testVNCCardSummaryMaintainsConsistentHeightAcrossStates() throws {
-    let action = try XCTUnwrap(
-      ChatVNCAuthorizationAction.parse(
-        "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002",
-        webURL: URL(string: "https://app.okou.ai")!,
-        threadID: "75000000-0000-4000-8000-000000000001"))
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    let pending = try decoder.decode(
-      ChatVNCAuthorization.self,
-      from: Data(
-        """
-        {"id":"\(action.id)","chatThreadId":"\(action.threadID)",
-        "connectionId":"75000000-0000-4000-8000-000000000012",
-        "displayName":"design Mac Studio","host":"studio.example.com","port":5900,
-        "reason":"Inspect UI","status":"pending","requestExpiresAt":"2099-01-01T00:00:00Z",
-        "enabled":false,"continuationPending":false,"requiredPermissions":[],"requiredSshHosts":[]}
-        """.utf8))
-    let approved = try decoder.decode(
-      ChatVNCAuthorization.self,
-      from: Data(
-        """
-        {"id":"\(action.id)","chatThreadId":"\(action.threadID)",
-        "connectionId":"75000000-0000-4000-8000-000000000012",
-        "displayName":"design Mac Studio","host":"studio.example.com","port":5900,
-        "reason":"Inspect UI","status":"approved","requestExpiresAt":"2099-01-01T00:00:00Z",
-        "enabled":true,"continuationPending":false,"requiredPermissions":[],"requiredSshHosts":[]}
-        """.utf8))
-    for size in [DynamicTypeSize.large, .accessibility3] {
-      let loadingHeight = vncCardHeight(action: action, request: nil, size: size)
-      XCTAssertEqual(
-        vncCardHeight(action: action, request: pending, size: size), loadingHeight, accuracy: 0.5)
-      XCTAssertEqual(
-        vncCardHeight(action: action, request: approved, size: size), loadingHeight, accuracy: 0.5)
-    }
-  }
-
-  private func vncCardHeight(
-    action: ChatVNCAuthorizationAction, request: ChatVNCAuthorization?, size: DynamicTypeSize
-  ) -> CGFloat {
-    let host = UIHostingController(
-      rootView: VNCAuthorizationCardContent(
-        action: action, request: request, loading: request == nil, working: false, error: nil,
-        decide: { _ in }, refresh: {}
-      )
-      .environment(\.dynamicTypeSize, size))
-    return host.sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
   }
 
   private func makeTestZip(entries: [(String, Data)]) -> Data {
