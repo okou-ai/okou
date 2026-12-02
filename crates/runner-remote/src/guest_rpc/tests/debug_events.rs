@@ -18,7 +18,6 @@ fn debug_run(run_id: runner_types::ids::RunId, sink: crate::debug_events::Sink) 
             ..super::super::RunServices::default()
         },
     );
-    assert!(run.direct_debug_events());
     Harness {
         run_id,
         run: Some(run),

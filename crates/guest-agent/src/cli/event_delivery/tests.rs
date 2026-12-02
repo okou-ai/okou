@@ -24,7 +24,6 @@ async fn direct_debug_delivery_keeps_masked_diagnostics_off_http() {
         "direct-debug",
         EventDeliveryOptions {
             debug_run: true,
-            direct_debug_events: true,
             activity_snapshot_path: None,
         },
     )
@@ -228,52 +227,52 @@ async fn backoff_expiry_retries_while_execution_continues() {
 
 #[test]
 fn non_debug_event_whitelist_admits_only_required_events() {
-    assert!(should_deliver_event_in_non_debug_mode(&json!({
+    assert!(should_deliver_event_over_http(&json!({
         "type": "thread.started",
         "thread_id": "thread-1"
     })));
-    assert!(should_deliver_event_in_non_debug_mode(&json!({
+    assert!(should_deliver_event_over_http(&json!({
         "type": "system",
         "subtype": "init",
         "session_id": "sess-1"
     })));
-    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+    assert!(!should_deliver_event_over_http(&json!({
         "type": "system",
         "subtype": "status"
     })));
-    assert!(should_deliver_event_in_non_debug_mode(&json!({
+    assert!(should_deliver_event_over_http(&json!({
         "type": "assistant",
         "message": { "content": [{ "type": "text", "text": "hello" }] }
     })));
-    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+    assert!(!should_deliver_event_over_http(&json!({
         "type": "assistant",
         "message": { "content": [{ "type": "text", "text": "   " }] }
     })));
-    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+    assert!(!should_deliver_event_over_http(&json!({
         "type": "assistant",
         "message": { "content": [{ "type": "tool_use", "id": "c1", "name": "bash", "input": {} }] }
     })));
-    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+    assert!(!should_deliver_event_over_http(&json!({
         "type": "user",
         "message": { "content": [{ "type": "tool_result", "tool_use_id": "c1", "content": "ok" }] }
     })));
-    assert!(should_deliver_event_in_non_debug_mode(&json!({
+    assert!(should_deliver_event_over_http(&json!({
         "type": "item.completed",
         "item": { "type": "agent_message", "text": "done" }
     })));
-    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+    assert!(!should_deliver_event_over_http(&json!({
         "type": "item.completed",
         "item": { "type": "command_execution", "command": "ls" }
     })));
-    assert!(should_deliver_event_in_non_debug_mode(&json!({
+    assert!(should_deliver_event_over_http(&json!({
         "type": "result",
         "result": "final text"
     })));
-    assert!(should_deliver_event_in_non_debug_mode(&json!({
+    assert!(should_deliver_event_over_http(&json!({
         "type": "result",
         "eventData": { "result": "nested final" }
     })));
-    assert!(!should_deliver_event_in_non_debug_mode(&json!({
+    assert!(!should_deliver_event_over_http(&json!({
         "type": "result",
         "result": "   "
     })));
@@ -351,63 +350,4 @@ async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activ
     assert_eq!(snapshot.entries[0].name, "bash");
     assert_eq!(snapshot.entries[1].sequence, 2);
     assert_eq!(snapshot.entries[1].excerpt, "visible reply");
-}
-
-#[tokio::test]
-async fn default_options_filter_tool_events_and_debug_run_streams_all() {
-    let server = MockServer::start_async().await;
-    let delivered = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/events");
-        then.status(200);
-    });
-    let http =
-        HttpClient::with_api_config(server.base_url(), "test-token", "test-session", RETRY_DELAY)
-            .unwrap();
-    let masker = SecretMasker::from_raw("");
-    let tool_event = json!({
-        "type": "assistant",
-        "message": {
-            "content": [{
-                "type": "tool_use",
-                "id": "call-default",
-                "name": "bash",
-                "input": { "command": "ls" }
-            }]
-        }
-    });
-
-    // Default EventDeliveryOptions has debug_run == false and drops non-whitelisted events.
-    let default_runtime = EventDeliveryRuntime::start(http.clone(), "default-non-debug").unwrap();
-    default_runtime
-        .sender()
-        .try_send_for_framework(1, tool_event.clone(), Framework::ClaudeCode, &masker)
-        .unwrap();
-    let default_report = time::timeout(IO_TIMEOUT, default_runtime.finish())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(default_report.last_acknowledged_sequence, None);
-    delivered.assert_calls_async(0).await;
-
-    // Explicit debug_run == true streams all events over HTTP.
-    let debug_runtime = EventDeliveryRuntime::start_with_options(
-        http,
-        "debug-all",
-        EventDeliveryOptions {
-            debug_run: true,
-            activity_snapshot_path: None,
-            ..EventDeliveryOptions::default()
-        },
-    )
-    .unwrap();
-    debug_runtime
-        .sender()
-        .try_send_for_framework(2, tool_event, Framework::ClaudeCode, &masker)
-        .unwrap();
-    let debug_report = time::timeout(IO_TIMEOUT, debug_runtime.finish())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(debug_report.last_acknowledged_sequence, Some(2));
-    delivered.assert_calls_async(1).await;
 }

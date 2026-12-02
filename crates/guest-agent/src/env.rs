@@ -222,7 +222,6 @@ pub struct GuestConfigRaw {
     pub resume_session_id: String,
     pub api_start_time: String,
     pub debug_run: String,
-    pub direct_debug_events: String,
     pub integration_heartbeat: String,
     pub agent_execution_timeout_secs: String,
     pub use_mock_claude: String,
@@ -298,9 +297,6 @@ impl GuestConfigRaw {
             resume_session_id: env_or_empty(guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV),
             api_start_time: env_or_empty(guest_contracts::env::CANONICAL_API_START_TIME_ENV),
             debug_run: env_or_empty(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV),
-            direct_debug_events: env_or_empty(
-                guest_contracts::env::CANONICAL_DIRECT_DEBUG_EVENTS_ENV,
-            ),
             integration_heartbeat: env_or_empty(
                 guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV,
             ),
@@ -392,8 +388,6 @@ pub struct GuestConfig {
     /// Static per-run debug flag parsed from [`guest_contracts::env::CANONICAL_DEBUG_RUN_ENV`].
     /// Debug runs also deliver diagnostic events.
     pub debug_run: bool,
-    /// The Runner installed a direct debug event consumer for this assignment.
-    pub direct_debug_events: bool,
     /// Static external-channel typing heartbeat schedule parsed from
     /// [`guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV`].
     pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
@@ -597,7 +591,6 @@ impl GuestConfig {
             resume_session_id: raw.resume_session_id,
             api_start_time: raw.api_start_time,
             debug_run: parse_debug_run_value(&raw.debug_run),
-            direct_debug_events: raw.direct_debug_events == "1",
             integration_heartbeat: parse_integration_heartbeat_value(&raw.integration_heartbeat),
             agent_execution_timeout: optional_positive_duration_secs(
                 AGENT_EXECUTION_TIMEOUT_DIAGNOSTIC,

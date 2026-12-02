@@ -216,7 +216,6 @@ impl Runtime {
         let task_ssh = ssh.clone();
         let task_vnc = vnc.clone();
         let task_native = Arc::clone(&native);
-        let direct_debug_events = debug_events.is_some();
         let task = tokio::spawn(serve(
             acceptor,
             sandbox,
@@ -242,7 +241,6 @@ impl Runtime {
             native,
             ssh,
             vnc,
-            direct_debug_events,
         }
     }
 }
@@ -559,14 +557,9 @@ pub struct Run {
     native: Arc<native::Run>,
     ssh: Option<Arc<ssh::Run>>,
     vnc: Option<Arc<vnc::Run>>,
-    direct_debug_events: bool,
 }
 
 impl Run {
-    pub fn direct_debug_events(&self) -> bool {
-        self.direct_debug_events
-    }
-
     #[cfg(test)]
     pub(crate) fn native(&self) -> Arc<native::Run> {
         Arc::clone(&self.native)

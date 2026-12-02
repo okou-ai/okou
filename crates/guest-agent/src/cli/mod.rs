@@ -332,7 +332,6 @@ pub(super) struct CliRuntimeConfig<'a> {
     session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
     debug_run: bool,
-    direct_debug_events: bool,
     session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,
@@ -432,7 +431,6 @@ impl<'a> CliRuntimeConfig<'a> {
             session_id_file: Cow::Borrowed(paths.session_id_file()),
             activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
             debug_run: config.debug_run,
-            direct_debug_events: config.direct_debug_events,
             session_history_launch_source: SessionHistoryLaunchSource::for_config(config),
             claude_append_system_prompt_file: Cow::Borrowed(
                 paths.claude_append_system_prompt_file(),
@@ -855,7 +853,6 @@ impl<'a> CliEventPipeline<'a> {
             &runtime.run_id,
             event_delivery::EventDeliveryOptions {
                 debug_run: runtime.debug_run,
-                direct_debug_events: runtime.direct_debug_events,
                 activity_snapshot_path: Some(std::path::PathBuf::from(
                     runtime.activity_snapshot_file.as_ref(),
                 )),

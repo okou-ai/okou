@@ -32,16 +32,15 @@ use tokio_util::task::AbortOnDropHandle;
 pub(super) struct EventDeliveryOptions {
     /// Static per-run debug entitlement.
     pub(super) debug_run: bool,
-    pub(super) direct_debug_events: bool,
     /// Optional path to persist the bounded local activity snapshot JSON.
     pub(super) activity_snapshot_path: Option<PathBuf>,
 }
 
-/// Non-debug event delivery whitelist.
+/// Required event webhook whitelist.
 ///
 /// Only events consumed by required API projections (`captureRunNativeSession$`,
-/// `assistantEventItems`, `resultText`) are pushed over HTTP when `debug_run == false`.
-pub(crate) fn should_deliver_event_in_non_debug_mode(event: &serde_json::Value) -> bool {
+/// `assistantEventItems`, `resultText`) are pushed over HTTP.
+pub(crate) fn should_deliver_event_over_http(event: &serde_json::Value) -> bool {
     let Some(event_type) = event.get("type").and_then(serde_json::Value::as_str) else {
         return false;
     };
@@ -108,7 +107,6 @@ pub(super) struct EventDeliverySender {
     byte_budget: Arc<Semaphore>,
     pressure: Arc<DeliveryPressure>,
     payload_envelope: Arc<events::EventPayloadEnvelope>,
-    legacy_debug_http: bool,
     debug_events: Option<super::debug_events::Sender>,
     activity_snapshot: Arc<Mutex<ActivitySnapshotStore>>,
 }
@@ -169,7 +167,7 @@ impl EventDeliverySender {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             store.record_event(sequence, &event);
         }
-        let send_http = self.legacy_debug_http || should_deliver_event_in_non_debug_mode(&event);
+        let send_http = should_deliver_event_over_http(&event);
         if !send_http && self.debug_events.is_none() {
             return Ok(());
         }
@@ -328,7 +326,7 @@ impl EventDeliveryRuntime {
         let pressure = Arc::new(DeliveryPressure::default());
         let progress = Arc::new(Mutex::new(DeliveryProgress::default()));
         let payload_envelope = Arc::new(events::EventPayloadEnvelope::new(run_id)?);
-        let (debug_events, debug_worker) = if options.debug_run && options.direct_debug_events {
+        let (debug_events, debug_worker) = if options.debug_run {
             let (sender, worker) = super::debug_events::Sender::start();
             (Some(sender), Some(worker))
         } else {
@@ -339,9 +337,6 @@ impl EventDeliveryRuntime {
             byte_budget: Arc::new(Semaphore::new(EVENT_DELIVERY_MAX_BYTES)),
             pressure: Arc::clone(&pressure),
             payload_envelope: Arc::clone(&payload_envelope),
-            // Remove the full-stream HTTP fallback in #52863 after incompatible
-            // Runner owners drain and retained rollback targets support direct delivery.
-            legacy_debug_http: options.debug_run && !options.direct_debug_events,
             debug_events,
             activity_snapshot: Arc::new(Mutex::new(ActivitySnapshotStore::new(
                 options.activity_snapshot_path,

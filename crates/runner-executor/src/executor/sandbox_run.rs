@@ -1997,9 +1997,6 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
 
     let mut inputs = inputs;
     inputs.controls.prepared_guest_runtime = prepared_guest_runtime;
-    inputs.controls.direct_debug_events = guest_rpc
-        .as_ref()
-        .is_some_and(crate::guest_rpc::Run::direct_debug_events);
     let mut lifecycle = AgentRunLifecycle::new(process_cancel_timeouts);
     let result = run_in_sandbox_with_process_cancel_timeouts(
         sandbox.as_ref(),
