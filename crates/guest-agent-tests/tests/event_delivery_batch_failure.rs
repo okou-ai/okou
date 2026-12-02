@@ -20,9 +20,9 @@ async fn failed_batch_retries_three_times_and_later_batches_continue()
     let mut prompt_lines = vec!["@ECHO@".to_string()];
     prompt_lines.extend(
         (0..TOTAL_EVENTS - 1)
-            .map(|index| json!({ "type": "assistant", "index": index }).to_string()),
+            .map(|index| common::claude_text_event(format!("Output {index}")).to_string()),
     );
-    prompt_lines.push(json!({ "type": "result", "marker": "failed-batch-sentinel" }).to_string());
+    prompt_lines.push(json!({ "type": "result", "result": "failed-batch-sentinel" }).to_string());
     let prompt = prompt_lines.join("\n");
 
     unsafe {
@@ -32,7 +32,6 @@ async fn failed_batch_retries_three_times_and_later_batches_continue()
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     let run_id = runtime.config.run_id.clone();

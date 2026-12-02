@@ -35,7 +35,9 @@ deterministic winner. Failed, cancelled, losing, and still-pending attempts are 
 socket is handed to the stream wrapper, which owns it together with the stream writer through proxy
 CONNECT and TLS, request writing, and response parsing. Complete persistent responses return their
 connection to a bounded idle pool. A reset retires that pool for future requests; active exchanges
-retain their connections until completion. Exceptions and cancellation discard the owned stream.
+retain their connections until completion. A completed exchange from a retired generation
+discards its connection immediately so its response can return before peer TLS shutdown.
+Exceptions and cancellation discard the owned stream.
 Pool retirement does not replay an ambiguous request or extend its deadline.
 
 Proxy CONNECT response headers and h11 incomplete events are bounded at 64 KiB. The origin response
@@ -654,10 +656,13 @@ async def send(
         await stream.writer.drain()
         response = await _read_http_response(pooled, progress)
         if not generation.release(key, pooled):
-            stream.writer.close()
-            with suppress(OSError):
-                await stream.writer.wait_closed()
-            stream.socket.close()
+            if generation.retired:
+                pooled.close(generation.loop)
+            else:
+                stream.writer.close()
+                with suppress(OSError):
+                    await stream.writer.wait_closed()
+                stream.socket.close()
         return response
     except BaseException as exc:
         if platform_http_pool.is_connection_reset(exc):

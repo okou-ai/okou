@@ -1,9 +1,9 @@
-//! Real RPC stdout -> projection -> canonical
-//! sequencing/masking -> bounded sender/HTTP. The official session is immutable.
+//! Official Pi RPC events retain bounded delivery payloads and immutable native history.
 use common::delivery_image;
 use guest_agent_tests as common;
 
 use base64::Engine as _;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
@@ -247,16 +247,23 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         let PiDelivery {
             result,
             config,
-            delivered,
+            debug_events,
+            webhook_sequences,
             log,
         } = deliver_pi_rpc(messages, &[SECRET], &[]).await?;
         assert!(result.control_error.is_none(), "{:?}", result.control_error);
         assert_eq!(result.exit_code, if failed { 1 } else { 0 });
-        let terminal = delivered.last().ok_or("missing terminal")?;
+        let expected_webhook_sequences: &[u32] = if failed {
+            &[1, 2, 3]
+        } else {
+            &[1, 2, 3, 4, 5, 13, 14]
+        };
+        assert_eq!(webhook_sequences, expected_webhook_sequences);
+        let terminal = debug_events.last().ok_or("missing terminal")?;
         assert_eq!(terminal["type"], "result");
         assert_eq!(terminal["is_error"], failed);
         assert!(
-            !delivered
+            !debug_events
                 .iter()
                 .any(|event| common::contains_json_text(event, SECRET))
         );
@@ -266,7 +273,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
             .collect::<Vec<_>>();
         assert_eq!(
             reductions.len(),
-            delivered
+            debug_events
                 .iter()
                 .filter(|event| common::contains_json_text(event, "for delivery"))
                 .count()
@@ -298,10 +305,10 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
             continue;
         }
         let find_message = |id: &str| {
-            delivered
+            debug_events
                 .iter()
                 .find(|e| e["message"]["id"] == id)
-                .expect("message delivered")
+                .expect("missing diagnostic message")
         };
         let small = find_message("small");
         assert_eq!(
@@ -318,7 +325,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
                 && large_text.ends_with("-text-tail")
                 && large_text.contains("bytes truncated for delivery")
         );
-        let split = delivered
+        let split = debug_events
             .iter()
             .filter(|e| e["message"]["id"] == "split-text")
             .collect::<Vec<_>>();
@@ -330,10 +337,10 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         assert_eq!(structure["name"], "read");
         assert_eq!(structure["input"], json!({"_delivery_notice":NOTICE}));
         let tool = |id: &str| {
-            &delivered
+            &debug_events
                 .iter()
                 .find(|e| e["message"]["content"][0]["tool_use_id"] == id)
-                .expect("tool delivered")["message"]["content"][0]
+                .expect("missing diagnostic tool result")["message"]["content"][0]
         };
         assert_eq!(tool("tool-input-id")["is_error"], true);
         assert_eq!(
@@ -385,9 +392,10 @@ async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
     assert_eq!(delivery.result.exit_code, common::CLEAN_EXIT);
     assert!(delivery.result.control_error.is_none());
     assert_eq!(
-        delivery.delivered[1]["***"]["content"][0]["text"],
+        delivery.debug_events[1]["***"]["content"][0]["text"],
         "later output"
     );
+    assert_eq!(delivery.webhook_sequences, [1, 4]);
     assert_eq!(delivery.result.last_event_sequence, Some(4));
     assert!(
         delivery
@@ -400,7 +408,8 @@ async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
 struct PiDelivery {
     result: guest_agent::cli::CliExecutionResult,
     config: GuestConfig,
-    delivered: Vec<Value>,
+    debug_events: Vec<Value>,
+    webhook_sequences: Vec<u32>,
     log: String,
 }
 
@@ -536,9 +545,7 @@ async fn deliver_pi_rpc(
 ) -> Result<PiDelivery, Box<dyn std::error::Error>> {
     let _fixture_lock = DELIVERY_FIXTURE_LOCK.lock().await;
     let tmp = tempfile::tempdir()?;
-    let mut server = common::ControlledHttpServer::start_without_recording().await?;
-    let gate_path = tmp.path().join("delivery.sock");
-    let gate = tokio::net::UnixListener::bind(&gate_path)?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let bin = tmp.path().join("bin");
     std::fs::create_dir_all(&bin)?;
     let events_path = tmp.path().join("rpc-events.jsonl");
@@ -555,22 +562,20 @@ async fn deliver_pi_rpc(
         &json!({"type":"session","version":3,"id":session_id,"timestamp":"2026-09-11T00:00:00Z","cwd":"/home/user/workspace"}),
     )?);
     session.write_all(b"\n")?;
-    let mut sequence = 1u32;
-    let ends = messages
+    let projected_count = messages
         .iter()
         .map(|event| {
-            sequence +=
-                if event.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
-                    event
-                        .pointer("/message/content")
-                        .and_then(Value::as_array)
-                        .map_or(0, Vec::len) as u32
-                } else {
-                    1
-                };
-            sequence
+            if event.pointer("/message/role").and_then(Value::as_str) == Some("assistant") {
+                event
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len)
+            } else {
+                1
+            }
         })
-        .collect::<Vec<_>>();
+        .sum::<usize>();
+    let terminal_sequence = u32::try_from(projected_count)? + 2;
     // Both canonical streams own these bytes after each event is written.
     write_delivery_records(&mut original, &mut session, messages)?;
     let original = String::from_utf8(original.into_inner()?)?;
@@ -621,10 +626,6 @@ async fn deliver_pi_rpc(
         ),
         ("PI_SESSION_ID".into(), session_id),
         (
-            "PI_DELIVERY_GATE".into(),
-            gate_path.to_string_lossy().into_owned(),
-        ),
-        (
             "PI_SESSION_PATH".into(),
             session_path.to_string_lossy().into_owned(),
         ),
@@ -648,99 +649,37 @@ async fn deliver_pi_rpc(
     let _system_log = common::SystemLogOverrideGuard::set(runtime.paths.system_log_file());
     common::ensure_canonical_workspace_for_test()?;
     let masker = SecretMasker::from_config(&runtime.config);
-    let mut request_bodies = Vec::new();
-    let serving = async {
-        use tokio::io::AsyncWriteExt;
-        let (mut gate, _) = gate.accept().await?;
-        let mut next = 0;
-        loop {
-            while let Some(end) = ends.get(next).filter(|end| skipped.contains(end)) {
-                // A deliberate size skip has no HTTP response to release this
-                // producer gate. Its warning is the documented loss receipt.
-                common::wait_for_file_contains(
-                    std::path::Path::new(runtime.paths.system_log_file()),
-                    &format!("Discarding oversized Pi event at sequence {end}"),
-                    Duration::from_secs(5),
-                )
-                .await?;
-                gate.write_all(b"x").await?;
-                next += 1;
-            }
-            let mut request = server.next_request(Duration::from_secs(10)).await?;
-            let last = common::event_request_sequences(&request.request)?
-                .into_iter()
-                .max()
-                .ok_or("empty event request")?;
-            // Drop spare socket-read capacity before retaining the body.
-            let body = std::mem::take(&mut request.request.body).into_boxed_str();
-            request_bodies.push(body);
-            request.respond(200)?;
-            if ends.get(next).is_some_and(|end| last >= *end) {
-                gate.write_all(b"x").await?;
-                next += 1;
-            }
-            if last == sequence + 1 {
-                break;
-            }
-        }
-        Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    let result = {
-        let execution = common::execute_cli_for_runtime(&runtime, &masker, None);
-        tokio::pin!(execution);
-        tokio::time::timeout(Duration::from_secs(30), async {
-            tokio::select! {
-                result = &mut execution => Ok::<_,Box<dyn std::error::Error>>(result?),
-                served = serving => { served?; Ok(execution.await?) }
-            }
-        })
-        .await??
-    };
-    // The receipt count also includes complete requests left at the gate.
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
+        Duration::from_secs(30),
+        common::execute_cli_for_runtime(&runtime, &masker, None),
+    ))
+    .await;
+    let result = result??;
+
+    let requests = server.into_requests()?;
+    assert!(requests.iter().all(|request| request.body.len() <= LIMIT));
+    let webhook_sequences = common::webhook_event_sequences(&requests)?;
     assert_eq!(
-        request_bodies.len(),
-        server.request_count(),
-        "every received Pi request must be observed"
+        result.last_event_sequence,
+        webhook_sequences.last().copied()
     );
-    let mut delivered = Vec::new();
-    for body in request_bodies {
-        assert!(body.len() <= LIMIT);
-        let mut payload: Value = serde_json::from_str(&body)?;
-        delivered.append(
-            payload
-                .get_mut("events")
-                .and_then(Value::as_array_mut)
-                .ok_or("missing events")?,
-        );
+    drop(requests);
+
+    let mut debug_events = Vec::new();
+    for payload in debug_payloads {
+        assert!(payload.len() < LIMIT);
+        debug_events.push(serde_json::from_slice::<Value>(&payload)?);
     }
     assert_eq!(
-        delivered
+        debug_events
             .iter()
-            .map(|e| e["sequenceNumber"].as_u64())
+            .map(|event| event["sequenceNumber"].as_u64())
             .collect::<Vec<_>>(),
-        (1..=sequence + 1)
+        (1..=terminal_sequence)
             .filter(|sequence| !skipped.contains(sequence))
             .map(|sequence| Some(u64::from(sequence)))
             .collect::<Vec<_>>()
     );
-    if result.control_error.is_none() {
-        assert_eq!(
-            result.last_event_sequence,
-            delivered
-                .last()
-                .and_then(|event| event["sequenceNumber"].as_u64())
-                .map(|sequence| sequence as u32)
-        );
-    } else {
-        // Abort can win after HTTP receipt but before its response is observed.
-        assert!(
-            result.last_event_sequence
-                <= delivered
-                    .last()
-                    .and_then(|event| event["sequenceNumber"].as_u64())
-                    .map(|sequence| sequence as u32)
-        );
-    }
     // Compare each complete canonical file without allocating an observed copy.
     let mut buffer = vec![0; 64 * 1024];
     for (path, expected) in [
@@ -794,7 +733,8 @@ async fn deliver_pi_rpc(
     Ok(PiDelivery {
         result,
         config: runtime.config,
-        delivered,
+        debug_events,
+        webhook_sequences,
         log,
     })
 }

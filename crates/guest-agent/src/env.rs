@@ -386,8 +386,7 @@ pub struct GuestConfig {
     /// or seconds-shaped values.
     pub api_start_time: String,
     /// Static per-run debug flag parsed from [`guest_contracts::env::CANONICAL_DEBUG_RUN_ENV`].
-    /// `true` (`"1"`) streams all events; `false` (default, `"0"`, or unset) applies the
-    /// non-debug event whitelist.
+    /// Debug runs also deliver diagnostic events.
     pub debug_run: bool,
     /// Static external-channel typing heartbeat schedule parsed from
     /// [`guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV`].

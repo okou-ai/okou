@@ -1,25 +1,37 @@
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { readonlyConnectorSkills } from "./helpers/readonly-connector-skills";
 import { readPublishedArchive } from "./helpers/published-archive";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { cronPruneStoragePresignedUrlsContract } from "@okouai/api-contracts/contracts/cron";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { closeS3Clients } from "../../../lib/s3-client";
-import { nowDate } from "../../../lib/time";
+import { mockNow, nowDate } from "../../../lib/time";
 import { cronPruneStoragePresignedUrlsRoutes } from "../cron-prune-storage-presigned-urls";
+import { uploadsCompleteRoutes } from "../uploads-complete";
+import { uploadsPrepareRoutes } from "../uploads-prepare";
+import { webFileUrlRoutes } from "../web-file-url";
 
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createRouteMocks } from "./helpers/route-test";
 
 describe("system storage presigned URL cache", () => {
   const context = testContext();
@@ -192,6 +204,163 @@ describe("system storage presigned URL cache", () => {
       expect(response.body.error.code).toBe("UNAUTHORIZED");
     },
   );
+
+  it("prunes expired cache entries while preserving unexpired entries", async () => {
+    const cronSecret = "test-storage-cache-cron-secret";
+    mockEnv("CRON_SECRET", cronSecret);
+    const mocks = createRouteMocks(context);
+    const actor = createBddApi(context).user();
+    mocks.clerk.session(actor.userId, actor.orgId);
+
+    const references = new Map<string, string>();
+    const uploadedIds = new Set<string>();
+    const defaultSend = context.mocks.s3.send.getMockImplementation();
+    context.mocks.s3.send.mockImplementation((command: unknown) => {
+      if (
+        command instanceof GetObjectCommand &&
+        command.input.Key?.startsWith("artifact-references/")
+      ) {
+        return Promise.resolve({
+          Body: Readable.from([
+            Buffer.from(references.get(command.input.Key) ?? ""),
+          ]),
+          ETag: '"reference"',
+        });
+      }
+      if (
+        command instanceof PutObjectCommand &&
+        command.input.Key?.startsWith("artifact-references/")
+      ) {
+        references.set(command.input.Key, String(command.input.Body));
+        return Promise.resolve({});
+      }
+      if (
+        (command instanceof HeadObjectCommand ||
+          command instanceof GetObjectCommand) &&
+        command.input.Bucket === "test-private-artifacts"
+      ) {
+        const artifactId = [...uploadedIds].find((id) => {
+          return command.input.Key === `private-artifacts/${id}/report.html`;
+        });
+        if (artifactId) {
+          return Promise.resolve({
+            ContentLength: 13,
+            ContentType: "text/html",
+            Metadata: { "artifact-id": artifactId },
+            Body: Readable.from([Buffer.from("private bytes")]),
+          });
+        }
+      }
+      return defaultSend ? defaultSend(command) : Promise.resolve({});
+    });
+    mockUniquePresignedUrls();
+
+    const app = setupApp({
+      context,
+      routes: [
+        ...uploadsPrepareRoutes,
+        ...uploadsCompleteRoutes,
+        ...webFileUrlRoutes,
+        ...cronPruneStoragePresignedUrlsRoutes,
+      ],
+    });
+    const uploads = app(uploadsContract);
+    const files = app(webFilesContract);
+    const cron = app(cronPruneStoragePresignedUrlsContract);
+    const userHeaders = { authorization: "Bearer clerk-session" };
+    const cronHeaders = { authorization: `Bearer ${cronSecret}` };
+
+    const uploadAndCachePrivateArtifact = async () => {
+      const prepared = await accept(
+        uploads.prepare({
+          headers: userHeaders,
+          body: {
+            filename: "report.html",
+            contentType: "text/html",
+            size: 13,
+            purpose: "artifact",
+          },
+        }),
+        [200],
+      );
+      uploadedIds.add(prepared.body.id);
+      await accept(
+        uploads.complete({
+          headers: userHeaders,
+          body: { id: prepared.body.id },
+        }),
+        [200],
+      );
+      const resolved = await accept(
+        files.fileUrl({
+          headers: userHeaders,
+          query: { file_id: prepared.body.id },
+        }),
+        [200],
+      );
+      return {
+        id: prepared.body.id,
+        key: `private-artifacts/${prepared.body.id}/report.html`,
+        url: resolved.body.url,
+        downloadUrl: resolved.body.downloadUrl,
+      };
+    };
+
+    // Run in a past window so pruning never collides with parallel tests at now().
+    const baseTime =
+      Math.floor((nowDate().getTime() - 10 * 24 * 60 * 60 * 1000) / 1000) *
+      1000;
+    mockNow(baseTime);
+    await uploadAndCachePrivateArtifact();
+
+    mockNow(baseTime + 24 * 60 * 60 * 1000);
+    const second = await uploadAndCachePrivateArtifact();
+
+    mockNow(baseTime + CACHE_TTL_SECONDS * 1000 + 60_000);
+    const firstPrune = await accept(
+      cron.prune({ headers: cronHeaders }),
+      [200],
+    );
+    expect(firstPrune.body).toStrictEqual({
+      success: true,
+      system: { pruned: 0 },
+      readOnly: { pruned: 0 },
+      presentationTemplatePreview: { pruned: 0 },
+      privateArtifactPreview: { pruned: 1 },
+    });
+
+    const repeatPrune = await accept(
+      cron.prune({ headers: cronHeaders }),
+      [200],
+    );
+    expect(repeatPrune.body).toStrictEqual({
+      success: true,
+      system: { pruned: 0 },
+      readOnly: { pruned: 0 },
+      presentationTemplatePreview: { pruned: 0 },
+      privateArtifactPreview: { pruned: 0 },
+    });
+
+    // The unexpired preview entry survives pruning and is reused without re-signing.
+    const reused = await accept(
+      files.fileUrl({ headers: userHeaders, query: { file_id: second.id } }),
+      [200],
+    );
+    expect(reused.body.url).toBe(second.url);
+
+    mockNow(baseTime + (CACHE_TTL_SECONDS + 24 * 60 * 60) * 1000 + 60_000);
+    const secondPrune = await accept(
+      cron.prune({ headers: cronHeaders }),
+      [200],
+    );
+    expect(secondPrune.body).toStrictEqual({
+      success: true,
+      system: { pruned: 0 },
+      readOnly: { pruned: 0 },
+      presentationTemplatePreview: { pruned: 0 },
+      privateArtifactPreview: { pruned: 1 },
+    });
+  });
 
   it("reuses one exact cached URL for a Connector Skill bundle", async () => {
     const scenario = await readonlyCacheScenario();

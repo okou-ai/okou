@@ -69,7 +69,6 @@ struct Host {
 impl Authority {
     /// The token is from the authenticated install context, never the guest request.
     pub(crate) fn permits_check(&self, run: runner_types::ids::RunId, protocol: Protocol) -> bool {
-        use base64::Engine;
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Claims {
@@ -78,21 +77,8 @@ impl Authority {
             capabilities: Vec<String>,
             exp: i64,
         }
-        let Some(jwt) = self.token.strip_prefix("vm0_sandbox_") else {
-            return false;
-        };
-        let mut parts = jwt.split('.');
-        let _header = parts.next();
-        let Some(payload) = parts.next().filter(|p| p.len() <= 65536) else {
-            return false;
-        };
-        if parts.next().is_none() || parts.next().is_some() {
-            return false;
-        }
-        let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload) else {
-            return false;
-        };
-        let Ok(claims) = serde_json::from_slice::<Claims>(&bytes) else {
+        let Some(claims) = crate::guest_rpc::decode_published_token_claims::<Claims>(&self.token)
+        else {
             return false;
         };
         let capability = match protocol {

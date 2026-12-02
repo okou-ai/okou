@@ -1015,7 +1015,10 @@ feature; the catalog shows each one.
   show it. It floats over the ground so the deck never moves and the card's directions are never
   covered, and lifts away after six idle seconds or a sideways swipe. A failure floats in the
   same place and stays until it is dismissed.
-- **Caught up** is the rest picture, "All caught up", one line, and Back to chats.
+- **Caught up** is the rest picture, "All caught up", one line, and Back to chats, standing on the
+  ground itself: with no card left to handle there is no card to hold it. It keeps the card's
+  insets and rests a little above the room's middle (40%) rather than sinking to its foot, as do
+  the load failure and its retry, which keep their card.
 - **Writing a direction focuses the page.** The ground recedes under the page's canvas, so the
   composer's glass and the keyboard read plain. The card stays above the input as its context:
   its heading only, as tall as it is up to the room under the header. The card hangs from its top

@@ -1,0 +1,22 @@
+- name: Install and start the production Runner service
+  vars:
+    axiom_token_sessions: "{{ lookup('ansible.builtin.env', 'AXIOM_TOKEN_SESSIONS') }}"
+    axiom_token_telemetry: "{{ lookup('ansible.builtin.env', 'AXIOM_TOKEN_TELEMETRY') }}"
+    has_axiom_tokens: "{{ axiom_token_sessions | length > 0 or axiom_token_telemetry | length > 0 }}"
+    axiom_environment: |-
+      AXIOM_TOKEN_SESSIONS={{ axiom_token_sessions }}
+      AXIOM_TOKEN_TELEMETRY={{ axiom_token_telemetry }}
+      AXIOM_DATASET_SUFFIX=prod
+  no_log: "{{ has_axiom_tokens }}"
+  command:
+    cmd: >-
+      {{ bin_dir }}/runner service install
+      --name {{ runner_release }}
+      --config {{ runner_dir }}/runner.yaml
+      {% if sentry_dsn is defined and sentry_dsn %}
+      --env SENTRY_DSN={{ sentry_dsn }}
+      {% endif %}
+      {% if has_axiom_tokens %}
+      --env-from-stdin
+      {% endif %}
+    stdin: "{{ axiom_environment if has_axiom_tokens else omit }}"

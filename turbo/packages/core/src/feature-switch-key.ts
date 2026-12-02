@@ -44,6 +44,7 @@ export enum FeatureSwitchKey {
   CodexSubscriptionUltrafast = "codexSubscriptionUltrafast",
   PresentationConvert = "presentationConvert",
   GoogleDrivePicker = "googleDrivePicker",
+  GiftRedemptionPage = "giftRedemptionPage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   FollowupPlaceholder = "followupPlaceholder",

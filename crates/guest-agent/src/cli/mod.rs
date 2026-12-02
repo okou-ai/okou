@@ -35,6 +35,7 @@ mod codex_runtime_config;
 mod codex_setup;
 mod codex_startup;
 mod command;
+mod debug_events;
 mod diagnostics;
 mod event_delivery;
 #[cfg(test)]
