@@ -3,7 +3,11 @@ import {
   connectorAccountTargetKey,
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { getAllowedChatConnectorTargetKeys } from "../../lib/api/domains/run-connector-accounts";
+import {
+  handleUnavailableRunChatAccess,
+  listRunConnectorAccounts,
+  getAllowedChatConnectorTargetKeys,
+} from "../../lib/api/domains/run-connector-accounts";
 import {
   customConnectorManagedStatusSchema,
   isIntegrationManagedCustomConnector,
@@ -33,7 +37,7 @@ import {
 import { connectorInspectionType } from "./inspection";
 import {
   isRunBoundConnectorContext,
-  resolveRunConnectorAccountLookups,
+  resolveRunConnectorActionLookups,
 } from "./run-account-context";
 import {
   connectorSearchActionLinks,
@@ -169,13 +173,20 @@ function environmentPermissionName(
 async function loadCheckEvidence(
   target: ConnectorAccountTarget,
   runBound: boolean,
+  outcome: "resolved" | "target-unavailable",
 ) {
+  const inventory = runBound ? listRunConnectorAccounts() : undefined;
+  const chatAccess = inventory
+    ? getAllowedChatConnectorTargetKeys(inventory)
+    : null;
   const [definition, accounts, allowedTargets, origin] = await Promise.all([
     target.kind === "custom"
       ? getCustomConnector(target.customConnectorId)
       : null,
-    runBound ? resolveRunConnectorAccountLookups([target]) : null,
-    runBound ? getAllowedChatConnectorTargetKeys() : null,
+    inventory ? resolveRunConnectorActionLookups([target], inventory) : null,
+    outcome === "target-unavailable"
+      ? chatAccess?.catch(handleUnavailableRunChatAccess)
+      : chatAccess,
     getPlatformOrigin(),
   ]);
   const account = accounts === null ? null : accounts[0];
@@ -260,6 +271,60 @@ function checkConnectionActions(
   return connectionActions;
 }
 
+async function unadmittedChatReconnectEvidence(
+  target: Extract<ConnectorAccountTarget, { kind: "custom" }>,
+) {
+  const [account] = await resolveRunConnectorActionLookups([target]);
+  if (account?.state !== "not-admitted" || !account.chatReconnectAccount)
+    return null;
+  const [definition, origin] = await Promise.all([
+    getCustomConnector(target.customConnectorId),
+    getPlatformOrigin(),
+  ]);
+  return {
+    account,
+    definition,
+    origin,
+    allowedInChat: true,
+    accountSummary: null,
+    memberStatus: null,
+  };
+}
+
+async function unavailableCustomConnectorEvidence(
+  diagnostic: ConnectorCheckDiagnosticResult,
+  runBound: boolean,
+) {
+  if (
+    diagnostic.outcome !== "target-unavailable" ||
+    (diagnostic.reason !== "connector-unavailable" &&
+      diagnostic.reason !== "not-admitted") ||
+    diagnostic.target.kind !== "custom"
+  ) {
+    return null;
+  }
+  const target = diagnostic.target;
+  const evidence =
+    diagnostic.reason === "not-admitted"
+      ? await unadmittedChatReconnectEvidence(target)
+      : await loadCheckEvidence(target, runBound, diagnostic.outcome);
+  if (!evidence) return null;
+  const label = evidence.definition?.displayName ?? target.customConnectorId;
+  return {
+    account: evidence.account,
+    accountSummary: evidence.accountSummary,
+    memberStatus: evidence.memberStatus,
+    allowedInChat: evidence.allowedInChat,
+    actions: connectorSearchActionLinks({
+      actions: checkConnectionActions(target, label, evidence),
+      origin: evidence.origin,
+      callbackPrompt: undefined,
+    }).map((link): CheckAction => {
+      return { kind: "link", ...link };
+    }),
+  };
+}
+
 export async function printConnectorCheckJson(
   request: ConnectorDiagnosticRequest,
   diagnostic: ConnectorCheckDiagnosticResult,
@@ -272,6 +337,10 @@ export async function printConnectorCheckJson(
     command: `${connectorCheckRetryCommand(request)} --json`,
   };
   if (diagnostic.outcome !== "resolved") {
+    const evidence = await unavailableCustomConnectorEvidence(
+      diagnostic,
+      runBound,
+    );
     console.log(
       JSON.stringify(
         {
@@ -280,7 +349,8 @@ export async function printConnectorCheckJson(
           diagnostic,
           message: connectorCheckDiagnosticError(request, diagnostic).message,
           guidance: diagnosticContextGuidance(request),
-          actions: [retry],
+          ...evidence,
+          actions: [...(evidence?.actions ?? []), retry],
         },
         null,
         2,
@@ -297,7 +367,11 @@ export async function printConnectorCheckJson(
     awsContextIncomplete &&
     diagnostic.mode === "url" &&
     diagnostic.permission.kind === "unknown-endpoint";
-  const evidence = await loadCheckEvidence(target, runBound);
+  const evidence = await loadCheckEvidence(
+    target,
+    runBound,
+    diagnostic.outcome,
+  );
   const { definition, account, allowedInChat, origin } = evidence;
   const label =
     target.kind === "builtin"

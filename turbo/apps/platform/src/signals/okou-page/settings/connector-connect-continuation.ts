@@ -549,7 +549,7 @@ export const completeBuiltinConnectorExternalCodeAndContinue$ = command(
 export type CustomConnectorConnectOrigin =
   /** Connector settings: add or reconnect an account of this connector. */
   | { readonly kind: "account"; readonly mode: ConnectorAccountConnectMode }
-  /** The chat connector action that opened the connect dialog. */
+  /** The action card that owns this dialog, in Chat or on its exact reconnect route. */
   | { readonly kind: "chat-action" }
   /** The standalone connect route that a chat action linked to. */
   | { readonly kind: "directed-connect" }
@@ -570,7 +570,10 @@ type CustomConnectorConnectPlan =
     }
   | {
       readonly kind: "chat-action";
-      readonly action: Extract<ActiveChatConnectorAction, { kind: "custom" }>;
+      readonly action: Extract<
+        ActiveChatConnectorAction,
+        { kind: "custom" | "custom-reconnect" }
+      >;
     }
   | {
       readonly kind: "directed-connect";
@@ -590,7 +593,7 @@ const resolveCustomConnectorConnectPlan$ = command(
       }
       case "chat-action": {
         const action = get(activeChatConnectorAction$);
-        return action?.kind === "custom"
+        return action?.kind === "custom" || action?.kind === "custom-reconnect"
           ? { kind: "chat-action", action }
           : { kind: "none" };
       }
@@ -615,7 +618,7 @@ const continueCustomConnectorConnected$ = command(
     plan: CustomConnectorConnectPlan,
     signal: AbortSignal,
   ): Promise<void> => {
-    if (plan.kind === "chat-action") {
+    if (plan.kind === "chat-action" && plan.action.kind === "custom") {
       await set(refreshCustomConnectorChatAccount$, plan.action, signal);
     }
   },
@@ -647,7 +650,16 @@ const continueCustomConnectorSucceeded$ = command(
         return;
       }
       case "chat-action": {
-        await set(completeCustomConnectorChatAction$, plan.action, signal);
+        if (plan.action.kind === "custom-reconnect") {
+          await set(
+            completeExactReconnectChatAction$,
+            plan.action,
+            connectionId,
+            signal,
+          );
+        } else {
+          await set(completeCustomConnectorChatAction$, plan.action, signal);
+        }
         return;
       }
       case "directed-connect": {

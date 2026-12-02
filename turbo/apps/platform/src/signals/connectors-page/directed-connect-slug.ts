@@ -14,7 +14,11 @@ import type { CustomConnectorSlug } from "@okouai/api-contracts/contracts/custom
 import { uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { pathParams$ } from "../route.ts";
+import { pathParams$, pathname$, searchParams$ } from "../route.ts";
+import {
+  createCustomReconnectConnectorSignals,
+  customReconnectConnectorId,
+} from "../chat-page/connector-action-block.ts";
 import {
   resetBuiltinManualGrantForm$,
   connectBuiltinConnectorOAuthAuthCodeAndSettle$,
@@ -144,6 +148,24 @@ export const directedConnectAccountTarget$ = computed(
       : { kind: "invalid" };
   },
 );
+
+export const directedCustomReconnect$ = computed((get) => {
+  const selector = get(pathParams$)?.connectorSlug;
+  const customConnectorId = customReconnectConnectorId(
+    typeof selector === "string" ? selector : undefined,
+  );
+  const target = get(directedConnectAccountTarget$);
+  if (!customConnectorId || target.kind !== "exact") {
+    return null;
+  }
+  return createCustomReconnectConnectorSignals({
+    kind: "custom-reconnect",
+    customConnectorId,
+    connectionId: target.connectionId.toLowerCase(),
+    originalUrl: `${get(pathname$)}?${get(searchParams$)}`,
+    ...get(routeChatActionCallback$),
+  });
+});
 
 export const directedConnectExactAccount$ = computed(
   async (get): Promise<ConnectorAccountConnection | null> => {

@@ -237,7 +237,10 @@ import {
 } from "../../signals/chat-page/chat-thread-sharing.ts";
 import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
-import { CustomConnectorConnectDialog } from "./components/settings/custom-connector-connect-dialog.tsx";
+import {
+  CustomConnectorConnectDialog,
+  CustomReconnectDialog,
+} from "./components/settings/custom-connector-connect-dialog.tsx";
 import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
@@ -4412,6 +4415,10 @@ function ActiveChatConnectorActionConnectModal() {
 
   if (!active) {
     return null;
+  }
+
+  if (active.kind === "custom-reconnect") {
+    return <CustomReconnectDialog action={active} />;
   }
 
   if (active.kind === "custom") {

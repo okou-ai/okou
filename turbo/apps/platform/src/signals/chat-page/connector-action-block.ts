@@ -33,6 +33,7 @@ import {
 } from "../okou-page/settings/connectors.ts";
 import {
   customConnectors$,
+  connectCustomConnectorAuthorizationAndSettle$,
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
@@ -70,6 +71,12 @@ export interface ExactReconnectConnectorActionDescriptor extends ConnectorAction
   readonly connectionId: string;
 }
 
+export interface CustomReconnectConnectorActionDescriptor extends ConnectorActionDescriptorBase {
+  readonly kind: "custom-reconnect";
+  readonly customConnectorId: string;
+  readonly connectionId: string;
+}
+
 export interface CustomConnectorActionDescriptor extends ConnectorActionDescriptorBase {
   readonly kind: "custom";
   readonly connectorSlug: CustomConnectorSlug;
@@ -78,6 +85,7 @@ export interface CustomConnectorActionDescriptor extends ConnectorActionDescript
 export type ConnectorActionDescriptor =
   | CatalogConnectorActionDescriptor
   | ExactReconnectConnectorActionDescriptor
+  | CustomReconnectConnectorActionDescriptor
   | CustomConnectorActionDescriptor;
 
 interface ConnectorSignalState {
@@ -94,20 +102,31 @@ export type CatalogConnectorSignals = CatalogConnectorActionDescriptor &
     >;
   };
 
+export type ReconnectConnectorStatus<
+  Definition = PlatformConnectorCatalogStatusItem | CustomConnectorResponse,
+> =
+  | { readonly kind: "unavailable" }
+  | {
+      readonly kind: "ready";
+      readonly account: ConnectorAccountConnection;
+      readonly connector: Definition;
+    };
+
 export type ExactReconnectConnectorSignals =
   ExactReconnectConnectorActionDescriptor & {
     readonly status$: Computed<
-      Promise<
-        | { readonly kind: "unavailable" }
-        | {
-            readonly kind: "ready";
-            readonly account: ConnectorAccountConnection;
-            readonly catalogItem: PlatformConnectorCatalogStatusItem;
-          }
-      >
+      Promise<ReconnectConnectorStatus<PlatformConnectorCatalogStatusItem>>
     >;
     readonly activate$: Command<Promise<void>, [AbortSignal]>;
     readonly subscribe$: Command<void, [AbortSignal]>;
+  };
+
+export type CustomReconnectConnectorSignals =
+  CustomReconnectConnectorActionDescriptor & {
+    readonly status$: Computed<
+      Promise<ReconnectConnectorStatus<CustomConnectorResponse>>
+    >;
+    readonly activate$: Command<Promise<void>, [AbortSignal]>;
   };
 
 export type CustomConnectorSignals = CustomConnectorActionDescriptor &
@@ -118,6 +137,7 @@ export type CustomConnectorSignals = CustomConnectorActionDescriptor &
 export type ConnectorSignals =
   | CatalogConnectorSignals
   | ExactReconnectConnectorSignals
+  | CustomReconnectConnectorSignals
   | CustomConnectorSignals;
 
 type ConnectorCardSignalsRegistry = CardSignalsRegistry<
@@ -129,6 +149,13 @@ type ActiveExactReconnectConnectorAction =
   ExactReconnectConnectorActionDescriptor & {
     readonly catalogItem: PlatformConnectorCatalogStatusItem;
     readonly account: ConnectorAccountConnection;
+  };
+
+export type ActiveCustomReconnectAction =
+  CustomReconnectConnectorActionDescriptor & {
+    readonly account: ConnectorAccountConnection;
+    readonly connector: CustomConnectorResponse;
+    readonly finishConnection$: FinishConnection;
   };
 
 type ActiveCustomConnectorAction = CustomConnectorActionDescriptor & {
@@ -152,6 +179,7 @@ type ActiveCatalogConnectorAction = CatalogConnectorActionDescriptor & {
 type ActiveChatConnectorAction =
   | ActiveCatalogConnectorAction
   | ActiveExactReconnectConnectorAction
+  | ActiveCustomReconnectAction
   | ActiveCustomConnectorAction;
 
 const activeChatConnectorActionState$ = state<ActiveChatConnectorAction | null>(
@@ -177,6 +205,16 @@ function parseConnectorActionCallback(
   return url.searchParams.has("callbackPrompt")
     ? chatActionCallbackFromUrl(url, context)
     : { threadId: null, callbackPrompt: null };
+}
+
+export function customReconnectConnectorId(
+  selector: string | undefined,
+): string | null {
+  if (!selector?.startsWith("custom:")) {
+    return null;
+  }
+  const id = uuid().safeParse(selector.slice("custom:".length));
+  return id.success ? id.data.toLowerCase() : null;
 }
 
 export function parseConnectorActionUrl(
@@ -209,6 +247,19 @@ export function parseConnectorActionUrl(
   const connectionId = match[3];
   if (connectionId !== undefined) {
     const parsedConnectionId = uuid().safeParse(connectionId);
+    const customConnectorId = customReconnectConnectorId(connectorSlug);
+    if (parsedConnectionId.success && customConnectorId) {
+      return {
+        status: "valid",
+        descriptor: {
+          kind: "custom-reconnect",
+          customConnectorId,
+          connectionId: parsedConnectionId.data.toLowerCase(),
+          originalUrl: value,
+          ...callback,
+        },
+      };
+    }
     if (!parsedCatalogSlug.success || !parsedConnectionId.success) {
       return { status: "invalid", originalUrl: value };
     }
@@ -270,16 +321,10 @@ const runConnectorActionCallback$ = command(
   },
 );
 
-function createConnectionCompletion(
-  descriptor:
-    CatalogConnectorActionDescriptor | CustomConnectorActionDescriptor,
-  connected$: Computed<Promise<boolean>>,
+function createConnectorContinuation(
+  descriptor: ConnectorActionDescriptorBase,
 ) {
   const continued$ = state(false);
-  const complete$ = computed(async (get) => {
-    const continued = get(continued$);
-    return (await get(connected$)) && (!descriptor.callbackPrompt || continued);
-  });
   const callbackIds = {
     clientEventId: crypto.randomUUID(),
     chatThreadSortEventId: crypto.randomUUID(),
@@ -306,13 +351,26 @@ function createConnectionCompletion(
       set(continued$, true);
     },
   );
+  return { continued$, finishConnection$ };
+}
+
+function createConnectionCompletion(
+  descriptor: ConnectorActionDescriptorBase,
+  connected$: Computed<Promise<boolean>>,
+) {
+  const { continued$, finishConnection$ } =
+    createConnectorContinuation(descriptor);
+  const complete$ = computed(async (get) => {
+    const continued = get(continued$);
+    return (await get(connected$)) && (!descriptor.callbackPrompt || continued);
+  });
   return { complete$, finishConnection$ };
 }
 
 export const completeExactReconnectChatAction$ = command(
   async (
     { get, set },
-    active: ActiveExactReconnectConnectorAction,
+    active: ActiveExactReconnectConnectorAction | ActiveCustomReconnectAction,
     connectionId: string,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -325,7 +383,11 @@ export const completeExactReconnectChatAction$ = command(
     if (connectionId !== active.account.id) {
       throw new Error("Reconnected a different connector account");
     }
-    await set(runConnectorActionCallback$, active, signal);
+    if (active.kind === "custom-reconnect") {
+      await set(active.finishConnection$, signal);
+    } else {
+      await set(runConnectorActionCallback$, active, signal);
+    }
   },
 );
 
@@ -647,7 +709,7 @@ function createExactReconnectConnectorSignals(
     return {
       kind: "ready" as const,
       account,
-      catalogItem,
+      connector: catalogItem,
     };
   });
 
@@ -659,7 +721,7 @@ function createExactReconnectConnectorSignals(
       return;
     }
     const directConnectMethod = getBuiltinConnectorStatusDirectConnectMethod(
-      status.catalogItem,
+      status.connector,
       status.account.authMethod,
     );
     if (directConnectMethod?.kind === "browser-auth") {
@@ -669,8 +731,8 @@ function createExactReconnectConnectorSignals(
         directConnectMethod.authMethod,
         {
           account: { intent: "reconnect", connectionId: status.account.id },
-          connectorLabel: status.catalogItem.label,
-          connectorIcon: status.catalogItem.icon,
+          connectorLabel: status.connector.label,
+          connectorIcon: status.connector.icon,
           onSuccess: (_connectionId, attemptSignal) => {
             return set(runConnectorActionCallback$, descriptor, attemptSignal);
           },
@@ -682,7 +744,7 @@ function createExactReconnectConnectorSignals(
     set(resetBuiltinManualGrantForm$, descriptor.connectorSlug);
     set(activeChatConnectorActionState$, {
       ...descriptor,
-      catalogItem: status.catalogItem,
+      catalogItem: status.connector,
       account: status.account,
     });
   });
@@ -693,6 +755,78 @@ function createExactReconnectConnectorSignals(
     activate$,
     subscribe$: accountChanges.subscribe$,
   };
+}
+
+/** The inline card and its standalone link verify the same account and authorization attempt. */
+export function createCustomReconnectConnectorSignals(
+  descriptor: CustomReconnectConnectorActionDescriptor,
+): CustomReconnectConnectorSignals {
+  const revision$ = state(0);
+  const status$ = computed(async (get) => {
+    get(revision$);
+    const connector = (await get(customConnectors$)).find((candidate) => {
+      return candidate.id.toLowerCase() === descriptor.customConnectorId;
+    });
+    if (!connector || isIntegrationManagedCustomConnector(connector)) {
+      return { kind: "unavailable" as const };
+    }
+    const result = await accept(
+      get(apiClient$)(connectorAccountsContract).connection({
+        params: { connectionId: descriptor.connectionId },
+        query: { kind: "custom", customConnectorId: connector.id },
+      }),
+      [200, 404],
+    );
+    if (
+      result.status === 404 ||
+      result.body.id.toLowerCase() !== descriptor.connectionId ||
+      result.body.target.kind !== "custom" ||
+      result.body.target.customConnectorId.toLowerCase() !==
+        descriptor.customConnectorId
+    ) {
+      return { kind: "unavailable" as const };
+    }
+    return { kind: "ready" as const, account: result.body, connector };
+  });
+  const { finishConnection$ } = createConnectorContinuation(descriptor);
+  const activate$ = command(async ({ get, set }, signal: AbortSignal) => {
+    set(revision$, (revision) => {
+      return revision + 1;
+    });
+    const status = await get(status$);
+    signal.throwIfAborted();
+    if (status.kind !== "ready") {
+      return;
+    }
+    const { account, connector } = status;
+    if (connector.authMode === "oauth" || connector.authMode === "automatic") {
+      await set(
+        connectCustomConnectorAuthorizationAndSettle$,
+        {
+          id: connector.id,
+          account: { intent: "reconnect", connectionId: account.id },
+          onSuccess: (_connectionId, attemptSignal) => {
+            return set(finishConnection$, attemptSignal);
+          },
+        },
+        signal,
+      );
+      return;
+    }
+    set(resetCustomConnectorConnectInput$);
+    const active = { ...descriptor, connector, account, finishConnection$ };
+    set(activeChatConnectorActionState$, active);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(activeChatConnectorActionState$) === active) {
+          set(activeChatConnectorActionState$, null);
+        }
+      },
+      { once: true },
+    );
+  });
+  return { ...descriptor, status$, activate$ };
 }
 
 function createCustomConnectorSignals(
@@ -788,6 +922,9 @@ function createConnectorSignals(
     case "catalog-reconnect": {
       return createExactReconnectConnectorSignals(descriptor);
     }
+    case "custom-reconnect": {
+      return createCustomReconnectConnectorSignals(descriptor);
+    }
     case "custom": {
       return createCustomConnectorSignals(descriptor);
     }
@@ -804,7 +941,7 @@ export function createConnectorCardSignalsRegistry(): ConnectorCardSignalsRegist
     },
     createConnectorSignals,
     (signals) => {
-      return signals.kind === "custom" ? subscribeCustom$ : signals.subscribe$;
+      return "subscribe$" in signals ? signals.subscribe$ : subscribeCustom$;
     },
   );
 }
