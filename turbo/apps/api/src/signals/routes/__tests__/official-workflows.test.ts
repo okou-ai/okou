@@ -12,10 +12,12 @@ import { notificationsRoutes } from "../notifications";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import {
   cronCleanupSandboxesContract,
+  cronCompactChatThreadSnapshotsContract,
   cronProactiveContract,
   cronExecuteWorkflowAutomationsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
+import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
@@ -39,6 +41,8 @@ import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { feedRoutes } from "../feed";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/contracts/chat-threads";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -816,13 +820,14 @@ describe("Standalone proactive dispatch", () => {
     await flushWaitUntilForTest();
   });
 
-  it("keeps the hidden Morning Brief conversation out of chat search and sidebar ordering", async () => {
+  it("keeps the hidden Morning Brief conversation out of chat search and the sidebar", async () => {
     const app = await setupApp({
       context,
       isolatePg: true,
       routes: [
         ...cronProactiveRoutes,
         ...cronCleanupSandboxesRoutes,
+        ...cronCompactChatThreadSnapshotsRoutes,
         ...morningBriefPreferenceRoutes,
         ...proactiveSuggestionsRoutes,
       ],
@@ -846,7 +851,7 @@ describe("Standalone proactive dispatch", () => {
       prompt: "Outline my Morning Brief checklist.",
     });
     await launchBudgetRun(context, owned, visible);
-    installWorkflowVolumeS3Fixture(context);
+    const storage = installWorkflowVolumeS3Fixture(context);
     await bdd.completeOnboarding(actor, { timezone: "UTC" });
     await accept(
       app(proactiveSuggestionsContract).updateWithFeed({
@@ -902,6 +907,23 @@ describe("Standalone proactive dispatch", () => {
         return event.chatThreadId === hiddenThreadId ? [event.kind] : [];
       }),
     ).toStrictEqual(["created"]);
+    await accept(
+      app(cronCompactChatThreadSnapshotsContract).compact({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    const sidebarThreadIds = [...storage.objects].flatMap(([key, body]) => {
+      return key.startsWith("chat-thread-snapshots/")
+        ? chatThreadSnapshotArchiveSchema
+            .parse(JSON.parse(gunzipSync(body).toString("utf8")))
+            .chatThreads.map(({ id }) => {
+              return id;
+            })
+        : [];
+    });
+    expect(sidebarThreadIds).toContain(visible.threadId);
+    expect(sidebarThreadIds).not.toContain(hiddenThreadId);
   });
 
   it("claims one hourly slot across simultaneous ticks, cancels unstarted work after opting out and covers search credits on the next Run", async () => {

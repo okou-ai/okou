@@ -20,7 +20,11 @@ import {
 } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
-async function details(originalTitle?: string, tailGate?: Promise<void>) {
+async function details(
+  originalTitle?: string,
+  tailGate?: Promise<void>,
+  startPath?: string,
+) {
   const first = chatListThread(19, "Original record"),
     newChat = chatListThread(20, "Recovered conversation");
   const { pageOptions } = installContinuityWorkspace(context, {
@@ -81,7 +85,7 @@ async function details(originalTitle?: string, tailGate?: Promise<void>) {
   const app = await startPage({
     context,
     ...pageOptions,
-    path: "/chats/" + first.id,
+    path: startPath ?? "/chats/" + first.id,
   });
   function announce() {
     discovered = true;
@@ -99,6 +103,12 @@ async function details(originalTitle?: string, tailGate?: Promise<void>) {
     newChat,
     app,
     announce,
+    openFirst() {
+      act(() => {
+        history.pushState(null, "", "/chats/" + first.id);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+    },
     missingRead,
     markMissing: (delivery: Promise<void>) => {
       missingResponse = delivery;
@@ -143,7 +153,13 @@ test.each([
 ] as const)("%s", async (_name, deliver) => {
   const late = "Archived expedition";
   const { received, release, consumed } = holdTitle(late);
-  const live = await details(late);
+  // A conversation missing from the synced list waits for its metadata, which
+  // can name a hidden conversation. Open it from an already loaded app.
+  const live = await details(late, undefined, "/workflows");
+  await expect(
+    screen.findByRole("heading", { name: "Workflows" }),
+  ).resolves.toBeVisible();
+  live.openFirst();
   await received.promise;
   live.announce();
   click(await findFastControl("link", live.newChat.title!));
@@ -169,7 +185,11 @@ test.each(["deliver", "withhold"] as const)(
   async (delivery) => {
     const stale = "Superseded field notes";
     const held = holdTitle(stale);
-    const live = await details(stale);
+    const live = await details(stale, undefined, "/workflows");
+    await expect(
+      screen.findByRole("heading", { name: "Workflows" }),
+    ).resolves.toBeVisible();
+    live.openFirst();
     await held.received.promise;
     click(await findFastControl("link", "Workflows"));
     await waitFor(() => {
@@ -194,6 +214,8 @@ test.each(["deliver", "withhold"] as const)(
     });
     expect(screen.queryByRole("region", { name: "Chat thread" })).toBeNull();
     expect(screen.queryByText(stale)).toBeNull();
+    // Only the metadata answer can rule out a hidden conversation.
+    notFound.resolve();
     await screen.findByText(
       /thread not found|chat not found|conversation not found/i,
     );
@@ -379,4 +401,76 @@ test("chat-metadata-008 the side composer opens Connectors before canonical reco
       session.canonical.resolve();
     }
   }
+});
+
+test("A hidden conversation opened by its link stays open and current after the sidebar catches up", async () => {
+  const visible = chatListThread(21, "Visible planning notes");
+  const hidden = chatListThread(22, "Morning Brief");
+  const renamed = "Morning Brief for Wednesday";
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 597,
+    threads: [visible],
+  });
+  // Sidebar snapshots omit hidden threads; only later events can name one.
+  let renameCommitted = false;
+  context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
+    const rename = chatListEvent(597, 2, "renamed", hidden.id, {
+      title: renamed,
+    });
+    return respond(200, {
+      events: renameCommitted && (query.sinceSeqId ?? 0) < 2 ? [rename] : [],
+      hasMore: false,
+    });
+  });
+  context.mocks.api(chatThreadMetadataContract.get, ({ params, respond }) => {
+    if (params.id !== hidden.id) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
+    }
+    return respond(200, {
+      id: hidden.id,
+      title: hidden.title,
+      selectedModel: "claude-sonnet-5",
+      serviceTier: null,
+      modelSettings: {},
+      pinnedAt: null,
+      archived: false,
+      hidden: true,
+      muted: false,
+      computerUseHostId: null,
+      cloudBrowserEnabled: false,
+    });
+  });
+  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
+    return respond(200, {
+      lastReadAt: null,
+      cancellationRecoveryPending: false,
+    });
+  });
+  const app = await startPage({
+    context,
+    ...pageOptions,
+    path: "/chats/" + hidden.id,
+  });
+  await app.ready;
+  await findFastControl("link", visible.title!);
+  await waitFor(() => {
+    expect(document.title).toContain(hidden.title);
+  });
+  await expect(findComposerEditor()).resolves.toBeVisible();
+  expect(queryFastControl("link", hidden.title!)).toBeNull();
+
+  renameCommitted = true;
+  const identity = pageOptions.auth!;
+  context.mocks.ably.triggerOnChannel(
+    "user-org:" + identity.user.id + ":" + identity.organization!.activeOrg!.id,
+    "threadListChanged",
+  );
+  await waitFor(() => {
+    expect(document.title).toContain(renamed);
+  });
+  expect(screen.queryByText("Chat thread not found")).toBeNull();
+  expect(queryFastControl("link", renamed)).toBeNull();
+  await expect(findComposerEditor()).resolves.toBeVisible();
 });

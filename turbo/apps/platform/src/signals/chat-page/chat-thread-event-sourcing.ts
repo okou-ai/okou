@@ -12,7 +12,10 @@ import type {
   ChatThreadSnapshotProjection,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
+import {
+  replayChatThreadEvents,
+  type EventDrivenChatThread,
+} from "@okouai/core/chat-thread-event-replay";
 import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
 import {
@@ -69,9 +72,20 @@ interface BootstrapThreadMetaEntry {
   readonly owner: object;
 }
 
+interface RetainedHiddenThread {
+  /** The thread with every persisted event through `throughSeqId` applied. */
+  readonly thread: ChatThreadSnapshotProjection;
+  /** Null when no stream position is known, so every retained event applies. */
+  readonly throughSeqId: number | null;
+}
+
 type CacheMissThreadMetaResolution =
   | { readonly source: "event-stream"; readonly meta: ThreadMeta | null }
-  | { readonly source: "metadata"; readonly meta: ThreadMeta };
+  | {
+      readonly source: "metadata";
+      readonly meta: ThreadMeta;
+      readonly hidden: boolean;
+    };
 
 type ThreadMetadataShortcutAttempt =
   | Extract<CacheMissThreadMetaResolution, { readonly source: "metadata" }>
@@ -92,7 +106,7 @@ interface ThreadMetaLookupResult {
 }
 
 interface ThreadMetadataShortcutResponse {
-  readonly meta: ThreadMeta | null;
+  readonly metadata: ChatThreadMetadata | null;
   readonly outcome: Exclude<
     ChatThreadMetadataShortcutOutcome,
     "transport-failure"
@@ -110,6 +124,15 @@ const chatThreadEventState$ = state<ChatThreadEventState>({
 });
 const bootstrapThreadMetaState$ = state<
   ReadonlyMap<string, BootstrapThreadMetaEntry>
+>(new Map());
+/**
+ * Sidebar snapshots omit hidden threads, but a page can still open one by ID.
+ * Every hidden thread this page has replayed or read from metadata stays its
+ * own replay base, so a snapshot replacement neither drops it nor rolls back
+ * the persisted edits already applied to it.
+ */
+const retainedHiddenThreadsState$ = state<
+  ReadonlyMap<string, RetainedHiddenThread>
 >(new Map());
 const chatThreadEventSyncVersion$ = state(0);
 
@@ -247,8 +270,71 @@ function threadFieldKind(event: OptimisticChatThreadEvent): string | null {
   }
 }
 
+function replayWithRetainedHiddenThreads(
+  snapshot: readonly ChatThreadSnapshotProjection[],
+  events: readonly ChatThreadEventView[],
+  retained: ReadonlyMap<string, RetainedHiddenThread>,
+): EventDrivenChatThread[] {
+  const snapshotIds = new Set(
+    snapshot.map((thread) => {
+      return thread.id;
+    }),
+  );
+  // An older snapshot can still contain a hidden thread; it remains the base.
+  const bases = [...retained.values()].filter(({ thread }) => {
+    return !snapshotIds.has(thread.id);
+  });
+  if (bases.length === 0) {
+    return replayChatThreadEvents(snapshot, events);
+  }
+  const appliedThrough = new Map(
+    bases.map(({ thread, throughSeqId }) => {
+      return [thread.id, throughSeqId] as const;
+    }),
+  );
+  return replayChatThreadEvents(
+    [
+      ...snapshot,
+      ...bases.map(({ thread }) => {
+        return thread;
+      }),
+    ],
+    events.filter((event) => {
+      const throughSeqId = appliedThrough.get(event.chatThreadId) ?? null;
+      // Optimistic events have no position and always apply.
+      return (
+        throughSeqId === null ||
+        event.seqId === undefined ||
+        event.seqId > throughSeqId
+      );
+    }),
+  );
+}
+
+/** Folds the persisted state into every hidden thread it still contains. */
+function retainHiddenThreads(
+  state: ChatThreadEventState,
+  retained: ReadonlyMap<string, RetainedHiddenThread>,
+): ReadonlyMap<string, RetainedHiddenThread> {
+  const next = new Map<string, RetainedHiddenThread>();
+  for (const thread of replayWithRetainedHiddenThreads(
+    state.snapshot?.chatThreads ?? [],
+    state.events,
+    retained,
+  )) {
+    if (thread.hidden) {
+      next.set(thread.id, { thread, throughSeqId: state.latestSeqId });
+    }
+  }
+  return next;
+}
+
 const applyPersistedChatThreadEventResult$ = command(
-  ({ set }, result: ChatThreadEventQueryResult, signal: AbortSignal): void => {
+  (
+    { get, set },
+    result: ChatThreadEventQueryResult,
+    signal: AbortSignal,
+  ): void => {
     const lastEvent = result.events.at(-1);
     const state: ChatThreadEventState = {
       snapshot:
@@ -263,6 +349,10 @@ const applyPersistedChatThreadEventResult$ = command(
       latestEventId: lastEvent?.id ?? result.snapshot?.latestEventId ?? null,
       latestSeqId: lastEvent?.seqId ?? result.snapshot?.latestSeqId ?? null,
     };
+    set(
+      retainedHiddenThreadsState$,
+      retainHiddenThreads(state, get(retainedHiddenThreadsState$)),
+    );
     set(chatThreadEventState$, state);
     set(reconcileOptimisticChatThreadEvents$, {
       snapshot: state.snapshot?.chatThreads ?? [],
@@ -346,9 +436,10 @@ const allChatThreadsEvents$ = computed((get) => {
 
 // Hidden threads remain addressable; visibility only filters list consumers.
 const allEventDrivenChatThreads$ = computed((get) => {
-  return replayChatThreadEvents(
+  return replayWithRetainedHiddenThreads(
     get(chatThreadsSnapshot$),
     get(allChatThreadsEvents$),
+    get(retainedHiddenThreadsState$),
   );
 });
 
@@ -434,6 +525,32 @@ export function threadComputerAccessVersion(threadId: string) {
   });
 }
 
+/** Metadata has no list order, and no list shows a hidden thread. */
+const UNORDERED_HIDDEN_THREAD_TIME = new Date(0).toISOString();
+
+const retainHiddenThreadMetadata$ = command(
+  ({ get, set }, meta: ThreadMeta): void => {
+    const retained = get(retainedHiddenThreadsState$);
+    if (retained.has(meta.id)) {
+      return;
+    }
+    const thread: ChatThreadSnapshotProjection = {
+      ...meta,
+      projectId: null,
+      sortAt: UNORDERED_HIDDEN_THREAD_TIME,
+      createdAt: UNORDERED_HIDDEN_THREAD_TIME,
+      updatedAt: UNORDERED_HIDDEN_THREAD_TIME,
+      pinOrder: null,
+      hidden: true,
+      renamedAt: null,
+    };
+    set(
+      retainedHiddenThreadsState$,
+      new Map(retained).set(meta.id, { thread, throughSeqId: null }),
+    );
+  },
+);
+
 function threadMetaFromMetadata(metadata: ChatThreadMetadata): ThreadMeta {
   return {
     id: metadata.id,
@@ -466,9 +583,9 @@ const fetchThreadMetadataShortcut$ = command(
       { showErrorToast: false },
     );
     if (result.status === 404) {
-      return { meta: null, outcome: "not-found" };
+      return { metadata: null, outcome: "not-found" };
     }
-    return { meta: threadMetaFromMetadata(result.body), outcome: "hit" };
+    return { metadata: result.body, outcome: "hit" };
   },
 );
 
@@ -505,10 +622,15 @@ const attemptThreadMetadataShortcut$ = command(
       return { source: "metadata-unavailable" };
     }
     set(captureChatThreadMetadataShortcut$, result.value.outcome);
-    if (result.value.meta === null) {
+    const { metadata } = result.value;
+    if (metadata === null) {
       return { source: "metadata-unavailable" };
     }
-    return { source: "metadata", meta: result.value.meta };
+    return {
+      source: "metadata",
+      meta: threadMetaFromMetadata(metadata),
+      hidden: metadata.hidden === true,
+    };
   },
 );
 
@@ -517,7 +639,15 @@ async function resolveCacheMissThreadMetaAttempts(
   eventStream: Promise<CacheMissThreadMetaResolution>,
 ): Promise<CacheMissThreadMetaResolution> {
   const first = await Promise.race([metadata, eventStream]);
-  return first.source === "metadata-unavailable" ? eventStream : first;
+  if (first.source === "metadata-unavailable") {
+    return await eventStream;
+  }
+  if (first.source === "metadata" || first.meta !== null) {
+    return first;
+  }
+  // The event stream omits hidden threads, so its miss waits for metadata.
+  const shortcut = await metadata;
+  return shortcut.source === "metadata" ? shortcut : first;
 }
 
 function cacheMissResolutionPath(
@@ -615,7 +745,21 @@ export function createThreadMetaLookup(): Command<
         signal,
       );
       signal.throwIfAborted();
-      if (resolution.meta && resolution.source === "metadata") {
+      if (resolution.source === "metadata" && resolution.hidden) {
+        // Catch-up cannot confirm a hidden thread, so it joins the replay base
+        // instead of the bootstrap entries that each catch-up clears.
+        set(retainHiddenThreadMetadata$, resolution.meta);
+        meta = get(canonicalThreadMetaMap$).get(threadId) ?? null;
+        return {
+          cacheHydrationWaitMs,
+          cacheMissResolutionMs: Math.round(
+            performance.now() - cacheMissResolutionStartedAt,
+          ),
+          meta,
+          resolutionPath: meta ? "metadata-shortcut" : "canonical-not-found",
+        };
+      }
+      if (resolution.source === "metadata") {
         const registered = set(
           registerBootstrapThreadMeta$,
           resolution.meta,
