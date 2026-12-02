@@ -205,6 +205,9 @@ export const setBillingPlansStandalone$ = command(({ set }, value: boolean) => {
 export const setBillingSubPage$ = command(
   ({ set }, value: boolean, entryPoint?: BillingEntryPoint) => {
     if (value) {
+      if (!entryPoint) {
+        throw new Error("Billing plans have no entry attribution");
+      }
       set(beginBillingUpgrade$, entryPoint);
     } else {
       set(finishBillingUpgrade$);

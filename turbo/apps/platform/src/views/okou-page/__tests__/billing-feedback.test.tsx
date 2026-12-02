@@ -1,5 +1,7 @@
 import {
   billingCheckoutContract,
+  billingCreditCheckoutContract,
+  billingConcurrencyCheckoutContract,
   billingStatusContract,
   billingFeedbackRewardContract,
   billingUsagePackCatalogContract,
@@ -13,6 +15,7 @@ import {
 } from "../../queue-page/__tests__/queue-page-test-helpers.ts";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
 import { initPostHog } from "../../../lib/posthog.ts";
+import { openAccountMenu } from "./sidebar-account-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
@@ -106,6 +109,14 @@ async function openPlans() {
   }
   click(card);
   return await screen.findByRole("dialog", { name: "Choose a plan" });
+}
+
+async function closeSettings() {
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(button("Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
 }
 
 test("closing the upgrade dialog asks its independent PostHog question and records the funnel", async () => {
@@ -531,6 +542,128 @@ test("the queue upgrade attributes its legacy Stripe checkout", async () => {
   }
 });
 
+test.each(["continue", "navigate", "close"])(
+  "a credit-balance purchase retains its source only while that intent continues (leave: %s)",
+  async (action) => {
+    const telemetry = prepareBilling(true);
+    context.mocks.api(billingCreditCheckoutContract.create, ({ respond }) => {
+      return respond(200, { url: "https://checkout.stripe.com/c/pay/credits" });
+    });
+    await setupPage({
+      context,
+      path: "/?settings=usage",
+      host: "app.okou.ai",
+      auth: {
+        user: {
+          id: "test-user-123",
+          fullName: "Alex Rivera",
+          email: "alex@example.test",
+        },
+      },
+    });
+    click(await screen.findByTestId("credit-balance-buy-credits"));
+    await screen.findByRole("heading", { name: "Buy credits" });
+    if (action === "navigate") {
+      click(button("Preference"));
+      await screen.findByRole("heading", { name: "Preference" });
+      click(button("Billing"));
+      await screen.findByRole("heading", { name: "Buy credits" });
+    }
+    if (action === "close") {
+      await closeSettings();
+      const menu = await openAccountMenu();
+      click(within(menu).getByText("Settings"));
+      await screen.findByRole("heading", { name: "Preference" });
+      click(button("Billing"));
+      await screen.findByRole("heading", { name: "Buy credits" });
+    }
+    click(button("Quick buy $20.00"));
+    await waitFor(() => {
+      expect(
+        telemetry.events.find((event) => {
+          return event.name === "billing_checkout_created";
+        })?.properties,
+      ).toMatchObject({
+        entry_point:
+          action === "continue" ? "credit_balance" : "billing_credits",
+        checkout_kind: "credits",
+      });
+    });
+  },
+);
+
+test.each([false, true])(
+  "queue concurrency checkout emits each funnel stage once (preview: %s)",
+  async (reviewAvailable) => {
+    const telemetry = prepareBilling(true);
+    installQueuePageFixture(context, {
+      billing: billingStatus({
+        concurrencyPurchaseReviewAvailable: reviewAvailable,
+        concurrencyUnitAmountCents: 500,
+      }),
+      queue: queueResponse({
+        tier: "team",
+        limit: 10,
+        active: 10,
+        available: 0,
+        memberUsage: [],
+      }),
+    });
+    context.mocks.api(
+      billingConcurrencyCheckoutContract.preview,
+      ({ body, respond }) => {
+        return respond(200, {
+          currentQuantity: 0,
+          targetQuantity: body.quantity,
+          immediateAmountCents: 500,
+          nextRecurringAmountCents: 500,
+          currency: "usd",
+        });
+      },
+    );
+    context.mocks.api(
+      billingConcurrencyCheckoutContract.create,
+      ({ body, respond }) => {
+        return respond(200, { url: body.successUrl });
+      },
+    );
+    await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
+    const drawer = await screen.findByRole("dialog", {
+      name: "Your request is queued",
+    });
+    await fill(
+      await within(drawer).findByRole("textbox", { name: "Quantity" }),
+      "1",
+    );
+    click(button("Buy $5/month", drawer));
+    if (reviewAvailable) {
+      const review = await screen.findByRole("dialog", {
+        name: "Review concurrency purchase",
+      });
+      click(button("Pay and add slots", review));
+    }
+    await screen.findByText(/^Concurrency added\./u);
+    const entry = telemetry.events.find((event) => {
+      return event.name === "billing_entry_clicked";
+    });
+    for (const name of [
+      "billing_checkout_created",
+      "billing_checkout_started",
+      "billing_purchase_completed",
+    ]) {
+      const events = telemetry.events.filter((event) => {
+        return event.name === name;
+      });
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties).toMatchObject({
+        billing_attempt_id: entry?.properties?.billing_attempt_id,
+        entry_point: "queue_concurrency",
+        checkout_kind: "concurrency",
+      });
+    }
+  },
+);
+
 test.each([
   { entryPoint: "queue_upgrade", kind: "plan", version: "legacy" },
   { entryPoint: "sidebar_upgrade", kind: "usage_pack", version: "usage_pack" },
@@ -610,3 +743,29 @@ test("a credits return records a return instead of claiming verified payment", a
     }),
   ).toHaveLength(0);
 });
+
+test.each(["", "&billing_attempt_id=invalid&billing_entry_point=unknown"])(
+  "a verified return with optional provenance absent or invalid stays unattributed (%s)",
+  async (metadata) => {
+    const telemetry = prepareBilling(true);
+    context.mocks.api(billingCheckoutContract.complete, ({ respond }) => {
+      return respond(200, { completed: true });
+    });
+    await setupPage({
+      context,
+      path: `/?billing=pro&billing_session_id=cs_unattributed${metadata}`,
+      host: "app.okou.ai",
+    });
+    await screen.findByText(
+      "Pro checkout completed. Credits will be added after the invoice is paid.",
+    );
+    const completed = telemetry.events.filter((event) => {
+      return event.name === "billing_purchase_completed";
+    });
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.properties?.entry_point).toBeUndefined();
+    expect(completed[0]?.properties?.checkout_kind).toBeUndefined();
+    expect(completed[0]?.properties?.plan_version).toBeUndefined();
+    expect(completed[0]?.properties?.billing_attempt_id).toBeUndefined();
+  },
+);

@@ -3,7 +3,7 @@ import type { BillingFeedbackKind } from "@okouai/core/billing-feedback";
 import { captureBillingFunnelEvent } from "../lib/posthog.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import {
-  billingEntryAttribution$,
+  clearBillingEntry$,
   recordBillingEntry$,
   type BillingEntryPoint,
   type BillingCheckoutAttribution,
@@ -50,14 +50,11 @@ export const consumeBillingFeedback$ = command(({ get, set }, id: string) => {
 
 /** Logical dialog actions own the attempt, independently of React ref replays. */
 export const beginBillingUpgrade$ = command(
-  ({ get, set }, entryPoint?: BillingEntryPoint) => {
+  ({ get, set }, entryPoint: BillingEntryPoint) => {
     if (get(upgrade$)) {
       return;
     }
-    const attribution = entryPoint
-      ? set(recordBillingEntry$, entryPoint)
-      : (get(billingEntryAttribution$) ??
-        set(recordBillingEntry$, "billing_settings"));
+    const attribution = set(recordBillingEntry$, entryPoint);
     const id = attribution.billing_attempt_id;
     set(upgrade$, {
       id,
@@ -78,6 +75,7 @@ export const finishBillingUpgrade$ = command(
       return;
     }
     set(upgrade$, null);
+    set(clearBillingEntry$, attempt.id);
     const sameIdentity = attempt.sessionKey === get(authenticatedSessionKey$);
     captureBillingFunnelEvent("billing_upgrade_dialog_closed", {
       billing_attempt_id: attempt.id,
@@ -104,7 +102,7 @@ export const markBillingCheckoutStarted$ = command(
   (
     { get, set },
     kind: BillingCheckoutKind,
-    attribution?: BillingCheckoutAttribution,
+    attribution: BillingCheckoutAttribution,
   ) => {
     const attempt = get(upgrade$);
     if (attempt) {
@@ -112,8 +110,6 @@ export const markBillingCheckoutStarted$ = command(
     }
     captureBillingFunnelEvent("billing_checkout_started", {
       ...attribution,
-      billing_attempt_id: attribution?.billing_attempt_id ?? attempt?.id,
-      entry_point: attribution?.entry_point ?? attempt?.entryPoint,
       checkout_kind: kind,
     });
   },
@@ -130,12 +126,13 @@ export const markBillingPurchaseCompleted$ = command(
       set(upgrade$, { ...attempt, checkoutStarted: true });
     }
     set(request$, null);
+    if (attribution) {
+      set(clearBillingEntry$, attribution.billing_attempt_id);
+    }
     if (checkoutKind) {
       captureBillingFunnelEvent("billing_purchase_completed", {
         ...attribution,
         checkout_kind: checkoutKind,
-        billing_attempt_id: attribution?.billing_attempt_id ?? attempt?.id,
-        entry_point: attribution?.entry_point ?? attempt?.entryPoint,
       });
     }
   },

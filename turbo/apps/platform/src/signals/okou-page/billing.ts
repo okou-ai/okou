@@ -595,11 +595,16 @@ export const handleBillingRedirect$ = command(
       if (get(searchParams$).get("billing_session_id") !== billingSessionId) {
         return;
       }
-      set(
-        markBillingPurchaseCompleted$,
-        attribution?.checkout_kind ?? "plan",
-        attribution,
-      );
+      if (attribution) {
+        set(
+          markBillingPurchaseCompleted$,
+          attribution.checkout_kind,
+          attribution,
+        );
+      } else {
+        set(markBillingPurchaseCompleted$);
+        captureBillingFunnelEvent("billing_purchase_completed", {});
+      }
     }
     set(captureBillingRedirect$, searchParams, attribution);
     clearBillingReturnAttribution(searchParams);
@@ -1304,7 +1309,9 @@ export const startConcurrencyCheckout$ = command(
       dialog?.action === "purchase"
         ? dialog.attribution
         : set(billingCheckoutAttribution$, "concurrency");
-    set(markBillingCheckoutStarted$, "concurrency", attribution);
+    if (dialog?.action === "purchase") {
+      set(markBillingCheckoutStarted$, "concurrency", attribution);
+    }
     const successUrl = attributeBillingReturnUrl(
       new URL("/", window.location.origin),
       attribution,
@@ -1335,6 +1342,10 @@ export const startConcurrencyCheckout$ = command(
       [200],
     );
     signal.throwIfAborted();
+    if (dialog?.action !== "purchase") {
+      captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
+      set(markBillingCheckoutStarted$, "concurrency", attribution);
+    }
     if (result.body.url === successUrl.toString()) {
       set(markBillingPurchaseCompleted$, "concurrency", attribution);
       set(billingReload$, (value) => {

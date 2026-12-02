@@ -1,4 +1,7 @@
-import type { BillingEntryPoint } from "../../billing-attribution.ts";
+import {
+  clearBillingEntry$,
+  type BillingEntryPoint,
+} from "../../billing-attribution.ts";
 import { finishBillingUpgrade$ } from "../../billing-feedback-flow.ts";
 import { showPendingBillingFeedback$ } from "../../billing-feedback.ts";
 import type { UsagePackManagementResponse } from "@okouai/api-contracts/contracts/billing";
@@ -156,6 +159,9 @@ export const setSettingsActiveSection$ = command(
       set(reloadConnectorCatalogRelease$);
     }
     const previous = get(internalActiveSection$);
+    if (previous === "billing" && section !== "billing") {
+      set(clearBillingEntry$);
+    }
     set(internalActiveSection$, section);
     if (section !== "billing") {
       set(clearBillingScrollTarget$);
@@ -260,6 +266,7 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
 
 export const closeSettingsModal$ = command(({ get, set }) => {
   set(finishBillingUpgrade$);
+  set(clearBillingEntry$);
   set(resetSettingsActionSignal$);
   set(internalSettingsDialogOpen$, false);
 

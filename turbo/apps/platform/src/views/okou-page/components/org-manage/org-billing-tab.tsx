@@ -2030,7 +2030,7 @@ export function OrgBillingTab({
     return setBillingSubPage(false);
   };
   const closeMigrationSubPage = () => {
-    return setBillingSubPage(true);
+    return setBillingSubPage(true, "billing_settings");
   };
   const openPricingPage = () => {
     return setBillingSubPage(true, "billing_settings");

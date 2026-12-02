@@ -17,6 +17,7 @@ const entryPointSchema = enum_([
   "hosted_site_banner",
   "hosted_site_domain",
   "model_selection",
+  "voice_quota",
   "workflow_webhook",
   "member_invitation",
   "member_packages",
@@ -86,15 +87,26 @@ export const recordBillingEntry$ = command(
   },
 );
 
+export const clearBillingEntry$ = command(
+  ({ get, set }, attemptId?: string) => {
+    if (!attemptId || get(entry$)?.billing_attempt_id === attemptId) {
+      set(entry$, null);
+    }
+  },
+);
+
 export const billingCheckoutAttribution$ = command(
   (
-    { get, set },
+    { get },
     kind: BillingCheckoutKind,
     targetTier?: "pro" | "team",
   ): BillingCheckoutAttribution => {
+    const entry = get(billingEntryAttribution$);
+    if (!entry) {
+      throw new Error("Billing checkout has no entry attribution");
+    }
     return {
-      ...(get(billingEntryAttribution$) ??
-        set(recordBillingEntry$, "billing_settings")),
+      ...entry,
       checkout_kind: kind,
       ...(kind === "plan"
         ? { plan_version: "legacy" as const }
