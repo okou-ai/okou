@@ -1,4 +1,14 @@
 import {
+  attributeBillingReturnUrl,
+  billingCheckoutAttribution$,
+  billingEntryAttribution$,
+  clearBillingReturnAttribution,
+  readBillingReturnAttribution,
+  recordBillingEntry$,
+  type BillingCheckoutAttribution,
+  type BillingEntryPoint,
+} from "../billing-attribution.ts";
+import {
   billingAutoRechargeContract,
   billingCheckoutContract,
   billingConcurrencyCheckoutContract,
@@ -237,6 +247,7 @@ interface ConcurrencySubscriptionConfirmDialogState {
 }
 
 interface ConcurrencyPurchaseConfirmDialogState {
+  readonly attribution: BillingCheckoutAttribution;
   readonly action: "purchase";
   readonly newTab: boolean;
   readonly origin: ConcurrencyPurchaseOrigin;
@@ -249,6 +260,7 @@ export type ConcurrencyConfirmDialogState =
   | ConcurrencySubscriptionConfirmDialogState;
 
 interface CreditPurchasePreviewState {
+  readonly attribution: BillingCheckoutAttribution;
   readonly origin: CreditPurchaseOrigin;
   readonly preview: CreditPurchasePreviewResponse;
 }
@@ -258,7 +270,9 @@ const internalConcurrencyConfirmDialog$ =
 const internalCreditPurchasePreview$ = state<CreditPurchasePreviewState | null>(
   null,
 );
-type SubscriptionPurchasePreviewState =
+type SubscriptionPurchasePreviewState = {
+  readonly attribution: BillingCheckoutAttribution;
+} & (
   | {
       readonly purchaseType: "plan";
       readonly preview: PlanPurchasePreviewResponse;
@@ -270,7 +284,8 @@ type SubscriptionPurchasePreviewState =
       readonly preview: UsagePackPurchasePreviewResponse;
       readonly request: UsagePackCheckoutRequest;
       readonly newTab: boolean;
-    };
+    }
+);
 const internalSubscriptionPurchasePreview$ =
   state<SubscriptionPurchasePreviewState | null>(null);
 
@@ -343,6 +358,7 @@ export const openConcurrencyConfirmDialog$ = command(
       readonly canReduce: boolean;
     },
   ) => {
+    set(recordBillingEntry$, "billing_concurrency");
     set(internalConcurrencyConfirmDialog$, {
       action: args.action,
       subscriptionId: args.subscriptionId,
@@ -522,6 +538,40 @@ const adoptPendingBillingPayment$ = command(({ get, set }) => {
   set(replaceSearchParams$, searchParams);
 });
 
+const captureBillingRedirect$ = command(
+  (
+    { set },
+    params: URLSearchParams,
+    attribution?: BillingCheckoutAttribution,
+  ) => {
+    const billing = params.get("billing");
+    const credits = params.get("credits");
+    const concurrency = params.get("concurrency");
+    if ([billing, credits, concurrency].includes("canceled")) {
+      captureBillingFunnelEvent("billing_checkout_canceled", {
+        ...attribution,
+      });
+      set(requestBillingFeedback$, "checkout_canceled");
+    } else if (
+      billing === "pro" ||
+      billing === "team" ||
+      credits === "purchased"
+    ) {
+      set(markBillingPurchaseCompleted$);
+    }
+    if (
+      credits === "purchased" ||
+      concurrency === "purchased" ||
+      (!billing && !credits && !concurrency)
+    ) {
+      // A return URL alone does not verify payment settlement.
+      captureBillingFunnelEvent("billing_checkout_returned", {
+        ...attribution,
+      });
+    }
+  },
+);
+
 export const handleBillingRedirect$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(adoptPendingBillingPayment$);
@@ -532,26 +582,32 @@ export const handleBillingRedirect$ = command(
     const billingSessionId = searchParams.get("billing_session_id");
     const credits = searchParams.get("credits");
     const concurrency = searchParams.get("concurrency");
-    if (!billing && !credits && !concurrency) {
+    const attribution = readBillingReturnAttribution(searchParams);
+    if (!billing && !credits && !concurrency && !attribution) {
       return;
     }
 
     if ((billing === "pro" || billing === "team") && billingSessionId) {
       await set(completePaidCheckout$, billingSessionId, signal);
       signal.throwIfAborted();
-      set(markBillingPurchaseCompleted$, "plan");
+      // Another bootstrap owner may have consumed the same Stripe return while
+      // this one was waiting for confirmation.
+      if (get(searchParams$).get("billing_session_id") !== billingSessionId) {
+        return;
+      }
+      if (attribution) {
+        set(
+          markBillingPurchaseCompleted$,
+          attribution.checkout_kind,
+          attribution,
+        );
+      } else {
+        set(markBillingPurchaseCompleted$);
+        captureBillingFunnelEvent("billing_purchase_completed", {});
+      }
     }
-    if (billing === "canceled" || credits === "canceled") {
-      captureBillingFunnelEvent("billing_checkout_canceled", {});
-      set(requestBillingFeedback$, "checkout_canceled");
-    } else if (
-      billing === "pro" ||
-      billing === "team" ||
-      credits === "purchased"
-    ) {
-      set(markBillingPurchaseCompleted$);
-    }
-
+    set(captureBillingRedirect$, searchParams, attribution);
+    clearBillingReturnAttribution(searchParams);
     searchParams.delete("billing");
     searchParams.delete("billing_session_id");
     searchParams.delete("credits");
@@ -646,10 +702,15 @@ export const startCheckout$ = command(
     { get, set },
     tier: "pro" | "team",
     newTab: boolean,
-    options: { readonly trialDays?: 7 } | undefined,
+    options: { readonly trialDays?: 7; readonly entryPoint: BillingEntryPoint },
     signal: AbortSignal,
   ) => {
-    const successUrl = checkoutReturnUrl();
+    set(recordBillingEntry$, options.entryPoint);
+    const attribution = set(billingCheckoutAttribution$, "plan", tier);
+    const successUrl = attributeBillingReturnUrl(
+      checkoutReturnUrl(),
+      attribution,
+    );
     successUrl.searchParams.set("billing", tier);
     successUrl.searchParams.set("billing_session_id", "{CHECKOUT_SESSION_ID}");
     const stripeSuccessUrl = successUrl
@@ -658,7 +719,10 @@ export const startCheckout$ = command(
         "billing_session_id=%7BCHECKOUT_SESSION_ID%7D",
         "billing_session_id={CHECKOUT_SESSION_ID}",
       );
-    const cancelUrl = checkoutReturnUrl();
+    const cancelUrl = attributeBillingReturnUrl(
+      checkoutReturnUrl(),
+      attribution,
+    );
     cancelUrl.searchParams.set("billing", "canceled");
     const createClient = get(apiClient$);
     const client = createClient(billingCheckoutContract);
@@ -667,7 +731,7 @@ export const startCheckout$ = command(
       supportsInAppPreview: true,
       successUrl: stripeSuccessUrl,
       cancelUrl: cancelUrl.toString(),
-      ...(options?.trialDays === undefined
+      ...(options.trialDays === undefined
         ? {}
         : { trialDays: options.trialDays }),
     };
@@ -679,10 +743,12 @@ export const startCheckout$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(capturePaidOnboardingCheckoutCreated$, "paywall");
+    set(capturePaidOnboardingCheckoutCreated$, "paywall", attribution);
+    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (!("url" in result.body) && result.body.status === "preview") {
       set(internalSubscriptionPurchasePreview$, {
         purchaseType: "plan",
+        attribution,
         preview: result.body,
         request,
         newTab,
@@ -692,9 +758,9 @@ export const startCheckout$ = command(
     if (!("url" in result.body)) {
       throw new Error("Plan checkout returned an unexpected confirmation");
     }
-    set(capturePaidOnboardingRedirectToStripe$, "paywall");
+    set(capturePaidOnboardingRedirectToStripe$, "paywall", attribution);
     signal.throwIfAborted();
-    set(markBillingCheckoutStarted$, "plan");
+    set(markBillingCheckoutStarted$, "plan", attribution);
     if (newTab) {
       window.open(result.body.url, "_blank");
     } else {
@@ -714,8 +780,16 @@ export const startUsagePackCheckout$ = command(
     newTab: boolean,
     signal: AbortSignal,
   ) => {
+    const attribution = set(
+      billingCheckoutAttribution$,
+      "usage_pack",
+      args.tier,
+    );
     const currentUrl = window.location.href;
-    const successUrl = new URL(currentUrl);
+    const successUrl = attributeBillingReturnUrl(
+      new URL(currentUrl),
+      attribution,
+    );
     successUrl.searchParams.set("billing", args.tier);
     successUrl.searchParams.set("billing_session_id", "{CHECKOUT_SESSION_ID}");
     const stripeSuccessUrl = successUrl
@@ -724,7 +798,10 @@ export const startUsagePackCheckout$ = command(
         "billing_session_id=%7BCHECKOUT_SESSION_ID%7D",
         "billing_session_id={CHECKOUT_SESSION_ID}",
       );
-    const cancelUrl = new URL(currentUrl);
+    const cancelUrl = attributeBillingReturnUrl(
+      new URL(currentUrl),
+      attribution,
+    );
     cancelUrl.searchParams.set("billing", "canceled");
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackCheckoutContract);
@@ -743,10 +820,12 @@ export const startUsagePackCheckout$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(capturePaidOnboardingCheckoutCreated$, "paywall");
+    set(capturePaidOnboardingCheckoutCreated$, "paywall", attribution);
+    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (!("url" in result.body) && result.body.status === "preview") {
       set(internalSubscriptionPurchasePreview$, {
         purchaseType: "usage_pack",
+        attribution,
         preview: result.body,
         request,
         newTab,
@@ -758,9 +837,9 @@ export const startUsagePackCheckout$ = command(
         "Usage pack checkout returned an unexpected confirmation",
       );
     }
-    set(capturePaidOnboardingRedirectToStripe$, "paywall");
+    set(capturePaidOnboardingRedirectToStripe$, "paywall", attribution);
     signal.throwIfAborted();
-    set(markBillingCheckoutStarted$, "usage_pack");
+    set(markBillingCheckoutStarted$, "usage_pack", attribution);
     if (newTab) {
       window.open(result.body.url, "_blank");
     } else {
@@ -775,6 +854,7 @@ export const confirmSubscriptionPurchase$ = command(
     if (!state) {
       throw new Error("Subscription purchase preview is not available");
     }
+    set(markBillingCheckoutStarted$, state.purchaseType, state.attribution);
     const createClient = get(apiClient$);
     const response =
       state.purchaseType === "plan"
@@ -800,8 +880,7 @@ export const confirmSubscriptionPurchase$ = command(
           );
     signal.throwIfAborted();
     if ("url" in response.body) {
-      set(capturePaidOnboardingRedirectToStripe$, "paywall");
-      set(markBillingCheckoutStarted$, state.purchaseType);
+      set(capturePaidOnboardingRedirectToStripe$, "paywall", state.attribution);
       signal.throwIfAborted();
       if (state.newTab) {
         window.open(response.body.url, "_blank");
@@ -834,7 +913,6 @@ export const confirmSubscriptionPurchase$ = command(
       throw new Error("Subscription preview refresh changed purchase type");
     }
     if (response.body.status === "pending_payment") {
-      set(markBillingCheckoutStarted$, state.purchaseType);
       if (state.newTab) {
         window.open(response.body.hostedInvoiceUrl, "_blank");
       } else {
@@ -843,7 +921,6 @@ export const confirmSubscriptionPurchase$ = command(
       return;
     }
     if (response.body.status === "checkout_required") {
-      set(markBillingCheckoutStarted$, state.purchaseType);
       signal.throwIfAborted();
       if (state.newTab) {
         window.open(response.body.checkoutUrl, "_blank");
@@ -852,7 +929,7 @@ export const confirmSubscriptionPurchase$ = command(
       }
       return;
     }
-    set(markBillingPurchaseCompleted$, state.purchaseType);
+    set(markBillingPurchaseCompleted$, state.purchaseType, state.attribution);
     set(internalSubscriptionPurchasePreview$, null);
     set(reloadBillingStatus$);
     toast.success(
@@ -892,6 +969,11 @@ export const previewUsagePackMigration$ = command(
 
 export const confirmUsagePackMigration$ = command(
   async ({ get, set }, migrationId: string, signal: AbortSignal) => {
+    const attribution = set(
+      billingCheckoutAttribution$,
+      "usage_pack_migration",
+    );
+    set(markBillingCheckoutStarted$, "usage_pack_migration", attribution);
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackMigrationContract);
     const result = await accept(
@@ -903,6 +985,7 @@ export const confirmUsagePackMigration$ = command(
       [200],
     );
     signal.throwIfAborted();
+    captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     toast.success(
       i18n.t(($) => {
         return $.billing.toasts.subscriptionChangeConfirmed;
@@ -963,6 +1046,11 @@ export const confirmUsagePackMigrationRevision$ = command(
     ) {
       throw new Error("Usage pack migration revision preview is not open");
     }
+    const attribution = set(
+      billingCheckoutAttribution$,
+      "usage_pack_migration",
+    );
+    set(markBillingCheckoutStarted$, "usage_pack_migration", attribution);
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackMigrationContract);
     const result = await accept(
@@ -978,6 +1066,7 @@ export const confirmUsagePackMigrationRevision$ = command(
       [200],
     );
     signal.throwIfAborted();
+    captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     toast.success(
       i18n.t(($) => {
         return $.billing.toasts.subscriptionChangeConfirmed;
@@ -999,6 +1088,11 @@ export const previewUsagePackSubscriptionChange$ = command(
     },
     signal: AbortSignal,
   ) => {
+    const attribution = set(
+      billingCheckoutAttribution$,
+      "usage_pack_change",
+      args.targetTier,
+    );
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackManagementContract);
     const preview = await accept(
@@ -1007,14 +1101,19 @@ export const previewUsagePackSubscriptionChange$ = command(
           targetTier: args.targetTier,
           memberUsagePacks: [...args.memberUsagePacks],
           supportsInAppPreview: true,
-          returnUrl: checkoutReturnUrl().toString(),
+          returnUrl: attributeBillingReturnUrl(
+            checkoutReturnUrl(),
+            attribution,
+          ).toString(),
         },
         fetchOptions: { signal },
       }),
       [200],
     );
     signal.throwIfAborted();
+    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (preview.body.checkoutUrl) {
+      set(markBillingCheckoutStarted$, "usage_pack_change", attribution);
       window.location.href = preview.body.checkoutUrl;
       return null;
     }
@@ -1033,6 +1132,12 @@ export const confirmUsagePackSubscriptionChange$ = command(
     if (!preview) {
       throw new Error("Usage pack subscription change preview is not open");
     }
+    const attribution = set(
+      billingCheckoutAttribution$,
+      "usage_pack_change",
+      preview.targetTier,
+    );
+    set(markBillingCheckoutStarted$, "usage_pack_change", attribution);
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackManagementContract);
     const result = await accept(
@@ -1061,6 +1166,7 @@ export const confirmUsagePackSubscriptionChange$ = command(
       window.location.href = result.body.checkoutUrl;
       return result.body;
     }
+    captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     toast.success(
       i18n.t(($) => {
         return $.billing.toasts.subscriptionChangeConfirmed;
@@ -1081,7 +1187,18 @@ export const startCreditCheckout$ = command(
     origin: CreditPurchaseOrigin,
     signal: AbortSignal,
   ) => {
-    const successUrl = checkoutReturnUrl();
+    const entry = get(billingEntryAttribution$);
+    if (origin !== "billing" || entry?.entry_point !== "credit_balance") {
+      set(
+        recordBillingEntry$,
+        origin === "chat" ? "chat_credits" : "billing_credits",
+      );
+    }
+    const attribution = set(billingCheckoutAttribution$, "credits");
+    const successUrl = attributeBillingReturnUrl(
+      checkoutReturnUrl(),
+      attribution,
+    );
     successUrl.searchParams.set("credits", "purchased");
     successUrl.searchParams.set(
       "credit_checkout_session_id",
@@ -1093,7 +1210,10 @@ export const startCreditCheckout$ = command(
         "credit_checkout_session_id=%7BCHECKOUT_SESSION_ID%7D",
         "credit_checkout_session_id={CHECKOUT_SESSION_ID}",
       );
-    const cancelUrl = checkoutReturnUrl();
+    const cancelUrl = attributeBillingReturnUrl(
+      checkoutReturnUrl(),
+      attribution,
+    );
     cancelUrl.searchParams.set("credits", "canceled");
 
     const createClient = get(apiClient$);
@@ -1112,16 +1232,18 @@ export const startCreditCheckout$ = command(
       [200],
     );
     signal.throwIfAborted();
+    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (!("url" in result.body)) {
       set(internalCreditPurchasePreview$, {
         origin,
+        attribution,
         preview: result.body,
       });
       return;
     }
     // Hosted Checkout remains the fallback when saved billing is unavailable.
     signal.throwIfAborted();
-    set(markBillingCheckoutStarted$, "credits");
+    set(markBillingCheckoutStarted$, "credits", attribution);
     if (newTab) {
       window.open(result.body.url, "_blank");
     } else {
@@ -1136,7 +1258,8 @@ export const confirmCreditPurchase$ = command(
     if (!previewState) {
       throw new Error("Credit purchase preview is not available");
     }
-    const { preview } = previewState;
+    const { preview, attribution } = previewState;
+    set(markBillingCheckoutStarted$, "credits", attribution);
     const createClient = get(apiClient$);
     const client = createClient(billingCreditCheckoutContract);
     const result = await accept(
@@ -1148,17 +1271,15 @@ export const confirmCreditPurchase$ = command(
     );
     signal.throwIfAborted();
     if (result.body.status === "pending_payment") {
-      set(markBillingCheckoutStarted$, "credits");
       window.location.href = result.body.hostedInvoiceUrl;
       return;
     }
     if (result.body.status === "checkout_required") {
-      set(markBillingCheckoutStarted$, "credits");
       signal.throwIfAborted();
       window.location.href = result.body.checkoutUrl;
       return;
     }
-    set(markBillingPurchaseCompleted$, "credits");
+    set(markBillingPurchaseCompleted$, "credits", attribution);
     set(internalCreditPurchasePreview$, null);
     set(reloadBillingStatus$);
     toast.success(
@@ -1174,16 +1295,36 @@ export const startConcurrencyCheckout$ = command(
     { get, set },
     quantity: number,
     newTab: boolean,
+    origin: ConcurrencyPurchaseOrigin,
     signal: AbortSignal,
   ) => {
-    const successUrl = new URL("/", window.location.origin);
+    const dialog = get(internalConcurrencyConfirmDialog$);
+    if (dialog?.action !== "purchase") {
+      set(
+        recordBillingEntry$,
+        origin === "queue" ? "queue_concurrency" : "billing_concurrency",
+      );
+    }
+    const attribution =
+      dialog?.action === "purchase"
+        ? dialog.attribution
+        : set(billingCheckoutAttribution$, "concurrency");
+    if (dialog?.action === "purchase") {
+      set(markBillingCheckoutStarted$, "concurrency", attribution);
+    }
+    const successUrl = attributeBillingReturnUrl(
+      new URL("/", window.location.origin),
+      attribution,
+    );
     successUrl.searchParams.set("concurrency", "purchased");
-    const cancelUrl = checkoutReturnUrl();
+    const cancelUrl = attributeBillingReturnUrl(
+      checkoutReturnUrl(),
+      attribution,
+    );
     cancelUrl.searchParams.set("concurrency", "canceled");
 
     const createClient = get(apiClient$);
     const client = createClient(billingConcurrencyCheckoutContract);
-    const dialog = get(internalConcurrencyConfirmDialog$);
     const paymentMethodPreviewToken =
       dialog?.action === "purchase" && dialog.quantity === quantity
         ? dialog.preview.paymentMethodPreviewToken
@@ -1201,7 +1342,12 @@ export const startConcurrencyCheckout$ = command(
       [200],
     );
     signal.throwIfAborted();
+    if (dialog?.action !== "purchase") {
+      captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
+      set(markBillingCheckoutStarted$, "concurrency", attribution);
+    }
     if (result.body.url === successUrl.toString()) {
+      set(markBillingPurchaseCompleted$, "concurrency", attribution);
       set(billingReload$, (value) => {
         return value + 1;
       });
@@ -1230,9 +1376,17 @@ export const openConcurrencyPurchaseReview$ = command(
     origin: ConcurrencyPurchaseOrigin,
     signal: AbortSignal,
   ): Promise<void> => {
+    set(
+      recordBillingEntry$,
+      origin === "queue" ? "queue_concurrency" : "billing_concurrency",
+    );
+    const attribution = set(billingCheckoutAttribution$, "concurrency");
     const createClient = get(apiClient$);
     const client = createClient(billingConcurrencyCheckoutContract);
-    const returnUrl = checkoutReturnUrl().toString();
+    const returnUrl = attributeBillingReturnUrl(
+      checkoutReturnUrl(),
+      attribution,
+    ).toString();
     const result = await accept(
       client.preview({
         body: {
@@ -1246,7 +1400,9 @@ export const openConcurrencyPurchaseReview$ = command(
     );
     signal.throwIfAborted();
     set(internalConcurrencyPurchaseDialogOpen$, false);
+    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (result.body.checkoutUrl) {
+      set(markBillingCheckoutStarted$, "concurrency", attribution);
       if (newTab) {
         window.open(result.body.checkoutUrl, "_blank");
       } else {
@@ -1256,6 +1412,7 @@ export const openConcurrencyPurchaseReview$ = command(
     }
     set(internalConcurrencyConfirmDialog$, {
       action: "purchase",
+      attribution,
       newTab,
       origin,
       quantity,
@@ -1271,10 +1428,11 @@ interface ConcurrencySubscriptionChangePreviewArgs {
 
 const loadConcurrencySubscriptionChangePreview$ = command(
   async (
-    { get },
+    { get, set },
     args: ConcurrencySubscriptionChangePreviewArgs,
     signal: AbortSignal,
   ): Promise<ConcurrencySubscriptionChangePreviewResponse | null> => {
+    const attribution = set(billingCheckoutAttribution$, "concurrency_change");
     const createClient = get(apiClient$);
     const client = createClient(billingConcurrencySubscriptionContract);
     const result = await accept(
@@ -1283,14 +1441,19 @@ const loadConcurrencySubscriptionChangePreview$ = command(
         body: {
           quantity: args.quantity,
           supportsInAppPreview: true,
-          returnUrl: checkoutReturnUrl().toString(),
+          returnUrl: attributeBillingReturnUrl(
+            checkoutReturnUrl(),
+            attribution,
+          ).toString(),
         },
         fetchOptions: { signal },
       }),
       [200],
     );
     signal.throwIfAborted();
+    captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
     if (result.body.checkoutUrl) {
+      set(markBillingCheckoutStarted$, "concurrency_change", attribution);
       window.location.href = result.body.checkoutUrl;
       return null;
     }
@@ -1338,6 +1501,7 @@ export const openConcurrencyChangeReview$ = command(
     },
     signal: AbortSignal,
   ) => {
+    set(recordBillingEntry$, "queue_concurrency");
     const preview = await set(
       loadConcurrencySubscriptionChangePreview$,
       {
@@ -1368,6 +1532,8 @@ export const confirmConcurrencySubscriptionChange$ = command(
     if (dialog?.action !== "change" || !dialog.preview) {
       throw new Error("Concurrency change preview is not available");
     }
+    const attribution = set(billingCheckoutAttribution$, "concurrency_change");
+    set(markBillingCheckoutStarted$, "concurrency_change", attribution);
     const createClient = get(apiClient$);
     const client = createClient(billingConcurrencySubscriptionContract);
     const result = await accept(
@@ -1395,6 +1561,7 @@ export const confirmConcurrencySubscriptionChange$ = command(
       window.location.href = result.body.checkoutUrl;
       return;
     }
+    captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     set(billingReload$, (x) => {
       return x + 1;
     });
@@ -1469,12 +1636,19 @@ export const restoreConcurrencySubscription$ = command(
 );
 
 export const openBillingPortal$ = command(
-  async ({ get }, newTab: boolean, signal: AbortSignal) => {
+  async ({ get, set }, newTab: boolean, signal: AbortSignal) => {
+    set(recordBillingEntry$, "billing_portal");
+    const attribution = set(billingCheckoutAttribution$, "portal");
     const createClient = get(apiClient$);
     const client = createClient(billingPortalContract);
     const result = await accept(
       client.create({
-        body: { returnUrl: window.location.href },
+        body: {
+          returnUrl: attributeBillingReturnUrl(
+            new URL(window.location.href),
+            attribution,
+          ).toString(),
+        },
         fetchOptions: { signal },
       }),
       [200],
@@ -1551,11 +1725,18 @@ export const confirmDowngrade$ = command(
 
 export const restorePlan$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    set(recordBillingEntry$, "billing_settings");
+    const attribution = set(billingCheckoutAttribution$, "plan_restore");
     const createClient = get(apiClient$);
     const client = createClient(billingRestoreContract);
     const result = await accept(
       client.create({
-        body: { returnUrl: returnUrlWithPendingPayment(RESTORE_PENDING_VALUE) },
+        body: {
+          returnUrl: attributeBillingReturnUrl(
+            new URL(returnUrlWithPendingPayment(RESTORE_PENDING_VALUE)),
+            attribution,
+          ).toString(),
+        },
         fetchOptions: { signal },
       }),
       [200],
@@ -1568,6 +1749,7 @@ export const restorePlan$ = command(
       return;
     }
 
+    captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     set(clearPendingRestorePayment$);
     set(internalRestoreDialogOpen$, false);
     set(billingReload$, (x) => {
@@ -1667,6 +1849,7 @@ export const saveAutoRecharge$ = command(
     config: { enabled: boolean; threshold?: number; amount?: number },
     signal: AbortSignal,
   ) => {
+    const entry = set(recordBillingEntry$, "billing_auto_recharge");
     const createClient = get(apiClient$);
     const client = createClient(billingAutoRechargeContract);
     await accept(
@@ -1677,6 +1860,11 @@ export const saveAutoRecharge$ = command(
       [200],
     );
     signal.throwIfAborted();
+    captureBillingFunnelEvent("billing_change_confirmed", {
+      ...entry,
+      checkout_kind: "auto_recharge",
+      enabled: config.enabled,
+    });
     // Kick off a refetch first so autoRechargeConfig$ has a new in-flight
     // promise carrying the just-saved values.
     set(billingReload$, (x) => {

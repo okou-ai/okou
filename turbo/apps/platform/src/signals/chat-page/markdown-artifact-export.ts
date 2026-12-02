@@ -148,7 +148,7 @@ export const downloadMarkdownArtifact$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    if (!(await set(passArtifactPaywall$, signal))) {
+    if (!(await set(passArtifactPaywall$, "artifact_export", signal))) {
       return;
     }
     const resource = await set(
@@ -158,7 +158,7 @@ export const downloadMarkdownArtifact$ = command(
       signal,
     );
     if (resource.kind === "paywalled") {
-      await set(openSettingsBillingPlansDialog$, signal);
+      await set(openSettingsBillingPlansDialog$, "artifact_export", signal);
       return;
     }
     const { source, baseUrl } = await readMarkdownSource(

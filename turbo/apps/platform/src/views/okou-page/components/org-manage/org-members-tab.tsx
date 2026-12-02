@@ -753,9 +753,12 @@ function InviteDialog() {
   const openPackageConfiguration = () => {
     setOpen(false);
     if (mode === "setup") {
-      detach(openUsagePackConfiguration(pageSignal), Reason.DomCallback);
+      detach(
+        openUsagePackConfiguration("member_invitation", pageSignal),
+        Reason.DomCallback,
+      );
     } else {
-      openBillingPlans();
+      openBillingPlans("member_invitation");
     }
   };
 
@@ -1168,7 +1171,10 @@ function AdjustUsagePackMenuItem() {
       disabled={loadable.state === "loading"}
       closeOnClick={false}
       onClick={() => {
-        detach(openConfiguration(pageSignal), Reason.DomCallback);
+        detach(
+          openConfiguration("member_packages", pageSignal),
+          Reason.DomCallback,
+        );
       }}
     >
       {t(($) => {
