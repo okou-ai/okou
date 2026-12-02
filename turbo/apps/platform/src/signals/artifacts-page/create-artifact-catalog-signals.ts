@@ -260,6 +260,8 @@ export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
   readonly reload$: Command<void, []>;
   readonly catalog$: Computed<Promise<ArtifactCatalogPage>>;
   readonly content$: Computed<Promise<ArtifactCatalogContent>>;
+  /** The collection the loaded list was fetched for. */
+  readonly contentCollection$: Computed<Promise<ArtifactLibraryCollection>>;
   /** One signal per loaded artifact, in server order. */
   readonly artifacts$: Computed<Promise<readonly CatalogArtifactSignal[]>>;
   readonly pagingState$: Computed<"idle" | "loading" | "error">;
@@ -669,6 +671,12 @@ function createCatalogListSignals(
         ? "emptyWithMore"
         : "empty";
     }),
+    contentCollection$: computed(
+      async (get): Promise<ArtifactLibraryCollection> => {
+        const list = await get(list$);
+        return (await list.identity.query).collection;
+      },
+    ),
   };
 }
 
@@ -689,10 +697,8 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
   const resetPages$ = command(({ set }) => {
     set(internalLoaded$, null);
   });
-  const { list$, artifacts$, catalog$, content$ } = createCatalogListSignals(
-    firstPage$,
-    internalLoaded$,
-  );
+  const { list$, artifacts$, catalog$, content$, contentCollection$ } =
+    createCatalogListSignals(firstPage$, internalLoaded$);
 
   const loadPage$ = command(
     async (
@@ -792,6 +798,7 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
   return {
     catalog$,
     content$,
+    contentCollection$,
     artifacts$,
     pagingState$,
     loadMore$,
@@ -903,6 +910,7 @@ function createCatalogView(source: CatalogSource) {
   const {
     catalog$,
     content$,
+    contentCollection$,
     artifacts$,
     pagingState$,
     loadMore$,
@@ -948,6 +956,7 @@ function createCatalogView(source: CatalogSource) {
   return {
     catalog$,
     content$,
+    contentCollection$,
     artifacts$,
     pagingState$,
     loadMore$,

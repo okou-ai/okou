@@ -230,6 +230,8 @@ export const artifactCatalog$ = pageCatalog.catalog$;
 
 export const artifactCatalogContent$ = pageCatalog.content$;
 
+export const artifactCatalogContentCollection$ = pageCatalog.contentCollection$;
+
 export const artifactCatalogArtifacts$ = pageCatalog.artifacts$;
 
 export const artifactCatalogPagingState$ = pageCatalog.pagingState$;

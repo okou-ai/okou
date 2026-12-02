@@ -24,6 +24,10 @@ import {
   getFilePreviewAccentClass,
 } from "../okou-page/file-preview-icon.tsx";
 import { officeFilePreviewKind } from "../okou-page/office-file-preview.ts";
+import {
+  TEMPLATE_TILE_COVER,
+  TEMPLATE_TILE_MEDIA,
+} from "../okou-page/template-tile.ts";
 
 export type ArtifactCatalogAppearance = "card" | "gallery";
 type ArtifactDisplayKind =
@@ -167,9 +171,9 @@ function ArtifactCatalogFallbackPreview({
     <span
       className={cn(
         "relative flex h-full w-full items-center justify-center overflow-hidden p-6",
-        appearance === "gallery"
-          ? "bg-gray-50"
-          : cn("bg-gradient-to-br", getFilePreviewAccentClass(artifact.title)),
+        // A gallery fallback sits on the tile frame's own ground.
+        appearance !== "gallery" &&
+          cn("bg-gradient-to-br", getFilePreviewAccentClass(artifact.title)),
       )}
     >
       {appearance === "card" && (
@@ -186,7 +190,9 @@ function ArtifactCatalogFallbackPreview({
             ? undefined
             : `artifact-catalog-kind-cover-${artifact.kind}`
         }
-        className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-foreground/10 bg-background/90 text-muted-foreground shadow-sm transition-transform duration-200 group-hover:scale-105"
+        // Flat like the tile around it: no shadow and no hover of its own; the
+        // tile's cover layer carries the hover.
+        className="relative flex size-16 items-center justify-center rounded-2xl border border-border bg-card text-muted-foreground"
       >
         {showsFileFormat ? (
           <FilePreviewIcon
@@ -222,29 +228,35 @@ export function ArtifactCatalogCover({
   const thumbnailFailed = useGet(artifact.thumbnailLoad.status$) === "error";
   const kindCoverShown =
     artifact.kind !== "file" && (thumbnailUrl === null || thumbnailFailed);
+  const content = thumbnailUrl ? (
+    <ArtifactThumbnailImage
+      src={thumbnailUrl}
+      load={artifact.thumbnailLoad}
+      className={cn(
+        "h-full w-full",
+        gallery ? "object-contain" : "object-cover",
+      )}
+      fallback={fallbackPreview}
+      testId="artifact-catalog-thumbnail"
+    />
+  ) : (
+    fallbackPreview
+  );
   return (
     <span
       data-testid="artifact-catalog-card-preview"
       className={cn(
         "relative block aspect-[16/10] w-full shrink-0 overflow-hidden",
-        gallery
-          ? "rounded-surface border border-border bg-gray-50 transition-colors group-hover:border-foreground/20"
-          : "bg-background",
+        // A gallery cover is a template tile: the same frame, hairline and
+        // ground as the template picker and the home shelves, and the same
+        // hover, the cover easing closer inside a frame that stays put.
+        gallery ? TEMPLATE_TILE_MEDIA : "bg-background",
       )}
     >
-      {thumbnailUrl ? (
-        <ArtifactThumbnailImage
-          src={thumbnailUrl}
-          load={artifact.thumbnailLoad}
-          className={cn(
-            "h-full w-full",
-            gallery ? "object-contain" : "object-cover",
-          )}
-          fallback={fallbackPreview}
-          testId="artifact-catalog-thumbnail"
-        />
+      {gallery ? (
+        <span className={TEMPLATE_TILE_COVER}>{content}</span>
       ) : (
-        fallbackPreview
+        content
       )}
       {gallery || kindCoverShown ? null : (
         <ArtifactKindIcon kind={artifact.kind} />
