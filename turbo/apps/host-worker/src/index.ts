@@ -42,7 +42,10 @@ import {
   serveArtifactThumbnail,
   type ImagesBinding,
 } from "./artifact-thumbnail";
-import { hostContract } from "@okouai/api-contracts/contracts/host";
+import {
+  hostContract,
+  isMutableHostedSitePath,
+} from "@okouai/api-contracts/contracts/host";
 import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-og";
 import { withArtifactOg } from "./artifact-og";
 import { standaloneSiteDocument, withSiteBanner } from "./site-banner";
@@ -1005,16 +1008,18 @@ async function serveLegacyHostedSite(
 
   const filePath = resolveFilePath(request, pathname, pointer, manifest);
   const file = filePath && manifest.files[filePath];
+  const grantExpiresAt = authorization.checkedAt + SITE_ASSET_GRANT_MS;
   let response: Response;
   if (enableAssets && file && !isHtmlManifestFile(file)) {
     response = await deliverSiteAsset(
       request,
       env,
       execution,
-      pathname,
+      file,
       pointer,
       manifest,
       authHeaders,
+      grantExpiresAt,
     );
   } else {
     const original = await serveManifestFile(
@@ -1044,7 +1049,7 @@ async function serveLegacyHostedSite(
       env,
       assetGrantScope(resolved, customBinding),
       authorization.session,
-      authorization.checkedAt + SITE_ASSET_GRANT_MS,
+      grantExpiresAt,
     );
   }
   return response;
@@ -1096,10 +1101,11 @@ async function serveGrantedSiteAsset(
     request,
     env,
     execution,
-    pathname,
+    file,
     resolved.pointer,
     manifest,
     siteAccessHeaders(grant.session),
+    grant.expiresAt,
   );
 }
 
@@ -1148,29 +1154,40 @@ async function deliverSiteAsset(
   request: Request,
   env: Env,
   execution: ExecutionContext,
-  pathname: string,
+  file: ManifestFile,
   pointer: ActiveSitePointer,
   manifest: HostedSiteManifest,
   headers: Headers,
+  grantExpiresAt: number,
 ) {
   const response = await serveSiteAsset(
     request,
     pointer.siteId,
     pointer.deploymentId,
-    pathname,
+    file.path,
     manifest.immutableContent === true,
     () => {
-      return serveManifestFile(request, env, pathname, pointer, manifest);
+      return serveManifestFile(request, env, file.path, pointer, manifest);
     },
     execution,
   );
-  return withSiteAuthHeaders(
+  if (!canReuseAssetResponse(response))
+    return withSiteAuthHeaders(response, headers);
+  if (!manifest.immutableContent || isMutableHostedSitePath(file))
+    return withSiteAuthHeaders(response, headers, "private, no-cache");
+
+  const now = Date.now();
+  const remaining = Math.max(0, Math.floor((grantExpiresAt - now) / 1000));
+  const output = withSiteAuthHeaders(
     response,
     headers,
-    canReuseAssetResponse(response)
-      ? "private, no-cache"
-      : PRIVATE_NO_STORE_CACHE_CONTROL,
+    `private, max-age=${remaining}, must-revalidate`,
   );
+  // The browser's freshness starts with this authorized response. The edge
+  // byte entry may already be older than the grant's entire remaining life.
+  output.headers.delete("Age");
+  output.headers.set("Date", new Date(now).toUTCString());
+  return output;
 }
 
 function matchesHostedManifest(
