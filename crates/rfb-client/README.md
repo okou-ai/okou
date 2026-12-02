@@ -155,13 +155,25 @@ are not consumed. The certificate-free returned object retains no client credent
 certificate-required TLS connection may retain the client signing key until
 stream teardown. This crate retains no extra application-owned plaintext key
 buffer after key-provider import; Rustls/provider, compiler, kernel and TLS
-record copies are not guaranteed erasable. The SCRAM profile can run a bounded PBKDF2 step in Tokio's blocking pool;
-when an authentication is cancelled, its socket closes immediately while an
-already-started bounded computation finishes and then drops its owned inputs.
-RSA-AES also uses bounded blocking jobs; it retains zeroizing directional keys
-for its authenticated records. Other profiles start no task. The owned transport
-is fixed at authentication: verified TLS for X509, RSA-AES EAX for full RSA modes,
-or the separately selected supplied raw stream for Apple and RSA `ne`.
+record copies are not guaranteed erasable.
+
+Dropping an in-flight handshake future drops its owned RFB stream. SCRAM's
+bounded PBKDF2 step and RSA-AES's bounded crypto jobs run in Tokio's blocking
+pool. Submitted jobs can outlive the stream and drop their owned inputs when
+they finish. RSA-AES retains zeroizing directional keys for its authenticated
+records.
+
+After verifying TLS and validating the server's GSSAPI offer, QEMU GSSAPI can
+start an isolated native Kerberos helper supervised by a dedicated reaper thread.
+Dropping the handshake while the reaper is active signals it to stop any running
+helper and finish cleanup independently. A slot held by a launched helper becomes
+reusable only after the child has been reaped, its pipes closed, and cleanup of its
+private resources verified. If cleanup cannot be confirmed, the slot stays reserved.
+See the [Kerberos worker lifecycle](../kerberos-worker/README.md#isolation-and-ownership).
+
+The owned transport is fixed at authentication. It is verified TLS for X509,
+RSA-AES EAX for full RSA modes, or the separately selected supplied raw stream
+for Apple and RSA `ne`.
 No fallback changes that variant.
 
 ## QEMU SCRAM product integration
