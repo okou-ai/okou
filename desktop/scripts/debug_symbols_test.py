@@ -77,43 +77,20 @@ def make_app(directory, value):
     return app, symbols
 
 
-class DebugSymbolsTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.fixtures = tempfile.TemporaryDirectory(prefix="okou-debug-symbols-test-")
-        cls.addClassCleanup(cls.fixtures.cleanup)
-        cls.root = Path(cls.fixtures.name)
-        cls.base_app, cls.base_symbols = make_app(cls.root / "base", 0)
-        cls.other_app, _ = make_app(cls.root / "other", 1)
-        # Signing changes code-signature bytes, but must preserve LC_UUID.
-        run("codesign", "--force", "--sign", "-", cls.base_app)
-        packages = cls.root / "packages"
-        # The real build CLI supplies the ZIP/DMG used by the symbol tests,
-        # covering default distribution packaging without a second fixture set.
-        run(
-            sys.executable,
-            BUILD,
-            "--app",
-            cls.base_app,
-            "--version",
-            "1.2.3",
-            "--verify-only",
-            "--package",
-            "--output",
-            packages,
-        )
-        cls.archive = packages / "Okou-darwin-arm64-1.2.3.zip"
-        cls.dmg = cls.archive.with_suffix(".dmg")
-        cls.other_dmg = cls.root / "Other.dmg"
-        staging = cls.root / "image-other"
-        staging.mkdir()
-        run("ditto", cls.other_app, staging / "Okou.app")
-        run(
-            "hdiutil", "create", "-format", "UDZO", "-srcfolder", staging, cls.other_dmg
-        )
-        cls.other_archive = cls.root / "Other.zip"
-        run("ditto", "-c", "-k", "--keepParent", cls.other_app, cls.other_archive)
+def setUpModule():
+    fixtures = tempfile.TemporaryDirectory(prefix="okou-debug-symbols-test-")
+    unittest.addModuleCleanup(fixtures.cleanup)
+    root = Path(fixtures.name)
+    base_app, base_symbols = make_app(root / "base", 0)
+    # Signing changes code-signature bytes, but must preserve LC_UUID.
+    run("codesign", "--force", "--sign", "-", base_app)
+    DebugSymbolsTestCase.root = root
+    DebugSymbolsTestCase.base_app = base_app
+    DebugSymbolsTestCase.base_symbols = base_symbols
+    DebugSymbolsTestCase.other_app, _ = make_app(root / "other", 1)
 
+
+class DebugSymbolsTestCase(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix="okou-symbol-case-")
         self.addCleanup(self.directory.cleanup)
@@ -281,10 +258,8 @@ if sys.argv[2] == "upload":
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
 
-    def test_signed_app_and_both_distribution_packages_match(self):
-        self.command("--zip", self.archive, "--dmg", self.dmg)
-        self.assert_dmg_detached(self.dmg)
 
+class DebugSymbolsTests(DebugSymbolsTestCase):
     def test_zip_only_packaging_preserves_the_verified_app(self):
         output = self.case / "packages"
         run(
@@ -303,14 +278,6 @@ if sys.argv[2] == "upload":
         archive = output / "Okou-darwin-arm64-1.2.3.zip"
         self.assertEqual(list(output.iterdir()), [archive])
         self.command("--zip", archive)
-
-    def assert_dmg_detached(self, dmg):
-        output = run("hdiutil", "info", "-plist").stdout
-        images = plistlib.loads(output.encode())["images"]
-        self.assertNotIn(
-            dmg.resolve(),
-            [Path(image["image-path"]).resolve() for image in images],
-        )
 
     def test_missing_symbols_stop_upload(self):
         shutil.rmtree(self.symbols / "Okou.app.dSYM")
@@ -339,16 +306,10 @@ if sys.argv[2] == "upload":
         self.assertFalse(self.log.exists())
 
     def test_published_package_from_another_build_stops_upload(self):
-        self.command("--zip", self.other_archive, "--upload", success=False)
+        archive = self.case / "Other.zip"
+        run("ditto", "-c", "-k", "--keepParent", self.other_app, archive)
+        self.command("--zip", archive, "--upload", success=False)
         self.assertFalse(self.log.exists())
-
-    def test_published_dmg_from_another_build_stops_upload(self):
-        result = self.command("--dmg", self.other_dmg, "--upload", success=False)
-        self.assertRegex(
-            result.stderr, r"ValueError: Binary/dSYM UUID mismatch: [^\n]+\n\Z"
-        )
-        self.assertFalse(self.log.exists())
-        self.assert_dmg_detached(self.other_dmg)
 
     def test_upload_verifies_all_symbols_and_waits_for_processing(self):
         result = self.command("--upload")
@@ -407,6 +368,54 @@ if sys.argv[2] == "upload":
                     "--upload", success=False, SENTRY_TEST_FAILURE=stage
                 )
                 self.assertIn("non-zero exit status 23", result.stderr)
+
+
+class DebugSymbolsDMGTests(DebugSymbolsTestCase):
+    @classmethod
+    def setUpClass(cls):
+        packages = cls.root / "packages"
+        # Use the real build CLI to cover default distribution packaging.
+        run(
+            sys.executable,
+            BUILD,
+            "--app",
+            cls.base_app,
+            "--version",
+            "1.2.3",
+            "--verify-only",
+            "--package",
+            "--output",
+            packages,
+        )
+        cls.archive = packages / "Okou-darwin-arm64-1.2.3.zip"
+        cls.dmg = cls.archive.with_suffix(".dmg")
+        cls.other_dmg = cls.root / "Other.dmg"
+        staging = cls.root / "image-other"
+        staging.mkdir()
+        run("ditto", cls.other_app, staging / "Okou.app")
+        run(
+            "hdiutil", "create", "-format", "UDZO", "-srcfolder", staging, cls.other_dmg
+        )
+
+    def assert_dmg_detached(self, dmg):
+        output = run("hdiutil", "info", "-plist").stdout
+        images = plistlib.loads(output.encode())["images"]
+        self.assertNotIn(
+            dmg.resolve(),
+            [Path(image["image-path"]).resolve() for image in images],
+        )
+
+    def test_signed_app_and_both_distribution_packages_match(self):
+        self.command("--zip", self.archive, "--dmg", self.dmg)
+        self.assert_dmg_detached(self.dmg)
+
+    def test_published_dmg_from_another_build_stops_upload(self):
+        result = self.command("--dmg", self.other_dmg, "--upload", success=False)
+        self.assertRegex(
+            result.stderr, r"ValueError: Binary/dSYM UUID mismatch: [^\n]+\n\Z"
+        )
+        self.assertFalse(self.log.exists())
+        self.assert_dmg_detached(self.other_dmg)
 
 
 if __name__ == "__main__":

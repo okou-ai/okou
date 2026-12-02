@@ -254,7 +254,7 @@ internal fun ArtifactPreviewSequence(
         }
     fun openSource(source: ConfirmedChat) {
         if (onSource == null) return
-        export.cancelShare()
+        export.leavePreview()
         page.restoreSourceArtifactId = selected
         onSource(source)
     }
@@ -418,7 +418,7 @@ internal fun ArtifactPreviewSequence(
         }
     }
     if (visit.imagesOnly) reading(null)
-    else ArtifactDocumentLayers(model, current, wide, expanded.value, export.cancelShare, reading)
+    else ArtifactDocumentLayers(model, current, wide, expanded.value, export.leavePreview, reading)
 }
 
 private data class EdgePosition(
