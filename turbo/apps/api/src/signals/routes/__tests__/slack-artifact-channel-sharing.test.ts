@@ -39,6 +39,7 @@ import {
   uploadHostedTextFiles,
 } from "./helpers/api-bdd-host-files";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
+import { legacyChannelSharingToken } from "./helpers/legacy-channel-sharing-card";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -272,11 +273,15 @@ async function fixture(
     data: { id: randomUUID() },
     error: null,
   });
-  const callbacks: { readonly text: string }[] = [];
+  const callbacks: { readonly text: string; readonly blocks: unknown[] }[] = [];
   const responseUrl = `https://hooks.slack.com/actions/${teamId}/${randomUUID()}`;
   server.use(
     http.post(responseUrl, async ({ request }) => {
-      callbacks.push(object({ text: string() }).parse(await request.json()));
+      callbacks.push(
+        object({ text: string(), blocks: array(zUnknown()) }).parse(
+          await request.json(),
+        ),
+      );
       return HttpResponse.text("ok");
     }),
   );
@@ -797,8 +802,8 @@ test("does not equate an unavailable member list with an empty channel", async (
   expect(f.callbacks.at(-1)?.text).toContain("could not be verified");
 });
 
-test.each(["user", "team", "channel", "token", "expired"])(
-  "rejects a stale or mismatched %s action",
+test.each(["user", "team", "channel", "token"])(
+  "rejects a mismatched %s action",
   async (changed) => {
     const f = await fixture();
     addWorkspaceMember(f);
@@ -806,23 +811,163 @@ test.each(["user", "team", "channel", "token", "expired"])(
     const overrides: Record<string, unknown> =
       changed === "token"
         ? { actions: [{ ...promptActions().actions[0], value: "tampered" }] }
-        : changed === "expired"
-          ? {}
-          : { [changed]: { id: `WRONG_${randomUUID()}` } };
-    if (changed === "expired") {
-      mockNow(now() + 16 * 60_000);
-    }
+        : { [changed]: { id: `WRONG_${randomUUID()}` } };
     const response = await click(f, "artifact_share_channel", overrides);
     expect(response.body).toMatchObject({
       response_type: "ephemeral",
       text: expect.stringContaining(
-        changed === "user" ? "permission" : "expired",
+        changed === "user" ? "permission" : "no longer available",
       ),
     });
     await expect(shares(f)).resolves.toStrictEqual([]);
     expect(f.callbacks).toStrictEqual([]);
   },
 );
+
+function updatedSlackActions(f: Fixture) {
+  return promptActions({
+    channel: f.channel,
+    user: f.sender,
+    blocks: f.callbacks.at(-1)?.blocks,
+  });
+}
+
+test("an unchanged owner card still works the following day", async () => {
+  const f = await fixture();
+  addWorkspaceMember(f);
+  await postLink(f);
+  mockNow(now() + 24 * 60 * 60_000);
+  await click(f);
+  await expect(shares(f)).resolves.toHaveLength(1);
+  expect(context.mocks.resend.send).toHaveBeenCalledTimes(1);
+});
+
+test("a card from before the update refreshes in place before it can grant access", async () => {
+  const f = await fixture();
+  addWorkspaceMember(f);
+  await postLink(f);
+  const original = promptActions().actions[0]!;
+  await click(f, original.action_id, {
+    actions: [
+      {
+        ...original,
+        value: legacyChannelSharingToken("slack", original.value),
+      },
+    ],
+  });
+  expect(f.callbacks.at(-1)?.text).toContain("refreshed");
+  await expect(shares(f)).resolves.toHaveLength(0);
+  await click(f, "artifact_share_channel", {}, updatedSlackActions(f));
+  await expect(shares(f)).resolves.toHaveLength(1);
+});
+
+test.each(["file", "site"] as const)(
+  "shows that the %s is already public after a web visibility change",
+  async (kind) => {
+    const f = await fixture({ kind });
+    addWorkspaceMember(f);
+    await postLink(f);
+    await accept(
+      app(f.owner)(artifactAccessContract).updateVisibility({
+        headers,
+        params: { artifactId: f.resource.id },
+        body: { visibility: "public" },
+      }),
+      [200],
+    );
+    await click(f, "artifact_share_organization");
+    expect(f.callbacks.at(-1)).toMatchObject({
+      text: expect.stringContaining("already public"),
+      blocks: [],
+    });
+    await expect(visibility(f)).resolves.toBe("public");
+    await expect(shares(f)).resolves.toHaveLength(0);
+  },
+);
+
+test("rebuilds workspace sharing options for an external member before accepting a new click", async () => {
+  const f = await fixture();
+  const external = await connectedMember(f);
+  await postLink(f);
+  await accept(
+    app(f.owner)(artifactAccessContract).updateVisibility({
+      headers,
+      params: { artifactId: f.resource.id },
+      body: { visibility: "organization" },
+    }),
+    [200],
+  );
+  await click(f, "artifact_share_public");
+  expect(f.callbacks.at(-1)?.text).toContain("visible to its Okou workspace");
+  const current = updatedSlackActions(f);
+  expect(JSON.stringify(current.blocks)).toContain(
+    "1 channel member needs access",
+  );
+  expect(
+    current.actions.map((action) => {
+      return action.action_id;
+    }),
+  ).toStrictEqual(["artifact_share_channel", "artifact_share_public"]);
+  await expect(visibility(f)).resolves.toBe("organization");
+  await expect(shares(f)).resolves.toHaveLength(0);
+  await click(f, "artifact_share_channel", {}, current);
+  await expect(shares(f)).resolves.toStrictEqual([
+    expect.objectContaining({ userId: external.user.userId }),
+  ]);
+});
+
+test("refreshes the remaining count when only an individual grant changed on the web", async () => {
+  const f = await fixture();
+  const first = addWorkspaceMember(f);
+  addWorkspaceMember(f);
+  await postLink(f);
+  await accept(
+    app(f.owner)(artifactAccessContract).addShare({
+      headers,
+      params: { artifactId: f.resource.id },
+      body: { userId: first.user.userId },
+    }),
+    [200],
+  );
+  await flushWaitUntilForTest();
+  await click(f);
+  expect(f.callbacks.at(-1)?.text).toContain("already been updated");
+  expect(JSON.stringify(updatedSlackActions(f).blocks)).toContain(
+    "1 channel member needs access",
+  );
+  await expect(shares(f)).resolves.toHaveLength(1);
+  await click(f, "artifact_share_channel", {}, updatedSlackActions(f));
+  await expect(shares(f)).resolves.toHaveLength(2);
+  expect(context.mocks.resend.send).toHaveBeenCalledTimes(2);
+});
+
+test("a web visibility update during channel lookup wins before any grant or email is committed", async () => {
+  const f = await fixture();
+  addWorkspaceMember(f);
+  await postLink(f);
+  context.mocks.slack.conversations.members.mockImplementationOnce(async () => {
+    await accept(
+      app(f.owner)(artifactAccessContract).updateVisibility({
+        headers,
+        params: { artifactId: f.resource.id },
+        body: { visibility: "public" },
+      }),
+      [200],
+    );
+    return {
+      ok: true,
+      members: f.members,
+      response_metadata: { next_cursor: "" },
+    };
+  });
+  await click(f);
+  expect(f.callbacks.at(-1)).toMatchObject({
+    text: expect.stringContaining("already public"),
+    blocks: [],
+  });
+  await expect(shares(f)).resolves.toHaveLength(0);
+  expect(context.mocks.resend.send).not.toHaveBeenCalled();
+});
 
 test("does not duplicate invitations when the same button is clicked again", async () => {
   const f = await fixture();
@@ -832,19 +977,41 @@ test("does not duplicate invitations when the same button is clicked again", asy
   await click(f);
   await expect(shares(f)).resolves.toHaveLength(1);
   expect(context.mocks.resend.send).toHaveBeenCalledTimes(1);
-  expect(f.callbacks.at(-1)?.text).toContain(
-    "already have access or an invitation",
-  );
+  expect(f.callbacks.at(-1)?.text).toContain("already have access");
 });
 
-test("shares with more than ten channel members in one action", async () => {
+test("concurrent clicks grant each member access and send only one invitation each", async () => {
   const f = await fixture();
-  for (let index = 0; index < 12; index++) {
-    addWorkspaceMember(f);
-  }
+  addWorkspaceMember(f);
+  addWorkspaceMember(f);
   await postLink(f);
-  await click(f);
-  await expect(shares(f)).resolves.toHaveLength(12);
+  await Promise.all([click(f), click(f)]);
+  await expect(shares(f)).resolves.toHaveLength(2);
+  expect(context.mocks.resend.send).toHaveBeenCalledTimes(2);
+});
+
+test("resolves the file link a constant number of times when granting the whole channel", async () => {
+  async function shareWithMembers(count: number) {
+    const f = await fixture();
+    for (let index = 0; index < count; index++) {
+      addWorkspaceMember(f);
+    }
+    await postLink(f);
+    context.mocks.s3.send.mockClear();
+    await click(f);
+    const lookups = context.mocks.s3.send.mock.calls.filter(([operation]) => {
+      return (
+        operation instanceof GetObjectCommand &&
+        operation.input.Key?.startsWith("artifact-references/")
+      );
+    }).length;
+    await expect(shares(f)).resolves.toHaveLength(count);
+    expect(context.mocks.resend.send).toHaveBeenCalledTimes(count);
+    return lookups;
+  }
+  const single = await shareWithMembers(1);
+  expect(single).toBeGreaterThan(0);
+  await expect(shareWithMembers(12)).resolves.toBe(single);
 });
 
 test("keeps confirmed invitations when the existing hourly recipient limit is reached", async () => {

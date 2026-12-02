@@ -5,6 +5,11 @@ import { literal, object, string, url, enum as zEnum } from "zod";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { feishuOrgEvents } from "@okouai/db/schema/feishu-org-event";
+import {
+  channelSharingRevision,
+  refreshedSharingNotice,
+} from "./artifact-channel-policy";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
@@ -180,10 +185,10 @@ const coverage$ = command(
     const recipients: ArtifactChannelRecipient[] = [];
     const unresolved: string[] = [];
     const emails = new Set<string>();
-    for (const openId of listed.value) {
-      if (openId === args.openId) {
-        continue;
-      }
+    const otherMembers = listed.value.filter((openId) => {
+      return openId !== args.openId;
+    });
+    const checked = await mapConcurrent(otherMembers, 10, async (openId) => {
       const result = await settle(
         set(
           artifactChannelMemberAccess$,
@@ -197,6 +202,10 @@ const coverage$ = command(
         ),
         signal,
       );
+      return { openId, result };
+    });
+    signal.throwIfAborted();
+    for (const { openId, result } of checked) {
       if (
         !result.ok ||
         result.value.kind === "unknown" ||
@@ -216,6 +225,47 @@ const coverage$ = command(
     return { complete: true, canPrompt: true, recipients, unresolved };
   },
 );
+
+function feishuSharingCard(
+  state: FeishuArtifactShareState,
+  resource: ChannelSharingResource,
+  coverage: FeishuCoverage,
+  notice?: string,
+) {
+  const complete =
+    coverage.complete &&
+    !coverage.recipients.length &&
+    !coverage.unresolved.length;
+  const missing = coverage.recipients.length;
+  const unknown = coverage.unresolved.length;
+  const text = complete
+    ? "All current chat members already have access."
+    : coverage.complete
+      ? [
+          missing &&
+            `${missing} chat ${missing === 1 ? "member needs" : "members need"} access.`,
+          unknown &&
+            `Access could not be confirmed for ${unknown} ${unknown === 1 ? "member" : "members"}.`,
+          "Later joins and departures do not change grants.",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "Current chat members could not be verified.";
+  return feishuArtifactCard({
+    title: resource.title,
+    text: [notice, text].filter(Boolean).join(" "),
+    share:
+      coverage.canPrompt && !complete && resource.audience !== "public"
+        ? {
+            token: signFeishuArtifactShare(
+              state,
+              channelSharingRevision(resource),
+            ),
+            audience: resource.audience,
+          }
+        : undefined,
+  });
+}
 
 export const promptFeishuArtifactSharing$ = command(
   async (
@@ -304,16 +354,7 @@ export const promptFeishuArtifactSharing$ = command(
       {
         chatId: state.chatId,
         openId: state.openId,
-        card: feishuArtifactCard({
-          title: resource.title,
-          text: coverage.complete
-            ? `${coverage.recipients.length} chat members need access. Access could not be confirmed for ${coverage.unresolved.length} members. Later joins and departures do not change grants.`
-            : "Current chat members could not be verified. No access changes have been made.",
-          share: {
-            token: signFeishuArtifactShare(state),
-            audience: resource.audience,
-          },
-        }),
+        card: feishuSharingCard(state, resource, coverage),
       },
       signal,
     );
@@ -508,14 +549,19 @@ export type FeishuArtifactSharingAction = Extract<
   { kind: "action" }
 >;
 
-export const applyFeishuArtifactSharing$ = command(
-  async (
-    { set },
-    input: FeishuArtifactSharingAction & {
-      readonly credentials: FeishuArtifactCredentials;
-    },
-    signal: AbortSignal,
-  ) => {
+interface FeishuSharingResult {
+  readonly text: string;
+  readonly card?: Readonly<Record<string, unknown>>;
+  readonly outboxIds: readonly string[];
+  readonly refresh: boolean;
+}
+
+type FeishuSharingInput = FeishuArtifactSharingAction & {
+  readonly credentials: FeishuArtifactCredentials;
+};
+
+const feishuSharingResource$ = command(
+  async ({ set }, input: FeishuSharingInput, signal: AbortSignal) => {
     const state = input.state;
     const actor = await set(
       actor$,
@@ -526,26 +572,29 @@ export const applyFeishuArtifactSharing$ = command(
       actor?.userId === state.userId
         ? await set(channelSharingResource$, state, signal)
         : null;
-    const credentials = input.credentials;
+
     if (
       !resource ||
       resource.orgId !== state.orgId ||
-      (await readFeishuArtifactMessageSender(credentials, state, signal)) !==
-        state.openId
+      (await readFeishuArtifactMessageSender(
+        input.credentials,
+        state,
+        signal,
+      )) !== state.openId
     ) {
-      return {
-        text: "You cannot change access to this link. This sharing action is no longer available.",
-        outboxIds: [],
-        refresh: false,
-      };
+      return null;
     }
-    if (resource.audience === "public") {
-      return {
-        text: "This artifact is already public.",
-        outboxIds: [],
-        refresh: false,
-      };
-    }
+    return resource;
+  },
+);
+
+const applyCurrentFeishuSharing$ = command(
+  async (
+    { set },
+    input: FeishuSharingInput,
+    resource: ChannelSharingResource,
+    signal: AbortSignal,
+  ): Promise<FeishuSharingResult | "conflict"> => {
     if (input.audience !== "channel") {
       const audience = input.audience;
       const changed = await set(
@@ -555,9 +604,13 @@ export const applyFeishuArtifactSharing$ = command(
           userId: resource.userId,
           orgId: resource.orgId,
           visibility: audience,
+          expectedPolicy: resource,
         },
         signal,
       );
+      if (changed.status === "conflict") {
+        return "conflict";
+      }
       const success = changed.status === "ok";
       return {
         text: success
@@ -569,7 +622,7 @@ export const applyFeishuArtifactSharing$ = command(
     }
     const coverage = await set(
       coverage$,
-      { ...state, resource, credentials },
+      { ...input.state, resource, credentials: input.credentials },
       signal,
     );
     if (!coverage.complete) {
@@ -579,15 +632,81 @@ export const applyFeishuArtifactSharing$ = command(
         refresh: false,
       };
     }
+    if (!coverage.recipients.length && !coverage.unresolved.length) {
+      return {
+        text: "All current chat members already have access.",
+        outboxIds: [],
+        refresh: false,
+      };
+    }
     const shared = await set(
       grantArtifactChannelMembers$,
       { resource, ...coverage },
       signal,
     );
+    if (shared.status === "conflict") {
+      return "conflict";
+    }
     return {
       text: `Access granted or invitations created for ${shared.processed} current chat members. ${shared.unresolved.length} could not be verified. ${shared.remaining} remain due to sharing limits. Later joins and departures do not change access.`,
       outboxIds: shared.outboxIds,
       refresh: shared.processed > 0,
+    };
+  },
+);
+
+export const applyFeishuArtifactSharing$ = command(
+  async (
+    { set },
+    input: FeishuSharingInput,
+    signal: AbortSignal,
+  ): Promise<FeishuSharingResult> => {
+    const state = input.state;
+    let resource = await set(feishuSharingResource$, input, signal);
+    if (
+      resource &&
+      resource.audience !== "public" &&
+      state.accessRevision === channelSharingRevision(resource)
+    ) {
+      const result = await set(
+        applyCurrentFeishuSharing$,
+        input,
+        resource,
+        signal,
+      );
+      if (result !== "conflict") {
+        return result;
+      }
+      resource = await set(feishuSharingResource$, input, signal);
+    }
+    if (!resource) {
+      return {
+        text: "You cannot change access to this link. This sharing action is no longer available.",
+        outboxIds: [],
+        refresh: false,
+      };
+    }
+    const notice = refreshedSharingNotice(resource, state.accessRevision);
+    if (resource.audience === "public") {
+      return { text: notice, outboxIds: [], refresh: false };
+    }
+    const coverage = await set(
+      coverage$,
+      { ...state, resource, credentials: input.credentials },
+      signal,
+    );
+    if (!coverage.canPrompt) {
+      return {
+        text: "The original chat is no longer available for sharing.",
+        outboxIds: [],
+        refresh: false,
+      };
+    }
+    return {
+      text: notice,
+      card: feishuSharingCard(state, resource, coverage, notice),
+      outboxIds: [],
+      refresh: false,
     };
   },
 );

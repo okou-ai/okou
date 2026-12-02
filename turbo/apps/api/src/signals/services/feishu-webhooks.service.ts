@@ -39,7 +39,7 @@ import {
   refreshFeishuArtifactPreview,
   updateFeishuArtifactPrompt,
 } from "../external/feishu-artifact-client";
-import { sendEmailOutboxItem$ } from "./email-common.service";
+import { deliverChannelSharingInvitations$ } from "./artifact-channel-grants.service";
 import {
   fetchFeishuBotInfo,
   FeishuApiError,
@@ -51,6 +51,7 @@ import { publishUserSignal } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import {
   safeSync,
+  joinAll,
   tapError,
   settleIncludingAbort,
   awaitWithSignal,
@@ -472,28 +473,30 @@ const processFeishuArtifactAction$ = command(
       credentials,
       {
         token: input.updateToken,
-        card: feishuArtifactCard({
-          title: "Artifact sharing",
-          text: applied.ok
-            ? applied.value.text
-            : "Sharing could not finish. Some access changes may already have completed. Share the link again to check the remaining members.",
-        }),
+        card:
+          (applied.ok ? applied.value.card : undefined) ??
+          feishuArtifactCard({
+            title: "Artifact sharing",
+            text: applied.ok
+              ? applied.value.text
+              : "Sharing could not finish. Share the link again to check the current settings.",
+          }),
       },
       signal,
     );
     if (!applied.ok) {
       throw applied.error;
     }
-    for (const id of applied.value.outboxIds) {
-      await set(sendEmailOutboxItem$, id, signal);
-    }
-    if (applied.value.refresh) {
-      await refreshFeishuArtifactPreview(
-        credentials,
-        input.state.previewToken,
-        signal,
-      );
-    }
+    await joinAll([
+      applied.value.refresh
+        ? refreshFeishuArtifactPreview(
+            credentials,
+            input.state.previewToken,
+            signal,
+          )
+        : undefined,
+      set(deliverChannelSharingInvitations$, applied.value.outboxIds, signal),
+    ]);
   },
 );
 
@@ -584,7 +587,7 @@ const handleFeishuArtifactCard$ = command(
           content:
             sharing.kind === "denied"
               ? "You do not have permission to change access to this link."
-              : "This sharing action has expired or is no longer available. Share the link again.",
+              : "This sharing action is no longer available. Share the link again to get current settings.",
         },
       });
     }
@@ -602,7 +605,7 @@ const handleFeishuArtifactCard$ = command(
           type: "raw",
           data: feishuArtifactCard({
             title: "Artifact sharing",
-            text: "Updating artifact access…",
+            text: "Checking current sharing settings…",
           }),
         },
       });

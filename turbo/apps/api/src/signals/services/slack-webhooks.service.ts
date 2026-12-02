@@ -42,7 +42,7 @@ import {
   type SlackClient,
 } from "../external/slack-message-client";
 import { onRejection, safeJsonParse, settle, tapError } from "../utils";
-import { sendEmailOutboxItem$ } from "./email-common.service";
+import { deliverChannelSharingInvitations$ } from "./artifact-channel-grants.service";
 import {
   promptSlackArtifactChannelSharing$,
   slackArtifactShareInteraction,
@@ -1251,7 +1251,7 @@ const processSlackArtifactSharingAction$ = command(
   ) => {
     await replaceSlackEphemeral(
       input.responseUrl,
-      "Updating artifact access…",
+      { text: "Checking current sharing settings…" },
       signal,
     );
     const applied = await settle(
@@ -1261,13 +1261,15 @@ const processSlackArtifactSharingAction$ = command(
     if (!applied.ok) {
       await replaceSlackEphemeral(
         input.responseUrl,
-        "Sharing could not finish. Some access changes may already have completed. Share the link again to check and finish the remaining invitations.",
+        {
+          text: "Sharing could not finish. Share the link again to check the current settings.",
+        },
         signal,
       );
       throw applied.error;
     }
     const result = applied.value;
-    await replaceSlackEphemeral(input.responseUrl, result.text, signal);
+    await replaceSlackEphemeral(input.responseUrl, result, signal);
     if (result.refresh) {
       await set(
         unfurlSlackArtifactLinks$,
@@ -1284,9 +1286,7 @@ const processSlackArtifactSharingAction$ = command(
       );
       await set(refreshSlackArtifactChannelPreview$, result.refresh, signal);
     }
-    for (const outboxId of result.outboxIds) {
-      await set(sendEmailOutboxItem$, outboxId, signal);
-    }
+    await set(deliverChannelSharingInvitations$, result.outboxIds, signal);
   },
 );
 
@@ -1506,7 +1506,7 @@ export const handleSlackInteractive$ = command(
         text:
           artifactSharing.kind === "denied"
             ? "You do not have permission to change access to this link."
-            : "This sharing action has expired or is no longer available. Share the link again.",
+            : "This sharing action is no longer available. Share the link again to get current settings.",
       });
     }
     if (artifactSharing?.kind === "action") {

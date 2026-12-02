@@ -1,9 +1,11 @@
 import { command } from "ccstate";
+import type { ArtifactShareAccount } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ArtifactChannelRecipient } from "./artifact-channel-access.service";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
-import { addArtifactShare$ } from "./artifact-access.service";
+import { addArtifactShares$ } from "./artifact-access.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
 import { settle } from "../utils";
+import { sendEmailOutboxItem$ } from "./email-common.service";
 import { logger } from "../../lib/log";
 import { ArtifactStorageAuthorizationError } from "../external/s3";
 
@@ -19,9 +21,11 @@ export const grantArtifactChannelMembers$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const outboxIds: string[] = [];
-    let processed = 0;
-    let attempted = 0;
+    const admitted: {
+      readonly memberId: string;
+      readonly account: ArtifactShareAccount;
+    }[] = [];
+    let remaining = 0;
     let limited =
       args.recipients.length > 0 &&
       (await set(
@@ -34,12 +38,11 @@ export const grantArtifactChannelMembers$ = command(
         signal,
       )) !== null;
     const unresolved = [...args.unresolved];
-    const reported = new Set<
-      ArtifactStorageAuthorizationError["storageOperation"]
-    >();
+
     for (const recipient of args.recipients) {
       if (limited) {
-        break;
+        remaining++;
+        continue;
       }
       if (!recipient.recipient) {
         unresolved.push(recipient.memberId);
@@ -57,44 +60,79 @@ export const grantArtifactChannelMembers$ = command(
       );
       if (retryAfter !== null) {
         limited = true;
-        break;
-      }
-      attempted++;
-      const shared = await settle(
-        set(
-          addArtifactShare$,
-          {
-            artifactId: args.resource.artifactId,
-            userId: args.resource.userId,
-            orgId: args.resource.orgId,
-            recipient: recipient.recipient,
-          },
-          signal,
-        ),
-        signal,
-      );
-      if (!shared.ok || shared.value.status !== "ok") {
-        if (
-          !shared.ok &&
-          shared.error instanceof ArtifactStorageAuthorizationError &&
-          !reported.has(shared.error.storageOperation)
-        ) {
-          L.error("Storage denied a channel artifact grant", {
-            error: shared.error,
-          });
-          reported.add(shared.error.storageOperation);
-        }
-        unresolved.push(recipient.memberId);
+        remaining++;
         continue;
       }
-      processed++;
-      outboxIds.push(shared.value.outboxId);
+      admitted.push({
+        memberId: recipient.memberId,
+        account: recipient.recipient,
+      });
+    }
+    if (!admitted.length) {
+      return {
+        status: "ok" as const,
+        processed: 0,
+        unresolved,
+        remaining,
+        outboxIds: [],
+      };
+    }
+
+    const shared = await settle(
+      set(
+        addArtifactShares$,
+        {
+          artifactId: args.resource.artifactId,
+          orgId: args.resource.orgId,
+          userId: args.resource.userId,
+          expectedPolicy: args.resource,
+          recipients: admitted.map(({ account }) => {
+            return account;
+          }),
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (shared.ok && shared.value.status === "conflict") {
+      return { status: "conflict" as const };
+    }
+    if (!shared.ok || shared.value.status !== "ok") {
+      if (
+        !shared.ok &&
+        shared.error instanceof ArtifactStorageAuthorizationError
+      ) {
+        L.error("Storage denied a channel artifact grant", {
+          error: shared.error,
+        });
+      }
+      return {
+        status: "ok" as const,
+        processed: 0,
+        unresolved: [
+          ...unresolved,
+          ...admitted.map(({ memberId }) => {
+            return memberId;
+          }),
+        ],
+        remaining,
+        outboxIds: [],
+      };
     }
     return {
-      processed,
+      status: "ok" as const,
+      processed: shared.value.outboxIds.length,
       unresolved,
-      remaining: limited ? args.recipients.length - attempted : 0,
-      outboxIds,
+      remaining,
+      outboxIds: shared.value.outboxIds,
     };
+  },
+);
+
+export const deliverChannelSharingInvitations$ = command(
+  async ({ set }, outboxIds: readonly string[], signal: AbortSignal) => {
+    for (const id of outboxIds) {
+      await set(sendEmailOutboxItem$, id, signal);
+    }
   },
 );

@@ -1,18 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { escapeText } from "entities/escape";
-import {
-  literal,
-  number,
-  object,
-  string,
-  uuid,
-  url as zUrl,
-  enum as zEnum,
-} from "zod";
+import { object, string, uuid, url as zUrl, enum as zEnum } from "zod";
 import type { SlackKnownBlock } from "../signals/external/slack-block-kit";
-import { safeJsonParse } from "../signals/utils";
-import { env } from "./env";
-import { now } from "./time";
+import { channelSharingCardTokens } from "./channel-sharing-card-token";
 
 export const SLACK_ARTIFACT_SHARE_ACTIONS = {
   channel: "artifact_share_channel",
@@ -21,9 +10,6 @@ export const SLACK_ARTIFACT_SHARE_ACTIONS = {
 } as const;
 
 const stateSchema = object({
-  version: literal(1),
-  environment: string(),
-  issuedAt: number().int(),
   workspaceId: string().min(1),
   slackUserId: string().min(1),
   channelId: string().min(1),
@@ -35,66 +21,24 @@ const stateSchema = object({
   orgId: string().min(1),
 });
 
-export type SlackArtifactShareState = Omit<
-  ReturnType<typeof stateSchema.parse>,
-  "version" | "environment" | "issuedAt"
->;
+export type SlackArtifactShareState = ReturnType<typeof stateSchema.parse>;
 
-function signature(payload: string): Buffer {
-  return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-    .update(`slack-artifact-sharing-v1:${payload}`)
-    .digest();
-}
-
-export function signSlackArtifactShare(state: SlackArtifactShareState): string {
-  const payload = Buffer.from(
-    JSON.stringify(
-      stateSchema.parse({
-        ...state,
-        version: 1,
-        environment: env("ENV"),
-        issuedAt: now(),
-      }),
-    ),
-  ).toString("base64url");
-  return `${payload}.${signature(payload).toString("base64url")}`;
-}
-
-export function verifySlackArtifactShare(
-  token: string,
-): SlackArtifactShareState | null {
-  const [payload, signed, extra] = token.split(".");
-  if (!payload || !signed || extra !== undefined) {
-    return null;
-  }
-  const expected = signature(payload);
-  const actual = Buffer.from(signed, "base64url");
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return null;
-  }
-  const parsed = stateSchema.safeParse(
-    safeJsonParse(Buffer.from(payload, "base64url").toString()),
-  );
-  if (
-    !parsed.success ||
-    parsed.data.environment !== env("ENV") ||
-    parsed.data.issuedAt > now() ||
-    now() - parsed.data.issuedAt > 15 * 60_000
-  ) {
-    return null;
-  }
-  return parsed.data;
-}
+export const {
+  sign: signSlackArtifactShare,
+  verify: verifySlackArtifactShare,
+} = channelSharingCardTokens("slack-artifact-sharing-v1", stateSchema);
 
 export function slackArtifactSharingBlocks(args: {
   readonly token: string;
   readonly url: string;
   readonly title: string;
   readonly audience: "private" | "organization";
+  readonly notice?: string;
   readonly missing: number;
   readonly unknown: number;
 }): SlackKnownBlock[] {
   const text = [
+    ...(args.notice ? [args.notice] : []),
     ...(args.missing > 0
       ? [
           `${args.missing} channel ${args.missing === 1 ? "member needs" : "members need"} access to this artifact.`,

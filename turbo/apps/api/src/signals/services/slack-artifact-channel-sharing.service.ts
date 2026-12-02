@@ -17,6 +17,11 @@ import {
   SLACK_ARTIFACT_SHARE_ACTIONS,
   type SlackArtifactShareState,
 } from "../../lib/slack-artifact-sharing";
+import type { SlackKnownBlock } from "../external/slack-block-kit";
+import {
+  channelSharingRevision,
+  refreshedSharingNotice,
+} from "./artifact-channel-policy";
 import { db$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
@@ -350,6 +355,55 @@ export const refreshSlackArtifactChannelPreview$ = command(
   },
 );
 
+interface SlackSharingCard {
+  readonly text: string;
+  readonly blocks?: SlackKnownBlock[];
+}
+
+const slackSharingCard$ = command(
+  async (
+    { set },
+    {
+      state,
+      resource,
+      coverage,
+      notice,
+    }: {
+      readonly state: SlackArtifactShareState;
+      readonly resource: ChannelSharingResource;
+      readonly coverage: ChannelCoverage;
+      readonly notice?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<SlackSharingCard> => {
+    if (coverage.complete && !coverage.senderIsMember) {
+      return { text: "You are no longer a member of this channel." };
+    }
+    if (resource.audience === "public" || everyoneCanView(coverage)) {
+      return {
+        text: [notice, "All current channel members already have access."]
+          .filter(Boolean)
+          .join(" "),
+      };
+    }
+    return {
+      text: notice ?? "Some channel members may need access to your artifact.",
+      blocks: slackArtifactSharingBlocks({
+        token: signSlackArtifactShare(state, channelSharingRevision(resource)),
+        url: await set(channelSharingUrl$, resource, signal),
+        title: resource.title,
+        audience: resource.audience,
+        missing: coverage.recipients.length - coverage.unconfirmed,
+        unknown:
+          coverage.unresolved.length +
+          coverage.unconfirmed +
+          coverage.pendingInvitations,
+        notice,
+      }),
+    };
+  },
+);
+
 export const promptSlackArtifactChannelSharing$ = command(
   async (
     { set },
@@ -406,31 +460,24 @@ export const promptSlackArtifactChannelSharing$ = command(
       if (coverage.complete && !coverage.senderIsMember) {
         continue;
       }
-      const token = signSlackArtifactShare({
+      const state = {
         ...args,
         url,
         kind: resource.kind,
         id: resource.id,
         userId: resource.userId,
         orgId: resource.orgId,
-      });
-      const blocks = slackArtifactSharingBlocks({
-        token,
-        url: await set(channelSharingUrl$, resource, signal),
-        title: resource.title,
-        audience: resource.audience,
-        missing: coverage.recipients.length - coverage.unconfirmed,
-        unknown:
-          coverage.unresolved.length +
-          coverage.unconfirmed +
-          coverage.pendingInvitations,
-      });
+      };
+      const card = await set(
+        slackSharingCard$,
+        { state, resource, coverage },
+        signal,
+      );
       const result = await actor.client.postEphemeral({
         channel: args.channelId,
         user: args.slackUserId,
-        text: "Some channel members may need access to your artifact.",
         threadTs: args.threadTs,
-        blocks,
+        ...card,
       });
       signal.throwIfAborted();
       if (result.kind !== "ok") {
@@ -502,8 +549,7 @@ export type SlackArtifactShareInteraction = Extract<
   { kind: "action" }
 >;
 
-interface SharingResult {
-  readonly text: string;
+interface SharingResult extends SlackSharingCard {
   readonly outboxIds: readonly string[];
   readonly refresh: SlackArtifactShareState | null;
 }
@@ -517,7 +563,7 @@ const changeSlackArtifactVisibility$ = command(
       readonly action: SlackArtifactShareInteraction["action"];
     },
     signal: AbortSignal,
-  ): Promise<SharingResult> => {
+  ): Promise<SharingResult | "conflict"> => {
     const audience =
       args.action === SLACK_ARTIFACT_SHARE_ACTIONS.organization
         ? "organization"
@@ -529,9 +575,13 @@ const changeSlackArtifactVisibility$ = command(
         userId: args.resource.userId,
         orgId: args.resource.orgId,
         visibility: audience,
+        expectedPolicy: args.resource,
       },
       signal,
     );
+    if (changed.status === "conflict") {
+      return "conflict";
+    }
     const success = changed.status === "ok";
     return {
       text: success
@@ -553,8 +603,8 @@ const shareSlackChannelMembers$ = command(
       readonly coverage: ChannelCoverage;
     },
     signal: AbortSignal,
-  ): Promise<SharingResult> => {
-    const { processed, unresolved, remaining, outboxIds } = await set(
+  ): Promise<SharingResult | "conflict"> => {
+    const shared = await set(
       grantArtifactChannelMembers$,
       {
         resource: args.resource,
@@ -563,6 +613,10 @@ const shareSlackChannelMembers$ = command(
       },
       signal,
     );
+    if (shared.status === "conflict") {
+      return "conflict";
+    }
+    const { processed, unresolved, remaining, outboxIds } = shared;
     const text = [
       `Access granted or invitations created for ${processed} current channel ${processed === 1 ? "member" : "members"}.`,
       ...(unresolved.length
@@ -588,43 +642,40 @@ const shareSlackChannelMembers$ = command(
   },
 );
 
-/** Signature verification and acknowledgement belong to the webhook entry. */
-export const applySlackArtifactChannelSharing$ = command(
-  async (
-    { set },
-    input: SlackArtifactShareInteraction,
-    signal: AbortSignal,
-  ): Promise<SharingResult> => {
-    const state = input.state;
+const slackSharingContext$ = command(
+  async ({ set }, state: SlackArtifactShareState, signal: AbortSignal) => {
     const actor = await set(slackActor$, state, signal);
     const resource =
       actor?.userId === state.userId
         ? await set(channelSharingResource$, state, signal)
         : null;
-    if (!actor || !resource || resource.orgId !== state.orgId) {
-      return {
-        text: "You cannot change access to this link. This sharing action is no longer available.",
-        outboxIds: [],
-        refresh: null,
-      };
-    }
-    if (resource.audience === "public") {
-      return {
-        text: "This artifact is already public.",
-        outboxIds: [],
-        refresh: state,
-      };
-    }
+    return actor && resource?.orgId === state.orgId
+      ? { resource, botToken: actor.botToken }
+      : null;
+  },
+);
+
+const applyCurrentSlackSharing$ = command(
+  async (
+    { set },
+    input: SlackArtifactShareInteraction,
+    context: {
+      readonly resource: ChannelSharingResource;
+      readonly botToken: string;
+    },
+    signal: AbortSignal,
+  ): Promise<SharingResult | "conflict"> => {
+    const resource = context.resource;
     if (input.action !== SLACK_ARTIFACT_SHARE_ACTIONS.channel) {
       return set(
         changeSlackArtifactVisibility$,
-        { resource, state, action: input.action },
+        { resource, state: input.state, action: input.action },
         signal,
       );
     }
     const coverage = await set(
       channelCoverage$,
-      { ...state, resource, botToken: actor.botToken },
+      { ...input.state, ...context },
       signal,
     );
     if (!coverage.complete || !coverage.senderIsMember) {
@@ -634,11 +685,69 @@ export const applySlackArtifactChannelSharing$ = command(
         refresh: null,
       };
     }
+    if (everyoneCanView(coverage)) {
+      return {
+        text: "All current channel members already have access.",
+        outboxIds: [],
+        refresh: input.state,
+      };
+    }
     const shared = await set(
       shareSlackChannelMembers$,
       { resource, coverage },
       signal,
     );
-    return { ...shared, refresh: state };
+    return shared === "conflict" ? shared : { ...shared, refresh: input.state };
+  },
+);
+
+/** An outdated card only renders the current policy, even if it changed during a write. */
+export const applySlackArtifactChannelSharing$ = command(
+  async (
+    { set },
+    input: SlackArtifactShareInteraction,
+    signal: AbortSignal,
+  ): Promise<SharingResult> => {
+    const state = input.state;
+    let context = await set(slackSharingContext$, state, signal);
+    if (
+      context &&
+      context.resource.audience !== "public" &&
+      state.accessRevision === channelSharingRevision(context.resource)
+    ) {
+      const result = await set(
+        applyCurrentSlackSharing$,
+        input,
+        context,
+        signal,
+      );
+      if (result !== "conflict") {
+        return result;
+      }
+      context = await set(slackSharingContext$, state, signal);
+    }
+    if (!context) {
+      return {
+        text: "You cannot change access to this link. This sharing action is no longer available.",
+        outboxIds: [],
+        refresh: null,
+      };
+    }
+    const { resource } = context;
+    const notice = refreshedSharingNotice(resource, state.accessRevision);
+    if (resource.audience === "public") {
+      return { text: notice, outboxIds: [], refresh: state };
+    }
+    const coverage = await set(
+      channelCoverage$,
+      { ...state, ...context },
+      signal,
+    );
+    const card = await set(
+      slackSharingCard$,
+      { state, resource, coverage, notice },
+      signal,
+    );
+    return { ...card, outboxIds: [], refresh: null };
   },
 );

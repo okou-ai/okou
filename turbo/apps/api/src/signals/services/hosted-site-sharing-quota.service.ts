@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
-import { lt, lte, or, sql } from "drizzle-orm";
+import { lte, sql } from "drizzle-orm";
+import { int, object } from "zod";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { hostedSiteShareRateLimits } from "@okouai/db/schema/hosted-site-share-rate-limit";
 import { nowDate, timestampWithoutTimeZone } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -65,43 +67,52 @@ function quotas(args: SharingQuotaRequest): readonly Quota[] {
   ];
 }
 
-const consumeQuota$ = command(
-  async ({ set }, policy: Quota, signal: AbortSignal) => {
-    const database = set(writeDb$);
-    const startedAt = nowDate();
-    const expired = lte(
-      hostedSiteShareRateLimits.windowStartedAt,
-      new Date(startedAt.getTime() - policy.windowMs),
-    );
-    // The conditional upsert admits at most the quota even across API instances.
-    const accepted = await database
-      .insert(hostedSiteShareRateLimits)
-      .values({ key: policy.key, windowStartedAt: startedAt, requests: 1 })
-      .onConflictDoUpdate({
-        target: hostedSiteShareRateLimits.key,
-        set: {
-          windowStartedAt: sql`CASE WHEN ${expired} THEN ${timestampWithoutTimeZone(startedAt)}::timestamp ELSE ${hostedSiteShareRateLimits.windowStartedAt} END`,
-          requests: sql`CASE WHEN ${expired} THEN 1 ELSE ${hostedSiteShareRateLimits.requests} + 1 END`,
-        },
-        setWhere: or(
-          expired,
-          lt(hostedSiteShareRateLimits.requests, policy.limit),
-        ),
-      })
-      .returning({ key: hostedSiteShareRateLimits.key });
-    signal.throwIfAborted();
-    return accepted.length > 0;
-  },
-);
-
-/** Admission counts attempts before Clerk or email effects, not account existence. */
+/** Gate each counter on the preceding one, preserving admission order in a single round trip. */
 export const consumeHostedSiteSharingQuota$ = command(
   async ({ set }, args: SharingQuotaRequest, signal: AbortSignal) => {
-    for (const policy of quotas(args)) {
-      if (!(await set(consumeQuota$, policy, signal))) {
-        return Math.ceil(policy.windowMs / 1000);
-      }
+    const startedAt = nowDate();
+    const checks = quotas(args).map((policy, index) => {
+      const name = sql.identifier(`sharing_quota_${index}`);
+      const previous =
+        index === 0
+          ? sql``
+          : sql`FROM ${sql.identifier(`sharing_quota_${index - 1}`)}`;
+      const expired = lte(
+        hostedSiteShareRateLimits.windowStartedAt,
+        new Date(startedAt.getTime() - policy.windowMs),
+      );
+      return {
+        admission: sql`${name} AS (
+          INSERT INTO ${hostedSiteShareRateLimits} (key, window_started_at, requests)
+          SELECT ${policy.key}, ${timestampWithoutTimeZone(startedAt)}::timestamp, 1 ${previous}
+          ON CONFLICT (key) DO UPDATE SET
+            window_started_at = CASE WHEN ${expired} THEN EXCLUDED.window_started_at ELSE ${hostedSiteShareRateLimits.windowStartedAt} END,
+            requests = CASE WHEN ${expired} THEN 1 ELSE ${hostedSiteShareRateLimits.requests} + 1 END
+          WHERE ${expired} OR ${hostedSiteShareRateLimits.requests} < ${policy.limit}
+          RETURNING key
+        )`,
+        rejection: sql`WHEN NOT EXISTS (SELECT 1 FROM ${name}) THEN ${Math.ceil(policy.windowMs / 1000)}::int`,
+      };
+    });
+    const [row] = parseRawRows(
+      object({ retry_after: int().nullable() }),
+      await set(writeDb$).execute(sql`WITH ${sql.join(
+        checks.map(({ admission }) => {
+          return admission;
+        }),
+        sql`, `,
+      )}
+      SELECT CASE ${sql.join(
+        checks.map(({ rejection }) => {
+          return rejection;
+        }),
+        sql` `,
+      )} ELSE NULL END AS retry_after`),
+    );
+    signal.throwIfAborted();
+    if (!row) {
+      throw new Error("Sharing quota admission returned no result");
     }
-    return null;
+    return row.retry_after;
   },
 );
