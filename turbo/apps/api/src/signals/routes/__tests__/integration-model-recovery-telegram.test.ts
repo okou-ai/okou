@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
-import { array, object, string } from "zod";
+import { array, object, string, uuid } from "zod";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
@@ -153,6 +153,14 @@ describe("integration model recovery in Telegram", () => {
     const choices = keyboardSchema
       .parse(messages.at(-1))
       .reply_markup.inline_keyboard.flat();
+    const threadId = uuid().parse(
+      execution.platformEnvironment.OKOU_CHAT_THREAD_ID,
+    );
+    expect(
+      choices.find((choice) => {
+        return choice.url !== undefined;
+      })?.url,
+    ).toBe(`https://app.okou.test/chats/${threadId}`);
     const automatic = choices.find((choice) => {
       return choice.text.startsWith("Auto —");
     });
@@ -175,11 +183,6 @@ describe("integration model recovery in Telegram", () => {
     if (!thread) {
       throw new Error("Expected the Telegram conversation");
     }
-    expect(
-      choices.find((choice) => {
-        return choice.url !== undefined;
-      })?.url,
-    ).toBe(`https://app.okou.test/chats/${thread.chatThreadId}`);
     expect(
       (await chat.chat.readThreadMetadata(owner.actor, thread.chatThreadId))
         .selectedModel,
