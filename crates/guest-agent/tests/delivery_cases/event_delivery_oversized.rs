@@ -121,7 +121,6 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
                 &server.base_url,
             )
             .env(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token")
-            .env(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1")
             .env(
                 guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
                 "00000000-0000-4000-8000-000000000abc",
@@ -171,7 +170,7 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
             .iter()
             .map(|event| event["sequenceNumber"].as_u64())
             .collect::<Vec<_>>(),
-        [0, 1, 2, 3, 4, 5, 7, 8].map(Some)
+        [0, 1, 2, 7, 8].map(Some)
     );
     assert_eq!(
         delivered[1]["message"]["content"][0]["text"],
@@ -179,9 +178,7 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
     );
     for (index, path, label) in [
         (2, "/message/content/0/text", "text"),
-        (3, "/message/content/0/input/path", "input"),
-        (4, "/message/content/0/content", "output"),
-        (7, "/result", "result"),
+        (4, "/result", "result"),
     ] {
         let text = delivered[index]
             .pointer(path)
@@ -191,28 +188,13 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
         assert!(text.ends_with(&format!("-tail-{label}")));
         assert!(text.contains("bytes truncated for delivery"));
     }
-    assert_eq!(delivered[3]["message"]["content"][0]["id"], "tool-1");
-    assert_eq!(delivered[3]["message"]["content"][0]["name"], "Read");
     assert_eq!(
-        delivered[4]["message"]["content"][0]["tool_use_id"],
-        "tool-1"
-    );
-    assert_eq!(delivered[4]["message"]["content"][0]["is_error"], true);
-    assert_eq!(
-        delivered[5]["message"]["content"][0]["tool_use_id"],
-        "tool-2"
-    );
-    assert_eq!(
-        delivered[5]["message"]["content"][0]["content"][0],
-        json!({"type":"text","text":"[image omitted for delivery]"})
-    );
-    assert_eq!(
-        delivered[6]["message"]["content"][0]["text"],
+        delivered[3]["message"]["content"][0]["text"],
         "later output survives the gap"
     );
-    assert_eq!(delivered[7]["is_error"], false);
+    assert_eq!(delivered[4]["is_error"], false);
     assert_eq!(
-        delivered[7]["usage"],
+        delivered[4]["usage"],
         json!({"input_tokens":7,"output_tokens":9})
     );
     assert_eq!(completions.len(), 1);

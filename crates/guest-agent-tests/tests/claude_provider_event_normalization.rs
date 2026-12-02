@@ -5,6 +5,7 @@ use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
 use base64::Engine as _;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_contracts::managed_command::render_managed_shell_command;
 use serde_json::{Value, json};
@@ -107,43 +108,36 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let masker = SecretMasker::from_raw(&encoded_secret);
 
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(10),
         common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
-    )
-    .await
-    .expect("Claude provider normalization should finish promptly")?;
+    ))
+    .await;
+    let result = result.expect("Claude provider normalization should finish promptly")?;
 
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
     assert!(result.event_delivery.is_none());
-    assert_eq!(result.last_event_sequence, Some(7));
-
-    let delivered = server
-        .requests()?
-        .into_iter()
-        .filter(|request| request.path == "/api/webhooks/run/events")
-        .map(|request| serde_json::from_str::<Value>(&request.body))
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flat_map(|payload| {
-            payload
-                .get("events")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default()
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(delivered.len(), 8);
+    assert_eq!(result.last_event_sequence, Some(5));
     assert_eq!(
-        delivered
+        common::webhook_event_sequences(&server.into_requests()?)?,
+        [0, 1, 4, 5]
+    );
+
+    let debug_events = debug_payloads
+        .into_iter()
+        .map(|payload| serde_json::from_slice::<Value>(&payload))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(debug_events.len(), 8);
+    assert_eq!(
+        debug_events
             .iter()
             .map(|event| event["sequenceNumber"].as_u64())
             .collect::<Vec<_>>(),
         (0..8).map(Some).collect::<Vec<_>>()
     );
     assert_eq!(
-        delivered
+        debug_events
             .iter()
             .map(|event| event["type"].as_str())
             .collect::<Vec<_>>(),
@@ -159,7 +153,7 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
         ]
     );
 
-    let semantic_events = &delivered[1..];
+    let semantic_events = &debug_events[1..];
     assert!(semantic_events.iter().all(|event| {
         event
             .pointer("/message/content")
@@ -183,46 +177,46 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
             Some("tool_result"),
         ]
     );
-    assert!(delivered[1..6].iter().all(|event| {
+    assert!(debug_events[1..6].iter().all(|event| {
         event.pointer("/message/id").and_then(Value::as_str) == Some("msg-provider-normalization")
             && event.pointer("/message/model").and_then(Value::as_str) == Some("mock-claude")
     }));
     assert_eq!(
-        delivered[2]
+        debug_events[2]
             .pointer("/message/content/0/id")
             .and_then(Value::as_str),
         Some("tool-use-a")
     );
     assert_eq!(
-        delivered[2]
+        debug_events[2]
             .pointer("/message/content/0/input/command")
             .and_then(Value::as_str),
         Some("printf '%s' '***' '***'")
     );
     assert_eq!(
-        delivered[3]
+        debug_events[3]
             .pointer("/message/content/0/id")
             .and_then(Value::as_str),
         Some("tool-use-b")
     );
     assert_eq!(
-        delivered[6]
+        debug_events[6]
             .pointer("/message/content/0/tool_use_id")
             .and_then(Value::as_str),
         Some("tool-use-a")
     );
     assert_eq!(
-        delivered[7]
+        debug_events[7]
             .pointer("/message/content/0/tool_use_id")
             .and_then(Value::as_str),
         Some("tool-use-b")
     );
-    let delivered_json = serde_json::to_string(&delivered)?;
-    assert!(!delivered_json.contains(SECRET));
-    assert!(!delivered_json.contains(&encoded_secret));
-    assert!(!delivered_json.contains("guest-tool-exec"));
-    assert!(!delivered_json.contains("vm0.command"));
-    assert!(delivered_json.contains("***"));
+    let debug_json = serde_json::to_string(&debug_events)?;
+    assert!(!debug_json.contains(SECRET));
+    assert!(!debug_json.contains(&encoded_secret));
+    assert!(!debug_json.contains("guest-tool-exec"));
+    assert!(!debug_json.contains("vm0.command"));
+    assert!(debug_json.contains("***"));
 
     let local_events = read_json_lines(runtime.paths.agent_log_file())?;
     assert_eq!(local_events, source_events.to_vec());

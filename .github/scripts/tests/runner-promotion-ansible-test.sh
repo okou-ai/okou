@@ -10,7 +10,7 @@ rollback_playbook="$repo_root/ansible/playbooks/rollback-runner.yml"
 gc_task="$repo_root/ansible/tasks/garbage-collect-runner.yml"
 release_workflow="$repo_root/.github/workflows/release-please.yml"
 
-for command in ansible-playbook jq yq; do
+for command in ansible ansible-playbook jq yq; do
   if ! command -v "$command" >/dev/null; then
     echo "$command is required" >&2
     exit 1
@@ -92,6 +92,8 @@ case "${1:-}" in
   service)
     case "${2:-}" in
       install)
+        [[ "$*" == *" --env-from-stdin" ]] || exit 45
+        [[ "$(cat)" == $'AXIOM_TOKEN_SESSIONS=fixture-production=token\nAXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token\nAXIOM_DATASET_SUFFIX=prod' ]] || exit 45
         exit 0
         ;;
       wait-running)
@@ -114,7 +116,11 @@ case "${1:-}" in
         ;;
     esac
     ;;
-  doctor | gc)
+  build)
+    printf '%s\n' rootfs_hash=fixture-rootfs snapshot_hash=fixture-snapshot
+    exit 0
+    ;;
+  config | doctor | gc | setup)
     exit 0
     ;;
 esac
@@ -142,6 +148,9 @@ if [ -f "$data_dir/fail-service-discovery" ]; then
 fi
 
 case "${1:-}" in
+  show)
+    echo inactive
+    ;;
   list-units)
     cat <<'UNITS'
 vm0-runner-v999.0.0.service loaded active running VM0 target
@@ -171,13 +180,15 @@ if grep -Fq -- "flock" "$gc_task"; then
   exit 1
 fi
 
-run_promotion() {
-  local output=$1
-  local warning_dir=$2
+run_production_playbook() {
+  local playbook=$1 output=$2
+  shift 2
   HOME="$test_home" \
     PATH="$fake_bin:$PATH" \
     ANSIBLE_CONFIG="$ansible_config" \
     ANSIBLE_NOCOLOR=1 \
+    AXIOM_TOKEN_SESSIONS=fixture-production=token \
+    AXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token \
     ansible-playbook \
       -i "$inventory" \
       --forks 2 \
@@ -185,8 +196,11 @@ run_promotion() {
       -e "runner_host_env_file=$tmp/host.env" \
       -e "runner_version=999.0.0" \
       -e "runner_target=$runner_target" \
-      -e "promotion_warning_dir=$warning_dir" \
-      "$promote_playbook" >"$output" 2>&1
+      -v "$@" "$playbook" >"$output" 2>&1 </dev/null
+}
+
+run_promotion() {
+  run_production_playbook "$promote_playbook" "$1" -e "promotion_warning_dir=$2"
 }
 
 drain_failure="$data_dir/runner-promotion-a/fail-drain-v101.0.0"
@@ -198,6 +212,10 @@ if ! run_promotion "$tmp/drain-warning-output" "$drain_warning_dir"; then
   exit 1
 fi
 rm -f "$drain_failure"
+if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/drain-warning-output"; then
+  echo "Axiom token appeared in Runner arguments or promotion output" >&2
+  exit 1
+fi
 
 assert_line_count "$invocation_log" 2 \
   "gc --keep-latest 6 --protect-version $runner_release"
@@ -253,6 +271,21 @@ done
 assert_line_count "$invocation_log" 0 \
   "gc --keep-latest 6 --protect-version $runner_release"
 
+rm -f "$invocation_log"
+if ! run_production_playbook "$rollback_playbook" "$tmp/rollback-output" \
+  -e rollback_mode=graceful -e official_runner_secret=test -e api_url=https://api.example.test; then
+  cat "$tmp/rollback-output" >&2
+  exit 1
+fi
+assert_line_count "$invocation_log" 1 \
+  "service install --name $runner_release --config $data_dir/runner-promotion-a/runners/$runner_release/runner.yaml --env-from-stdin"
+assert_line_count "$invocation_log" 1 \
+  "service install --name $runner_release --config $data_dir/runner-promotion-b/runners/$runner_release/runner.yaml --env-from-stdin"
+if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/rollback-output"; then
+  echo "Axiom token appeared in Runner arguments or rollback output" >&2
+  exit 1
+fi
+
 assert_contains "$release_workflow" \
   "steps.promote-runner.outputs.has_warnings != 'true'"
 assert_contains "$release_workflow" \
@@ -266,8 +299,24 @@ cat > "$fake_bin/ansible-playbook" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
+[[ "$AXIOM_TOKEN_SESSIONS" == fixture-production=token ]]
+[[ "$AXIOM_TOKEN_TELEMETRY" == fixture-prod-telemetry=token ]]
+[[ "$*" != *fixture-production=token* && "$*" != *fixture-prod-telemetry=token* ]]
+
 case "$PROMOTION_WORKFLOW_CASE" in
   empty)
+    [[ "$*" != *axiom_token_telemetry* ]]
+    ;;
+  legacy-release)
+    legacy_axiom_vars=
+    for arg in "$@"; do
+      if [[ "$arg" == *axiom_token_telemetry* ]]; then
+        legacy_axiom_vars=$arg
+      fi
+    done
+    ansible localhost -i localhost, -c local -m ansible.builtin.assert \
+      -a '{"that":["axiom_token_telemetry == \"fixture-prod-telemetry=token\"", "axiom_dataset_suffix == \"prod\""]}' \
+      -e "$legacy_axiom_vars"
     ;;
   warnings)
     cp "$PROMOTION_TEST_WARNING_SOURCE/"*.json "$RUNNER_TEMP/runner-promotion-warnings/"
@@ -288,6 +337,10 @@ run_promotion_workflow() (
   local work_dir="$tmp/workflow-$case_name"
   mkdir -p "$work_dir"
   cd "$repo_root"
+  if [[ "$case_name" == legacy-release ]]; then
+    mkdir -p "$work_dir/checkout/ansible"
+    cd "$work_dir/checkout"
+  fi
   PATH="$fake_bin:$PATH" \
     RUNNER_TEMP="$work_dir" \
     GITHUB_OUTPUT="$work_dir/output" \
@@ -295,7 +348,8 @@ run_promotion_workflow() (
     RUNNER_HOSTS=promotion-test \
     AWS_METAL_RUNNER_USER=runner-test \
     SENTRY_DSN_RUNNER='' \
-    AXIOM_TOKEN_TELEMETRY='' \
+    AXIOM_TOKEN_SESSIONS=fixture-production=token \
+    AXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token \
     RUNNER_VERSION=999.0.0 \
     RUNNER_TARGET="$runner_target" \
     PROMOTION_WORKFLOW_CASE="$case_name" \
@@ -303,13 +357,14 @@ run_promotion_workflow() (
     bash --noprofile --norc -e -o pipefail -c "$promotion_script" >"$work_dir/log" 2>&1
 )
 
-for workflow_case in empty warnings; do
+for workflow_case in empty warnings legacy-release; do
   if ! run_promotion_workflow "$workflow_case"; then
     cat "$tmp/workflow-$workflow_case/log" >&2
     exit 1
   fi
 done
 assert_line_count "$tmp/workflow-empty/output" 1 'has_warnings=false'
+assert_line_count "$tmp/workflow-legacy-release/output" 1 'has_warnings=false'
 assert_line_count "$tmp/workflow-warnings/output" 1 'has_warnings=true'
 assert_contains "$tmp/workflow-warnings/summary" '## Runner promotion warnings'
 assert_contains "$tmp/workflow-warnings/summary" \

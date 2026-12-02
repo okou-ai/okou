@@ -30,6 +30,10 @@ export const systemStoragePresignedUrlCache = pgTable(
         table.lastRequestedAt,
         table.refreshAfter,
       ),
+      index("idx_system_storage_presigned_url_cache_expires_at").on(
+        table.expiresAt,
+        table.cacheKey,
+      ),
     ];
   },
 );

@@ -3022,6 +3022,7 @@ jobs:
           RUNNER_HOSTS: ${{ steps.matrix-hosts.outputs.hosts }}
           AWS_METAL_RUNNER_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
           SENTRY_DSN_RUNNER: ${{ secrets.SENTRY_DSN_RUNNER }}
+          AXIOM_TOKEN_SESSIONS: ${{ secrets.AXIOM_TOKEN_SESSIONS }}
           AXIOM_TOKEN_TELEMETRY: ${{ secrets.AXIOM_TOKEN_TELEMETRY }}
           RUNNER_VERSION: ${{ needs.release-please.outputs.runner_rs_version }}
           RUNNER_TARGET: ${{ matrix.target }}
@@ -3030,16 +3031,26 @@ jobs:
           promotion_warning_dir="${RUNNER_TEMP}/runner-promotion-warnings"
           mkdir -p "$promotion_warning_dir"
           cd ansible
+          axiom_compat_args=()
+          # A merge-queue push can include a release commit older than this workflow.
+          # Remove in #52863 after old promotion targets have drained.
+          if [[ ! -f tasks/install-production-runner-service.yml ]]; then
+            axiom_compat_args=(
+              -e '{
+                "axiom_token_telemetry": "{{ lookup(\"ansible.builtin.env\", \"AXIOM_TOKEN_TELEMETRY\") }}",
+                "axiom_dataset_suffix": "prod"
+              }'
+            )
+          fi
           ansible-playbook \
             -i "${RUNNER_HOSTS}," \
             playbooks/promote-runner.yml \
             -e "ansible_user=${AWS_METAL_RUNNER_USER}" \
             -e "sentry_dsn=${SENTRY_DSN_RUNNER}" \
-            -e "axiom_token_telemetry=${AXIOM_TOKEN_TELEMETRY}" \
-            -e "axiom_dataset_suffix=prod" \
             -e "runner_version=${RUNNER_VERSION}" \
             -e "runner_target=${RUNNER_TARGET}" \
             -e "promotion_warning_dir=${promotion_warning_dir}" \
+            "${axiom_compat_args[@]}" \
             -v
 
           warning_manifest="${RUNNER_TEMP}/runner-promotion-warning-files"
