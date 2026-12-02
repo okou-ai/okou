@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1217.0](https://github.com/okou-ai/okou/compare/app-v0.1216.0...app-v0.1217.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+
+### Bug Fixes
+
+* **app:** preserve neutral initial feedback menu focus ([#53045](https://github.com/okou-ai/okou/issues/53045)) ([0da96e1](https://github.com/okou-ai/okou/commit/0da96e1605152606a884be7d355e6c7fec529460))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+    * @okouai/ui bumped to 1.23.9
+
 ## [0.1216.0](https://github.com/okou-ai/okou/compare/app-v0.1215.0...app-v0.1216.0) (2026-12-02)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.6](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.5...guest-control-client-v0.24.6) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-control-client:** bind pending control routes to their cleanup owner ([#53073](https://github.com/okou-ai/okou/issues/53073)) ([866498a](https://github.com/okou-ai/okou/commit/866498a4c8d540be5eaf7e6a1d174bbc3f482c00))
+
 ## [0.24.5](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.4...guest-control-client-v0.24.5) (2026-12-02)
 
 ## [0.24.4](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.3...guest-control-client-v0.24.4) (2026-12-02)

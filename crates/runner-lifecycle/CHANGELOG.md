@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.7](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.6...runner-lifecycle-v0.19.7) (2026-12-02)
+
+
+### Refactoring
+
+* **runner:** reuse the committed home cache projection in heartbeats ([#53022](https://github.com/okou-ai/okou/issues/53022)) ([417008e](https://github.com/okou-ai/okou/commit/417008ee982dbf91c4ad94a7271b2c3182c0f238))
+
 ## [0.19.6](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.5...runner-lifecycle-v0.19.6) (2026-12-02)
 
 ## [0.19.5](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.4...runner-lifecycle-v0.19.5) (2026-12-02)

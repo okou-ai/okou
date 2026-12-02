@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.116.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.6...guest-agent-v0.116.7) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-agent:** build local home history identities ([#53006](https://github.com/okou-ai/okou/issues/53006)) ([8af9748](https://github.com/okou-ai/okou/commit/8af97489cb8ceb9557043b5f0582ffbd42c73138))
+* **guest-agent:** retire the standalone session history verifier ([#53025](https://github.com/okou-ai/okou/issues/53025)) ([9826210](https://github.com/okou-ai/okou/commit/98262108953f185b22e48c56df1302c0b91ac286))
+
 ## [0.116.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.5...guest-agent-v0.116.6) (2026-12-02)
 
 
