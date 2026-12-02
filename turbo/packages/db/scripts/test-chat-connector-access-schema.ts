@@ -2,6 +2,56 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 
+export async function validateConnectorDefaultPromotion(
+  databaseUrl: string,
+): Promise<void> {
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  const owner = `connector-default-${randomUUID()}`;
+  const previous = randomUUID();
+  const oldest = randomUUID();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO connectors
+        (id, connector_slug, org_id, user_id, auth_method, storage_version,
+         is_default, default_enabled_for_chats, chat_access_allowed, created_at)
+        VALUES ($1, 'schema-default-promotion', $3, $3, 'api-token', 1, true, true, true, '2026-01-01'),
+               ($2, 'schema-default-promotion', $3, $3, 'api-token', 1, false, false, false, '2026-01-02'),
+               (gen_random_uuid(), 'schema-default-promotion', $3, $3, 'api-token', 1, false, true, true, '2026-01-03')`,
+      [previous, oldest, owner],
+    );
+    const deletion = await client.query(
+      "SELECT public.delete_builtin_connector_local_state($1::jsonb, NULL::timestamp) AS result",
+      [
+        {
+          orgId: owner,
+          userId: owner,
+          connectorSlug: "schema-default-promotion",
+          sourceId: previous,
+          projections: {},
+          revocations: [],
+        },
+      ],
+    );
+    assert.equal(deletion.rows[0].result.promotedDefaultConnectionId, oldest);
+    const saved = await client.query(
+      "SELECT is_default, default_enabled_for_chats, chat_access_allowed FROM connectors WHERE id=$1",
+      [oldest],
+    );
+    assert.deepEqual(saved.rows, [
+      {
+        is_default: true,
+        default_enabled_for_chats: false,
+        chat_access_allowed: false,
+      },
+    ]);
+  } finally {
+    await client.query("ROLLBACK");
+    await client.end();
+  }
+}
+
 /** Account inserts and operation grants remain independent of Chat selection. */
 export async function validateChatConnectorAccessSchema(
   databaseUrl: string,
@@ -45,13 +95,13 @@ export async function validateChatConnectorAccessSchema(
         },
       ],
     );
-    await assert.rejects(
-      client.query(
-        "UPDATE connectors SET default_enabled_for_chats=false WHERE id=$1",
-        [accountId],
-      ),
-      { code: "23514", constraint: "chk_connectors_default_enabled" },
+    const legacyDefault = await client.query(
+      "UPDATE connectors SET default_enabled_for_chats=false WHERE id=$1 RETURNING is_default,chat_access_allowed",
+      [accountId],
     );
+    assert.deepEqual(legacyDefault.rows, [
+      { is_default: true, chat_access_allowed: true },
+    ]);
     await assert.rejects(
       client.query(
         "UPDATE connectors SET chat_access_allowed=NULL WHERE id=$1",
