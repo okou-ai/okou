@@ -5,13 +5,14 @@ import type {
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { resetSignal } from "../utils.ts";
+import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 
 interface FeedbackDraft {
   readonly runId: string;
@@ -19,7 +20,10 @@ interface FeedbackDraft {
   readonly comment: string;
 }
 
-function createFeedbackStorage(threadId: string) {
+function createFeedbackStorage(
+  threadId: string,
+  hasVisibleRunUsage$: Computed<boolean>,
+) {
   const serverFeedback$ = computed(async (get) => {
     const switches = await get(featureSwitches$);
     if (!switches[FeatureSwitchKey.ChatResponseFeedback]) {
@@ -34,6 +38,9 @@ function createFeedbackStorage(threadId: string) {
     new Map(),
   );
   const feedback$ = computed(async (get) => {
+    if (!get(hasVisibleRunUsage$)) {
+      return undefined;
+    }
     const confirmed = get(confirmed$);
     const feedback = new Map(
       (await get(serverFeedback$)).map((item) => {
@@ -101,8 +108,21 @@ function createFeedbackStorage(threadId: string) {
   return { feedback$, mutation$, save$ };
 }
 
-export function createChatResponseFeedbackSignals(threadId: string) {
-  const { feedback$, mutation$, save$ } = createFeedbackStorage(threadId);
+export function createChatResponseFeedbackSignals(
+  threadId: string,
+  visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>,
+  lastUsageEventIdByRunId$: Computed<ReadonlyMap<string, string>>,
+) {
+  const hasVisibleRunUsage$ = computed((get) => {
+    const usageEventIds = get(lastUsageEventIdByRunId$);
+    return get(visibleRunUsageSignals$).some((run) => {
+      return usageEventIds.has(run.runId);
+    });
+  });
+  const { feedback$, mutation$, save$ } = createFeedbackStorage(
+    threadId,
+    hasVisibleRunUsage$,
+  );
   const draft$ = state<FeedbackDraft | null>(null);
   const returnFocusRunId$ = state<string | null>(null);
   const openRunId$ = computed((get) => {
@@ -129,7 +149,7 @@ export function createChatResponseFeedbackSignals(threadId: string) {
     like$: command(async ({ get, set }, runId: string, signal: AbortSignal) => {
       const feedback = await get(feedback$);
       signal.throwIfAborted();
-      const remove = feedback.get(runId)?.rating === "up";
+      const remove = feedback?.get(runId)?.rating === "up";
       const celebrationSignal = set(resetCelebration$, signal);
       const pageVersion = get(pageVersion$);
       set(celebration$, null);

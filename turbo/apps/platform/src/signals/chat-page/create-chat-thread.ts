@@ -4040,7 +4040,11 @@ export function createChatPanelSignals(
     ...container,
     composer,
     feedback,
-    responseFeedback: createChatResponseFeedbackSignals(threadId),
+    responseFeedback: createChatResponseFeedbackSignals(
+      threadId,
+      messagePipeline.visibleRunUsageSignals$,
+      chatEvents.lastUsageEventIdByRunId$,
+    ),
     sharing,
     pin: createChatThreadPinSignals(threadId, threadMeta$),
     locator,

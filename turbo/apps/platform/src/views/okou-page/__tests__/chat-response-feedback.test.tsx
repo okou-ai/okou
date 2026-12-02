@@ -3,9 +3,16 @@ import {
   type ChatResponseFeedback,
   type ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
@@ -21,6 +28,10 @@ import {
 } from "../../../signals/__tests__/test-helpers.ts";
 import { readClipboardItemText } from "./chat-clipboard-test-helpers.ts";
 import {
+  mockChatGeometry,
+  requiredElement,
+} from "./chat-conversation-locator-test-helpers.ts";
+import {
   continuitySidebarLink,
   continuityThread,
   installContinuityWorkspace,
@@ -33,6 +44,7 @@ import {
 import {
   assistantEvent,
   completedEvent,
+  creditUsage,
   createChatRunFixtures,
   findEnabledButton,
   promptEvent,
@@ -40,6 +52,7 @@ import {
   queryButton,
   RUN_PATH,
   RUN_THREAD_ID,
+  usageEvent,
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
@@ -140,7 +153,20 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
   );
 }
 
-function persistedResponseEvents(): MockChatEventInput[] {
+function recordedUsage(runId = RUN_ID, seqId = 3): MockChatEventInput {
+  return usageEvent({
+    id: crypto.randomUUID(),
+    runId,
+    seqId,
+    usage: creditUsage(
+      0,
+      [],
+      `2026-08-01T10:00:${String(seqId).padStart(2, "0")}.000Z`,
+    ),
+  });
+}
+
+function persistedResponseEvents(includeUsage = true): MockChatEventInput[] {
   return [
     promptEvent({
       id: PROMPT_ID,
@@ -154,6 +180,7 @@ function persistedResponseEvents(): MockChatEventInput[] {
       seqId: 2,
       text: RESPONSE,
     }),
+    ...(includeUsage ? [recordedUsage()] : []),
   ];
 }
 
@@ -161,7 +188,7 @@ function installConversation(options: FeedbackApiOptions = {}): void {
   installRunChat({
     chatEvents: [
       ...persistedResponseEvents(),
-      completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
+      completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 4 }),
     ],
   });
   mockResponseFeedback(options);
@@ -240,6 +267,141 @@ async function expectDialogClosed(): Promise<void> {
     ).not.toBeInTheDocument();
   });
 }
+
+test("A new conversation sends successfully while its creation is pending without a feedback error", async () => {
+  const creating = context.mocks.deferred<string>();
+  const confirmCreation = context.mocks.deferred<void>();
+  const sent = context.mocks.deferred<void>();
+  let created = false;
+  installRunChat({
+    onSendRequest: () => {
+      sent.resolve();
+    },
+  });
+  context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
+    if (!body.clientThreadId) {
+      throw new Error("Expected the new conversation's client identity");
+    }
+    creating.resolve(body.clientThreadId);
+    await confirmCreation.promise;
+    created = true;
+    return respond(201, {
+      id: body.clientThreadId,
+      title: null,
+      createdAt: "2026-08-01T10:00:00.000Z",
+      selectedModel: "claude-sonnet-5",
+      serviceTier: null,
+    });
+  });
+  context.mocks.api(chatResponseFeedbackContract.list, ({ respond }) => {
+    return created
+      ? respond(200, { feedback: [] })
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Chat thread not found" },
+        });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
+  });
+  const prompt = "Prepare the next release checklist.";
+  await fill(await screen.findByRole("textbox", { name: "Message" }), prompt);
+  click(await findEnabledButton("Send"));
+  const threadId = await creating.promise;
+  try {
+    await screen.findByText(prompt, { selector: '[data-role="user"] *' });
+    expect(location.pathname).toBe(`/chats/${threadId}`);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      /^$/,
+    );
+  } finally {
+    confirmCreation.resolve();
+  }
+  await sent.promise;
+  await screen.findByText("Thinking...");
+  expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
+});
+
+test("A late usage record restores saved feedback alongside a zero-credit receipt", async () => {
+  const events = [
+    ...persistedResponseEvents(false),
+    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
+  ];
+  installRunChat({ chatEvents: events });
+  mockResponseFeedback({
+    saved: [
+      { runId: RUN_ID, rating: "down", reasons: ["incomplete"], comment: "" },
+    ],
+  });
+  await openConversation();
+  const actions = await responseActions();
+  await waitFor(() => {
+    expect(queryButton(FEEDBACK_LABEL, actions)).toBeDisabled();
+  });
+
+  events.push(recordedUsage(RUN_ID, 4));
+  publishRunUpdate();
+
+  await findFeedbackTrigger(actions, BAD_RESPONSE);
+  await expect(
+    screen.findByLabelText("Credit usage 0"),
+  ).resolves.toBeInTheDocument();
+  await chooseFeedback(actions, "Remove dislike");
+  await findFeedbackTrigger(actions);
+});
+
+test("An offscreen usage record unlocks feedback only when its answer enters the render window", async () => {
+  const firstRunId = crypto.randomUUID();
+  const events: MockChatEventInput[] = [];
+  for (let turn = 1; turn <= 7; turn++) {
+    const runId = turn === 1 ? firstRunId : crypto.randomUUID();
+    const seqId = events.length + 1;
+    events.push(
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId,
+        text: `Review release ${turn}.`,
+      }),
+      assistantEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId: seqId + 1,
+        text: `Release review ${turn} is ready.`,
+      }),
+      completedEvent({ id: crypto.randomUUID(), runId, seqId: seqId + 2 }),
+    );
+    if (turn === 1) {
+      events.push(recordedUsage(runId, seqId + 3));
+    }
+  }
+  mockChatGeometry(() => {
+    return 600;
+  }, 100);
+  installRunChat({ chatEvents: events });
+  mockResponseFeedback({
+    saved: [{ runId: firstRunId, rating: "up", reasons: [], comment: "" }],
+  });
+  await openConversation();
+  const latestActions = await responseActions("Release review 7 is ready.");
+  await waitFor(() => {
+    expect(queryButton(FEEDBACK_LABEL, latestActions)).toBeDisabled();
+  });
+
+  const pane = requiredElement("[data-scroll-container]");
+  await waitFor(() => {
+    expect(pane.scrollTop).toBeGreaterThan(0);
+  });
+  fireEvent.scroll(pane);
+  fireEvent.wheel(pane, { deltaY: -pane.scrollTop });
+  pane.scrollTop = 0;
+  fireEvent.scroll(pane);
+  fireEvent(pane, new Event("scrollend"));
+
+  const firstActions = await responseActions("Release review 1 is ready.");
+  await findFeedbackTrigger(firstActions, GOOD_RESPONSE);
+});
 
 test("Disabled response feedback preserves the existing copy, share and PDF actions", async () => {
   const clipboard = context.mocks.browser.clipboardWrite();
@@ -365,7 +527,7 @@ test("Opening another chat beside the same thread settles its active like reacti
       normalizeMockChatEvents(
         [
           ...persistedResponseEvents(),
-          completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
+          completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 4 }),
         ],
         RUN_THREAD_ID,
       ),
@@ -770,6 +932,8 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
         text: RESPONSE,
       }),
       completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 7 }),
+      recordedUsage(previousRunId, 8),
+      recordedUsage(RUN_ID, 9),
     ],
   });
   mockResponseFeedback({
@@ -839,13 +1003,13 @@ test("A same-run consumed input ending in failure keeps the prior response's rat
     promptEvent({
       id: crypto.randomUUID(),
       runId: RUN_ID,
-      seqId: 3,
+      seqId: 4,
       text: "Include the rollout owners.",
     }),
     {
       id: crypto.randomUUID(),
       runId: RUN_ID,
-      seqId: 4,
+      seqId: 5,
       role: "assistant",
       content: null,
       runLifecycleEvent: "failed",
@@ -895,6 +1059,7 @@ test("A run keeps its rating and one open feedback draft when later output group
       seqId: 2,
       text: intermediateResponse,
     }),
+    recordedUsage(),
   ];
   installRunChat({ chatEvents: events, activeRunIds });
   mockResponseFeedback({
@@ -921,16 +1086,16 @@ test("A run keeps its rating and one open feedback draft when later output group
     promptEvent({
       id: steerId,
       runId: RUN_ID,
-      seqId: 3,
+      seqId: 4,
       text: "Include the rollout owners.",
     }),
     assistantEvent({
       id: RESPONSE_ID,
       runId: RUN_ID,
-      seqId: 4,
+      seqId: 5,
       text: RESPONSE,
     }),
-    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 5 }),
+    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 6 }),
   );
   activeRunIds.splice(0);
   publishRunUpdate();
