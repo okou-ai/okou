@@ -139,8 +139,8 @@ struct MessageRemainingArtifactsView: View, Equatable {
           {
             MessageArtifactCard(
               resource: first.resource, label: first.label, destination: nil,
-              images: entries.map(\.resource), group: nil, viewer: viewer,
-              loadsContent: loadsContent, displaysImageStack: true)
+              images: entries.map(\.resource), group: .imageStack, viewer: viewer,
+              loadsContent: loadsContent)
           } else {
             ScrollView(.horizontal, showsIndicators: false) {
               HStack(spacing: OkouSpace.sm) {

@@ -1,0 +1,171 @@
+# For You
+
+Use `For you` for the Inbox entry and detail title. The feed presents a
+suggestion, automation event or credit reminder for the active workspace,
+one card at a time.
+
+## Inbox entry
+
+Place the row before all Projects and chats in Inbox, inside the scrolling
+list. Reuse the chat `ListItem` padding, typography, ripple, and focus. Use
+the 18dp Material Symbols Outlined `volunteer_activism` in the Project
+leading slot with an 8dp label gap. Align symbol and title with Project
+rows. The complete row is a single touch and keyboard target.
+
+Use a numeric Material 3 `Badge` at the row end only when unread cards
+exist in this workspace. The container is at least 16 × 16dp, pill shaped,
+with 4dp horizontal padding. Use `labelSmall` (11/16sp) and allow text
+scaling. Use the [theme override](../shared/components.md#color-exceptions)
+`Primary` / `OnPrimary`. Announce the label and count once, for example
+`For you, 3 unread cards`. At zero keep the complete row without a Badge.
+The chat list's Mark all read applies to chats only.
+
+Appear once the Inbox has a usable result, from matching authorized local
+cache or network confirmation. During the initial unknown list read,
+show only the list feedback. With a confirmed empty Inbox, show the row
+and `No chats yet` beneath it. The entry opens while the feed's independent
+first read is pending. See
+[cold start](workspace.md#cold-start-entry-and-readiness).
+
+## Detail and paging
+
+Open a page on phones or the detail pane with a selected Inbox row in two
+panes. Use the shared small `TopAppBar`, 64dp baseline and 48dp Back target.
+Center the scrolling body with a 560dp width cap and insets of 20dp in one
+pane and 32dp in a wide pane. Use `Surface`, `OnSurface`, and
+`OnSurfaceVariant`. Use a `titleLarge` heading (22/28sp), `bodyMedium`
+reason (14/20sp), 12dp text and section gaps and 8dp between actions. Let
+text wrap and the body scroll independently, keeping the bottom controls
+reachable above system insets.
+
+- Card order is concrete title, reason, accessible source and available
+  directions. Show only actions the user can take. A source action returns
+  to the accessible origin conversation. Use a two-line Material 3
+  `ListItem` for a suggested direction, with its action as the heading
+  and tap result as supporting text. Use a trailing chevron for the row
+  that opens the original conversation. Use `TextButton` for
+  `Write your own direction`, `Later` and `Feedback`.
+- Use Compose Foundation `HorizontalPager` for the content region and
+  one card per page. Use the component defaults for tracking, fling, snap,
+  thresholds, direction, and edge behavior, moving at most one page per
+  gesture. In left-to-right locales a left swipe advances. A short or
+  cancelled drag settles on the current page. Keep Android Back gestures
+  at the system edge. Each card has independent vertical scroll.
+- Keep Previous, position and Next together at the bottom, with 56dp
+  minimum height, 12dp horizontal and 4dp vertical padding, and a
+  1dp `OutlineVariant` top divider. Use a centered `labelLarge`
+  position in `OnSurfaceVariant` and native chevron `IconButton` targets,
+  with the unavailable end direction disabled.
+  Keyboard, touch and TalkBack controls share the same page state. When
+  a new page settles, announce its title. Pause paging while editing a
+  direction, showing feedback, or submitting.
+- Mark a card read only after it is the settled visible card in the foreground.
+  Update the badge at that point. Peeking at a neighbor, cancelling a drag,
+  and preloading preserve its unread state. Revisiting a read card
+  restores its body position. Refresh or reentry keeps the current card if
+  it survives. Remove handled, expired and inaccessible cards and move to
+  the following card or to the previous one at the end.
+- Rotation, text scaling and returning from a source preserve the card,
+  scroll and focus. Closing restores the Inbox position. In two panes
+  switching list filters can leave the feed open. On return, if the row
+  is absent from the current filter, focus its list instead.
+
+## Directions and send outcomes
+
+An existing-chat direction checks access, brings the suggestion to that
+chat's draft and preserves the user's existing text, attachments and
+references. Confirm the direction once the draft is ready and let the user
+send. Failure keeps the card and remaining choices. Return restores the
+position of an unhandled card.
+
+A preset new-chat send submits on tap. While pending, retain the current
+card and use the [shared same-message receipt rules](composer.md#send-and-queue),
+including a card handled on another device. Once confirmed, remove the
+card and present the next actionable card in order, or the empty state.
+This transition is the send success feedback.
+
+`Write your own direction` opens and focuses the shared composer under the
+card while keeping its title and reason. Use the prompt
+`What do you have in mind?`. Above the input use the
+[Send to overlay](composer.md#project-target) background, shape,
+and 6dp bottom gap. Show `Send to`, a 16dp `chat_bubble` or `edit_square`,
+and the existing chat name or `New chat` in one line. Ellipsize the long name
+and announce it in full. Use a separate trailing Close icon button to
+collapse the editor. The overlay and close action follow IME insets.
+Keep the body scrollable and the input above the IME in compact height.
+
+Use the specified accessible chat if it still exists. Use a new chat at
+send when no source is specified or the old source is confirmed removed.
+An unverified target keeps the edit and shows feedback. Include the card's
+context and current attachments. Collapsing preserves the card draft.
+Confirmation clears that draft and advances the feed in place. Failure keeps
+the card, input and applicable actions.
+
+## Feedback
+
+Open the shared panel over the current card with `Feedback`, as a phone
+`ModalBottomSheet` or wide centered panel. Use a single-line Material 3
+`ListItem` with a 24dp Material Symbols Outlined leading icon for each
+reason. Use `check_circle`, `block`, `schedule`, `thumb_down`, and
+`close` for already done, unplanned, later, fewer similar suggestions,
+and dismiss. The [transparent container exception](../shared/components.md#color-exceptions)
+applies at rest and when disabled. Text, icon, padding, shape and state
+layers use the standard row. Tap the whole row to submit and keep it
+disabled in flight. Close the panel and advance on success. When a
+submission fails, hold the card and panel and place the Snackbar between
+the reasons and Cancel. The original option becomes available again.
+Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
+
+`Later` and `Dismiss this reminder` update the card list on confirmation. For an
+automation pause, name the affected rule and reason, and use a filled
+`Button` for `Re-enable` and a `TextButton` for dismissal. Dismissing the
+reminder leaves the rule unchanged. Show one success Snackbar for the
+otherwise invisible confirmed re-enable. Opening a conversation exposes
+the result in that destination. While the card is submitting, use local
+feedback and prevent repeated actions. On failure keep the card and any
+input and reenable the original action. Page notices use the shared
+Snackbar overlay above the pager or input with its auto-dismiss duration.
+
+## Purchased credit expiration
+
+Use the same card for `Purchased credits expire within 7 days` and
+`Purchased credits expire within 24 hours`. Format the affected amount and
+expiration in the current locale and device time zone.
+
+Place a full-width Material 3 `OutlinedButton` below the body with
+`Got it` and an 18dp `check_circle` 8dp before the text. Use its native
+padding, default theme colors and ripple. Baseline visible height is 40dp
+with at least a 48 × 48dp touch area. Apply the common card read rule.
+Keep the button in place and disabled during acknowledgement. On success
+remove the reminder and show the next card or empty. On failure show
+`Could not acknowledge the credit expiration reminder` in a shared
+Snackbar beneath the card and restore `Got it` as the original action.
+
+## Loading, empty, and access
+
+Use the shared first-read threshold and content-sized skeleton when the
+feed has no cache. On a terminal first-read failure keep the title and Back
+and show `Couldn’t load For you` in the body. Recovery uses the existing
+automatic read triggers under [shared read feedback](../shared/state-and-feedback.md#content-reads).
+With cards already available, preserve them and their scroll on refresh and
+show a Snackbar on final refresh failure. The confirmed empty feed shows
+`Nothing new for now` and retains the Inbox entry. A workspace change isolates
+read state, cards and unread count. Remove an unavailable source's actions
+or the whole card when the card itself becomes inaccessible.
+
+## Acceptance scenarios
+
+- Show unread counts 3, 2, 1 and zero by settling pages. Repeat with a
+  short swipe, a cancelled swipe, and a prefetched neighbor. Rotate or
+  change scale while reading and check per-card scroll and focus.
+- Switch light, dark and palette, then verify numeric Badge colors, long
+  badge text, alignment at large font and scrolling with the Inbox row.
+- Compare first open with cache, no-cache skeleton, empty, and terminal
+  failure. Retain Back and exercise the business-triggered recovery.
+- Compose with an accessible source and without one. Verify the single-line
+  floating destination and IME behavior, collapse and reopen the draft,
+  then compare failed and confirmed sends.
+- Open Feedback and verify the native list row against the panel surface.
+  Try paging while the panel or editor is active. Fail and resubmit from
+  the original row. Repeat credit acknowledgement failure and recovery
+  from `Got it`.

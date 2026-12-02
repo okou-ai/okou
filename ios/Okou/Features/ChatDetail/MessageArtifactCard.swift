@@ -14,7 +14,7 @@ struct MessageArtifactCard: View {
   let group: MessageArtifactGroup?
   let viewer: MessageArtifactStore
   let loadsContent: Bool
-  var displaysImageStack = false
+  fileprivate var displaysImageStack: Bool { group == .imageStack }
 
   fileprivate var needsThumbnail: Bool {
     resource.kind == .image || resource.kind == .video || resource.hasCover

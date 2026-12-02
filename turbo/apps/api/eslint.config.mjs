@@ -453,6 +453,18 @@ export default [
     },
   },
   {
+    files: ["src/signals/auth/auth-context.ts"],
+    rules: {
+      // One content-free record per session 401 with its bounded rejection
+      // reason, so 401 classes can be told apart in Axiom. Debug is dropped by
+      // Axiom, and a warning would put every expected 401 into the error review.
+      "api/no-logger-info": [
+        "error",
+        { allowedMessages: ["Session request rejected"] },
+      ],
+    },
+  },
+  {
     files: ["src/signals/services/agent-webhook-firewall-auth.service.ts"],
     rules: {
       // One safe receipt after a bounded Gmail retry succeeds. Debug is dropped

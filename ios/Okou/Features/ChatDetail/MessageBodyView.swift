@@ -241,8 +241,8 @@ private struct MessageRenderUnitView: View {
     case .imageStack(let images, let label):
       if let viewer = message.artifacts, let first = images.first {
         MessageArtifactCard(
-          resource: first, label: label, destination: nil, images: images, group: nil,
-          viewer: viewer, loadsContent: message.loadsActions, displaysImageStack: true)
+          resource: first, label: label, destination: nil, images: images, group: .imageStack,
+          viewer: viewer, loadsContent: message.loadsActions)
       }
     case .diagram(let code, let original):
       MessageMermaidView(

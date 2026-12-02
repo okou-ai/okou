@@ -194,7 +194,6 @@
     "src/lib/error.ts",
     "src/lib/map-concurrent.ts",
     "src/lib/tar.ts",
-    "src/lib/web-url.ts",
     "src/signals/external/clerk-users.ts",
     "src/signals/services/agent-run-context.signals.ts",
     "src/signals/services/run-template-sources.service.ts",

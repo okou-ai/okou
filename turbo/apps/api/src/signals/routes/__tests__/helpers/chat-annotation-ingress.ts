@@ -74,7 +74,6 @@ async function connectFeishu(
   const apiOrigin = "https://open.feishu.cn";
   const replies: string[] = [];
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_WEB_URL", "https://app.okou.ai");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mockEnv("FEISHU_CALLBACK_BASE_URL", "https://api.okou.ai");
   server.use(

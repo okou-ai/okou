@@ -39,6 +39,8 @@ struct ChatDetailView: View {
   @ResolvedValue private var resolvedSync: ConversationPresentation.SyncStatus?
   /// The model selection that failure cards and follow-ups read, kept in the same Store.
   @ResolvedValue private var resolvedModels: ChatModelSelectionStore.Presentation??
+  /// The follow-up requested for the latest completed user input, kept in the same Store.
+  @LoadableValue private var resolvedFollowup: Loadable<ChatRecommendedFollowupSource?>
 
   private struct UsageDetails: Identifiable { let id: String }
 
@@ -66,6 +68,7 @@ struct ChatDetailView: View {
     _resolvedSync = ResolvedValue(conversation.syncStatus)
     _resolvedModels = ResolvedValue(
       ChatModelSelectionStore.presentation(of: conversation.modelSelection))
+    _resolvedFollowup = LoadableValue(task: conversation.recommendedFollowup.value)
   }
 
   /// This render's transcript. The synchronous read only covers a missing first resolution.
@@ -85,10 +88,16 @@ struct ChatDetailView: View {
     localCalendar.timeZone = timeZone
     return ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: window,
-      isSending: delivery.isSending, models: models,
+      isSending: delivery.isSending, models: models, followup: followup,
       stacksImages: models?.snapshot.switches?.stacksChatImages == true,
       timeline: ConversationTimeline(now: localDay, calendar: localCalendar, locale: locale)
     ).rows
+  }
+  /// This render's follow-up, only for the key this render's transcript selects. A pending read
+  /// for a newer key, or a newly sent message, hides an older key's follow-up.
+  private var followup: ChatRecommendedFollowupSource? {
+    guard case .hasData(let source) = resolvedFollowup else { return nil }
+    return ConversationRecommendedFollowup.source(source, for: transcript.followupKey)
   }
 
   var body: some View {
@@ -246,7 +255,7 @@ struct ChatDetailView: View {
             mentionSource: mentionSource,
             workflowSource: conversation.workflowSource,
             sendTransition: scrolling.sendTransition,
-            recommendedFollowup: transcript.recommendedFollowups?.followups.first?.prompt
+            recommendedFollowup: followup?.followups.first?.prompt
           )
         }
       }

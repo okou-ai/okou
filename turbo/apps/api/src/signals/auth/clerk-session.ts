@@ -33,6 +33,12 @@ const requestState$ = computed((get) => {
   return authenticateClerkSession(request.raw);
 });
 
+/** Why this request's Clerk session was rejected, or null when it was accepted. */
+export const clerkSessionRejection$: Computed<Promise<string | null>> =
+  computed(async (get) => {
+    return (await get(requestState$)).rejection;
+  });
+
 export const clerkSessionAuth$: Computed<
   Promise<ClerkSessionAuthContext | null>
 > = computed(async (get): Promise<ClerkSessionAuthContext | null> => {

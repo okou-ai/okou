@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.artifacts.ArtifactActionFeedback
+import ai.okou.android.SettingsModalSnackbar
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ConnectorSheet
 import ai.okou.android.showFeedbackResult
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -519,74 +519,73 @@ private fun DraftAttachmentPreview(
         onDismissRequest = close,
         title = { Text(attachment.filename) },
         text = {
-            Box {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (attachment.contentType.isAttachmentImage && !unavailable)
-                        AsyncImage(
-                            model = file,
-                            contentDescription = attachment.filename,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-                            contentScale = ContentScale.Fit,
-                            onError = { unavailable = true },
-                        )
-                    Text(attachmentSummary(attachment.contentType, attachment.size))
-                    text?.let {
-                        Text(
-                            it,
-                            Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    if (attachment.failure == AttachmentFailure.TooLarge)
-                        Text(stringResource(R.string.chat_attachment_too_large))
-                    else if (unavailable)
-                        Text(stringResource(R.string.chat_attachment_preview_unavailable))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (attachment.contentType.isAttachmentImage && !unavailable)
+                    AsyncImage(
+                        model = file,
+                        contentDescription = attachment.filename,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+                        contentScale = ContentScale.Fit,
+                        onError = { unavailable = true },
+                    )
+                Text(attachmentSummary(attachment.contentType, attachment.size))
+                text?.let {
+                    Text(
+                        it,
+                        Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-                ArtifactActionFeedback(
-                    snackbar,
-                    Modifier.matchParentSize()
-                        .wrapContentHeight(Alignment.Bottom, unbounded = true),
-                )
+                if (attachment.failure == AttachmentFailure.TooLarge)
+                    Text(stringResource(R.string.chat_attachment_too_large))
+                else if (unavailable)
+                    Text(stringResource(R.string.chat_attachment_preview_unavailable))
             }
         },
         confirmButton = {
-            TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
-        },
-        dismissButton = {
-            if (cached)
-                Row {
-                    TextButton(
-                        onClick = {
-                            snackbar.currentSnackbarData?.dismiss()
-                            save.launch(attachment.filename)
-                        },
-                    ) {
-                        Text(stringResource(R.string.chat_attachment_save))
-                    }
-                    if (!attachment.contentType.isAttachmentImage)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (cached) {
                         TextButton(
                             onClick = {
-                                val uri =
-                                    FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.chat-attachments",
-                                        file,
-                                        attachment.filename,
-                                    )
-                                try {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(uri, attachment.contentType)
-                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                    )
-                                } catch (_: ActivityNotFoundException) {
-                                    unavailable = true
-                                }
+                                snackbar.currentSnackbarData?.dismiss()
+                                save.launch(attachment.filename)
                             },
                         ) {
-                            Text(stringResource(R.string.chat_attachment_open))
+                            Text(stringResource(R.string.chat_attachment_save))
                         }
+                        if (!attachment.contentType.isAttachmentImage)
+                            TextButton(
+                                onClick = {
+                                    val uri =
+                                        FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.chat-attachments",
+                                            file,
+                                            attachment.filename,
+                                        )
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW)
+                                                .setDataAndType(uri, attachment.contentType)
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                        )
+                                    } catch (_: ActivityNotFoundException) {
+                                        unavailable = true
+                                    }
+                                },
+                            ) {
+                                Text(stringResource(R.string.chat_attachment_open))
+                            }
+                    }
+                    TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
                 }
+                SettingsModalSnackbar(snackbar, maxWidth, above = false)
+            }
         },
     )
 }

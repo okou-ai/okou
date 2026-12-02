@@ -16,6 +16,7 @@ import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
+import ai.okou.android.api.generated.FollowupSuggestionRequest
 import ai.okou.android.api.generated.ForYouCardsQuery
 import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
 import ai.okou.android.api.generated.ForYouConsumeRequest
@@ -388,6 +389,10 @@ class ApiClient(
 
     internal suspend fun summarizeRunActivity(threadId: String, runId: String) = read {
         summarizeRunActivity(it, threadId, RunActivityRequest(runId))
+    }
+
+    internal suspend fun suggestFollowup(threadId: String, userEventId: String) = read {
+        suggestFollowup(it, threadId, FollowupSuggestionRequest(userEventId))
     }
 
     internal suspend fun relatedCreatedChats(threadId: String) = read {

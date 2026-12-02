@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_LAST_EVENT
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -21,14 +22,12 @@ import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -62,6 +61,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -451,40 +451,66 @@ class ConversationRouteTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w360dp-h400dp")
-    fun jumpRevealsTheLatestReplyAboveFeedbackWhenSuggestionsFillTheViewport() {
-        fixture.indicators = {
-            jsonResponse(
-                """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$CHAT_DATE"}}""",
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aCompletedTurnShowsTheFollowupRequestedForItsLatestInput() {
+        val secondRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        fun input(sequence: Int, text: String, run: String) =
+            historyEventWire(
+                scrollEventId(sequence),
+                sequence.toLong(),
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+                run = run,
             )
-        }
-        val followups =
-            """{"version":1,"followups":[{"kind":"talk","prompt":"Summarize the release notes"},{"kind":"email","prompt":"Draft the announcement"},{"kind":"workflow","prompt":"Set up a release checklist"}]}"""
-        serveConversationRows(
+        val rows =
             listOf(
-                historyEventWire(
-                    scrollEventId(1),
-                    1,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prepare the release."}]}}""",
-                ),
+                input(1, "Prepare the release.", HISTORY_RUN),
                 historyEventWire(
                     scrollEventId(2),
                     2,
                     payload = """{"content":"The release is ready."}""",
                 ),
                 historyEventWire(scrollEventId(3), 3, type = "run.completed", payload = "null"),
+                input(4, "Announce it.", secondRun),
                 historyEventWire(
-                    scrollEventId(4),
-                    4,
-                    type = "output.followups",
-                    payload = """{"content":${JsonPrimitive(followups)}}""",
+                    scrollEventId(5),
+                    5,
+                    payload = """{"content":"The announcement is drafted."}""",
+                    run = secondRun,
                 ),
-            ),
-        )
+                historyEventWire(
+                    scrollEventId(6),
+                    6,
+                    type = "run.completed",
+                    payload = "null",
+                    run = secondRun,
+                ),
+            )
+        val published = AtomicInteger(3)
+        serveConversationRows(rows, published::get)
+        val requested = CopyOnWriteArrayList<String>()
+        val secondResponse = CountDownLatch(1)
+        fixture.followup = { request ->
+            val key =
+                Json.parseToJsonElement(request.body.clone().readUtf8())
+                    .jsonObject
+                    .getValue("userEventId")
+                    .jsonPrimitive
+                    .content
+            requested += key
+            val prompt =
+                if (key == scrollEventId(1)) "Draft the announcement"
+                else {
+                    secondResponse.await(5, TimeUnit.SECONDS)
+                    "Schedule the launch"
+                }
+            jsonResponse(
+                """{"userEventId":"$key","followup":{"prompt":"$prompt","kind":"email"},"status":"available"}""",
+            )
+        }
         val model = createListModel()
-        val feedback = SnackbarHostState()
+        var inserted: String? = null
         compose.setContent {
             val list by model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
@@ -492,40 +518,33 @@ class ConversationRouteTest {
                     model.history,
                     CHAT_PERSONAL,
                     list,
-                    modifier = Modifier.height(160.dp),
-                    feedback = feedback,
-                    onFollowup = {},
+                    onFollowup = { inserted = it },
                 )
             }
         }
-        openPersonalHistory(model)
-        compose.onNodeWithText("Set up a release checklist").assertIsDisplayed()
-        compose.onNodeWithText("The release is ready.").assertIsNotDisplayed()
-        assertEquals(0, fixture.readRequests.get())
-        compose.runOnIdle {
-            model.viewModelScope.launch {
-                feedback.showSnackbar(
-                    "Could not stop the task",
-                    duration = SnackbarDuration.Indefinite,
-                )
-            }
-        }
-        compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
+        try {
+            openPersonalHistory(model)
+            val first = hasText("Draft the announcement") and hasClickAction()
+            compose.waitUntilExactlyOneExists(first, 5_000)
+            compose.onNode(first).performClick()
+            compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
 
-        val jump =
-            hasTestTag("conversation_jump") and
-                hasContentDescription(compose.activity.getString(R.string.conversation_new_reply))
-        compose.waitUntilExactlyOneExists(jump, 5_000)
-        compose.onNode(jump).performClick()
-        val reply = compose.onNodeWithText("The release is ready.").assertIsDisplayed()
-        val replyBottom = reply.getUnclippedBoundsInRoot().bottom
-        val fadeTop =
-            compose.onNodeWithTag("conversation_reading_fade").getUnclippedBoundsInRoot().top
-        assertTrue("Reply bottom $replyBottom is below fade top $fadeTop", replyBottom <= fadeTop)
-        compose.onNode(jump).assertDoesNotExist()
-        compose.waitUntil("reading the latest reply is acknowledged", 5_000) {
-            compose.runOnIdle { fixture.readRequests.get() > 0 }
+            compose.runOnIdle {
+                published.set(rows.size)
+                model.history.refresh()
+            }
+            compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
+            compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
+            // The previous key's suggestion never stands in while the current key is pending.
+            compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
+        } finally {
+            secondResponse.countDown()
         }
+        compose.waitUntilExactlyOneExists(
+            hasText("Schedule the launch") and hasClickAction(),
+            5_000,
+        )
+        assertEquals(listOf(scrollEventId(1), scrollEventId(4)), requested.toList())
     }
 
     @Test

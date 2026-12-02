@@ -41,7 +41,6 @@ describe("MCP OAuth foundations", () => {
     options: Partial<Parameters<typeof mockAutomaticMcpOAuthProvider>[1]> = {},
   ) {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
     const provider = mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
@@ -426,7 +425,6 @@ describe("MCP OAuth foundations", () => {
 
   it("publishes exact public Okou client metadata from configured origins", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
 
     const response = await accept(metadataClient().okouClientMetadata(), [200]);
@@ -448,7 +446,6 @@ describe("MCP OAuth foundations", () => {
 
   it("does not let the request host change the Okou client identity", async () => {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     mockEnv("APP_URL", "https://app.okou.ai");
 
     const response = await accept(
@@ -682,7 +679,6 @@ describe("MCP OAuth foundations", () => {
 
   it("rejects token and DCR POST redirects without replay", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
     const runnerSecret = "b".repeat(64);
     mockEnv("OFFICIAL_RUNNER_SECRET", runnerSecret);
     useSecretKmsProbe();

@@ -1,5 +1,4 @@
 import { computed, type Computed } from "ccstate";
-import { parsePresentationDelivery } from "@okouai/api-contracts/contracts/presentation-delivery";
 import {
   groupSemanticChatEvents,
   isUsageEvent,
@@ -20,33 +19,26 @@ import {
   type ChatRunModelSelection,
 } from "./chat-event-state.ts";
 
-import { resolveChatEventRecommendedFollowups } from "@okouai/api-contracts/validators/chat-threads";
-import {
-  chatEventCompatibilityRole,
-  isChatEventContentTextType,
-} from "@okouai/api-contracts/contracts/chat-events";
-import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
-
-export interface RecommendedFollowupSource {
-  readonly eventId: string;
-  readonly followups: readonly ChatRecommendedFollowup[];
-}
-
-function latestRecommendedFollowupsFromGroups(
+/**
+ * The key of the thread's recommended follow-up: its latest user input, once
+ * that input's run completed and nothing newer was sent. The server applies
+ * the same rule before it suggests a follow-up for the key.
+ */
+function latestCompletedUserEventIdFromGroups(
   groups: SemanticChatGroups<SemanticChatEventState>,
-): RecommendedFollowupSource | null {
+): string | null {
   const { activeGroups } = groups;
+  if (activeGroups.at(-1)?.role !== "assistant") {
+    return null;
+  }
   for (
     let groupIndex = activeGroups.length - 1;
     groupIndex >= 0;
     groupIndex--
   ) {
     const group = activeGroups[groupIndex];
-    if (!group) {
+    if (group?.role !== "user") {
       continue;
-    }
-    if (group.role !== "assistant") {
-      return null;
     }
     for (
       let eventIndex = group.events.length - 1;
@@ -56,32 +48,28 @@ function latestRecommendedFollowupsFromGroups(
       const event = group.events[eventIndex]?.event;
       if (
         !event ||
-        chatEventCompatibilityRole(event.eventType) !== "assistant"
+        (event.eventType !== "input.prompt" &&
+          event.eventType !== "input.automation" &&
+          event.eventType !== "input.rejected")
       ) {
         continue;
       }
-      if (event.eventType === "output.followups") {
-        if (parsePresentationDelivery(event.content)) {
-          continue;
-        }
-        // Video generation is retired, so an older run's video suggestion is
-        // not offered as a next step.
-        const followups = resolveChatEventRecommendedFollowups(event).filter(
-          (followup) => {
-            return followup.generationType !== "video";
-          },
-        );
-        if (followups.length > 0) {
-          return { eventId: event.id, followups };
-        }
-        return null;
-      }
+      const runId = event.runId;
       if (
-        isChatEventContentTextType(event.eventType) &&
-        event.content?.trim()
+        event.eventType === "input.rejected" ||
+        runId === undefined ||
+        event.seqId === undefined
       ) {
         return null;
       }
+      const completed = activeGroups.slice(groupIndex + 1).some((later) => {
+        return later.events.some(({ event: candidate }) => {
+          return (
+            candidate.eventType === "run.completed" && candidate.runId === runId
+          );
+        });
+      });
+      return completed ? event.id : null;
     }
   }
   return null;
@@ -142,8 +130,8 @@ export function createChatEventProjectionSignals(
   });
 
   return {
-    recommendedFollowupSource$: computed((get) => {
-      return latestRecommendedFollowupsFromGroups(get(semanticGroups$));
+    latestCompletedUserEventId$: computed((get) => {
+      return latestCompletedUserEventIdFromGroups(get(semanticGroups$));
     }),
     semanticEvents$,
     semanticGroups$,

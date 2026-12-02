@@ -40,12 +40,45 @@ final class MessageArtifactResourceTests: XCTestCase {
     XCTAssertNotNil(returned.file)
   }
 
+  func testOrdinaryMixedResultsWaitForImageResolution() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let first = fixture.artifact()
+    let pdf = ChatArtifact(source: .file("brief"), filename: "brief.pdf")
+    let next = fixture.artifact("image00002.png")
+    fixture.viewer.open(first, images: [first, pdf, next])
+    let original = try XCTUnwrap(fixture.viewer.preview)
+    XCTAssertNil(original.pendingImageStack)
+    let content = try await original.store.get(original.value).value
+    XCTAssertEqual(content.image(1)?.id, next.id)
+  }
+
+  func testExplicitStackCanPagePastAnUnavailablePhotoAndRetryTheSelectedPage() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let first = fixture.artifact()
+    let next = fixture.artifact("image00002.png")
+    fixture.state.value.withLock { $0.statuses["image00001.png"] = [404] }
+    fixture.viewer.open(first, images: [first, next], group: .imageStack)
+    let original = try XCTUnwrap(fixture.viewer.preview)
+    let result = try await original.store.get(original.value).result
+    XCTAssertThrowsError(try result.get())
+    let stack = try XCTUnwrap(original.pendingImageStack)
+    fixture.viewer.navigateImage(1, content: stack, previewID: original.id)
+    let selected = try await artifactPreviewTask(fixture.viewer).value
+    XCTAssertEqual(selected.artifact.id, next.id)
+    XCTAssertNotNil(selected.file)
+    fixture.viewer.retry()
+    let retry = try XCTUnwrap(fixture.viewer.preview)
+    XCTAssertEqual(retry.pendingImageStack?.image(-1)?.id, first.id)
+    let retried = try await retry.store.get(retry.value).value
+    XCTAssertEqual(retried.artifact.id, next.id)
+  }
+
   func testRepeatedPhotoNavigatesInTheGroupThatOpenedItAndReusesItsDetail() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let same = fixture.artifact()
     let next = fixture.artifact("image00003.png")
     func group(_ id: String, _ neighbor: String) -> MessageArtifactGroup {
-      MessageArtifactGroup(
+      .transcript(
         id: id,
         sources: [
           "![same](/artifacts/image00001.png) ![next](/artifacts/\(neighbor))"
@@ -59,7 +92,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     let second = try await selected.store.get(selected.value).value
     fixture.viewer.navigateImage(1, content: second, previewID: selected.id)
     let last = try await artifactPreviewTask(fixture.viewer).value
-    XCTAssertEqual(fixture.viewer.preview?.group?.id, "second")
+    XCTAssertEqual(fixture.viewer.preview?.group, .transcript(id: "second", sources: []))
     XCTAssertEqual(last.artifact.id, next.id)
     XCTAssertEqual(last.image(-1)?.id, same.id)
     XCTAssertEqual(

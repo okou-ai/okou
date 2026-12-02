@@ -263,12 +263,7 @@ private struct ArtifactPreviewContent: View {
   }
 
   private var imageGroup: MessageArtifactPreviewRead.Content? {
-    if let content = value.data { return content }
-    // An explicitly opened stack already knows its pages, including while one is unavailable.
-    guard preview.group == nil, preview.images.count > 1, artifact.kind == .image else {
-      return nil
-    }
-    return .init(artifact: preview.artifact, images: preview.images)
+    value.data ?? preview.pendingImageStack
   }
 
   private var imageNavigation: MessageImageNavigation? {

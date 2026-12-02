@@ -4138,6 +4138,13 @@
       "when": 1796197372148,
       "tag": "1669_decouple_connector_default_eligibility",
       "breakpoints": true
+    },
+    {
+      "idx": 1670,
+      "version": "7",
+      "when": 1796201605592,
+      "tag": "1670_chat_thread_followups",
+      "breakpoints": true
     }
   ]
 }
