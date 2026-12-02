@@ -550,6 +550,44 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
   }
 });
 
+test.each(["Add menu", "slash menu"] as const)(
+  "My tools opens its own tray tab from the %s with ComposerMyTools=true",
+  async (entry) => {
+    mockTemplateChat();
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.ComposerMyTools]: true },
+    });
+    await typeDraft(`${DRAFT} `);
+
+    if (entry === "Add menu") {
+      await chooseAddItem("My tools");
+    } else {
+      await userEvent.setup({ delay: null }).keyboard("/");
+      click(
+        await waitFor(() => {
+          const found = slashMenuItems().find((candidate) => {
+            return candidate.textContent?.trim() === "My tools";
+          });
+          if (!found) {
+            throw new Error("Expected the My tools slash item");
+          }
+          return found;
+        }),
+      );
+    }
+
+    await waitFor(() => {
+      const tab = queryAllByRoleFast("tab").find((candidate) => {
+        return candidate.textContent?.trim() === "My tools";
+      });
+      expect(tab).toHaveAttribute("aria-selected", "true");
+    });
+    await expectComposerFocusedWithDraft();
+  },
+);
+
 test("A successful send dismisses menu discovery in an existing conversation", async () => {
   mockTemplateChat();
   await setupPage({ context, path: `/chats/${THREAD_ID}` });

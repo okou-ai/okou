@@ -1929,6 +1929,9 @@
         "prompt": "Ayúdame a encontrar: {{task}}. Pregúntame primero por el objetivo, los criterios y el alcance. Devuelve una selección con detalles relevantes y enlaces a las fuentes.",
         "title": "Encontrar personas"
       },
+      "tools": {
+        "title": "Mis herramientas"
+      },
       "workflow": {
         "advanced": {
           "description": "Conecta tus herramientas y pasos.",

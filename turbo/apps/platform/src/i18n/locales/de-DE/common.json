@@ -1899,6 +1899,9 @@
         "prompt": "Hilf mir, Folgendes zu finden: {{task}}. Frage zuerst nach Zielgruppe, Kriterien und Umfang. Erstelle dann eine Auswahlliste mit relevanten Details und Quellenlinks.",
         "title": "Personen finden"
       },
+      "tools": {
+        "title": "Meine Tools"
+      },
       "workflow": {
         "advanced": {
           "description": "Verbinde deine Tools und Arbeitsschritte.",

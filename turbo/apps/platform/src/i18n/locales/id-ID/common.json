@@ -1893,6 +1893,9 @@
         "prompt": "Bantu saya menemukan: {{task}}. Tanyakan target, kriteria, dan cakupan saya terlebih dahulu. Berikan daftar pilihan dengan detail relevan dan tautan sumber.",
         "title": "Temukan orang"
       },
+      "tools": {
+        "title": "Alat saya"
+      },
       "workflow": {
         "advanced": {
           "description": "Hubungkan alat dan langkah kerja Anda.",

@@ -1893,6 +1893,9 @@
         "prompt": "帮我寻找{{task}}。先向我确认目标、筛选条件和范围，再提供包含相关信息和来源链接的精选名单。",
         "title": "找人"
       },
+      "tools": {
+        "title": "我的工具"
+      },
       "workflow": {
         "advanced": {
           "description": "串联工具与多个步骤。",

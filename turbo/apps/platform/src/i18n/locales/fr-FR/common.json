@@ -1929,6 +1929,9 @@
         "prompt": "Aide-moi à trouver : {{task}}. Demande-moi d’abord la cible, les critères et le périmètre. Fournis une sélection avec les détails utiles et les liens vers les sources.",
         "title": "Trouver des personnes"
       },
+      "tools": {
+        "title": "Mes outils"
+      },
       "workflow": {
         "advanced": {
           "description": "Reliez vos outils et vos étapes.",

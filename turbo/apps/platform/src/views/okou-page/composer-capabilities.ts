@@ -1,8 +1,16 @@
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Route, Shapes, Telescope, UserRoundSearch } from "lucide-react";
+import {
+  LayoutGrid,
+  Route,
+  Shapes,
+  Telescope,
+  UserRoundSearch,
+} from "lucide-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { HomeCapability } from "../../signals/okou-page/composer-home.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
@@ -26,6 +34,9 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   const open = useSet(signals.taskChips.home.openCapability$);
   const focusEditor = useSet(signals.editor.focus$);
   const pageSignal = useGet(pageSignal$);
+  const toolsEnabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ComposerMyTools] ===
+    true;
   const labels = {
     search: t(($) => {
       return $.chat.capabilityHome.search.title;
@@ -35,6 +46,9 @@ export function useComposerCapabilities(signals: ComposerSignals) {
     }),
     create: t(($) => {
       return $.chat.capabilityHome.create.title;
+    }),
+    tools: t(($) => {
+      return $.chat.capabilityHome.tools.title;
     }),
   };
   const workflow = t(($) => {
@@ -78,5 +92,16 @@ export function useComposerCapabilities(signals: ComposerSignals) {
       keywords: ["workflow"],
       run: run("workflow"),
     },
+    ...(toolsEnabled
+      ? [
+          {
+            id: "tools",
+            Icon: LayoutGrid,
+            label: labels.tools,
+            keywords: ["tools"],
+            run: run("tools"),
+          } as const,
+        ]
+      : []),
   ] as const;
 }

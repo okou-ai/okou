@@ -1899,6 +1899,9 @@
         "prompt": "Help me find: {{task}}. Ask me about my target, criteria, and scope first. Return a shortlist with relevant details and source links.",
         "title": "Find people"
       },
+      "tools": {
+        "title": "My tools"
+      },
       "workflow": {
         "advanced": {
           "description": "Connect your tools and steps.",
