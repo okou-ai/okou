@@ -13,7 +13,6 @@ export const pruneStoragePresignedUrlCache$ = command(
     set(writeDb$);
     const [
       system,
-      workflowSkill,
       readOnly,
       presentationTemplatePreview,
       privateArtifactPreview,
@@ -24,15 +23,6 @@ export const pruneStoragePresignedUrlCache$ = command(
         {
           scope: "system_storage",
           limit: SYSTEM_STORAGE_PRESIGNED_URL_PRUNE_LIMIT,
-        },
-        signal,
-      ),
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          // Expire retained rows from the retired Workflow Storage writer.
-          scope: "workflow_skill_storage",
-          limit: 100,
         },
         signal,
       ),
@@ -78,7 +68,6 @@ export const pruneStoragePresignedUrlCache$ = command(
     signal.throwIfAborted();
     return {
       system,
-      workflowSkill,
       readOnly,
       presentationTemplatePreview,
       privateArtifactPreview: {

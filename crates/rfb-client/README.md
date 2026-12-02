@@ -149,9 +149,19 @@ and requires protective outer transport under the current
 grants no authority. Protocol, key-pin bytes, backend erasure limits and the
 independent eight-case matrix are in [`tests/RSA_AES.md`](tests/RSA_AES.md).
 
-Success returns `Authenticated::into_stream()`, positioned immediately after
-SecurityResult. The caller sends ClientInit next; ServerInit and framebuffer data
-are not consumed. The certificate-free returned object retains no client credentials; the
+Authentication returns `Result<Authenticated<S>, Error>`. On success,
+`Authenticated<S>` owns the selected transport, positioned immediately after
+`SecurityResult`.
+
+- For the [built-in framebuffer decoder](#framebuffer-contract), call
+  `initialize(sharing_mode, deadline).await` directly on `Authenticated<S>`.
+  It consumes the handle, sends `ClientInit`, reads `ServerInit`, and returns
+  a `FramebufferConnection<S>` on success.
+- For custom RFB message handling, call `into_stream()` to consume the handle
+  and take ownership of its `AuthenticatedStream<S>`. Your code sends
+  `ClientInit`, reads `ServerInit`, and handles subsequent RFB messages.
+
+The certificate-free returned object retains no client credentials. The
 certificate-required TLS connection may retain the client signing key until
 stream teardown. This crate retains no extra application-owned plaintext key
 buffer after key-provider import; Rustls/provider, compiler, kernel and TLS

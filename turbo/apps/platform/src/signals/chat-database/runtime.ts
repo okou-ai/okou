@@ -74,7 +74,6 @@ interface ChatEventRemoteState {
   readonly remoteRows: readonly ChatEventRow[];
   readonly cursor: ChatEventCursor;
   readonly cursorFromServer: boolean;
-  readonly needsColdStartTailConfirmation: boolean;
   readonly replacedCache: boolean;
 }
 
@@ -372,26 +371,25 @@ export class ChatDatabaseRuntime {
       writes,
       effectiveSignal,
     );
-    const rebuiltThreadIds = await Promise.all(
-      response.body.notFoundThreads.map(async (threadId) => {
-        const dataKey: ChatEventDataKey = { kind: "chat-event", threadId };
-        const rebuilt = await this.replaceChatEventsFromSnapshot(
-          client,
-          dataKey,
-          effectiveSignal,
-        );
-        return rebuilt ? threadId : null;
-      }),
-    );
+    const rebuiltThreadIds: string[] = [];
+    for (const threadId of response.body.notFoundThreads) {
+      effectiveSignal.throwIfAborted();
+      const rebuilt = await this.replaceChatEventsFromSnapshot(
+        client,
+        { kind: "chat-event", threadId },
+        effectiveSignal,
+      );
+      if (rebuilt) {
+        rebuiltThreadIds.push(threadId);
+      }
+    }
     return [
       ...(batchWritten
         ? writes.map(({ dataKey }) => {
             return dataKey.threadId;
           })
         : []),
-      ...rebuiltThreadIds.filter((threadId) => {
-        return threadId !== null;
-      }),
+      ...rebuiltThreadIds,
     ];
   }
 
@@ -497,7 +495,6 @@ export class ChatDatabaseRuntime {
           remoteRows: snapshot.value.rows,
           cursor: snapshot.value.cursor,
           cursorFromServer: true,
-          needsColdStartTailConfirmation: true,
           replacedCache: true,
         },
         signal,
@@ -628,7 +625,6 @@ export class ChatDatabaseRuntime {
         lastSeqId: THREAD_START_SEQ_ID,
       },
       cursorFromServer: false,
-      needsColdStartTailConfirmation: false,
       replacedCache: false,
     };
 
@@ -642,7 +638,6 @@ export class ChatDatabaseRuntime {
         remoteRows: snapshot.rows,
         cursor: snapshot.cursor,
         cursorFromServer: true,
-        needsColdStartTailConfirmation: true,
         replacedCache: true,
       };
     }
@@ -703,8 +698,6 @@ export class ChatDatabaseRuntime {
     let remoteRows = [...initialState.remoteRows];
     let cursor = initialState.cursor;
     let cursorFromServer = initialState.cursorFromServer;
-    let needsColdStartTailConfirmation =
-      initialState.needsColdStartTailConfirmation;
     let replacedCache = initialState.replacedCache;
     let loadNextPage = true;
     while (loadNextPage) {
@@ -728,7 +721,6 @@ export class ChatDatabaseRuntime {
         remoteRows = [...snapshot.rows];
         cursor = snapshot.cursor;
         cursorFromServer = true;
-        needsColdStartTailConfirmation = true;
         replacedCache = true;
         continue;
       }
@@ -740,15 +732,12 @@ export class ChatDatabaseRuntime {
       });
       remoteRows = mergeChatEventRows([remoteRows, pageRows]);
       cursor = page.body.cursor;
-      const confirmColdStartTail = needsColdStartTailConfirmation;
-      needsColdStartTailConfirmation = false;
-      loadNextPage = confirmColdStartTail || page.body.hasMore;
+      loadNextPage = page.body.hasMore;
     }
     return {
       remoteRows,
       cursor,
       cursorFromServer,
-      needsColdStartTailConfirmation,
       replacedCache,
     };
   }
