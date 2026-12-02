@@ -1,4 +1,4 @@
-import { useLastResolved, useLoadable } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   googleDrivePickerEnabled$,
@@ -14,7 +14,7 @@ export function GoogleDrivePickerStatus({
   const enabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
   const ready = useLoadable(signals.ready$);
   const result = useLoadable(signals.result$);
-  const files = result.state === "hasData" ? result.data : null;
+  const files = useGet(signals.files$);
   if (!enabled) {
     return null;
   }
@@ -33,7 +33,7 @@ export function GoogleDrivePickerStatus({
           })}
         </p>
       ) : null}
-      {files && files.length > 0 && (
+      {files.length > 0 && (
         <section className="space-y-2 px-4 pt-3">
           <h3 className="text-sm font-medium">
             {t(($) => {

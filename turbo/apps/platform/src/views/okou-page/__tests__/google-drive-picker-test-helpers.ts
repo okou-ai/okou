@@ -4,6 +4,14 @@ import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
+
+interface GoogleAuthorization {
+  readonly scope: string;
+  readonly includeGrantedScopes: boolean | undefined;
+  readonly grant: () => void;
+  readonly deny: () => void;
+}
+
 /** Controllable external Google callbacks, with a disposable provider UI. */
 export function installGoogleSdk(
   context: TestContext,
@@ -19,12 +27,7 @@ export function installGoogleSdk(
       },
     ],
   };
-  const authorization = context.mocks.deferred<{
-    readonly scope: string;
-    readonly includeGrantedScopes: boolean | undefined;
-    readonly grant: () => void;
-    readonly deny: () => void;
-  }>();
+  let authorization = context.mocks.deferred<GoogleAuthorization>();
   const moduleRequested = context.mocks.deferred<gapi.LoadConfig>();
   let pickerCallback:
     ((response: google.picker.ResponseObject) => void) | undefined;
@@ -185,7 +188,13 @@ export function installGoogleSdk(
   }
 
   return {
-    authorization: authorization.promise,
+    get authorization() {
+      return authorization.promise;
+    },
+    nextAuthorization: () => {
+      authorization = context.mocks.deferred<GoogleAuthorization>();
+      return authorization.promise;
+    },
     script: async (kind: "api" | "identity") => {
       const src = kind === "api" ? GOOGLE_API_SCRIPT : GOOGLE_IDENTITY_SCRIPT;
       return await waitFor(() => {

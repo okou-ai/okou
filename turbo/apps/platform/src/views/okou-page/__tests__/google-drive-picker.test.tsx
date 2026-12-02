@@ -103,6 +103,50 @@ test("choosing Google Drive directly authorizes the official picker and displays
   ).resolves.toBeInTheDocument();
 });
 
+test.each(["cancel", "denied"] as const)(
+  "a later %s preserves the last successful Google selection",
+  async (outcome) => {
+    const sdk = installGoogleSdk(context);
+    configurePicker();
+    await openPicker();
+    const first = await sdk.authorization;
+    await act(() => {
+      first.grant();
+    });
+    const initialPicker = await screen.findByRole("dialog", {
+      name: "Google file picker",
+    });
+    click(
+      await findFastControl("button", "Select Planning brief", initialPicker),
+    );
+    await screen.findByText("Planning brief");
+
+    const next = sdk.nextAuthorization();
+    await launchPicker();
+    const authorization = await next;
+    await act(() => {
+      if (outcome === "denied") {
+        authorization.deny();
+      } else {
+        authorization.grant();
+      }
+    });
+    if (outcome === "cancel") {
+      const picker = await screen.findByRole("dialog", {
+        name: "Google file picker",
+      });
+      click(await findFastControl("button", "Cancel", picker));
+    } else {
+      await screen.findByRole("alert");
+    }
+    expect(screen.getByText("Planning brief").closest("a")).toHaveAttribute(
+      "href",
+      "https://drive.google.com/file/d/selected-file/view",
+    );
+    expect(screen.getByText("application/pdf")).toBeInTheDocument();
+  },
+);
+
 test("cancelling Google selection returns to a usable composer and Add menu", async () => {
   const sdk = installGoogleSdk(context);
   configurePicker();

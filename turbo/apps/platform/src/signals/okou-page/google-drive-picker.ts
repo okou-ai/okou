@@ -18,6 +18,7 @@ export const googleDrivePickerEnabled$ = computed(async (get) => {
 });
 
 export function createGoogleDrivePickerSignals() {
+  const files$ = state<readonly PickedGoogleDriveFile[]>([]);
   const prepared$ = state<Promise<GoogleDrivePickerConfig> | null>(null);
   const selection$ = state<Promise<
     readonly PickedGoogleDriveFile[] | null
@@ -55,14 +56,22 @@ export function createGoogleDrivePickerSignals() {
     set(selection$, null);
   });
   const choose$ = command(
-    ({ get, set }, config: GoogleDrivePickerConfig, parent: AbortSignal) => {
+    async (
+      { get, set },
+      config: GoogleDrivePickerConfig,
+      parent: AbortSignal,
+    ) => {
       const signal = set(resetPicker$, parent);
-      const selected = pickGoogleDriveFiles(config, get(locale$), signal);
-      set(selection$, selected);
-      return selected;
+      const selection = pickGoogleDriveFiles(config, get(locale$), signal);
+      set(selection$, selection);
+      const selected = await selection;
+      signal.throwIfAborted();
+      if (selected) {
+        set(files$, selected);
+      }
     },
   );
-  return { prepare$, close$, ready$, result$, choose$ };
+  return { files$, prepare$, close$, ready$, result$, choose$ };
 }
 
 export type GoogleDrivePickerSignals = ReturnType<
