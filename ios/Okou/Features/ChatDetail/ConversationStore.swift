@@ -480,15 +480,6 @@ final class ConversationStore {
     reading.reconcileVisibility()
   }
 
-  func reconcileActivitySummary() {
-    reading.reconcileActivitySummary()
-  }
-
-  /// Confirmed history and pending input select the follow-up key; the read itself stays lazy.
-  private func reconcileRecommendedFollowup() {
-    recommendedFollowup.demand(projection.currentValue.followupKey)
-  }
-
   private func isPersisted(_ eventID: String) -> Bool {
     history?.persistedEventIDs.contains(eventID) == true
       || history?.messages.contains(where: { $0.id.lowercased() == eventID }) == true
@@ -663,4 +654,15 @@ extension ConversationStore {
   /// History and read-mark synchronization, kept in the workspace session's Store.
   var syncStatus: Computed<ConversationPresentation.SyncStatus> { reading.syncStatus }
   var currentSyncStatus: ConversationPresentation.SyncStatus { reading.currentSyncStatus }
+}
+
+extension ConversationStore {
+  func reconcileActivitySummary() {
+    reading.reconcileActivitySummary()
+  }
+
+  /// Confirmed history and pending input select the follow-up key; the read itself stays lazy.
+  fileprivate func reconcileRecommendedFollowup() {
+    recommendedFollowup.demand(projection.currentValue.followupKey)
+  }
 }

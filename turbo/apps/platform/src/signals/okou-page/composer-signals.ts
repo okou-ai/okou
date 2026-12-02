@@ -331,10 +331,7 @@ interface CreateComposerSignalsOptions {
   };
   readonly eventSignals: Pick<
     ChatEventProjectionSignals,
-    | "sending$"
-    | "hasEvents$"
-    | "queuedEvents$"
-    | "runningModelSelection$"
+    "sending$" | "hasEvents$" | "queuedEvents$" | "runningModelSelection$"
   >;
   /** A thread composer's recommended follow-up; absent outside a thread. */
   readonly followup?: ThreadFollowupSignals;

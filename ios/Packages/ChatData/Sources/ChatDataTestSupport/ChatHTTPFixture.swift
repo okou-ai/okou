@@ -191,7 +191,7 @@ public func unavailableFollowupResponse(_ request: URLRequest) throws -> ChatHTT
   let data = try JSONSerialization.data(withJSONObject: [
     "userEventId": body["userEventId"] ?? "", "followup": NSNull(), "status": "unavailable"
   ])
-  return ChatHTTPResponse(body: String(decoding: data, as: UTF8.self))
+  return ChatHTTPResponse(body: String(bytes: data, encoding: .utf8) ?? "")
 }
 
 /// `/api/model-catalog` fixture with one retired model.

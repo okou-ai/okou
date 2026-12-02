@@ -70,8 +70,7 @@ function latestCompletedUserEventIdFromGroups(
       const completed = activeGroups.slice(groupIndex + 1).some((later) => {
         return later.events.some(({ event: candidate }) => {
           return (
-            candidate.eventType === "run.completed" &&
-            candidate.runId === runId
+            candidate.eventType === "run.completed" && candidate.runId === runId
           );
         });
       });
