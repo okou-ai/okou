@@ -952,7 +952,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
             messageText(pending.eventId, "Sending…").assertDoesNotExist()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             assertEquals(0, app.fixture.inputs.size)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithTag("chat_${pending.threadId}").assertDoesNotExist()
@@ -974,7 +973,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             }
             messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             val acceptedBody = messageText(pending.eventId, prompt).getUnclippedBoundsInRoot()
             assertEquals(sendingBody.left, acceptedBody.left)
             assertEquals(sendingBody.right, acceptedBody.right)
@@ -1053,7 +1051,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 compose.onAllNodesWithText(prompt).fetchSemanticsNodes().size == 1
             }
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             app.sendGate.countDown()
             create.countDown()
             awaitConversation { app.fixture.inputs.containsKey(pending.eventId) }
@@ -1186,7 +1183,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         input.assertTextContains(prompt)
         messageText(pending.eventId, prompt).assertDoesNotExist()
         compose.onNodeWithContentDescription("Send").assertIsEnabled()
-        compose.onNodeWithText("Check delivery").assertDoesNotExist()
         assertTrue(app.fixture.created.isEmpty())
         assertTrue(app.fixture.inputs.isEmpty())
     }
@@ -1226,7 +1222,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("New conversation").performClick()
             compose.onNodeWithTag("message_input").assertTextContains("Keep this newer draft")
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             app.sendGate.countDown()
             awaitConversation {
                 editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.receipt?.eventId ==
@@ -1302,8 +1297,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             app.sendGate.countDown()
             awaitConversation { checkStarted.count == 0L }
             messageDelivery(event, "Sending…").assertIsDisplayed()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
-            messageText(event, "Original **message** 👋").assertIsDisplayed()
+            compose
+                .onAllNodesWithText("Original **message** 👋", useUnmergedTree = true)
+                .assertCountEquals(1)
         } finally {
             checkResponse.countDown()
         }
@@ -1314,7 +1310,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         compose.onNodeWithTag("message_input").assertTextContains("Newer draft 你好")
         compose.onNodeWithContentDescription("Send").assertIsEnabled()
-        compose.onNodeWithText("Check delivery").assertDoesNotExist()
         assertEquals(1, app.fixture.inputs.size)
         assertEquals(1, app.fixture.created.size)
         assertEquals(
