@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -201,9 +200,10 @@ private fun ImageModelPicker(
             SettingsRow(
                 title,
                 leading = { SettingsIcon(R.drawable.ic_memory) },
-                modifier = Modifier.alpha(0.38f).semantics(mergeDescendants = true) { disabled() },
+                modifier = Modifier.alpha(0.38f),
                 value = value,
-                showChevron = true,
+                onClick = {},
+                enabled = false,
             )
         }
         SettingsPickerRow(
