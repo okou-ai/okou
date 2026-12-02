@@ -1233,24 +1233,24 @@ Main was merged at `ad4d5879` in the two-parent commit `04fcc6e4`. #52894 mirror
 
 **Re-tiering: 旧暖跑选档、按冷跑规则重新选档.** These tiers came from warm medians in R26, R30 and R47. Each case below was re-measured in fresh single-case Vitest processes with `measure-cold.mjs` and set to the lowest tier above its cold peak. The samples are in `cold-retier-2026-12-02.tsv`.
 
-| Case | Before (ms) | Cold peak (ms) | After (ms) |
-|---|---:|---:|---:|
-| `desktop-shell-004` | 400 | 491.4 | 600 |
-| `desktop-shell-006 (1/2)` | 600 | 665.7 | 800 |
-| `desktop-shell-006 (2/2)` | 600 | 638.7 | 800 |
-| `desktop-shell-007 (1/2)` | 600 | 673.6 | 800 |
-| `desktop-shell-007 (2/2)` | 800 | 849.2 | 1000 |
-| `desktop-shell-008` | 600 | 696.0 | 800 |
-| `desktop-shell-009` | 600 | 729.8 | 800 |
-| `integrations-telegram-post-015` | 400 | 637.4 | 800 |
-| `integrations-telegram-post-022` | 400 | 626.0 | 800 |
-| `integrations-telegram-post-010` | 600 | 832.9 | 1000 |
-| `integrations-telegram-post-014` | 400 | 685.9 | 800 |
-| `integrations-telegram-post-023` | 400 | 614.8 | 800 |
-| `integrations-telegram-post-024` | 400 | 638.5 | 800 |
-| `integrations-telegram-post-026` | 400 | 761.7 | 800 |
-| `integrations-telegram-post-018` | 1000 | over 1000 | held (revisit) |
-| `integrations-telegram-post-019` | 1000 | over 1000 | held (revisit) |
+| Case                             | Before (ms) | Cold peak (ms) |     After (ms) |
+| -------------------------------- | ----------: | -------------: | -------------: |
+| `desktop-shell-004`              |         400 |          491.4 |            600 |
+| `desktop-shell-006 (1/2)`        |         600 |          665.7 |            800 |
+| `desktop-shell-006 (2/2)`        |         600 |          638.7 |            800 |
+| `desktop-shell-007 (1/2)`        |         600 |          673.6 |            800 |
+| `desktop-shell-007 (2/2)`        |         800 |          849.2 |           1000 |
+| `desktop-shell-008`              |         600 |          696.0 |            800 |
+| `desktop-shell-009`              |         600 |          729.8 |            800 |
+| `integrations-telegram-post-015` |         400 |          637.4 |            800 |
+| `integrations-telegram-post-022` |         400 |          626.0 |            800 |
+| `integrations-telegram-post-010` |         600 |          832.9 |           1000 |
+| `integrations-telegram-post-014` |         400 |          685.9 |            800 |
+| `integrations-telegram-post-023` |         400 |          614.8 |            800 |
+| `integrations-telegram-post-024` |         400 |          638.5 |            800 |
+| `integrations-telegram-post-026` |         400 |          761.7 |            800 |
+| `integrations-telegram-post-018` |        1000 |      over 1000 | held (revisit) |
+| `integrations-telegram-post-019` |        1000 |      over 1000 | held (revisit) |
 
 The handoff named the seven desktop-shell cases and `integrations-telegram-post-015`. The acceptance shuffle of the Telegram file then timed out `-022` at 400 ms, and its gate run timed out `-019` at 1000 ms. All Run cases in that file were therefore measured cold. Two cases exceed 1000 ms cold. They left the file and returned to `revisit`, with their code kept outside the repository.
 
