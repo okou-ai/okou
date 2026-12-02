@@ -76,6 +76,7 @@ internal fun ArtifactsRoute(
     onClose: () -> Unit,
     onSource: (ConfirmedChat) -> Unit,
     searchArtifactId: String? = null,
+    searchArtifactIsImage: Boolean = false,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
@@ -91,6 +92,9 @@ internal fun ArtifactsRoute(
     val returnFocus = remember(searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
     val selectedId = searchArtifactId ?: page.selectedId
+    val openingIsImage =
+        if (searchArtifactId != null) searchArtifactIsImage
+        else page.catalogOpening?.isImage == true
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
     val startupBackFocus =
         if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
@@ -268,6 +272,7 @@ internal fun ArtifactsRoute(
                         scopeTitle = scopeTitle,
                         startupLoading = startupPreviewLoading,
                         startupBackFocus = startupBackFocus,
+                        openingIsImage = openingIsImage,
                     )
                 } else {
                     ImageViewerToolbar(
@@ -282,12 +287,17 @@ internal fun ArtifactsRoute(
                         onSource = null,
                         links = null,
                         scopeTitle = scopeTitle,
-                        imageActions = false,
-                        wideDetailInset = page.catalogOpening?.isImage != true,
+                        imageActions = openingIsImage,
+                        wideDetailInset = !openingIsImage,
                         startupBackFocus = startupBackFocus,
                     )
                     if (previewRecovery != null) {
                         Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
+                    } else if (openingIsImage) {
+                        ArtifactImageStartupPlaceholder(
+                            startupPreviewLoading == true,
+                            Modifier.weight(1f).fillMaxSize(),
+                        )
                     } else {
                         ArtifactPreview(
                             preview = null,
@@ -361,6 +371,7 @@ internal fun ArtifactSelectionPreview(
     scopeTitle: String? = null,
     startupLoading: Boolean? = null,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
+    openingIsImage: Boolean = false,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -384,7 +395,6 @@ internal fun ArtifactSelectionPreview(
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
         val preview = state.preview?.takeIf { it.id == id }
-        val savedImage = page.selectedId == id && page.catalogOpening?.isImage == true
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
@@ -418,7 +428,7 @@ internal fun ArtifactSelectionPreview(
             if (
                 imagePreview.isImage ||
                     isChatAttachmentImage(id) ||
-                    (preview?.item == null && savedImage)
+                    (preview?.item == null && openingIsImage)
             ) {
                 ArtifactImageViewer(
                     preview = imagePreview,
