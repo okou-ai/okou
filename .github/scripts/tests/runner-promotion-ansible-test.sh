@@ -92,16 +92,8 @@ case "${1:-}" in
   service)
     case "${2:-}" in
       install)
-        if [[ "${3:-}" == --help ]]; then
-          if [[ ! -f "$host_dir/legacy-runner" ]]; then
-            printf '%s\n' '--env-from-stdin'
-          fi
-        elif [[ -f "$host_dir/legacy-runner" ]]; then
-          [[ "$*" != *" --env-from-stdin" && -z "$(cat)" ]] || exit 45
-        else
-          [[ "$*" == *" --env-from-stdin" ]] || exit 45
-          [[ "$(cat)" == $'AXIOM_TOKEN_SESSIONS=fixture-production=token\nAXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token\nAXIOM_DATASET_SUFFIX=prod' ]] || exit 45
-        fi
+        [[ "$*" == *" --env-from-stdin" ]] || exit 45
+        [[ "$(cat)" == $'AXIOM_TOKEN_SESSIONS=fixture-production=token\nAXIOM_TOKEN_TELEMETRY=fixture-prod-telemetry=token\nAXIOM_DATASET_SUFFIX=prod' ]] || exit 45
         exit 0
         ;;
       wait-running)
@@ -280,17 +272,15 @@ assert_line_count "$invocation_log" 0 \
   "gc --keep-latest 6 --protect-version $runner_release"
 
 rm -f "$invocation_log"
-touch "$data_dir/runner-promotion-b/legacy-runner"
 if ! run_production_playbook "$rollback_playbook" "$tmp/rollback-output" \
   -e rollback_mode=graceful -e official_runner_secret=test -e api_url=https://api.example.test; then
   cat "$tmp/rollback-output" >&2
   exit 1
 fi
-assert_line_count "$invocation_log" 2 "service install --help"
 assert_line_count "$invocation_log" 1 \
   "service install --name $runner_release --config $data_dir/runner-promotion-a/runners/$runner_release/runner.yaml --env-from-stdin"
 assert_line_count "$invocation_log" 1 \
-  "service install --name $runner_release --config $data_dir/runner-promotion-b/runners/$runner_release/runner.yaml"
+  "service install --name $runner_release --config $data_dir/runner-promotion-b/runners/$runner_release/runner.yaml --env-from-stdin"
 if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/rollback-output"; then
   echo "Axiom token appeared in Runner arguments or rollback output" >&2
   exit 1

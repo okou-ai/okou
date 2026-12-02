@@ -427,8 +427,6 @@
         - name: Install and start target runner service
           when: not (skip_install | default(false))
           include_tasks: ../tasks/install-production-runner-service.yml
-          vars:
-            probe_runner_env_stdin: true
 
         # Match promotion's allowance for catalog retries and initial inventory
         # delivery; a ready target returns immediately.
