@@ -40,6 +40,8 @@ const config = Object.freeze({
 const featureSwitches = Object.freeze({
   [FeatureSwitchKey.GoogleDrivePicker]: true,
 });
+const DRIVE_FAILURE =
+  "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.";
 const connectionId = "a0000000-0000-4000-a000-000000000821";
 const otherConnectionId = "a0000000-0000-4000-a000-000000000822";
 const driveTarget = { kind: "builtin", connectorSlug: "google-drive" } as const;
@@ -237,7 +239,7 @@ test.each(["cancel", "failed revalidation"] as const)(
       const picker = await findPicker();
       click(await findFastControl("button", "Cancel", picker));
     } else {
-      await screen.findByRole("alert");
+      await screen.findByText("Drive is unavailable");
     }
     expectSelectedMetadata();
     const editor = await findComposerEditor();
@@ -298,6 +300,20 @@ test("an unconnected Drive session uses the existing Composer connection guide w
   expect(sdk.scriptRequests).toStrictEqual([]);
   click(await findFastControl("button", "Close", guide));
   await expect(findComposerEditor()).resolves.toBeInTheDocument();
+});
+
+test("an unconnected Drive session without a Drive connector is reported by a toast", async () => {
+  installGoogleSdk(context, { loaded: false });
+  configurePicker(() => {
+    return { kind: "connect" };
+  });
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Unknown connector" },
+    });
+  });
+  await openPicker();
+  await expect(screen.findByText(DRIVE_FAILURE)).resolves.toBeInTheDocument();
 });
 
 test("a Drive session needing an account opens the existing account manager", async () => {
@@ -479,9 +495,7 @@ test("exact-account Drive reconnect starts immediately and resumes Picker for th
 
 test("a different refreshed account cannot resume the intended Drive selection", async () => {
   const { sdk } = await reconnectPicker(otherConnectionId);
-  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-    "Could not open Google Drive",
-  );
+  await expect(screen.findByText(DRIVE_FAILURE)).resolves.toBeInTheDocument();
   expect(sdk.accessTokens).toStrictEqual([]);
   const editor = await findComposerEditor();
   await fill(editor, "Keep working with the intended Drive account");
@@ -585,6 +599,17 @@ test("Drive stays selectable while only gapi loads and opens Picker once its mod
   await findComposerEditor();
 });
 
+test("a Google SDK that fails while Drive is selected is reported by a toast", async () => {
+  const sdk = installGoogleSdk(context, { loaded: false });
+  configurePicker();
+  await setupPage({ context, path: "/", featureSwitches });
+  const item = await findPickerItem(await openAddMenu());
+  const apiScript = await sdk.script();
+  click(item);
+  sdk.failApi(apiScript);
+  await expect(screen.findByText(DRIVE_FAILURE)).resolves.toBeInTheDocument();
+});
+
 test("leaving the composer releases a pending SDK script and a later visit can prepare again", async () => {
   const sdk = installGoogleSdk(context, { loaded: false });
   configurePicker();
@@ -633,7 +658,6 @@ test.each(["reopening Add", "selecting Drive again"] as const)(
     expect(
       screen.queryByRole("dialog", { name: "Google file picker" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   },
 );
 
@@ -673,7 +697,6 @@ test.each([404, 403] as const)(
     });
     const menu = await openAddMenu();
     await screen.findByText("Drive session is unavailable");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await findPickerItem(menu);
     click(await findFastControl("menuitem", "Attach", menu));
     const localPicker = await picked.promise;
@@ -702,7 +725,7 @@ function configureCloud(configured: () => boolean) {
   });
 }
 
-test("selecting Drive without Cloud configuration reports each failure by toast without composer text", async () => {
+test("selecting Drive without Cloud configuration reports each failure by toast", async () => {
   installGoogleSdk(context);
   configurePicker();
   configureCloud(() => {
@@ -718,7 +741,6 @@ test("selecting Drive without Cloud configuration reports each failure by toast 
       screen.getAllByText("Google Drive Picker is not configured"),
     ).toHaveLength(2);
   });
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   await expect(findComposerEditor()).resolves.toBeInTheDocument();
 });
 
@@ -734,7 +756,6 @@ test.each(["reopening Add", "selecting Drive"] as const)(
     await setupPage({ context, path: "/", featureSwitches });
     const menu = await openAddMenu();
     await screen.findByText("Google Drive Picker is not configured");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     const item = await findPickerItem(menu);
     configured = true;
     if (retry === "reopening Add") {
