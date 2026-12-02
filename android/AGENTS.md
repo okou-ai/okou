@@ -7,6 +7,11 @@ Apply the repository-wide instructions and read
 Setup and commands live in [README.md](README.md).
 For persisted state, also read [Android local storage](../docs/android/android-local-storage.md).
 
+- Implement and review Android product UI against the
+  [Android design specification](design/README.md#maintaining-the-specification).
+  Before adding product UI or changing its specified behavior or presentation,
+  add or update the relevant design section. Verify the implementation against
+  the specification and its acceptance scenarios.
 - Use Kotlin and Jetpack Compose. Preserve CCState's single source of truth,
   derived values, semantic actions, render purity and explicit resource owners.
   TypeScript syntax, graph internals and runtime parity are not Android contracts.
