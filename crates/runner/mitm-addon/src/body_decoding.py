@@ -299,7 +299,8 @@ def stream_decodable_content_encodings() -> tuple[str, ...]:
     return _STREAM_DECODABLE_CONTENT_ENCODINGS
 
 
-def _stream_decode_skip_reason(encoding: str | None) -> str | None:
+def stream_decode_skip_reason(encoding: str | None) -> str | None:
+    """Return a fixed reason when a folded encoding cannot be streamed."""
     if encoding is None:
         return _CONTENT_ENCODING_HEADER_LIMIT_EXCEEDED
     if not encoding or encoding in stream_decodable_content_encodings():
@@ -309,27 +310,15 @@ def _stream_decode_skip_reason(encoding: str | None) -> str | None:
     return "unsupported content encoding"
 
 
-def stream_decode_skip_reason(headers: http.Headers) -> str | None:
-    """Return a fixed reason when usage streams cannot decode the response."""
-    encoding = content_encoding.read_folded(headers)
-    return _stream_decode_skip_reason(encoding)
-
-
-def can_stream_decode_usage(headers: http.Headers) -> bool:
-    """Return whether usage parsers can safely consume this response stream."""
-    return stream_decode_skip_reason(headers) is None
-
-
-def can_decode_json_usage_body(headers: http.Headers) -> bool:
-    """Return whether bounded terminal JSON usage decoding supports the response."""
-    encoding = content_encoding.read_folded(headers)
+def can_decode_json_usage_body(encoding: str | None) -> bool:
+    """Return whether bounded terminal JSON usage decoding supports the folded encoding."""
     return encoding is not None and (
         not encoding or encoding == "identity" or encoding in _SUPPORTED_ONE_SHOT_BODY_ENCODINGS
     )
 
 
 def create_stream_decode_session(
-    headers: http.Headers,
+    encoding: str | None,
     feed: _StreamDecodeFeed,
     *,
     max_decoded_chunk: int = STREAM_DECODE_CHUNK_LIMIT,
@@ -352,8 +341,9 @@ def create_stream_decode_session(
     expansion budget, but this helper does not promise a byte-exact bound on
     the Brotli binding's temporary output allocation.
 
-    Returns None when a content encoding cannot be decoded incrementally or
-    its raw headers exceed the inspection budget.
+    Accepts the folded value from ``content_encoding.read_folded()``. Returns None
+    when the encoding cannot be decoded incrementally or the header budget was
+    exhausted.
 
     The returned session exposes ``finish_error()`` so billing paths can reject
     parser state from compressed streams that never reached a valid frame/member
@@ -367,8 +357,7 @@ def create_stream_decode_session(
     """
     if max_decoded_chunk <= 0:
         raise ValueError("max_decoded_chunk must be positive")
-    encoding = content_encoding.read_folded(headers)
-    if _stream_decode_skip_reason(encoding) is not None:
+    if stream_decode_skip_reason(encoding) is not None:
         return None
     if not encoding or encoding == "identity":
         inspection_stopped = False

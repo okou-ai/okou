@@ -7,11 +7,13 @@ from mitmproxy import http
 
 import billing_body
 import body_decoding
+import content_encoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 from tests.body_decode_helpers import encode_buffered_fixture_body
 from tests.content_encoding_cases import (
     BUDGET_CASES,
+    TrackedEncodingValue,
     encoding_budget_fields,
     encoding_inspections,
 )
@@ -226,8 +228,9 @@ def test_terminal_and_capture_decoders_keep_their_uninspectable_policies(fields)
     headers = http.Headers(fields)
     body = b'{"usage":{"input_tokens":123}}'
 
-    assert not body_decoding.can_stream_decode_usage(headers)
-    assert not body_decoding.can_decode_json_usage_body(headers)
+    encoding = content_encoding.read_folded(headers)
+    assert body_decoding.stream_decode_skip_reason(encoding) == _BUDGET_REASON
+    assert not body_decoding.can_decode_json_usage_body(encoding)
     assert body_decoding.decompress_json_usage_body(body, headers) == (b"", _BUDGET_REASON)
     assert body_decoding.decode_response_body_for_network_log_capture(body, headers) is None
     assert body_decoding.decode_request_body_for_network_log_capture(body, headers) is None
@@ -264,12 +267,13 @@ def test_in_budget_identity_semantics_preserve_usage(
     ],
 )
 def test_in_budget_unsupported_encodings_remain_rejected(real_flow, tmp_path, mitm_ctx, values):
-    fields = tuple((b"Content-Encoding", value) for value in values)
+    fields = tuple((b"Content-Encoding", TrackedEncodingValue(value)) for value in values)
     flow = _model_flow(real_flow, tmp_path, fields)
 
     with mitm_ctx():
         mitm_addon.responseheaders(flow)
 
+    assert encoding_inspections(fields) == ["decode"] * len(values)
     assert flow.response is not None
     assert flow.response.status_code == 502
     assert response_stream(flow)(b"upstream-body") == b""

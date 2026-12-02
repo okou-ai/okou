@@ -101,7 +101,7 @@ async def test_supported_page_yields_without_publishing_partial_usage(
 def test_parser_step_limits_input_before_malformed_suffix(real_flow):
     flow = make_x_response_flow(real_flow)
     parser = x_response_inspection.create_response_parser(
-        flow, "https://api.x.com/2/tweets", on_row=lambda *_: None
+        flow, "https://api.x.com/2/tweets", buffered_response=False, on_row=lambda *_: None
     )
     assert parser is not None
     assert parser.feed_steps is not None

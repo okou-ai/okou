@@ -380,7 +380,7 @@ def test_explicit_normalized_encodings_create_stream_decode_sessions(headers) ->
     assert normalized_encodings == supported_encodings
     for encoding in normalized_encodings:
         session = body_decoding.create_stream_decode_session(
-            headers(("Content-Encoding", encoding)),
+            encoding,
             lambda _chunk: None,
         )
         assert session is not None
@@ -401,7 +401,7 @@ def test_wildcard_expansion_uses_stream_decoder_capability_order(headers) -> Non
     ]
     for encoding in compression_encodings:
         session = body_decoding.create_stream_decode_session(
-            headers(("Content-Encoding", encoding)),
+            encoding,
             lambda _chunk: None,
         )
         assert session is not None
