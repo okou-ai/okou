@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { webUrl } from "../../lib/web-url";
@@ -54,7 +55,7 @@ export function verifyTelegramBotAvatarUrlSignature(params: {
 
 export function buildTelegramBotAvatarUrl(botId: string): string {
   const secretsKey = env("SECRETS_ENCRYPTION_KEY");
-  const configuredWebUrl = webUrl();
+  const configuredBaseUrl = apiBackendUrl() ?? webUrl();
   const path = `/api/integrations/telegram/${encodeURIComponent(botId)}/avatar`;
   const expiresAt = Math.floor(now() / 1000) + AVATAR_URL_TTL_SECONDS;
   const signature = computeAvatarHmacSignature(botId, secretsKey, expiresAt);
@@ -63,8 +64,8 @@ export function buildTelegramBotAvatarUrl(botId: string): string {
     sig: signature,
   });
   const signedPath = `${path}?${query.toString()}`;
-  if (!configuredWebUrl) {
+  if (!configuredBaseUrl) {
     return signedPath;
   }
-  return `${trimTrailingSlash(configuredWebUrl)}${signedPath}`;
+  return `${trimTrailingSlash(configuredBaseUrl)}${signedPath}`;
 }

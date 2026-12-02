@@ -21,7 +21,13 @@ const WEBHOOK_SECRET = "recovery-webhook";
 const keyboardSchema = object({
   reply_markup: object({
     inline_keyboard: array(
-      array(object({ text: string(), callback_data: string().optional() })),
+      array(
+        object({
+          text: string(),
+          callback_data: string().optional(),
+          url: string().optional(),
+        }),
+      ),
     ),
   }),
 });
@@ -33,6 +39,7 @@ describe("integration model recovery in Telegram", () => {
     const integrations = createBddIntegrationApi(context);
     const chat = createChatEventsFixture(context);
 
+    mockEnv("APP_URL", "https://app.okou.test");
     mockEnv("TELEGRAM_OFFICIAL_BOT_TOKEN", BOT_TOKEN);
     mockEnv("TELEGRAM_OFFICIAL_BOT_USERNAME", "model_recovery_bot");
     mockEnv("TELEGRAM_OFFICIAL_WEBHOOK_SECRET", WEBHOOK_SECRET);
@@ -168,6 +175,11 @@ describe("integration model recovery in Telegram", () => {
     if (!thread) {
       throw new Error("Expected the Telegram conversation");
     }
+    expect(
+      choices.find((choice) => {
+        return choice.url !== undefined;
+      })?.url,
+    ).toBe(`https://app.okou.test/chats/${thread.chatThreadId}`);
     expect(
       (await chat.chat.readThreadMetadata(owner.actor, thread.chatThreadId))
         .selectedModel,

@@ -178,6 +178,8 @@ describe("GET /api/integrations/telegram", () => {
   });
 
   it("returns the configured official bot for the active organization", async () => {
+    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
+    mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     const orgId = `org_${randomUUID()}`;
     const userId = `user_${randomUUID()}`;
 
@@ -200,7 +202,7 @@ describe("GET /api/integrations/telegram", () => {
       kind: "official",
       username: OFFICIAL_BOT_USERNAME,
       avatarUrl: expect.stringContaining(
-        `/api/integrations/telegram/${OFFICIAL_TELEGRAM_BOT_ID}/avatar?exp=`,
+        `https://api.okou.ai/api/integrations/telegram/${OFFICIAL_TELEGRAM_BOT_ID}/avatar?exp=`,
       ),
       isOwner: false,
       isConnected: false,

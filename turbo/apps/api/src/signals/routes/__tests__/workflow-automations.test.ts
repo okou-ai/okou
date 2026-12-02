@@ -1361,7 +1361,8 @@ describe("okou workflow automations", () => {
   });
 
   it("uses configured webhook URLs for agent run tokens", async () => {
-    mockEnv("OKOU_WEB_URL", "https://api.okou.ai");
+    mockEnv("OKOU_WEB_URL", "https://www.okou.ai");
+    mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     const owned = await publicChatActor(context, {
       tier: "team",
     });
