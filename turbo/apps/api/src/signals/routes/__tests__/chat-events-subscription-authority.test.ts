@@ -452,6 +452,55 @@ describe("chat-events-subscription-authority", () => {
     },
   );
 
+  it("chat-events-pi-codex-credentials-001 rejects a new Luna input after its only Codex account is deleted", async () => {
+    const codexAccountId = `acct_${randomUUID()}`;
+    const { actor, codexProviderId } = await prepareSubscriptionMember({
+      entitled: true,
+      codexAccountId,
+    });
+    await fixture.authDeviceSupport.deletePersonalModelProviderAccount(
+      actor,
+      codexProviderId,
+    );
+
+    const clientEventId = randomUUID();
+    const sent = await fixture.chat.requestSendEvent(
+      actor,
+      { model: LUNA_MODEL, clientEventId, prompt: "Plan the Luna launch" },
+      [201],
+    );
+    if (sent.status !== 201) {
+      throw new Error("Expected the Luna prompt to be accepted");
+    }
+    await flushWaitUntilForTest();
+    const { events } = await fixture.chat.listThreadEvents(
+      actor,
+      sent.body.threadId,
+    );
+
+    const rejections = events.filter((event) => {
+      return event.revokesEventId === clientEventId;
+    });
+    expect(rejections).toMatchObject([
+      { eventType: "input.rejected", error: "conflict" },
+    ]);
+    const errors = events.filter((event) => {
+      return event.eventType === "output.error";
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      error: "conflict",
+      content: expect.stringMatching(/reconnect/iu),
+    });
+    expect(
+      events.some((event) => {
+        return event.runId !== undefined;
+      }),
+    ).toBeFalsy();
+    expect(JSON.stringify(events)).not.toContain(codexAccountId);
+    expect(JSON.stringify(events)).not.toContain(codexProviderId);
+  });
+
   it(
     "chat-events-subscription-authority-004 rejects a prepared fast Luna subscription when forced refresh returns 401 refresh_token_invalidated",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
