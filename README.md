@@ -48,7 +48,7 @@
 
 Hand Okou a job, including the long, multi-step ones nobody has time to sit through. It comes back with a **real artifact** you can open, send, and edit.
 
-![The Okou home screen: find people, research, create a presentation, image, document, website, or chart, or set up a workflow](docs/images/readme/product-home.png)
+![The Okou home screen: find people, research, create a presentation, image, document, website, or chart, or set up a workflow](.github/readme/product-home.png)
 
 | You get                   | For example                                                                                                                                        |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -86,7 +86,7 @@ Okou works inside the tools your team already uses. You authorize each account o
 
 Slack · GitHub · Gmail · Google Calendar · Google Sheets · Notion · Linear · Sentry · HubSpot · Intercom · Figma · Vercel · Dropbox · DocuSign · Airtable · Ahrefs · Meta Ads · X · …and [5,000+ more connectors](https://www.okou.ai/en/connectors).
 
-![In Slack, Okou reconciles last week's signups across Analytics and the ads account, posts the table in the thread, and attaches the spreadsheet](docs/images/readme/slack-thread.png)
+![In Slack, Okou reconciles last week's signups across Analytics and the ads account, posts the table in the thread, and attaches the spreadsheet](.github/readme/slack-thread.png)
 
 - **Any service with an API:** custom connectors cover tools outside the catalog, including your internal ones, and they are approved the same way as everything else.
 - **Official APIs without the setup:** for example, [X](https://www.okou.ai/en/web-services/x) profiles, timelines, and search through one OAuth connect, with no X developer account.
@@ -140,7 +140,7 @@ Nothing runs on your computer. Close the laptop, get on a plane: the job keeps r
 
 Use the web app, or reach Okou in **Slack, Microsoft Teams, Discord, Telegram, iMessage, and WhatsApp**. Mention Okou in a Slack channel and the answer lands in the thread on your message, so the channel stays readable and the team can follow along.
 
-![In Telegram, Okou delivers a scheduled morning brief and drafts a reply that waits in Gmail, unsent](docs/images/readme/telegram-brief.png)
+![In Telegram, Okou delivers a scheduled morning brief and drafts a reply that waits in Gmail, unsent](.github/readme/telegram-brief.png)
 
 ---
 
