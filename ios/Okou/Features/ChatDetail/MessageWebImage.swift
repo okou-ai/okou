@@ -54,7 +54,9 @@ struct MessageWebImage: UIViewRepresentable {
   let document: LocalImageDocument
 
   func makeUIView(context: Context) -> MessageImageWebView {
-    MessageImageWebView(document: document)
+    let view = MessageImageWebView()
+    view.load(document)
+    return view
   }
 
   func updateUIView(_ view: MessageImageWebView, context: Context) {
@@ -67,7 +69,7 @@ final class MessageImageWebView: WKWebView {
   var handlePan: (@MainActor (UIPanGestureRecognizer) -> Void)?
   private let panDelegate = ImagePreviewPan.Coordinator()
 
-  init(document: LocalImageDocument) {
+  init() {
     let configuration = WKWebViewConfiguration()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
     configuration.websiteDataStore = .nonPersistent()
@@ -83,6 +85,10 @@ final class MessageImageWebView: WKWebView {
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
     doubleTap.numberOfTapsRequired = 2
     scrollView.addGestureRecognizer(doubleTap)
+  }
+
+  @discardableResult
+  func load(_ document: LocalImageDocument) -> WKNavigation? {
     loadFileURL(document.page, allowingReadAccessTo: document.directory)
   }
 

@@ -189,8 +189,14 @@ final class ChatComposerWorkflowTests: XCTestCase {
     defer { unmount(window) }
     let input = try XCTUnwrap(inputs(in: host.view).first)
     try await focusMentionInput(input)
+    let workflows = conversation.composer.editor.workflows
     input.insertText("/")
-    let savedRow = try await workflowCell("morning", in: host.view)
+    try await waitForDisplayedWorkflow("morning", in: input, workflows: workflows)
+    host.view.layoutIfNeeded()
+    let table = try XCTUnwrap(workflowTable(in: host.view))
+    table.layoutIfNeeded()
+    let savedRow = try XCTUnwrap(
+      table.visibleCells.first { $0.accessibilityIdentifier == "workflow-morning" })
     input.setMarkedText("rel", selectedRange: NSRange(location: 3, length: 0))
     XCTAssertNotNil(input.markedTextRange)
     XCTAssertTrue(savedRow.accessibilityActivate())
@@ -199,12 +205,13 @@ final class ChatComposerWorkflowTests: XCTestCase {
     input.insertText("\n")
     XCTAssertEqual(input.text, "/rel\n")
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-    try await type("/rel", in: input, conversation: conversation)
-    _ = try await workflowCell("release", in: host.view)
-    // IME confirmation settles before UIKit exposes suggestion key commands again.
-    try await eventually {
-      input.keyCommands?.contains { $0.input == UIKeyCommand.inputDownArrow } == true
+    // The confirming newline can reach the draft before UIKit settles composition.
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      DispatchQueue.main.async { continuation.resume() }
     }
+    try Task.checkCancellation()
+    try await type("/rel", in: input, conversation: conversation)
+    try await waitForDisplayedWorkflow("release", in: input, workflows: workflows)
     let down = try XCTUnwrap(input.keyCommands?.first { $0.input == UIKeyCommand.inputDownArrow })
     _ = input.perform(down.action, with: down)
     let confirm = try XCTUnwrap(input.keyCommands?.first { $0.input == "\r" })
@@ -538,6 +545,22 @@ extension XCTestCase {
     }
     try await eventually { cell() != nil }
     return try XCTUnwrap(cell())
+  }
+  fileprivate func waitForDisplayedWorkflow(
+    _ id: String, in input: ComposerTextView, workflows: ComposerWorkflowSuggestions
+  ) async throws {
+    let started = ContinuousClock.now
+    let matches = try await workflows.resources.store.get(workflows.resources.matches).value
+    _ = try XCTUnwrap(matches.values.first { $0.id == id }, mentionInputStatus(input))
+    try await waitForBusinessResult(
+      timeout: executionTimeAllowance,
+      message: "Waiting for native Workflow candidate \(id). " + mentionInputStatus(input)
+    ) {
+      workflows.matches.contains { $0.id == id }
+    }
+    print(
+      "Workflow IME candidate \(id) displayed after \(started.duration(to: .now)); "
+        + "composition settling=\(input.isSettlingComposition)")
   }
   fileprivate func type(_ text: String, in input: ComposerTextView, conversation: ConversationStore)
     async throws

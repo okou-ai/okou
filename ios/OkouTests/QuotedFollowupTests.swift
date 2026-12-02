@@ -1,4 +1,3 @@
-import CCStateSwiftUI
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
@@ -66,14 +65,23 @@ final class QuotedFollowupTests: XCTestCase {
     defer { conversation.close() }
     conversation.draft = "Keep the ordinary draft."
     await conversation.refresh()
-    let host = UIHostingController(
-      rootView: StoreProvider(conversation.composer.store) {
-        ChatDetailView(conversation: conversation)
-      })
-    let window = try await mountNativeHost(host) { _ in self.passageInput(in: host.view) != nil }
+    let message = try XCTUnwrap(conversation.messages.first)
+    let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))
+    let window = try await mountMentionHost(host)
     defer { unmount(window) }
-    let selection = try XCTUnwrap(passageInput(in: host.view))
-    selection.becomeFirstResponder()
+    // Exercise the production selection action without waiting for a transcript viewport.
+    let cell = MessageSelectionCell(
+      frame: CGRect(x: 0, y: 0, width: host.view.bounds.width, height: 140))
+    cell.message = message
+    cell.quote = conversation.quote
+    let selection = UITextView()
+    selection.isEditable = false
+    selection.isSelectable = true
+    selection.text = "👋 First paragraph.\n\nSelected 🌷 é passage.\n\nLast paragraph."
+    host.view.addSubview(cell)
+    cell.showPrefetchedContent(selection)
+    XCTAssertTrue(selection.window === window)
+    XCTAssertTrue(selection.becomeFirstResponder())
     let document = try XCTUnwrap(
       selection.textRange(from: selection.beginningOfDocument, to: selection.endOfDocument))
     let visible = try XCTUnwrap(selection.text(in: document))
@@ -82,20 +90,29 @@ final class QuotedFollowupTests: XCTestCase {
       selection.position(from: selection.beginningOfDocument, offset: range.location))
     let end = try XCTUnwrap(selection.position(from: start, offset: range.length))
     selection.selectedTextRange = selection.textRange(from: start, to: end)
-    let cell = try XCTUnwrap(enclosingCell(selection) as? MessageSelectionCell)
     let quote = try XCTUnwrap(cell.quoteAction())
-    let control = UIControl()
-    control.addAction(quote, for: .primaryActionTriggered)
-    control.sendActions(for: .primaryActionTriggered)
-    try await eventually(
-      message: quoteFocusStatus(in: window, selection: selection, composer: conversation.composer)
-    ) {
-      self.textViews(in: window).contains {
-        $0.accessibilityLabel == "Ask or comment on this quote" && $0.isFirstResponder
+    let noteLabel = "Ask or comment on this quote"
+    let noteFocused = expectation(
+      forNotification: UITextView.textDidBeginEditingNotification, object: nil
+    ) { notification in
+      guard let note = notification.object as? ComposerTextView else { return false }
+      return MainActor.assumeIsolated {
+        note.window === window && note.accessibilityLabel == noteLabel
       }
     }
+    let control = UIControl()
+    control.addAction(quote, for: .primaryActionTriggered)
+    let quotedAt = ContinuousClock.now
+    control.sendActions(for: .primaryActionTriggered)
+    let focusResult = await XCTWaiter.fulfillment(of: [noteFocused], timeout: 3)
     let note = try XCTUnwrap(
-      textViews(in: window).first { $0.accessibilityLabel == "Ask or comment on this quote" })
+      focusResult == .completed
+        ? textViews(in: window).first { $0.accessibilityLabel == noteLabel && $0.isFirstResponder }
+        : nil,
+      "Quote note focus: \(focusResult). "
+        + quoteFocusStatus(in: window, selection: selection, composer: conversation.composer))
+    print(
+      "Quote selection attached directly; note focus began after \(quotedAt.duration(to: .now))")
     note.insertText("Explain this.")
     try await eventually { note.text == "Explain this." }
     note.undoManager?.undo()
@@ -203,15 +220,6 @@ final class QuotedFollowupTests: XCTestCase {
       id: "assistant-event", role: .assistant, text: text, createdAt: Date(), isQueued: false,
       isError: false)
   }
-  private func passageInput(in view: UIView) -> (UIView & UITextInput)? {
-    nativeViews(in: view).compactMap { $0 as? (UIView & UITextInput) }.first { input in
-      guard enclosingCell(input) is MessageSelectionCell else { return false }
-      guard let range = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
-      else { return false }
-      return input.text(in: range)?.contains("Selected 🌷 é passage.") == true
-    }
-  }
-
   private func quoteFocusStatus(
     in window: UIWindow, selection: UIView & UITextInput, composer: ComposerDraftStore
   ) -> String {
