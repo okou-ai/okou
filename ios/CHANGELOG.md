@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.84.1](https://github.com/okou-ai/okou/compare/ios-v0.84.0...ios-v0.84.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ios:** rest the for you caught-up panel on the ground ([#53037](https://github.com/okou-ai/okou/issues/53037)) ([c457b21](https://github.com/okou-ai/okou/commit/c457b214bd9bc1dd9b9ce8304bde149fe8829d5f))
+
 ## [0.84.0](https://github.com/okou-ai/okou/compare/ios-v0.83.0...ios-v0.84.0) (2026-12-02)
 
 

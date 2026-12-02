@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.116.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.5...guest-agent-v0.116.6) (2026-12-02)
+
+
+### Performance Improvements
+
+* **guest-agent:** share the memory snapshot manifest ([#53003](https://github.com/okou-ai/okou/issues/53003)) ([309c439](https://github.com/okou-ai/okou/commit/309c439523bff63717e41f677fcd6885bbd589c0))
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+* **rust:** validate merged Memory manifests in place ([#53001](https://github.com/okou-ai/okou/issues/53001)) ([092acc0](https://github.com/okou-ai/okou/commit/092acc071a6b8648b63bb8f8d628495227a41547))
+
 ## [0.116.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.4...guest-agent-v0.116.5) (2026-12-02)
 
 ## [0.116.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.3...guest-agent-v0.116.4) (2026-12-02)
