@@ -1098,4 +1098,353 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
       context.mocks.stripe.checkout.sessions.create,
     ).not.toHaveBeenCalled();
   });
+
+  it("billing-checkout-010 pays a saved-card Pro usage-pack preview through confirm and activates the plan", async () => {
+    const start = Date.parse("2035-06-01T00:00:00.000Z");
+    mockNow(start);
+    const { admin, customerId, checkout, status } = setup();
+    savedCard(customerId, admin.orgId);
+    stripeQuote(2000);
+    const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
+    const periodStart = Math.floor(start / 1000);
+    const periodEnd = periodStart + 30 * 24 * 60 * 60;
+    const invoiceLines = [
+      {
+        id: `il_plan_${subscriptionId}`,
+        amount: 0,
+        subtotal: 0,
+        discount_amounts: [],
+        quantity: 1,
+        price: { id: PLAN_PRO },
+        period: { start: periodStart, end: periodEnd },
+        parent: {
+          type: "subscription_item_details",
+          subscription_item_details: { proration: false },
+        },
+      },
+      {
+        id: `il_pack_${subscriptionId}`,
+        amount: 2000,
+        subtotal: 2000,
+        discount_amounts: [],
+        quantity: 1,
+        price: { id: PACK_PRICE[20] },
+        period: { start: periodStart, end: periodEnd },
+        parent: {
+          type: "subscription_item_details",
+          subscription_item_details: { proration: false },
+        },
+      },
+    ];
+    let createdSubscription: Record<string, unknown> | null = null;
+    const makeInvoice = (
+      invoiceStatus: "open" | "paid",
+      metadata: Record<string, string>,
+    ) => {
+      return {
+        id: `in_${subscriptionId}`,
+        status: invoiceStatus,
+        customer: customerId,
+        amount_due: invoiceStatus === "paid" ? 0 : 2000,
+        amount_paid: invoiceStatus === "paid" ? 2000 : 0,
+        currency: "usd",
+        billing_reason: "subscription_create",
+        hosted_invoice_url:
+          invoiceStatus === "paid"
+            ? null
+            : `https://invoice.stripe.test/${subscriptionId}`,
+        metadata,
+        parent: {
+          type: "subscription_details",
+          subscription_details: { subscription: subscriptionId, metadata },
+        },
+        lines: { data: invoiceLines, has_more: false },
+      };
+    };
+    context.mocks.stripe.subscriptions.create.mockImplementation(
+      (params: unknown) => {
+        const { metadata } = params as { metadata: Record<string, string> };
+        createdSubscription = {
+          id: subscriptionId,
+          customer: customerId,
+          status: "incomplete",
+          cancel_at: null,
+          cancel_at_period_end: false,
+          schedule: null,
+          trial_end: null,
+          default_payment_method: SAVED_CARD,
+          metadata,
+          latest_invoice: makeInvoice("open", metadata),
+          items: {
+            data: [
+              {
+                id: "si_plan",
+                price: {
+                  id: PLAN_PRO,
+                  recurring: { interval: "month", interval_count: 1 },
+                },
+                quantity: 1,
+                current_period_start: periodStart,
+                current_period_end: periodEnd,
+              },
+              {
+                id: "si_pack",
+                price: {
+                  id: PACK_PRICE[20],
+                  recurring: { interval: "month", interval_count: 1 },
+                },
+                quantity: 1,
+                current_period_start: periodStart,
+                current_period_end: periodEnd,
+              },
+            ],
+          },
+        };
+        context.mocks.stripe.invoices.pay.mockResolvedValue(
+          makeInvoice("paid", metadata),
+        );
+        context.mocks.stripe.subscriptions.retrieve.mockResolvedValue({
+          ...createdSubscription,
+          status: "active",
+        });
+        return Promise.resolve(createdSubscription);
+      },
+    );
+
+    const preview = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          supportsInAppPreview: true,
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      }),
+      [200],
+    );
+    expect(preview.body).toMatchObject({
+      status: "preview",
+      tier: "pro",
+      immediateAmountCents: 2000,
+      nextRecurringAmountCents: 2000,
+      currency: "usd",
+    });
+    expect(
+      context.mocks.stripe.checkout.sessions.create,
+    ).not.toHaveBeenCalled();
+
+    mockNow(start + 60_000);
+    const confirmed = await accept(
+      checkout.confirm({
+        headers,
+        body: { previewToken: previewTokenOf(preview.body) },
+      }),
+      [200],
+    );
+    expect(confirmed.body).toStrictEqual({
+      status: "completed",
+      hostedInvoiceUrl: null,
+    });
+    expect(context.mocks.stripe.subscriptions.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customer: customerId,
+        default_payment_method: SAVED_CARD,
+        payment_behavior: "default_incomplete",
+      }),
+      {
+        idempotencyKey: expect.stringMatching(/^usage-pack:.+:subscription$/u),
+      },
+    );
+    expect(context.mocks.stripe.invoices.pay).toHaveBeenCalledWith(
+      `in_${subscriptionId}`,
+      {},
+      {
+        idempotencyKey: expect.stringContaining(
+          "billing-operation:usage-pack:",
+        ),
+      },
+    );
+
+    const billing = await accept(status.get({ headers }), [200]);
+    expect(billing.body).toMatchObject({
+      tier: "pro",
+      status: "active",
+    });
+  });
+
+  it("billing-checkout-014 rejects competing previews, concurrent duplicate confirms, and stale replays", async () => {
+    const start = Date.parse("2035-06-02T00:00:00.000Z");
+    mockNow(start);
+    const { admin, customerId, checkout } = setup();
+    savedCard(customerId, admin.orgId);
+    stripeQuote(2000);
+    const periodStart = Math.floor(start / 1000);
+    const periodEnd = periodStart + 30 * 24 * 60 * 60;
+    const listedSubscriptions: Record<string, unknown>[] = [];
+    context.mocks.stripe.subscriptions.list.mockResolvedValue({
+      data: listedSubscriptions,
+      has_more: false,
+    });
+    const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
+    context.mocks.stripe.subscriptions.create.mockImplementation(
+      (params: unknown) => {
+        const { metadata } = params as { metadata: Record<string, string> };
+        const paidInvoice = {
+          id: `in_${subscriptionId}`,
+          status: "paid",
+          customer: customerId,
+          amount_due: 0,
+          amount_paid: 2000,
+          currency: "usd",
+          billing_reason: "subscription_create",
+          hosted_invoice_url: null,
+          metadata,
+          parent: {
+            type: "subscription_details",
+            subscription_details: { subscription: subscriptionId, metadata },
+          },
+          lines: {
+            data: [
+              {
+                id: `il_plan_${subscriptionId}`,
+                amount: 0,
+                subtotal: 0,
+                discount_amounts: [],
+                quantity: 1,
+                price: { id: PLAN_PRO },
+                period: { start: periodStart, end: periodEnd },
+                parent: {
+                  type: "subscription_item_details",
+                  subscription_item_details: { proration: false },
+                },
+              },
+              {
+                id: `il_pack_${subscriptionId}`,
+                amount: 2000,
+                subtotal: 2000,
+                discount_amounts: [],
+                quantity: 1,
+                price: { id: PACK_PRICE[20] },
+                period: { start: periodStart, end: periodEnd },
+                parent: {
+                  type: "subscription_item_details",
+                  subscription_item_details: { proration: false },
+                },
+              },
+            ],
+            has_more: false,
+          },
+        };
+        const createdSubscription = {
+          id: subscriptionId,
+          customer: customerId,
+          status: "active",
+          cancel_at: null,
+          cancel_at_period_end: false,
+          schedule: null,
+          trial_end: null,
+          default_payment_method: SAVED_CARD,
+          metadata,
+          latest_invoice: paidInvoice,
+          items: {
+            data: [
+              {
+                id: "si_plan",
+                price: {
+                  id: PLAN_PRO,
+                  recurring: { interval: "month", interval_count: 1 },
+                },
+                quantity: 1,
+                current_period_start: periodStart,
+                current_period_end: periodEnd,
+              },
+              {
+                id: "si_pack",
+                price: {
+                  id: PACK_PRICE[20],
+                  recurring: { interval: "month", interval_count: 1 },
+                },
+                quantity: 1,
+                current_period_start: periodStart,
+                current_period_end: periodEnd,
+              },
+            ],
+          },
+        };
+        listedSubscriptions.push(createdSubscription);
+        context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
+          createdSubscription,
+        );
+        return Promise.resolve(createdSubscription);
+      },
+    );
+
+    const teamPreview = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "team",
+          supportsInAppPreview: true,
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      }),
+      [200],
+    );
+    const proPreview = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          supportsInAppPreview: true,
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      }),
+      [200],
+    );
+    const proToken = previewTokenOf(proPreview.body);
+    const teamToken = previewTokenOf(teamPreview.body);
+
+    const [firstConfirm, secondConfirm] = await Promise.all([
+      accept(
+        checkout.confirm({ headers, body: { previewToken: proToken } }),
+        [200, 409],
+      ),
+      accept(
+        checkout.confirm({ headers, body: { previewToken: proToken } }),
+        [200, 409],
+      ),
+    ]);
+    expect([firstConfirm.status, secondConfirm.status].sort()).toStrictEqual([
+      200, 409,
+    ]);
+
+    const rejectedTeam = await accept(
+      checkout.confirm({ headers, body: { previewToken: teamToken } }),
+      [409],
+    );
+    const invalidError = {
+      message: "Usage pack purchase preview is no longer valid",
+      code: "CONFLICT",
+    };
+    expect(rejectedTeam.body.error).toStrictEqual(invalidError);
+
+    listedSubscriptions.push({
+      id: `sub_other_team_${randomUUID().slice(0, 8)}`,
+      customer: customerId,
+      status: "active",
+      metadata: { orgId: admin.orgId },
+      items: { data: [{ price: { id: PLAN_TEAM }, quantity: 1 }] },
+    });
+    const staleReplay = await accept(
+      checkout.confirm({ headers, body: { previewToken: teamToken } }),
+      [409],
+    );
+    expect(staleReplay.body.error).toStrictEqual(invalidError);
+    expect(context.mocks.stripe.subscriptions.create).toHaveBeenCalledTimes(1);
+    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(context.mocks.stripe.invoices.pay).not.toHaveBeenCalled();
+  });
 });
