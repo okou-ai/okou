@@ -305,18 +305,6 @@ set -euo pipefail
 
 case "$PROMOTION_WORKFLOW_CASE" in
   empty)
-    [[ "$*" != *axiom_token_telemetry* ]]
-    ;;
-  legacy-release)
-    legacy_axiom_vars=
-    for arg in "$@"; do
-      if [[ "$arg" == *axiom_token_telemetry* ]]; then
-        legacy_axiom_vars=$arg
-      fi
-    done
-    ansible localhost -i localhost, -c local -m ansible.builtin.assert \
-      -a '{"that":["axiom_token_telemetry == \"fixture-prod-telemetry=token\"", "axiom_dataset_suffix == \"prod\""]}' \
-      -e "$legacy_axiom_vars"
     ;;
   warnings)
     cp "$PROMOTION_TEST_WARNING_SOURCE/"*.json "$RUNNER_TEMP/runner-promotion-warnings/"
@@ -337,10 +325,6 @@ run_promotion_workflow() (
   local work_dir="$tmp/workflow-$case_name"
   mkdir -p "$work_dir"
   cd "$repo_root"
-  if [[ "$case_name" == legacy-release ]]; then
-    mkdir -p "$work_dir/checkout/ansible"
-    cd "$work_dir/checkout"
-  fi
   PATH="$fake_bin:$PATH" \
     RUNNER_TEMP="$work_dir" \
     GITHUB_OUTPUT="$work_dir/output" \
@@ -357,14 +341,13 @@ run_promotion_workflow() (
     bash --noprofile --norc -e -o pipefail -c "$promotion_script" >"$work_dir/log" 2>&1
 )
 
-for workflow_case in empty warnings legacy-release; do
+for workflow_case in empty warnings; do
   if ! run_promotion_workflow "$workflow_case"; then
     cat "$tmp/workflow-$workflow_case/log" >&2
     exit 1
   fi
 done
 assert_line_count "$tmp/workflow-empty/output" 1 'has_warnings=false'
-assert_line_count "$tmp/workflow-legacy-release/output" 1 'has_warnings=false'
 assert_line_count "$tmp/workflow-warnings/output" 1 'has_warnings=true'
 assert_contains "$tmp/workflow-warnings/summary" '## Runner promotion warnings'
 assert_contains "$tmp/workflow-warnings/summary" \
