@@ -249,13 +249,10 @@ export function ChatResponseFeedbackDialog({
   readonly signals: ChatResponseFeedbackSignals;
   readonly children: ReactNode;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const feedback = useLastResolved(signals.feedback$);
   const mutation = useLoadable(signals.mutation$);
   const openRunId = useGet(signals.openRunId$);
   const open = useSet(signals.open$);
   const close = useSet(signals.close$);
-  const remove = useSet(signals.remove$);
   const returnFocusRunId = useGet(signals.returnFocusRunId$);
   const pending = mutation.state === "loading";
   return (
@@ -275,10 +272,6 @@ export function ChatResponseFeedbackDialog({
               : undefined;
           if (!runId) {
             details.cancel();
-          } else if (feedback?.get(runId)?.rating === "down") {
-            // A second click removes the vote rather than reopening the form.
-            details.cancel();
-            detach(remove(runId, pageSignal), Reason.DomCallback);
           } else {
             open(runId);
           }
@@ -297,6 +290,60 @@ export function ChatResponseFeedbackDialog({
         }}
       />
     </Dialog>
+  );
+}
+
+function DislikeFeedbackAction({
+  signals,
+  runId,
+  disabled,
+  disliked,
+}: {
+  readonly signals: ChatResponseFeedbackSignals;
+  readonly runId: string;
+  readonly disabled: boolean;
+  readonly disliked: boolean;
+}) {
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const remove = useSet(signals.remove$);
+  const description = disliked
+    ? t(($) => {
+        return $.chat.responseFeedback.removeDislike;
+      })
+    : t(($) => {
+        return $.chat.responseFeedback.dislike;
+      });
+  const content = (
+    <>
+      <ThumbsDown aria-hidden />
+      {t(($) => {
+        return $.chat.responseFeedback.badResponse;
+      })}
+    </>
+  );
+  return disliked ? (
+    <DropdownMenuItem
+      disabled={disabled}
+      aria-description={description}
+      onClick={() => {
+        detach(remove(runId, pageSignal), Reason.DomCallback);
+      }}
+    >
+      {content}
+    </DropdownMenuItem>
+  ) : (
+    <DialogTrigger
+      nativeButton={false}
+      role="menuitem"
+      data-response-feedback-run-id={runId}
+      disabled={disabled}
+      aria-description={description}
+      aria-haspopup="dialog"
+      render={<DropdownMenuItem disabled={disabled} />}
+    >
+      {content}
+    </DialogTrigger>
   );
 }
 
@@ -339,14 +386,6 @@ export function ChatResponseFeedbackActions({
         })
       : t(($) => {
           return $.chat.responseFeedback.like;
-        });
-  const dislikeLabel =
-    rating === "down"
-      ? t(($) => {
-          return $.chat.responseFeedback.removeDislike;
-        })
-      : t(($) => {
-          return $.chat.responseFeedback.dislike;
         });
   return (
     <span className="relative inline-flex">
@@ -405,18 +444,12 @@ export function ChatResponseFeedbackActions({
             <ThumbsUp aria-hidden />
             {goodResponse}
           </DropdownMenuItem>
-          <DialogTrigger
-            nativeButton={false}
-            role="menuitem"
-            data-response-feedback-run-id={runId}
+          <DislikeFeedbackAction
+            signals={signals}
+            runId={runId}
             disabled={disabled}
-            aria-description={dislikeLabel}
-            aria-haspopup={rating === "down" ? undefined : "dialog"}
-            render={<DropdownMenuItem disabled={disabled} />}
-          >
-            <ThumbsDown aria-hidden />
-            {badResponse}
-          </DialogTrigger>
+            disliked={rating === "down"}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       {celebrating && <FeedbackThanks />}

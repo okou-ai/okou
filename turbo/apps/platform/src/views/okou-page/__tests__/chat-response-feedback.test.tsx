@@ -6,13 +6,7 @@ import {
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
@@ -28,10 +22,6 @@ import {
 } from "../../../signals/__tests__/test-helpers.ts";
 import { readClipboardItemText } from "./chat-clipboard-test-helpers.ts";
 import {
-  mockChatGeometry,
-  requiredElement,
-} from "./chat-conversation-locator-test-helpers.ts";
-import {
   continuitySidebarLink,
   continuityThread,
   installContinuityWorkspace,
@@ -44,7 +34,6 @@ import {
 import {
   assistantEvent,
   completedEvent,
-  creditUsage,
   createChatRunFixtures,
   findEnabledButton,
   promptEvent,
@@ -52,7 +41,6 @@ import {
   queryButton,
   RUN_PATH,
   RUN_THREAD_ID,
-  usageEvent,
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
@@ -153,20 +141,7 @@ function mockResponseFeedback(options: FeedbackApiOptions = {}): void {
   );
 }
 
-function recordedUsage(runId = RUN_ID, seqId = 3): MockChatEventInput {
-  return usageEvent({
-    id: crypto.randomUUID(),
-    runId,
-    seqId,
-    usage: creditUsage(
-      0,
-      [],
-      `2026-08-01T10:00:${String(seqId).padStart(2, "0")}.000Z`,
-    ),
-  });
-}
-
-function persistedResponseEvents(includeUsage = true): MockChatEventInput[] {
+function persistedResponseEvents(): MockChatEventInput[] {
   return [
     promptEvent({
       id: PROMPT_ID,
@@ -180,7 +155,6 @@ function persistedResponseEvents(includeUsage = true): MockChatEventInput[] {
       seqId: 2,
       text: RESPONSE,
     }),
-    ...(includeUsage ? [recordedUsage()] : []),
   ];
 }
 
@@ -188,7 +162,7 @@ function installConversation(options: FeedbackApiOptions = {}): void {
   installRunChat({
     chatEvents: [
       ...persistedResponseEvents(),
-      completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 4 }),
+      completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
     ],
   });
   mockResponseFeedback(options);
@@ -323,86 +297,6 @@ test("A new conversation sends successfully while its creation is pending withou
   expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
 });
 
-test("A late usage record restores saved feedback alongside a zero-credit receipt", async () => {
-  const events = [
-    ...persistedResponseEvents(false),
-    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
-  ];
-  installRunChat({ chatEvents: events });
-  mockResponseFeedback({
-    saved: [
-      { runId: RUN_ID, rating: "down", reasons: ["incomplete"], comment: "" },
-    ],
-  });
-  await openConversation();
-  const actions = await responseActions();
-  await waitFor(() => {
-    expect(queryButton(FEEDBACK_LABEL, actions)).toBeDisabled();
-  });
-
-  events.push(recordedUsage(RUN_ID, 4));
-  publishRunUpdate();
-
-  await findFeedbackTrigger(actions, BAD_RESPONSE);
-  await expect(
-    screen.findByLabelText("Credit usage 0"),
-  ).resolves.toBeInTheDocument();
-  await chooseFeedback(actions, "Remove dislike");
-  await findFeedbackTrigger(actions);
-});
-
-test("An offscreen usage record unlocks feedback only when its answer enters the render window", async () => {
-  const firstRunId = crypto.randomUUID();
-  const events: MockChatEventInput[] = [];
-  for (let turn = 1; turn <= 7; turn++) {
-    const runId = turn === 1 ? firstRunId : crypto.randomUUID();
-    const seqId = events.length + 1;
-    events.push(
-      promptEvent({
-        id: crypto.randomUUID(),
-        runId,
-        seqId,
-        text: `Review release ${turn}.`,
-      }),
-      assistantEvent({
-        id: crypto.randomUUID(),
-        runId,
-        seqId: seqId + 1,
-        text: `Release review ${turn} is ready.`,
-      }),
-      completedEvent({ id: crypto.randomUUID(), runId, seqId: seqId + 2 }),
-    );
-    if (turn === 1) {
-      events.push(recordedUsage(runId, seqId + 3));
-    }
-  }
-  mockChatGeometry(() => {
-    return 600;
-  }, 100);
-  installRunChat({ chatEvents: events });
-  mockResponseFeedback({
-    saved: [{ runId: firstRunId, rating: "up", reasons: [], comment: "" }],
-  });
-  await openConversation();
-  const latestActions = await responseActions("Release review 7 is ready.");
-  await waitFor(() => {
-    expect(queryButton(FEEDBACK_LABEL, latestActions)).toBeDisabled();
-  });
-
-  const pane = requiredElement("[data-scroll-container]");
-  await waitFor(() => {
-    expect(pane.scrollTop).toBeGreaterThan(0);
-  });
-  fireEvent.scroll(pane);
-  fireEvent.wheel(pane, { deltaY: -pane.scrollTop });
-  pane.scrollTop = 0;
-  fireEvent.scroll(pane);
-  fireEvent(pane, new Event("scrollend"));
-
-  const firstActions = await responseActions("Release review 1 is ready.");
-  await findFeedbackTrigger(firstActions, GOOD_RESPONSE);
-});
-
 test("Disabled response feedback preserves the existing copy, share and PDF actions", async () => {
   const clipboard = context.mocks.browser.clipboardWrite();
   const plainClipboard = context.mocks.browser.clipboardWriteText();
@@ -527,7 +421,7 @@ test("Opening another chat beside the same thread settles its active like reacti
       normalizeMockChatEvents(
         [
           ...persistedResponseEvents(),
-          completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 4 }),
+          completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
         ],
         RUN_THREAD_ID,
       ),
@@ -601,7 +495,7 @@ test("Negative feedback saves the chosen reasons and comment, closes the dialog 
   await findFeedbackTrigger(actions);
 });
 
-test("Removing a saved dislike keeps its rating and focus until the server confirms removal", async () => {
+test("Keyboard removal of a saved dislike keeps its rating and focus until the server confirms removal", async () => {
   const removed = context.mocks.deferred<void>();
   installConversation({
     saved: [
@@ -620,12 +514,20 @@ test("Removing a saved dislike keeps its rating and focus until the server confi
   const user = userEvent.setup({ delay: null });
 
   try {
-    await chooseFeedback(actions, "Remove dislike");
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    await user.keyboard("{End}");
+    expect(feedbackMenuItem(menu, "Remove dislike")).toHaveFocus();
+    await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(trigger).toHaveAttribute("aria-disabled", "true");
       expect(trigger).toHaveFocus();
     });
     expect(trigger).toHaveAccessibleDescription(BAD_RESPONSE);
+    expect(
+      screen.queryByRole("dialog", { name: DIALOG_TITLE }),
+    ).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
     expect(trigger).toHaveFocus();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -932,8 +834,6 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
         text: RESPONSE,
       }),
       completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 7 }),
-      recordedUsage(previousRunId, 8),
-      recordedUsage(RUN_ID, 9),
     ],
   });
   mockResponseFeedback({
@@ -1003,13 +903,13 @@ test("A same-run consumed input ending in failure keeps the prior response's rat
     promptEvent({
       id: crypto.randomUUID(),
       runId: RUN_ID,
-      seqId: 4,
+      seqId: 3,
       text: "Include the rollout owners.",
     }),
     {
       id: crypto.randomUUID(),
       runId: RUN_ID,
-      seqId: 5,
+      seqId: 4,
       role: "assistant",
       content: null,
       runLifecycleEvent: "failed",
@@ -1059,7 +959,6 @@ test("A run keeps its rating and one open feedback draft when later output group
       seqId: 2,
       text: intermediateResponse,
     }),
-    recordedUsage(),
   ];
   installRunChat({ chatEvents: events, activeRunIds });
   mockResponseFeedback({
@@ -1086,16 +985,16 @@ test("A run keeps its rating and one open feedback draft when later output group
     promptEvent({
       id: steerId,
       runId: RUN_ID,
-      seqId: 4,
+      seqId: 3,
       text: "Include the rollout owners.",
     }),
     assistantEvent({
       id: RESPONSE_ID,
       runId: RUN_ID,
-      seqId: 5,
+      seqId: 4,
       text: RESPONSE,
     }),
-    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 6 }),
+    completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 5 }),
   );
   activeRunIds.splice(0);
   publishRunUpdate();
