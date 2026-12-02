@@ -1,3 +1,13 @@
+import {
+  customConnectorsContract,
+  customConnectorOAuth2Contract,
+} from "@okouai/api-contracts/contracts/custom-connectors";
+import {
+  customConnector,
+  customConnectorAccount,
+  mockOAuthCompletions,
+  mockSavedConnectorAccounts,
+} from "./connector-page-test-helpers.ts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   browserAuthMethod,
@@ -504,6 +514,128 @@ test.each([
     expect(location.pathname).toBe(RUN_PATH);
   },
 );
+test.each([
+  { surface: "chat", receipt: "selected" },
+  { surface: "chat", receipt: "sibling" },
+  { surface: "active chat", receipt: "cancelled" },
+  { surface: "chat", receipt: "not-ready" },
+  { surface: "standalone", receipt: "selected" },
+] as const)(
+  "custom OAuth reconnect on $surface with a $receipt receipt",
+  async ({ surface, receipt }) => {
+    const provider = "https://provider.example.test/authorize";
+    const connector = customConnector({
+      slug: "_renamed-acme",
+      displayName: "Acme",
+      fields: [],
+      authMode: "oauth",
+      oauthConfig: {
+        providerAdapter: "standard",
+        clientId: "acme",
+        authorizationUrl: provider,
+        tokenUrl: "https://provider.example.test/token",
+        tokenEndpointAuthMethod: "client_secret_basic",
+        pkceMethod: "S256",
+        scopes: ["read", "write"],
+        authorizationParams: {},
+      },
+    });
+    const selected = customConnectorAccount(connector.id, {
+      authMethod: "oauth",
+      isDefault: false,
+      displayName: "Work Acme",
+      connectionStatus: "reconnect-required",
+    });
+    const sibling = customConnectorAccount(connector.id, {
+      authMethod: "oauth",
+      displayName: "Personal Acme",
+    });
+    context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+      return respond(200, { connectors: [connector] });
+    });
+    mockSavedConnectorAccounts(context, () => {
+      return [sibling, selected];
+    });
+    context.mocks.api(
+      connectorAccountsContract.connection,
+      ({ params, query, respond }) => {
+        expect(params.connectionId).toBe(selected.id);
+        expect(query).toMatchObject(selected.target);
+        return respond(200, selected);
+      },
+    );
+    const attempt = crypto.randomUUID();
+    const completions = mockOAuthCompletions(context);
+    const popup = context.mocks.browser.authWindow();
+    const destination = { href: "about:blank" };
+    Object.defineProperty(popup, "location", { value: destination });
+    const opens = context.mocks.browser.open(popup);
+    context.mocks.api(
+      customConnectorOAuth2Contract.start,
+      ({ params, body, respond }) => {
+        expect(params.id).toBe(connector.id);
+        expect(body.account).toStrictEqual({
+          intent: "reconnect",
+          connectionId: selected.id,
+        });
+        return respond(200, {
+          result: "authorization",
+          oauthAttemptId: attempt,
+          authorizationUrl: provider,
+        });
+      },
+    );
+    const prompt = "Continue the Acme export";
+    const path = `/connectors/custom:${connector.id}/reconnect/${selected.id}?${new URLSearchParams({ callbackPrompt: prompt, threadId: RUN_THREAD_ID })}`;
+    if (surface === "active chat") {
+      const runId = crypto.randomUUID();
+      createChatRunFixtures(context).installRunChat({
+        threadId: RUN_THREAD_ID,
+        activeRunIds: [runId],
+        chatEvents: [
+          assistantEvent({
+            id: "custom-reconnect",
+            runId,
+            seqId: 1,
+            text: `[Reconnect Acme](${origin + path})`,
+          }),
+        ],
+      });
+      await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+    } else if (surface === "chat") {
+      await open(origin + path);
+    } else {
+      await setupPage({ context, path, host: "app.okou.ai" });
+    }
+    const deliveries: CallbackReceipt[] = [];
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      deliveries.push(body);
+      return respond(201, { threadId: RUN_THREAD_ID });
+    });
+    await screen.findByText(/Work Acme/);
+    expect(opens.calls).toHaveLength(0);
+    click(await findEnabledButton("Reconnect"));
+    await waitFor(() => {
+      return expect(destination.href).toBe(provider);
+    });
+    expect(deliveries).toHaveLength(0);
+    if (receipt !== "cancelled") {
+      completions.set(
+        attempt,
+        receipt === "sibling" ? sibling.id : selected.id,
+      );
+    }
+    if (receipt !== "not-ready") {
+      selected.connectionStatus = "connected";
+    }
+    popup.close();
+    await findEnabledButton("Reconnect");
+    const expected =
+      receipt === "selected" ? [{ prompt, threadId: RUN_THREAD_ID }] : [];
+    expect(deliveries).toMatchObject(expected);
+  },
+);
+
 test("chat-cards-025 an account removed after rendering cannot open a reconnect dialog", async () => {
   const service = reconnectAccount();
   await open(origin + reconnectRequest(workId));

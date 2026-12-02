@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.82.0](https://github.com/okou-ai/okou/compare/ios-v0.81.1...ios-v0.82.0) (2026-12-02)
+
+
+### Features
+
+* support reconnect cards for custom connector accounts ([#52822](https://github.com/okou-ai/okou/issues/52822)) ([f58c1b3](https://github.com/okou-ai/okou/commit/f58c1b3256fa15236ec55ab42318da398b9d179a))
+
 ## [0.81.1](https://github.com/okou-ai/okou/compare/ios-v0.81.0...ios-v0.81.1) (2026-12-02)
 
 

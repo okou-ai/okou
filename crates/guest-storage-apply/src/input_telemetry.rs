@@ -3,10 +3,11 @@
 //! The phases measure stale-manifest removal, bounded stdin read or mapping,
 //! envelope framing, manifest JSON parsing, decoded-file construction **and validation**,
 //! and mount-binding validation. `decode_validate` does not isolate copying from
-//! validation. Every attempted decoded input emits one zero-duration
+//! validation. Each attempted binary batch emits one zero-duration
 //! `input_payload_bytes_*` classification: the actual binary payload length
-//! after a valid frame, or `unavailable_or_inconsistent` if cleanup, read or
-//! framing failed. No input content, path, URL, user ID or error is emitted.
+//! after a valid frame. An ordered request reads and frames its input once and
+//! classifies each batch as it starts. A failed cleanup, read or frame emits
+//! `unavailable_or_inconsistent`. No input content, path, URL, user ID or error is emitted.
 //!
 //! Older Guest versions have no rows; missing rows are not zero durations or
 //! zero-byte payloads. Telemetry is best-effort and durations are whole
@@ -57,7 +58,7 @@ pub fn measure_phase<T, E>(
     result
 }
 
-/// Record exactly one payload-size class per decoded-input attempt. `None`
+/// Record one payload-size class per binary batch or failed frame. `None`
 /// means that no trustworthy payload slice was available, not zero bytes.
 /// This zero-duration row's `success: true` means the classification was
 /// recorded, even when an earlier input phase failed; use `download_total`

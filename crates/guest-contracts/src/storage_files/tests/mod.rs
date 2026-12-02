@@ -126,6 +126,47 @@ fn final_input_matches_existing_payload_framing_for_multiple_groups() {
 }
 
 #[test]
+fn ordered_input_retains_both_codecs_and_the_existing_payload_cap() {
+    use inline_archives::{encode_ordered_input, split_ordered_payload};
+
+    let source = format!("{STAGED_ARCHIVE_DIR}/ordered.tar.gz");
+    let files = [StorageFile {
+        path: "file".into(),
+        mode: 0o644,
+        mtime: 1,
+        content: b"decoded".to_vec(),
+    }];
+    let decoded =
+        PreparedInput::new(b"decoded manifest".to_vec(), vec![("/mount", &files)]).unwrap();
+    let encode =
+        |archive: &[u8]| encode_ordered_input(b"archive manifest", &[(&source, archive)], &decoded);
+    let input = encode(b"archive").unwrap();
+    let (manifest, payload) = split_input(&input).unwrap();
+    assert_eq!(manifest, b"archive manifest");
+    let pair = split_ordered_payload(payload).unwrap().unwrap();
+    assert_eq!(pair.decoded_manifest, b"decoded manifest");
+    assert_files(&decode(pair.decoded_files).unwrap()[0].files, &files);
+    assert_eq!(
+        inline_archives::decode(pair.archives).unwrap()[source.as_str()],
+        b"archive"
+    );
+    assert!(split_ordered_payload(pair.archives).unwrap().is_none());
+    assert!(split_ordered_payload(pair.decoded_files).unwrap().is_none());
+    assert!(split_ordered_payload(&payload[..7]).is_err());
+    let mut nested = payload.to_vec();
+    let decoded_start = payload.len() - pair.decoded_files.len();
+    nested[decoded_start..decoded_start + 4].copy_from_slice(&payload[..4]);
+    assert!(split_ordered_payload(&nested).is_err());
+
+    let limit = MAX_PAYLOAD_BYTES - payload.len() + b"archive".len();
+    let archive = vec![0; limit + 1];
+    let full = encode(&archive[..limit]).unwrap();
+    assert_eq!(split_input(&full).unwrap().1.len(), MAX_PAYLOAD_BYTES);
+    assert!(encode(&archive).is_none());
+    assert!(inline_archives::encode_input(b"archive manifest", &[(&source, &archive)]).is_some());
+}
+
+#[test]
 fn final_input_accepts_exact_payload_cap_and_rejects_one_extra_byte() {
     let mounts: Vec<_> = (0..15).map(|i| format!("/mount-{i}")).collect();
     let mut files: Vec<Vec<StorageFile>> = (0..15)

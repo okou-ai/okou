@@ -65,6 +65,7 @@ const connectorAccountInspectionAvailableSchema = object({
   externalEmail: string().nullable(),
   connectionStatus: connectorResponseConnectionStatusSchema,
   reconnectReason: connectorReconnectReasonSchema.nullable(),
+  supportsReconnectCard: literal(true).optional(),
 }).strict();
 
 const connectorAccountInspectionUnavailableSchema = object({
@@ -159,6 +160,8 @@ export const connectorAccountsContract = c.router({
     method: "POST",
     path: "/api/connector-accounts/inspect",
     headers: authHeadersSchema,
+    // Older CLI versions strictly validate the original inspection response.
+    query: object({ includeReconnectAction: literal("true").optional() }),
     body: object({
       selections: array(connectorAccountSelectionSchema).max(
         CONNECTOR_ACCOUNT_INSPECTION_MAX_SELECTIONS,

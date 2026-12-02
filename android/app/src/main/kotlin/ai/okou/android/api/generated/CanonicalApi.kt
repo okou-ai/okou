@@ -79,9 +79,10 @@ internal interface CanonicalApi {
     ): Response<ConnectorAccount>
 
     @POST("/api/connector-accounts/inspect")
-    suspend fun `connectorAccountInspect`(
+    suspend fun `connectorAccountInspectWire`(
         @Header("Authorization") token: String,
         @Body body: ConnectorAccountInspectionRequest,
+        @QueryMap parameters: Map<String, String>,
     ): Response<ConnectorAccountInspection>
 
     @PATCH("/api/connector-accounts/{connectionId}")
@@ -990,6 +991,31 @@ internal fun ConnectorAccountQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ConnectorAccountQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+internal suspend fun CanonicalApi.`connectorAccountInspect`(
+    token: String,
+    body: ConnectorAccountInspectionRequest,
+    query: ConnectorAccountInspectQuery,
+): Response<ConnectorAccountInspection> =
+    `connectorAccountInspectWire`(token, body, query.toQueryParameters())
+
+internal fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, String> {
+    val value =
+        Json.encodeToJsonElement(ConnectorAccountInspectQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("includeReconnectAction") } &&
+                    (!value.containsKey("includeReconnectAction") ||
+                        value["includeReconnectAction"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "true")
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ConnectorAccountInspectQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

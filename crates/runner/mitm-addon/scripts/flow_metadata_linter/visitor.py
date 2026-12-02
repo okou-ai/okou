@@ -1522,16 +1522,22 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             local_names.update(_target_names(generator.target))
         with self._metadata_alias_scope(self._nested_function_base_aliases()):
             self._named_expr_target_scope_indexes.append(named_expr_target_scope_index)
-            self._implicit_exception_alias_scope_projections.append(
-                (outer_scope_index, local_names)
-            )
-            with self._exception_alias_scope(None) if deferred else nullcontext():
-                creation_snapshot = self._alias_scope_snapshot() if deferred else None
-                self._visit_comprehension_iterations(generators, body_expressions)
-            if creation_snapshot is not None:
-                self._merge_alias_scope_snapshots([creation_snapshot, self._alias_scope_snapshot()])
-            self._implicit_exception_alias_scope_projections.pop()
-            self._named_expr_target_scope_indexes.pop()
+            try:
+                self._implicit_exception_alias_scope_projections.append(
+                    (outer_scope_index, local_names)
+                )
+                try:
+                    with self._exception_alias_scope(None) if deferred else nullcontext():
+                        creation_snapshot = self._alias_scope_snapshot() if deferred else None
+                        self._visit_comprehension_iterations(generators, body_expressions)
+                    if creation_snapshot is not None:
+                        self._merge_alias_scope_snapshots(
+                            [creation_snapshot, self._alias_scope_snapshot()]
+                        )
+                finally:
+                    self._implicit_exception_alias_scope_projections.pop()
+            finally:
+                self._named_expr_target_scope_indexes.pop()
 
     def _visit_comprehension_iterations(
         self, generators: list[ast.comprehension], body_expressions: list[ast.AST]

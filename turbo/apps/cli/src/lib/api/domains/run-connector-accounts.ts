@@ -4,7 +4,11 @@ import {
   connectorAccountTargetKey,
   type ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { getClientConfig, handleError } from "../core/client-factory";
+import {
+  ApiRequestError,
+  getClientConfig,
+  handleError,
+} from "../core/client-factory";
 
 export async function listRunConnectorAccounts() {
   const client = initClient(runConnectorAccountsContract, {
@@ -19,10 +23,21 @@ export async function listRunConnectorAccounts() {
     handleError(result, "Failed to read this Run's Chat account access");
   return result.body;
 }
-export async function getAllowedChatConnectorTargetKeys(): Promise<
-  ReadonlySet<string>
-> {
-  const { accounts } = await listRunConnectorAccounts();
+
+export function handleUnavailableRunChatAccess(error: unknown): null {
+  if (
+    error instanceof ApiRequestError &&
+    (error.status === 403 || error.status === 404)
+  ) {
+    return null;
+  }
+  throw error;
+}
+
+export async function getAllowedChatConnectorTargetKeys(
+  inventory = listRunConnectorAccounts(),
+): Promise<ReadonlySet<string>> {
+  const { accounts } = await inventory;
   return new Set(
     accounts.flatMap((account) => {
       return account.enabled ? [connectorAccountTargetKey(account.target)] : [];
