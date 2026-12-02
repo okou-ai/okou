@@ -207,7 +207,6 @@ export {
   STORAGE_MANIFEST_MAX_PATH_BYTES,
   fileEntryWithHashSchema,
   storageManifestFilesSchema,
-  storageChangesSchema,
   presignedUploadSchema,
 } from "./storages";
 export {

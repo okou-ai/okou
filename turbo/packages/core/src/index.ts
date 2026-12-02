@@ -57,7 +57,6 @@ export {
   queueResponseSchema,
   MAX_FILE_SIZE_BYTES,
   fileEntryWithHashSchema,
-  storageChangesSchema,
   presignedUploadSchema,
   sandboxReuseResultSchema,
   homeReuseResultSchema,

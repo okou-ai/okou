@@ -803,17 +803,6 @@ export const rustTypeBindings = [
     },
     declarations: [
       {
-        rustTypeName: "RequestChanges",
-        rustDoc: [
-          "Incremental file change set sent while preparing a partial storage upload.",
-        ],
-        fields: {
-          added: ["Paths added since the base storage version."],
-          modified: ["Paths modified since the base storage version."],
-          deleted: ["Paths deleted since the base storage version."],
-        },
-      },
-      {
         rustTypeName: "Request",
         rustDoc: [
           "Request body for preparing a direct sandbox storage upload.",
@@ -827,10 +816,6 @@ export const rustTypeBindings = [
           includeMemoryMerge: [
             "Request immutable inputs for recovering a Memory publication conflict.",
           ],
-          baseVersion: [
-            "Optional base version identifier for an incremental upload.",
-          ],
-          changes: ["Optional incremental file changes from the base version."],
         },
       },
     ],
@@ -938,7 +923,7 @@ export const rustTypeBindings = [
           ],
           versionId: ["Storage version identifier being committed."],
           parentVersionId: [
-            "Optional parent version used when committing an incremental upload.",
+            "Optional parent version for Storage publication lineage.",
           ],
           files: [
             "Content-addressed file list included in the committed upload.",

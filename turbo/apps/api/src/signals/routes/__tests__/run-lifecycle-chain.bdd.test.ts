@@ -1580,12 +1580,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: first.runId,
             storageId: initialMemory.storageId,
-            baseVersion: initialMemory.versionId,
-            changes: {
-              added: ["artifact.txt"],
-              modified: [],
-              deleted: [],
-            },
             files: [artifactFile],
           },
         }),
