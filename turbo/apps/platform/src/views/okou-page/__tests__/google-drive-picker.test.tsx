@@ -358,12 +358,17 @@ test("Drive opens the last used account and lets the user switch or recover", as
   const sdk = installGoogleSdk(context);
   configurePicker();
   let workRevoked = false;
+  let workListed = true;
   const overview = context.mocks.deferred<ChatConnectorOverviewEntry>();
   context.mocks.api(
     chatConnectorAccessContract.overviewTarget,
     async ({ query, respond }) => {
       expect(query).toStrictEqual(driveTarget);
-      return respond(200, { connector: await overview.promise });
+      return respond(200, {
+        connector: workListed
+          ? await overview.promise
+          : driveAccountOverview([personalDrive]),
+      });
     },
   );
   context.mocks.api(
@@ -371,6 +376,7 @@ test("Drive opens the last used account and lets the user switch or recover", as
     ({ body, respond }) => {
       const wanted = body.connectionId;
       if (workRevoked && wanted === connectionId) {
+        workListed = false;
         return respond(403, {
           error: { code: "FORBIDDEN", message: "Account unavailable" },
         });
@@ -440,8 +446,96 @@ test("Drive opens the last used account and lets the user switch or recover", as
   workRevoked = true;
   await launchPicker();
   const recovery = await screen.findByRole("menu", { name: "Add" });
-  await findPickerAccount(recovery, "personal@example.test");
+  const remainingAccount = await findPickerAccount(
+    recovery,
+    "personal@example.test",
+  );
+  expect(queryAllByRoleFast("menuitemradio", recovery)).toHaveLength(1);
+  expect(remainingAccount).toHaveAttribute("aria-checked", "false");
   expect(sdk.accessTokens).toHaveLength(3);
+  click(remainingAccount);
+  const recoveredPicker = await findPicker();
+  expect(sdk.accessTokens.at(-1)).toBe("personal-token");
+  click(await findFastControl("button", "Cancel", recoveredPicker));
+});
+
+test("Drive opens the only allowed account even when the default is disabled", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker(
+    () => {
+      return {
+        ...readySession("personal-token"),
+        connectionId: otherConnectionId,
+      };
+    },
+    undefined,
+    otherConnectionId,
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.overviewTarget,
+    ({ respond }) => {
+      return respond(200, {
+        connector: {
+          ...driveAccountOverview([
+            { ...currentDrive, enabled: false, defaultEnabled: false },
+            personalDrive,
+          ]),
+          currentConnectionId: otherConnectionId,
+        },
+      });
+    },
+  );
+  await openPicker();
+  const picker = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token"]);
+  click(await findFastControl("button", "Cancel", picker));
+});
+
+test("disabling the last-used Drive opens the account manager", async () => {
+  installGoogleSdk(context);
+  configureCatalog();
+  let enabled = true;
+  mockSavedConnectorAccounts(context, () => {
+    return [
+      connectorAccountFixture(driveTarget, {
+        id: connectionId,
+        displayName: "Work Drive",
+      }),
+    ];
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.overviewTarget,
+    ({ respond }) => {
+      return respond(200, {
+        connector: {
+          ...driveAccountOverview([
+            { ...currentDrive, enabled, defaultEnabled: enabled },
+          ]),
+          currentConnectionId: enabled ? connectionId : null,
+        },
+      });
+    },
+  );
+  context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
+    return respond(200, config);
+  });
+  context.mocks.api(googleDrivePickerContract.getSession, ({ respond }) => {
+    return respond(
+      200,
+      enabled ? readySession() : { kind: "account-required" },
+    );
+  });
+  await openPicker();
+  const picker = await findPicker();
+  click(await findFastControl("button", "Cancel", picker));
+  enabled = false;
+  await launchPicker();
+  const manager = await screen.findByRole("dialog", {
+    name: "Manage Google Drive accounts",
+  });
+  await expect(
+    within(manager).findByRole("group", { name: "Work Drive" }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("a narrow screen shows the accounts in the Add menu and can go back", async () => {

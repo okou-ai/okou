@@ -4,7 +4,7 @@ import { googleDrivePickerContract } from "@okouai/api-contracts/client/google-d
 import type { GoogleDrivePickerSession } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import {
@@ -41,6 +41,7 @@ export interface DrivePickerAccountChoice {
 interface DefaultPickerRoute {
   readonly kind: "default";
   readonly config: GoogleDrivePickerConfig;
+  readonly connectionId: string | undefined;
   readonly session: GoogleDrivePickerSession;
   readonly connector: PlatformConnectorCatalogStatusItem | null;
 }
@@ -78,11 +79,13 @@ const readSession$ = command(
   async (
     { get },
     threadId: string | undefined,
-    selection: string | { rememberedId: string } | undefined,
+    selection: string | { automaticConnectionId: string } | undefined,
     signal: AbortSignal,
   ) => {
-    const remembered = typeof selection === "object";
-    const connectionId = remembered ? selection.rememberedId : selection;
+    const automatic = typeof selection === "object";
+    const connectionId = automatic
+      ? selection.automaticConnectionId
+      : selection;
     const result = await accept(
       get(apiClient$)(googleDrivePickerContract).getSession({
         body: {
@@ -91,7 +94,7 @@ const readSession$ = command(
         },
         fetchOptions: { signal },
       }),
-      remembered ? [200, 403] : [200],
+      automatic ? [200, 403] : [200],
       signal,
     );
     signal.throwIfAborted();
@@ -119,12 +122,15 @@ const pickerPreference$ = computed(async (get) => {
   );
 });
 
-const readAccountChoice$ = command(
+const readAccounts$ = command(
   async (
     { get, set },
     threadId: string | undefined,
     signal: AbortSignal,
-  ): Promise<DrivePickerAccountChoice | null> => {
+  ): Promise<{
+    choice: DrivePickerAccountChoice;
+    directConnectionId: string | undefined;
+  } | null> => {
     const result = await accept(
       get(apiClient$)(chatConnectorAccessContract).overviewTarget({
         query: { ...drivePickerTarget, ...(threadId ? { threadId } : {}) },
@@ -133,9 +139,6 @@ const readAccountChoice$ = command(
       [200],
       signal,
     );
-    const preference = await get(pickerPreference$);
-    signal.throwIfAborted();
-    const remembered = preference ? set(preference.readFresh$) : null;
     const entry = result.body.connector;
     if (!entry) {
       return null;
@@ -143,19 +146,18 @@ const readAccountChoice$ = command(
     const accounts = entry.accounts.filter((account) => {
       return account.enabled;
     });
+    if (accounts.length === 0) {
+      return null;
+    }
+    const preference = await get(pickerPreference$);
+    signal.throwIfAborted();
+    const remembered = preference ? set(preference.readFresh$) : null;
     const currentConnectionId = threadId
       ? entry.currentConnectionId
       : (accounts.find((account) => {
           return account.isDefault;
         })?.connectionId ?? null);
-    if (
-      (!remembered && accounts.length === 0) ||
-      (accounts.length === 1 &&
-        accounts[0]?.connectionId === currentConnectionId &&
-        (!remembered || remembered === currentConnectionId))
-    ) {
-      return null;
-    }
+    const onlyAccount = accounts.length === 1 ? accounts[0] : undefined;
     const rememberedConnectionId = accounts.some((account) => {
       return account.connectionId === remembered;
     })
@@ -165,15 +167,43 @@ const readAccountChoice$ = command(
       ? rememberedConnectionId
       : currentConnectionId;
     return {
-      currentConnectionId: highlighted,
-      rememberedConnectionId,
-      accounts: accounts.sort((a, b) => {
-        return (
-          Number(b.connectionId === highlighted) -
-          Number(a.connectionId === highlighted)
-        );
-      }),
+      directConnectionId:
+        onlyAccount && (!remembered || remembered === onlyAccount.connectionId)
+          ? onlyAccount.connectionId
+          : undefined,
+      choice: {
+        currentConnectionId: highlighted,
+        rememberedConnectionId,
+        accounts: accounts.sort((a, b) => {
+          return (
+            Number(b.connectionId === highlighted) -
+            Number(a.connectionId === highlighted)
+          );
+        }),
+      },
     };
+  },
+);
+
+const readDefaultRoute$ = command(
+  async (
+    { set },
+    threadId: string | undefined,
+    config: GoogleDrivePickerConfig,
+    connectionId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<DefaultPickerRoute> => {
+    const session = await set(
+      readSession$,
+      threadId,
+      connectionId ? { automaticConnectionId: connectionId } : undefined,
+      signal,
+    );
+    const connector =
+      session.kind === "ready" || session.kind === "account-required"
+        ? null
+        : await set(loadConnectorCatalogItem$, "google-drive", signal);
+    return { kind: "default", config, connectionId, session, connector };
   },
 );
 
@@ -183,7 +213,7 @@ const load$ = command(
     threadId: string | undefined,
     signal: AbortSignal,
   ): Promise<PickerPreparation> => {
-    const [config, choice] = await Promise.all([
+    const [config, accounts] = await Promise.all([
       accept(
         get(apiClient$)(googleDrivePickerContract).getConfig({
           fetchOptions: { signal },
@@ -191,18 +221,23 @@ const load$ = command(
         [200],
         signal,
       ),
-      set(readAccountChoice$, threadId, signal),
+      set(readAccounts$, threadId, signal),
     ]);
     signal.throwIfAborted();
-    if (choice) {
-      return { kind: "choose-account", config: config.body, choice };
+    if (accounts && !accounts.directConnectionId) {
+      return {
+        kind: "choose-account",
+        config: config.body,
+        choice: accounts.choice,
+      };
     }
-    const session = await set(readSession$, threadId, undefined, signal);
-    const connector =
-      session.kind === "ready" || session.kind === "account-required"
-        ? null
-        : await set(loadConnectorCatalogItem$, "google-drive", signal);
-    return { kind: "default", config: config.body, session, connector };
+    return await set(
+      readDefaultRoute$,
+      threadId,
+      config.body,
+      accounts?.directConnectionId,
+      signal,
+    );
   },
 );
 
@@ -311,9 +346,16 @@ const selectDefault$ = command(
     prepared: DefaultPickerRoute & { readonly routeWasKnown: boolean },
     task: PreparationTask,
     signal: AbortSignal,
-  ): Promise<readonly PickedGoogleDriveFile[] | null> => {
-    const { config, session, connector, routeWasKnown } = prepared;
+  ): Promise<readonly PickedGoogleDriveFile[] | "choose-account" | null> => {
+    const { config, connectionId, session, connector, routeWasKnown } =
+      prepared;
+    const selection = connectionId
+      ? { automaticConnectionId: connectionId }
+      : undefined;
     signal.throwIfAborted();
+    if (connectionId && session.kind === "account-required") {
+      return "choose-account";
+    }
     if (session.kind === "authorize") {
       const method = connector?.authMethods.find((candidate) => {
         return candidate.id === session.authMethod;
@@ -350,9 +392,12 @@ const selectDefault$ = command(
       const current = await set(
         readSession$,
         options.threadId,
-        undefined,
+        selection,
         signal,
       );
+      if (connectionId && current.kind === "account-required") {
+        return "choose-account";
+      }
       if (
         current.kind !== "ready" ||
         current.connectionId !== connected.connectionId
@@ -373,9 +418,12 @@ const selectDefault$ = command(
     const current = await set(
       readSession$,
       options.threadId,
-      undefined,
+      selection,
       signal,
     );
+    if (connectionId && current.kind === "account-required") {
+      return "choose-account";
+    }
     if (current.kind !== "ready") {
       const currentConnector =
         current.kind === "account-required"
@@ -405,19 +453,20 @@ function createPickerAccountSelection(
       { set },
       config: GoogleDrivePickerConfig,
       task: PreparationTask,
-      selection: { connectionId: string; remembered?: true },
+      selection: { connectionId: string; remembered: boolean },
       signal: AbortSignal,
-    ) => {
+    ): Promise<"choose-account" | undefined> => {
       const { connectionId } = selection;
       const session = await set(
         readSession$,
         options.threadId,
-        selection.remembered ? { rememberedId: connectionId } : connectionId,
+        selection.remembered
+          ? { automaticConnectionId: connectionId }
+          : connectionId,
         signal,
       );
       if (selection.remembered && session.kind !== "ready") {
-        set(options.openAccountSubmenu$);
-        return;
+        return "choose-account";
       }
       if (
         (session.kind !== "ready" && session.kind !== "authorize") ||
@@ -478,6 +527,60 @@ function createPickerAccountSelection(
         },
         signal,
       );
+      return undefined;
+    },
+  );
+}
+
+function createPickerAccountRecovery(
+  options: PickerOptions,
+  task$: State<PreparationTask | null>,
+  route$: State<PickerPreparation | null>,
+) {
+  return command(
+    async (
+      { get, set },
+      task: PreparationTask,
+      config: GoogleDrivePickerConfig,
+      signal: AbortSignal,
+    ) => {
+      const accounts = await set(readAccounts$, options.threadId, signal);
+      signal.throwIfAborted();
+      if (get(task$) !== task) {
+        return;
+      }
+      if (accounts) {
+        set(route$, {
+          kind: "choose-account",
+          config,
+          choice: accounts.choice,
+        });
+        set(options.openAccountSubmenu$);
+        return;
+      }
+      const route = await set(
+        readDefaultRoute$,
+        options.threadId,
+        config,
+        undefined,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (get(task$) !== task) {
+        return;
+      }
+      const session = route.session;
+      // A newly available account still needs confirmation after a rejection.
+      await set(
+        guide$,
+        options,
+        {
+          session:
+            session.kind === "ready" ? { kind: "account-required" } : session,
+          connector: route.connector,
+        },
+        signal,
+      );
     },
   );
 }
@@ -503,6 +606,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       signal.throwIfAborted();
       set(route$, prepared);
       return prepared.kind === "choose-account" ||
+        prepared.connectionId !== undefined ||
         prepared.session.kind === "ready" ||
         prepared.session.kind === "authorize"
         ? await loadGoogleDrivePicker(signal)
@@ -540,6 +644,11 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     },
   );
   const selectAccount$ = createPickerAccountSelection(options, saveFiles$);
+  const recoverAccountChoice$ = createPickerAccountRecovery(
+    options,
+    task$,
+    route$,
+  );
   const choose$ = command(
     async (
       { get, set },
@@ -554,33 +663,27 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       const known = get(route$);
       const prepared = known ?? (await task.route);
       signal.throwIfAborted();
-      if (connectionId) {
-        await set(
+      const remembered =
+        prepared.kind === "choose-account"
+          ? prepared.choice.rememberedConnectionId
+          : null;
+      const selectedId = connectionId ?? remembered;
+      if (selectedId) {
+        const result = await set(
           selectAccount$,
           prepared.config,
           task,
-          { connectionId },
+          { connectionId: selectedId, remembered: connectionId === undefined },
           signal,
         );
-      } else if (prepared.kind === "choose-account") {
-        const remembered = prepared.choice.rememberedConnectionId;
-        if (remembered) {
-          await set(
-            selectAccount$,
-            prepared.config,
-            task,
-            {
-              connectionId: remembered,
-              remembered: true,
-            },
-            signal,
-          );
-        } else {
-          // The primary row dismisses the menu before handing off to this pane.
-          await task.route;
-          signal.throwIfAborted();
-          set(options.openAccountSubmenu$);
+        if (result === "choose-account") {
+          await set(recoverAccountChoice$, task, prepared.config, signal);
         }
+      } else if (prepared.kind === "choose-account") {
+        // The primary row dismisses the menu before handing off to this pane.
+        await task.route;
+        signal.throwIfAborted();
+        set(options.openAccountSubmenu$);
       } else {
         const selected = await set(
           selectDefault$,
@@ -589,7 +692,11 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
           task,
           signal,
         );
-        set(saveFiles$, selected, signal);
+        if (selected === "choose-account") {
+          await set(recoverAccountChoice$, task, prepared.config, signal);
+        } else {
+          set(saveFiles$, selected, signal);
+        }
       }
     },
   );
