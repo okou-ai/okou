@@ -27,6 +27,8 @@ final class ConversationRowMeasurer<Content: View> {
   )? {
     typealias Measurement = ConversationMeasurementCache.Measurement
     typealias Measurer = ConversationRowMeasurer<Content>
+    let probeStart = CACurrentMediaTime()
+    var probeDiskHits = 0
     let width = layout.width
     let category = layout.category
     let environment = layout.environment
@@ -49,6 +51,7 @@ final class ConversationRowMeasurer<Content: View> {
       }
       if !keys.isEmpty {
         let heights = await disk.heights(for: keys)
+        probeDiskHits = heights.count
         guard !Task.isCancelled, isCurrent() else { return nil }
         for row in missing {
           if let height = heights[row.id] {
@@ -79,6 +82,10 @@ final class ConversationRowMeasurer<Content: View> {
       }
     }
     guard !Task.isCancelled, isCurrent() else { return nil }
+    PerfProbe.shared.measured(
+      missing: missing.count, keyed: keys.count, diskHits: probeDiskHits,
+      offscreen: unmeasured.count, settled: unmeasured.isEmpty || !settledHeights.isEmpty,
+      started: probeStart)
     return (preparedMeasurements, settledHeights)
   }
 
