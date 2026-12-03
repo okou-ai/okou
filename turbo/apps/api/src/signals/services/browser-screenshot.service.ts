@@ -147,7 +147,7 @@ async function recordBrowserScreenshotResult(result: {
     },
   ]);
   if (ingested) {
-    await flushAxiom({ client: "telemetry" });
+    await flushAxiom();
   }
 }
 
