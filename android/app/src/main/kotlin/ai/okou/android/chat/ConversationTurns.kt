@@ -23,7 +23,6 @@ internal data class ReplySummary(
     val phase: ReplyPhase,
     val startedAtMillis: Long?,
     val endedAtMillis: Long?,
-    val completedAtMillis: Long? = null,
 ) {
     fun elapsedMillis(now: Long): Long? {
         val start = startedAtMillis ?: return null
@@ -110,7 +109,6 @@ internal fun conversationTurns(
                         nextStart == null -> end
                         else -> minOf(end, nextStart)
                     },
-                    completedAtMillis = end.takeIf { latestTurn && phase == ReplyPhase.Completed },
                 )
             val firstRowOfTurn = size
             val displayOrder =

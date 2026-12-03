@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.updates.updateFocusOutline
 import android.content.res.Resources
-import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,10 +38,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
@@ -56,7 +53,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -64,9 +60,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 @Composable
@@ -136,98 +129,31 @@ internal fun ConversationReplySummary(
         }
     val phaseLabel = stringResource(phaseLabelId)
     val summaryTag = Modifier.testTag("conversation_reply_summary")
-    ReplySummaryWithCompletionTime(summary.completedAtMillis) {
-        if (steps > 0) {
-            val disclosure =
-                stringResource(
-                    if (expanded) R.string.conversation_replies_expanded
-                    else R.string.conversation_replies_collapsed,
-                )
-            ConversationTextAction(
-                onClick = onToggle,
-                modifier = summaryTag.semantics { stateDescription = "$phaseLabel, $disclosure" },
-            ) { foreground ->
-                ReplySummaryLabel(icon, label, expanded, foreground)
-            }
-        } else {
-            Box(
-                summaryTag.heightIn(min = 32.dp).padding(vertical = 4.dp).semantics(
-                    mergeDescendants = true,
-                ) {
-                    if (phaseLabel != label) stateDescription = phaseLabel
-                },
-                contentAlignment = Alignment.CenterStart,
+    if (steps > 0) {
+        val disclosure =
+            stringResource(
+                if (expanded) R.string.conversation_replies_expanded
+                else R.string.conversation_replies_collapsed,
+            )
+        ConversationTextAction(
+            onClick = onToggle,
+            modifier = summaryTag.semantics { stateDescription = "$phaseLabel, $disclosure" },
+        ) { foreground ->
+            ReplySummaryLabel(icon, label, expanded, foreground)
+        }
+    } else {
+        Box(
+            summaryTag.heightIn(min = 32.dp).padding(vertical = 4.dp).semantics(
+                mergeDescendants = true,
             ) {
-                ReplySummaryLabel(icon, label, null, MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+                if (phaseLabel != label) stateDescription = phaseLabel
+            },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            ReplySummaryLabel(icon, label, null, MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
-
-@Composable
-private fun ReplySummaryWithCompletionTime(
-    completedAtMillis: Long?,
-    summary: @Composable () -> Unit,
-) {
-    if (completedAtMillis == null) {
-        summary()
-        return
-    }
-    val locale = LocalConfiguration.current.locales[0]
-    val twentyFourHours = DateFormat.is24HourFormat(LocalContext.current)
-    val timezone = TimeZone.getDefault().id
-    val time =
-        remember(completedAtMillis, locale, twentyFourHours, timezone) {
-            val skeleton = if (twentyFourHours) "MMMdHm" else "MMMdhm"
-            SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-                .apply { timeZone = TimeZone.getTimeZone(timezone) }
-                .format(Date(completedAtMillis))
-        }
-    Layout(
-        content = {
-            Box { summary() }
-            Text(
-                stringResource(R.string.conversation_completed_at, time),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = replySummaryStyle(),
-            )
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { measurables, constraints ->
-        val available = constraints.maxWidth
-        val summaryLabel = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val indent = 24.dp.roundToPx().coerceAtMost(available)
-        val timestamp =
-            measurables[1].measure(
-                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = available - indent),
-            )
-        val gap = 8.dp.roundToPx()
-        val sameLine = summaryLabel.width + gap + timestamp.width <= available
-        val stacked = summaryLabel.height + timestamp.height
-        val rowHeight = maxOf(summaryLabel.height, timestamp.height)
-        layout(available, constraints.constrainHeight(if (sameLine) rowHeight else stacked)) {
-            if (sameLine) {
-                summaryLabel.placeRelative(0, (rowHeight - summaryLabel.height) / 2)
-                timestamp.placeRelative(
-                    available - timestamp.width,
-                    (rowHeight - timestamp.height) / 2,
-                )
-            } else {
-                summaryLabel.placeRelative(0, 0)
-                timestamp.placeRelative(indent, summaryLabel.height)
-            }
-        }
-    }
-}
-
-@Composable
-private fun replySummaryStyle() =
-    MaterialTheme.typography.bodySmall.copy(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.Normal,
-        fontFeatureSettings = null,
-    )
 
 @Composable
 private fun ReplySummaryLabel(
@@ -250,7 +176,7 @@ private fun ReplySummaryLabel(
             label,
             Modifier.weight(1f, fill = false),
             color = foreground,
-            style = replySummaryStyle(),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
         )
         if (expanded != null) {
             Icon(

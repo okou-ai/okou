@@ -409,62 +409,6 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun completionTimeWrapsUnderTheStaticSummaryTextAtLargeFontScale() {
-        val compact = mutableStateOf(false)
-        val resolver = compose.activity.contentResolver
-        val hourSetting = android.provider.Settings.System.TIME_12_24
-        val previousHourSetting = android.provider.Settings.System.getString(resolver, hourSetting)
-        val previousZone = java.util.TimeZone.getDefault()
-        try {
-            android.provider.Settings.System.putString(resolver, hourSetting, "24")
-            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Shanghai"))
-            compose.setContent {
-                OkouTheme {
-                    val density =
-                        Density(LocalDensity.current.density, if (compact.value) 2f else 1f)
-                    CompositionLocalProvider(LocalDensity provides density) {
-                        Box(Modifier.width(if (compact.value) 180.dp else 350.dp)) {
-                            ConversationReplySummary(
-                                ReplySummary(
-                                    ReplyPhase.Completed,
-                                    0L,
-                                    54_000L,
-                                    completedAtMillis =
-                                        java.time.Instant.parse("2026-12-01T16:55:00Z")
-                                            .toEpochMilli(),
-                                ),
-                                steps = 0,
-                                expanded = false,
-                            ) {}
-                        }
-                    }
-                }
-            }
-
-            val summary = compose.onNodeWithText("Worked for 54 sec", useUnmergedTree = true)
-            val time =
-                compose.onNode(
-                    hasText("Completed at", substring = true) and
-                        hasText("00:55", substring = true),
-                )
-            time.assertHasNoClickAction()
-            val wideSummary = summary.getUnclippedBoundsInRoot()
-            val wideTime = time.getUnclippedBoundsInRoot()
-            assertTrue(wideTime.left > wideSummary.right)
-            assertTrue(wideTime.top < wideSummary.bottom)
-
-            compose.runOnIdle { compact.value = true }
-            val narrowSummary = summary.getUnclippedBoundsInRoot()
-            val narrowTime = time.getUnclippedBoundsInRoot()
-            assertEquals(narrowSummary.left, narrowTime.left)
-            assertTrue(narrowTime.top >= narrowSummary.bottom)
-        } finally {
-            java.util.TimeZone.setDefault(previousZone)
-            android.provider.Settings.System.putString(resolver, hourSetting, previousHourSetting)
-        }
-    }
-
-    @Test
     fun completionWithoutASuggestionShowsOnlyTheFinishMark() {
         compose.setContent {
             OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
