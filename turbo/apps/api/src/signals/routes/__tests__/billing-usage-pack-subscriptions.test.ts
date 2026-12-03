@@ -7133,6 +7133,19 @@ describe("usage pack allocation management", () => {
           }),
         ]);
 
+        const revoke = await run(() => {
+          authenticateOrg(fixture);
+          return accept(
+            setupApp({ context, routes: orgInviteRoutes })(
+              orgInviteContract,
+            ).revoke({
+              headers: { authorization: "Bearer clerk-session" },
+              body: { invitationId },
+            }),
+            [409],
+          );
+        });
+        expect(revoke.body.error.code).toBe("INVITATION_ALREADY_ACCEPTED");
         const credits = await readDeferredReplayCredits(fixture);
         expect(
           credits.memberCredits?.filter((member) => {

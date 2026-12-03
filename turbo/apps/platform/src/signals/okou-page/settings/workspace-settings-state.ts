@@ -758,21 +758,37 @@ export const revokeInvitation$ = command(
   async ({ get, set }, invitationId: string, signal: AbortSignal) => {
     const createClient = get(apiClient$);
     const client = createClient(orgInviteContract);
-    await accept(
+    const result = await accept(
       client.revoke({
         body: { invitationId },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
       signal,
       { expectedErrors: { 429: ["INVITATION_REVOKE_RATE_LIMITED"] } },
     );
     signal.throwIfAborted();
-    toast.success(
-      i18n.t(($) => {
-        return $.settings.workspace.toasts.invitationRevoked;
-      }),
-    );
+    if (result.status === 200) {
+      toast.success(
+        i18n.t(($) => {
+          return $.settings.workspace.toasts.invitationRevoked;
+        }),
+      );
+    } else if (result.body.error.code === "INVITATION_ALREADY_ACCEPTED") {
+      toast.info(
+        i18n.t(($) => {
+          return $.settings.workspace.toasts.invitationAlreadyAccepted;
+        }),
+      );
+    } else if (result.body.error.code === "INVITATION_UNAVAILABLE") {
+      toast.info(
+        i18n.t(($) => {
+          return $.settings.workspace.toasts.invitationUnavailable;
+        }),
+      );
+    } else {
+      return await accept(Promise.resolve(result), [200], signal);
+    }
     set(refreshOrgMembers$);
     set(internalRevokeInvitationDialogTarget$, null);
   },

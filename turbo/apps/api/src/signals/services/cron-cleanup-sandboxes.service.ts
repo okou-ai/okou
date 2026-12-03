@@ -538,11 +538,7 @@ export const cleanupSandboxes$ = command(
     const db = set(writeDb$);
     const currentTime = now();
     const runnerCleanup = await settle(
-      set(
-        cleanupStaleRunnerState$,
-        { runnerGroup: null, at: new Date(currentTime) },
-        signal,
-      ),
+      set(cleanupStaleRunnerState$, new Date(currentTime), signal),
       signal,
     );
     if (!runnerCleanup.ok) {

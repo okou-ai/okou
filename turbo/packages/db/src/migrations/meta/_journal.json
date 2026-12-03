@@ -4191,8 +4191,15 @@
     {
       "idx": 1677,
       "version": "7",
-      "when": 1796268221363,
-      "tag": "1677_artifact_sharing_roles",
+      "when": 1796269186995,
+      "tag": "1677_drop_claimed_workflow_attachment_run_fk",
+      "breakpoints": true
+    },
+    {
+      "idx": 1678,
+      "version": "7",
+      "when": 1796271801704,
+      "tag": "1678_artifact_sharing_roles",
       "breakpoints": true
     }
   ]

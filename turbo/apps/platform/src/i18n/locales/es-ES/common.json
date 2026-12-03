@@ -6610,10 +6610,12 @@
       },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
+        "invitationAlreadyAccepted": "Esta invitación ya se ha aceptado.",
         "invitationRevoked": "Invitación revocada",
         "invitationRevokeRateLimited": "Hay demasiadas solicitudes de invitación. Vuelve a intentar revocar la invitación más tarde.",
         "invitationSendRateLimited": "Hay demasiadas solicitudes de invitación. Vuelve a intentar enviar la invitación más tarde.",
         "invitationSent": "Invitación enviada a {{email}}",
+        "invitationUnavailable": "Esta invitación ya no está disponible.",
         "left": "Has salido del espacio de trabajo",
         "memberRemoved": "Eliminado {{email}}",
         "membershipRequestAccepted": "Solicitud de membresía aceptada",
