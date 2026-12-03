@@ -2846,24 +2846,19 @@ async fn process_one_hit_or_passthrough(
     let lock_path = home.storage_lock(&target.name, &target.version);
     let cache_dir = home.storage_cache_dir(&target.name, &target.version);
     let archive_path = cache_dir.join("archive.tar.gz");
-    let (archive_may_exist, reader_result, lock_elapsed) =
-        probe_cached_archive(&archive_path, &lock_path).await?;
-    let success = reader_result.is_ok();
-    metrics.record(
-        STORAGE_CACHE_LOCK_WAIT,
-        lock_elapsed,
-        success,
-        (!success).then_some(STORAGE_CACHE_LOCK_WAIT_FAILED),
-    );
-    let reader = match reader_result? {
-        lock::ExistingTryLock::Acquired(lock) => lock,
-        lock::ExistingTryLock::Busy => {
+    let LockedArchiveRead {
+        archive,
+        reader,
+        payload_elapsed,
+    } = match probe_cached_archive(&archive_path, &lock_path, metrics).await? {
+        CachedArchiveProbe::Read(read) => read,
+        CachedArchiveProbe::Busy => {
             return Ok(ProcessedTarget {
                 outcome: TargetOutcome::LockBusyPassthrough,
                 stage_write: None,
             });
         }
-        lock::ExistingTryLock::Missing => {
+        CachedArchiveProbe::MissingLock { archive_may_exist } => {
             if !archive_may_exist || !cached_archive_exists(&archive_path).await? {
                 return Ok(ProcessedTarget {
                     outcome: TargetOutcome::MissPassthrough { reason: "missing" },
@@ -2881,7 +2876,7 @@ async fn process_one_hit_or_passthrough(
                 (!success).then_some(STORAGE_CACHE_LOCK_WAIT_FAILED),
             );
             match reader_result? {
-                lock::TryLock::Acquired(lock) => lock,
+                lock::TryLock::Acquired(reader) => read_cache_entry(&archive_path, reader).await?,
                 lock::TryLock::Busy => {
                     return Ok(ProcessedTarget {
                         outcome: TargetOutcome::LockBusyPassthrough,
@@ -2891,10 +2886,12 @@ async fn process_one_hit_or_passthrough(
             }
         }
     };
-
-    let (cached, reader) = read_cache_entry(&cache_dir, &archive_path, reader, metrics).await?;
-    match cached {
+    match archive? {
         CachedArchive::Hit(bytes) => {
+            metrics.record(STORAGE_CACHE_HIT_READ, payload_elapsed, true, None);
+            // Refresh an observed hit before releasing its reader, just as
+            // before. Dropping a cancelled observer does not refresh age.
+            touch_mtime(&cache_dir);
             let guest_path = guest_archive_path(&target.name, &target.version);
             drop(reader);
             Ok(ProcessedTarget {
@@ -2954,34 +2951,60 @@ async fn remove_storage_lock_after_missing_cache(lock_path: &Path, archive_path:
     }
 }
 
+struct LockedArchiveRead {
+    archive: RunnerResult<CachedArchive>,
+    reader: nix::fcntl::Flock<std::fs::File>,
+    payload_elapsed: Duration,
+}
+
+enum CachedArchiveProbe {
+    Read(LockedArchiveRead),
+    Busy,
+    MissingLock { archive_may_exist: bool },
+}
+
 async fn probe_cached_archive(
     archive_path: &Path,
     lock_path: &Path,
-) -> RunnerResult<(
-    bool,
-    runner_host::HostResult<lock::ExistingTryLock>,
-    Duration,
-)> {
+    metrics: &mut CacheProcessMetrics,
+) -> RunnerResult<CachedArchiveProbe> {
     let started_at = Instant::now();
     let archive_path = archive_path.to_path_buf();
     let lock_path = lock_path.to_path_buf();
-    let (archive_may_exist, reader_result, stat_elapsed) = tokio::task::spawn_blocking(move || {
+    let (probe, lock_elapsed) = tokio::task::spawn_blocking(move || {
         let stat_started = Instant::now();
         let metadata = std::fs::metadata(&archive_path);
         let stat_elapsed = stat_started.elapsed();
         let archive_may_exist = cached_archive_presence(metadata, &archive_path)?;
-        // An accepted probe can finish after caller cancellation, including
-        // tightening permissions on an existing lock.
         let reader_result = lock::try_acquire_existing_shared_or_missing_blocking(&lock_path);
-        Ok::<_, RunnerError>((archive_may_exist, reader_result, stat_elapsed))
+        let lock_elapsed = started_at.elapsed().saturating_sub(stat_elapsed);
+        let probe = reader_result.map(|result| match result {
+            lock::ExistingTryLock::Acquired(reader) => {
+                // Read in the same blocking task to avoid queuing while holding
+                // the validated shared reader. The task owns it until the read ends.
+                let read_started = Instant::now();
+                let (archive, stat_elapsed) = read_cache_entry_with_stat(&archive_path);
+                CachedArchiveProbe::Read(LockedArchiveRead {
+                    archive,
+                    reader,
+                    payload_elapsed: read_started.elapsed().saturating_sub(stat_elapsed),
+                })
+            }
+            lock::ExistingTryLock::Busy => CachedArchiveProbe::Busy,
+            lock::ExistingTryLock::Missing => CachedArchiveProbe::MissingLock { archive_may_exist },
+        });
+        Ok::<_, RunnerError>((probe, lock_elapsed))
     })
     .await
     .map_err(|error| RunnerError::Internal(format!("cached archive probe task: {error}")))??;
-    Ok((
-        archive_may_exist,
-        reader_result,
-        started_at.elapsed().saturating_sub(stat_elapsed),
-    ))
+    let success = probe.is_ok();
+    metrics.record(
+        STORAGE_CACHE_LOCK_WAIT,
+        lock_elapsed,
+        success,
+        (!success).then_some(STORAGE_CACHE_LOCK_WAIT_FAILED),
+    );
+    Ok(probe?)
 }
 
 async fn cached_archive_exists(archive_path: &Path) -> RunnerResult<bool> {
@@ -3003,33 +3026,30 @@ fn cached_archive_presence(
 }
 
 async fn read_cache_entry(
-    cache_dir: &Path,
     archive_path: &Path,
     reader: nix::fcntl::Flock<std::fs::File>,
-    metrics: &mut CacheProcessMetrics,
-) -> RunnerResult<(CachedArchive, nix::fcntl::Flock<std::fs::File>)> {
+) -> RunnerResult<LockedArchiveRead> {
     let started_at = Instant::now();
     let path = archive_path.to_path_buf();
-    // Keep the lock for both metadata and any read admitted by that metadata.
-    let (result, reader, stat_elapsed) = tokio::task::spawn_blocking(move || {
-        let stat_started = Instant::now();
-        let metadata = std::fs::metadata(&path);
-        let stat_elapsed = stat_started.elapsed();
-        (read_cache_entry_body(&path, metadata), reader, stat_elapsed)
+    // Keep the recreated reader for the metadata check and the read it admits.
+    let (archive, reader, stat_elapsed) = tokio::task::spawn_blocking(move || {
+        let (archive, stat_elapsed) = read_cache_entry_with_stat(&path);
+        (archive, reader, stat_elapsed)
     })
     .await
     .map_err(|error| RunnerError::Internal(format!("cached archive read task: {error}")))?;
-    let cached = result?;
-    if matches!(&cached, CachedArchive::Hit(_)) {
-        metrics.record(
-            STORAGE_CACHE_HIT_READ,
-            started_at.elapsed().saturating_sub(stat_elapsed),
-            true,
-            None,
-        );
-        touch_mtime(cache_dir);
-    }
-    Ok((cached, reader))
+    Ok(LockedArchiveRead {
+        archive,
+        reader,
+        payload_elapsed: started_at.elapsed().saturating_sub(stat_elapsed),
+    })
+}
+
+fn read_cache_entry_with_stat(archive_path: &Path) -> (RunnerResult<CachedArchive>, Duration) {
+    let started_at = Instant::now();
+    let metadata = std::fs::metadata(archive_path);
+    let stat_elapsed = started_at.elapsed();
+    (read_cache_entry_body(archive_path, metadata), stat_elapsed)
 }
 
 fn read_cache_entry_body(
