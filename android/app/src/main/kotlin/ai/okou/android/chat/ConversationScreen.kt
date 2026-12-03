@@ -621,7 +621,8 @@ internal fun ConversationRoute(
             val lateFollowup =
                 followupResult?.followup != null && waitingFollowupKey == followupResult.key
             if (readingReady) {
-                if (!atEnd || lateFollowup) {
+                // At the end, the reverse list stays anchored as the completion row grows.
+                if (!atEnd) {
                     position.keepMessageWhenStatusMoves(timeline, keepOffset = lateFollowup)
                 }
                 if (visible && latestAtReadingEdge) {

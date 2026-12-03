@@ -1,0 +1,251 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.historyEventWire
+import ai.okou.android.jsonResponse
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+class ConversationFollowupRouteTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+    private val owners = ViewModelStore()
+    private val fixture = ChatListApiFixture()
+    private var cache: ChatCacheStore? = null
+    private var ownerJob: Job? = null
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun aDelayedFollowupStaysVisibleAtTheEndOfTheConversation() {
+        val inputId = eventId(1)
+        val prompt = "Review the checklist"
+        val longReply =
+            "The release is ready." + "\n\nPrepare each release checklist entry.".repeat(12)
+        fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            completedTurn(1, "Prepare the release.", longReply),
+        )
+        val response = CountDownLatch(1)
+        fixture.followup = {
+            check(response.await(5, TimeUnit.SECONDS)) { "The finish row was not displayed" }
+            jsonResponse(
+                """{"userEventId":"$inputId","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}""",
+            )
+        }
+        val conversation = compose.onNodeWithTag("conversation")
+        try {
+            openConversation {}
+            compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+            compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+        } finally {
+            response.countDown()
+        }
+
+        val action = hasText(prompt) and hasClickAction()
+        compose.waitUntilExactlyOneExists(action, 5_000)
+        val bounds = compose.onNode(action).getUnclippedBoundsInRoot()
+        val viewport = conversation.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected follow-up $bounds inside the conversation viewport $viewport",
+            bounds.top >= viewport.top && bounds.bottom <= viewport.bottom,
+        )
+        compose.onNode(action).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun aDelayedFollowupPreservesThePositionAboveTheEnd() {
+        val earlierReply =
+            "The release is ready." + "\n\nPrepare each release checklist entry.".repeat(32)
+        val firstTurn = completedTurn(1, "Prepare the release.", earlierReply)
+        val secondTurn =
+            completedTurn(
+                4,
+                "Announce it.",
+                "The announcement is drafted.",
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            )
+        fixture.setHistoryEvents(CHAT_PERSONAL, firstTurn)
+        val requested = CopyOnWriteArrayList<String>()
+        val secondResponse = CountDownLatch(1)
+        fixture.followup = { request ->
+            val key =
+                Json.parseToJsonElement(request.body.clone().readUtf8())
+                    .jsonObject
+                    .getValue("userEventId")
+                    .jsonPrimitive
+                    .content
+            requested += key
+            val prompt =
+                if (key == eventId(1)) "Draft the announcement"
+                else {
+                    check(secondResponse.await(5, TimeUnit.SECONDS)) {
+                        "The older reading position was not established"
+                    }
+                    "Schedule the launch"
+                }
+            jsonResponse(
+                """{"userEventId":"$key","followup":{"prompt":"$prompt","kind":"email"},"status":"available"}""",
+            )
+        }
+        var inserted: String? = null
+        val reply = compose.onNodeWithText("The announcement is drafted.")
+        val conversation = compose.onNodeWithTag("conversation")
+        val beforeSuggestion =
+            try {
+                val model = openConversation { inserted = it }
+                val first = hasText("Draft the announcement") and hasClickAction()
+                compose.waitUntilExactlyOneExists(first, 5_000)
+                conversation.performScrollToIndex(0)
+                compose.onNode(first).assertIsDisplayed().performClick()
+                compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
+
+                compose.runOnIdle {
+                    fixture.setHistoryEvents(CHAT_PERSONAL, firstTurn + secondTurn)
+                    model.history.refresh()
+                }
+                compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
+                compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
+                compose.onNodeWithTag("conversation_finish_mark").assertExists()
+                compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+                // The previous key's suggestion never stands in while the current key is pending.
+                compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
+                conversation.performScrollToIndex(0)
+                val atEnd = reply.getUnclippedBoundsInRoot()
+                val density = compose.activity.resources.displayMetrics.density
+                conversation.performSemanticsAction(SemanticsActions.ScrollBy) {
+                    assertTrue(it(0f, 8f * density))
+                }
+                reply.getUnclippedBoundsInRoot().also {
+                    assertEquals(8f, (it.bottom - atEnd.bottom).value, 1f)
+                }
+            } finally {
+                secondResponse.countDown()
+            }
+        val second = hasText("Schedule the launch") and hasClickAction()
+        compose.waitUntilExactlyOneExists(second, 5_000)
+        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        assertEquals(beforeSuggestion, reply.getUnclippedBoundsInRoot())
+        conversation.performScrollToIndex(0)
+        compose.onNode(second).assertIsDisplayed()
+        assertEquals(listOf(eventId(1), eventId(4)), requested.toList())
+    }
+
+    private fun eventId(sequence: Int) =
+        "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
+
+    private fun completedTurn(first: Int, input: String, reply: String, run: String = HISTORY_RUN) =
+        listOf(
+            historyEventWire(
+                eventId(first),
+                first.toLong(),
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(input)}}]}}""",
+                run = run,
+            ),
+            historyEventWire(
+                eventId(first + 1),
+                first + 1L,
+                payload = """{"content":${JsonPrimitive(reply)}}""",
+                run = run,
+            ),
+            historyEventWire(
+                eventId(first + 2),
+                first + 2L,
+                type = "run.completed",
+                payload = "null",
+                run = run,
+            ),
+        )
+
+    private fun openConversation(onFollowup: (String) -> Unit): ChatListModel {
+        val model = compose.runOnIdle {
+            val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
+            cache = storage
+            ViewModelProvider(
+                    owners,
+                    viewModelFactory {
+                        initializer {
+                            ChatListModel(fixture.service, storage, fixture.identity, { true }, {})
+                        }
+                    },
+                )[ChatListModel::class.java]
+                .also {
+                    ownerJob = it.viewModelScope.coroutineContext[Job]
+                    it.refresh()
+                }
+        }
+        compose.setContent {
+            val list by model.uiState.collectAsStateWithLifecycle()
+            OkouTheme {
+                ConversationRoute(model.history, CHAT_PERSONAL, list, onFollowup = onFollowup)
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
+        }
+        compose.runOnIdle {
+            model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
+        }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
+        }
+        return model
+    }
+
+    @After
+    fun close() {
+        try {
+            compose.runOnIdle { owners.clear() }
+            compose.waitUntil(10_000) { compose.runOnIdle { ownerJob?.isCompleted != false } }
+        } finally {
+            try {
+                runBlocking { cache?.close() }
+            } finally {
+                fixture.close()
+            }
+        }
+    }
+}
