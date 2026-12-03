@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.255.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.13...runner-rs-v0.255.14) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share finally transfer for metadata loop exits ([#53094](https://github.com/okou-ai/okou/issues/53094)) ([8d5e83d](https://github.com/okou-ai/okou/commit/8d5e83ddcc5470b501fd024fd4ada62fa4b1cf31))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.12...runner-rs-v0.255.13) (2026-12-03)
 
 

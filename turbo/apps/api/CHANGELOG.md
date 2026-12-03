@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.165.0](https://github.com/okou-ai/okou/compare/api-v2.164.1...api-v2.165.0) (2026-12-03)
+
+
+### Features
+
+* review private marketing prefills before sending ([#52936](https://github.com/okou-ai/okou/issues/52936)) ([65374d2](https://github.com/okou-ai/okou/commit/65374d2f960208d93113f6ff27eb23d0796242db))
+
+
+### Bug Fixes
+
+* **api:** apply sharing buttons in one click and batch channel grants ([#53039](https://github.com/okou-ai/okou/issues/53039)) ([b538ccf](https://github.com/okou-ai/okou/commit/b538ccfb311b5e8dd19075d65bd239e60666fd53))
+* show retry guidance for rate-limited workspace invitations ([#53114](https://github.com/okou-ai/okou/issues/53114)) ([9310643](https://github.com/okou-ai/okou/commit/9310643aeb97191e27acb828491ef24babba3251))
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+    * @okouai/core bumped to 8.904.0
+    * @okouai/db bumped to 2.79.5
+    * @okouai/pi-agent-runtime bumped to 1.52.147
+
 ## [2.164.1](https://github.com/okou-ai/okou/compare/api-v2.164.0...api-v2.164.1) (2026-12-03)
 
 
