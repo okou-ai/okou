@@ -3,6 +3,7 @@ import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
 import {
+  getAllFeatureStates,
   getFeatureSwitchMetadata,
   isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
@@ -104,6 +105,24 @@ test("lab-page-002 Each staff-visible feature has exactly one switch under its r
   expect(stageOf(FeatureSwitchKey.TestOauthConnector)).toBe("Internal");
   expect(getButtonByName("Reset all")).toBeEnabled();
 });
+
+test.each([[FeatureSwitchKey.MailBatchSend, "Beta"]] as const)(
+  "Staff see %s enabled by default in %s",
+  async (key, stage) => {
+    context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+      return respond(200, {
+        switches: {},
+        effectiveSwitches: getAllFeatureStates({ userId: user.id, orgId }),
+      });
+    });
+    await visitLab(false, true);
+    const row = screen.getByText(key, { exact: true }).closest("li")!;
+    expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(
+      stage,
+    );
+    expect(within(row).getByRole("switch")).toBeChecked();
+  },
+);
 
 test("lab-page-005 Filtering the Lab catalog preserves the All total and restores its full switch list", async () => {
   await visitLab();

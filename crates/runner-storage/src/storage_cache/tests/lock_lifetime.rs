@@ -1,8 +1,8 @@
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use std::task::{Context, Waker};
-use std::time::Duration;
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, SystemTime};
 
 use runner_host::lock::{self, ExistingTryLock, TryLock};
 use runner_host::test_fixtures::blocking_worker::{BlockingWorkerRelease, occupy_blocking_worker};
@@ -10,8 +10,10 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
 
 use super::super::{
-    CacheProcessMetrics, read_cache_entry, remove_storage_lock_after_missing_cache,
+    CacheProcessMetrics, TargetOutcome, collect_targets, process_one_hit_or_passthrough,
+    read_cache_entry, remove_storage_lock_after_missing_cache,
 };
+use super::{fresh_storage_plan, home_at, write_cached_archive, write_storage_lock};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -77,13 +79,7 @@ fn cancelled_cached_read_retains_flock_until_physical_retirement() {
         _ => panic!("could not acquire cache reader"),
     };
     let runtime = runtime();
-    let mut metrics = CacheProcessMetrics::default();
-    let mut read = Box::pin(read_cache_entry(
-        temp.path(),
-        &archive_path,
-        reader,
-        &mut metrics,
-    ));
+    let mut read = Box::pin(read_cache_entry(&archive_path, reader));
     let (gate, worker) = occupy_blocking_worker(&runtime, WAIT);
     poll_pending(&runtime, read.as_mut());
     drop(read);
@@ -99,6 +95,62 @@ fn cancelled_cached_read_retains_flock_until_physical_retirement() {
     drop(gate);
     drain_blocking(&runtime, worker);
     drop(acquire(&lock_path));
+}
+
+#[test]
+fn cached_read_finishes_after_one_blocking_dispatch() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let plan = fresh_storage_plan("https://example.invalid/archive".into(), "storage", "v1");
+    let targets = collect_targets(plan.cache_candidates());
+    write_cached_archive(&home, "storage", "v1", b"published archive");
+    write_storage_lock(&home, "storage", "v1");
+    let cache_dir = std::fs::File::open(home.storage_cache_dir("storage", "v1")).unwrap();
+    let old_mtime = SystemTime::UNIX_EPOCH;
+    cache_dir
+        .set_times(std::fs::FileTimes::new().set_modified(old_mtime))
+        .unwrap();
+    let lock_path = home.storage_lock("storage", "v1");
+    let runtime = runtime();
+    let mut metrics = CacheProcessMetrics::default();
+    let mut read = Box::pin(process_one_hit_or_passthrough(
+        &targets[0],
+        &home,
+        &mut metrics,
+    ));
+    let (first_gate, first_worker) = occupy_blocking_worker(&runtime, WAIT);
+    poll_pending(&runtime, read.as_mut());
+    drop(first_gate);
+    drain_blocking(&runtime, first_worker);
+
+    assert_eq!(
+        cache_dir.metadata().unwrap().modified().unwrap(),
+        old_mtime,
+        "the blocking read refreshed an unobserved hit"
+    );
+    assert!(matches!(
+        lock::try_acquire_existing_or_missing_blocking(&lock_path).unwrap(),
+        ExistingTryLock::Busy
+    ));
+    let (gate, worker) = occupy_blocking_worker(&runtime, WAIT);
+    let entered = runtime.enter();
+    let Poll::Ready(Ok(result)) = read.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+    else {
+        panic!("reading an already locked archive required another blocking dispatch");
+    };
+    drop(entered);
+    assert!(matches!(result.outcome, TargetOutcome::Hit));
+    assert_eq!(
+        result.stage_write.unwrap().bytes.as_ref(),
+        b"published archive"
+    );
+    assert!(
+        cache_dir.metadata().unwrap().modified().unwrap() > old_mtime,
+        "the observed hit did not refresh cache age"
+    );
+    drop(acquire(&lock_path));
+    drop(gate);
+    drain_blocking(&runtime, worker);
 }
 
 #[test]
