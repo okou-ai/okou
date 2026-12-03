@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.168.0](https://github.com/okou-ai/okou/compare/api-v2.167.1...api-v2.168.0) (2026-12-03)
+
+
+### Features
+
+* add artifact library action to start a chat ([#53248](https://github.com/okou-ai/okou/issues/53248)) ([8a8b3fd](https://github.com/okou-ai/okou/commit/8a8b3fdcdb2265b8e8eedaf4e592b835f9429d9f))
+
+
+### Refactoring
+
+* **runner:** name the builtin firewall catalog get directly ([#53251](https://github.com/okou-ai/okou/issues/53251)) ([9c98e97](https://github.com/okou-ai/okou/commit/9c98e9722cf924163100414f76a4122e57d6fe77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.162.0
+    * @okouai/core bumped to 8.906.2
+    * @okouai/db bumped to 2.80.2
+    * @okouai/pi-agent-runtime bumped to 1.52.152
+
 ## [2.167.1](https://github.com/okou-ai/okou/compare/api-v2.167.0...api-v2.167.1) (2026-12-03)
 
 
