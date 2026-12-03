@@ -1037,7 +1037,8 @@ export function WorksPage() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
-          <div className="mx-auto grid max-w-[900px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {/* Reserve two-line setup space before the first statuses arrive. */}
+          <div className="mx-auto grid max-w-[900px] auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <SlackCard displayName={assistantName} />
             <TeamsCard key={`teams:${owner}`} displayName={assistantName} />
             <DiscordCard />
