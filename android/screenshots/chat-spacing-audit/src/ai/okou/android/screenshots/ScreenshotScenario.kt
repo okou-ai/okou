@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatCacheSnapshot
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.MainActivity
+import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.ScreenshotCapture
 import ai.okou.android.TestAuthentication
@@ -52,6 +53,9 @@ class ScreenshotScenario {
 
     @Test
     fun wide() = capture("03-wide.png", State.Complete, screen = "760x892")
+
+    @Test
+    fun twoPanes() = capture("12-two-panes.png", State.Complete, screen = "1000x892")
 
     @Test
     fun short() = capture("04-short.png", State.Complete, screen = "440x460")
@@ -159,6 +163,7 @@ class ScreenshotScenario {
                 assertTrue("Expected visible text containing $value",
                     device.wait(Until.hasObject(By.pkg(app.packageName).textContains(value)), 10_000))
             }
+            val stop = By.pkg(app.packageName).desc(app.getString(R.string.controls_stop))
             when (state) {
                 State.Complete -> {
                     assertTrue(requested.await(10, TimeUnit.SECONDS))
@@ -168,14 +173,14 @@ class ScreenshotScenario {
                 State.Queued -> visible("Waiting to start")
                 State.Working -> {
                     visible("Working")
-                    assertTrue(device.wait(Until.hasObject(By.pkg(app.packageName).desc("Stop")), 10_000))
+                    assertTrue(device.wait(Until.hasObject(stop), 10_000))
                 }
                 State.Replying -> {
                     visible(Reply)
-                    assertTrue(device.wait(Until.hasObject(By.pkg(app.packageName).desc("Stop")), 10_000))
+                    assertTrue(device.wait(Until.hasObject(stop), 10_000))
                 }
                 State.Stopped -> visible("Stopped")
-                State.Failed -> visible("Failed")
+                State.Failed -> visible("This run couldn")
             }
             ScreenshotCapture.capture(file)
             if (keyboard) {
@@ -194,6 +199,10 @@ class ScreenshotScenario {
                     10_000,
                 ))
                 ScreenshotCapture.capture("02-keyboard.png")
+                val draft = "First line\nSecond line"
+                checkNotNull(device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))).text = draft
+                visible("Second line")
+                ScreenshotCapture.capture("11-multiline-input.png")
             }
         } finally {
             activity?.close()
