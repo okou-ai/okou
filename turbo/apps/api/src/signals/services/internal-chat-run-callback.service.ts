@@ -26,6 +26,7 @@ import {
 import { loadDiscordQueuedDelivery$ } from "./discord-queued-launch-context.service";
 import { scheduleDiscordRunTyping$ } from "./discord-run-typing.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import { pushIosLiveActivities$ } from "./ios-live-activities.service";
 import {
   deliverAgentPhoneChatAdmissionFailure$,
   dispatchAgentPhoneChatDeliveryOnce$,
@@ -1367,6 +1368,16 @@ const runCompletedChatCallbackSideEffects$ = command(
 
     const pushStep = (async () => {
       if (!args.sendClientPush) {
+        // Another channel delivers the result; a Live Activity still shows the end.
+        await set(
+          pushIosLiveActivities$,
+          {
+            userId: args.chatThread.userId,
+            orgId: args.chatThread.orgId,
+            threadId: args.chatThread.chatThreadId,
+          },
+          signal,
+        );
         return;
       }
       const summaryStarted = performance.now();
@@ -1400,6 +1411,7 @@ const runCompletedChatCallbackSideEffects$ = command(
             body: summary ?? "Your task is complete",
             url: `/chats/${args.chatThread.chatThreadId}`,
           },
+          detail: summary,
         },
         signal,
       );
@@ -1524,6 +1536,16 @@ const runFailedChatCallbackSideEffects$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     if (!args.sendClientPush) {
+      // Another channel delivers the result; a Live Activity still shows the end.
+      await set(
+        pushIosLiveActivities$,
+        {
+          userId: args.chatThread.userId,
+          orgId: args.chatThread.orgId,
+          threadId: args.chatThread.chatThreadId,
+        },
+        signal,
+      );
       return;
     }
     await set(
@@ -1539,6 +1561,7 @@ const runFailedChatCallbackSideEffects$ = command(
           body: `Task failed: ${args.displayErrorMessage.slice(0, 80)}`,
           url: `/chats/${args.chatThread.chatThreadId}`,
         },
+        detail: args.displayErrorMessage,
       },
       signal,
     );

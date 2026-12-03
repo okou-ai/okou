@@ -83,6 +83,17 @@ struct ChatSettingsView: View {
               settingsLabel("Retry notification setup", icon: "bell-ring")
             }
           }
+          if store.followsTasksInLiveActivity {
+            Toggle(
+              isOn: Binding(
+                get: { notifications.liveActivitiesEnabled },
+                set: { enabled in Task { await notifications.setLiveActivitiesEnabled(enabled) } })
+            ) {
+              settingsLabel("Live Activities", icon: "hourglass")
+            }
+            .toggleStyle(.switch)
+            .tint(OkouColor.primary400)
+          }
           Picker(selection: $appearance) {
             ForEach(OkouAppearancePreference.allCases) { option in
               Text(option.title).tag(option.rawValue)

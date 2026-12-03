@@ -73,6 +73,7 @@ import { featureSwitchesContract } from "../contracts/feature-switches";
 import { hostContract } from "../contracts/host";
 import { iosNotificationsContract } from "../contracts/ios-notifications";
 import { instructionsContract } from "../contracts/instructions";
+import { iosLiveActivitiesContract } from "../contracts/ios-live-activities";
 import { iosPushRegistrationsContract } from "../contracts/ios-push-registrations";
 import { modelCatalogContract } from "../contracts/model-catalog";
 import { orgContract } from "../contracts/org-routes";
@@ -500,6 +501,14 @@ export const iosClientContracts: readonly {
   {
     id: "ios.iosNotificationsContract.reconcile",
     route: iosNotificationsContract.reconcile,
+  },
+  {
+    id: "ios.iosLiveActivitiesContract.register",
+    route: iosLiveActivitiesContract.register,
+  },
+  {
+    id: "ios.iosLiveActivitiesContract.end",
+    route: iosLiveActivitiesContract.end,
   },
   {
     id: "ios.iosPushRegistrationsContract.register",

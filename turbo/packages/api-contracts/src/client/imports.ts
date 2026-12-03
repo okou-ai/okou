@@ -1145,6 +1145,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "ios-live-activities",
+    contracts: ["iosLiveActivitiesContract"],
+    bindings: [],
+  },
+  {
     module: "ios-notifications",
     contracts: ["iosNotificationsContract"],
     bindings: [],

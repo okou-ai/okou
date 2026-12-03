@@ -66,13 +66,18 @@ async function providerToken(environment: ApnsEnvironment): Promise<string> {
   return jwt;
 }
 
-/** One bounded provider attempt. Callback replay retains the existing at-least-once semantics. */
+/**
+ * One bounded provider attempt. Callback replay retains the existing at-least-once semantics.
+ * A `liveActivity` push goes to an activity's push token on the Live Activity topic; Apple
+ * budgets priority 10 updates, so routine progress uses 5.
+ */
 export async function sendApnsNotification(
   args: {
     readonly environment: ApnsEnvironment;
     readonly deviceToken: string;
     readonly notificationId: string;
     readonly payload: string;
+    readonly liveActivity?: { readonly priority: 5 | 10 };
   },
   signal: AbortSignal,
 ): Promise<{ readonly status: number; readonly reason?: string }> {
@@ -90,12 +95,20 @@ export async function sendApnsNotification(
         ":method": "POST",
         ":path": `/3/device/${args.deviceToken}`,
         authorization: `bearer ${jwt}`,
-        "apns-topic": "ai.okou.ios",
-        "apns-push-type": "alert",
-        "apns-priority": "10",
         "apns-expiration": String(Math.floor(now() / 1000) + 3600),
-        "apns-collapse-id": args.notificationId,
         "apns-id": uuidv5(args.notificationId, uuidv5.URL),
+        ...(args.liveActivity
+          ? {
+              "apns-topic": "ai.okou.ios.push-type.liveactivity",
+              "apns-push-type": "liveactivity",
+              "apns-priority": String(args.liveActivity.priority),
+            }
+          : {
+              "apns-topic": "ai.okou.ios",
+              "apns-push-type": "alert",
+              "apns-priority": "10",
+              "apns-collapse-id": args.notificationId,
+            }),
       },
       { signal: deadline },
     );

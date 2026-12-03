@@ -4194,6 +4194,13 @@
       "when": 1796269186995,
       "tag": "1677_drop_claimed_workflow_attachment_run_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 1678,
+      "version": "7",
+      "when": 1796277955877,
+      "tag": "1678_add_ios_live_activities",
+      "breakpoints": true
     }
   ]
 }
