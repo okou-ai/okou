@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.85.1](https://github.com/okou-ai/okou/compare/android-v0.85.0...android-v0.85.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** restore drafts after for you direction send failures ([#53317](https://github.com/okou-ai/okou/issues/53317)) ([a5c0107](https://github.com/okou-ai/okou/commit/a5c0107230016ee10c8ea0216be3e0d780b6e84c))
+* **android:** share artifact pagination at the section end ([#53314](https://github.com/okou-ai/okou/issues/53314)) ([da42269](https://github.com/okou-ai/okou/commit/da42269c3d56d70ae4b55b8a1b136af4c0af02a2))
+
 ## [0.85.0](https://github.com/okou-ai/okou/compare/android-v0.84.1...android-v0.85.0) (2026-12-03)
 
 

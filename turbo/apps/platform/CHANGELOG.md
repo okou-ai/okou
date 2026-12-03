@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1222.1](https://github.com/okou-ai/okou/compare/app-v0.1222.0...app-v0.1222.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **app:** use the shared menu for artifact sharing roles ([#53320](https://github.com/okou-ai/okou/issues/53320)) ([a39be72](https://github.com/okou-ai/okou/commit/a39be721983363c67421df85cd2ba4887cefab58))
+
 ## [0.1222.0](https://github.com/okou-ai/okou/compare/app-v0.1221.0...app-v0.1222.0) (2026-12-03)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.15](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.14...runner-provider-v0.24.15) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** name the firewall catalog get timeout ([#53321](https://github.com/okou-ai/okou/issues/53321)) ([82aacec](https://github.com/okou-ai/okou/commit/82aacecf58faf04263d02a314640cce23390a836))
+
 ## [0.24.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.13...runner-provider-v0.24.14) (2026-12-03)
 
 
