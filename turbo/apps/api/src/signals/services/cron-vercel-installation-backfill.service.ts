@@ -6,10 +6,12 @@ import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
 import { and, asc, count, eq, gt, sql } from "drizzle-orm";
 
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { settleIncludingAbort } from "../utils";
 import { getConnectorRuntimeMethod } from "./connector-catalog-runtime.service";
 import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
 import {
@@ -22,12 +24,12 @@ const cronIntervalMs = 10 * 60_000;
 const log = logger("api:vercel-installation-backfill");
 const accessTokenName = "VERCEL_ACCESS_TOKEN";
 const installationIdName = "VERCEL_INSTALLATION_ID";
-const candidateColumns = {
+const candidateColumns = Object.freeze({
   id: connectors.id,
-  revision: sql<string>`${connectors.updatedAt}::text`,
+  revision: sql`${connectors.updatedAt}::text`.mapWith(pgTextDecoder),
   secretId: secrets.id,
   encryptedValue: secrets.encryptedValue,
-};
+});
 
 interface VercelBackfillResult {
   readonly status: "disabled" | "catalog-not-ready" | "processed";
@@ -59,12 +61,14 @@ const backfillConnection$ = command(
     const legacyAccessToken = await decryptStoredSecretValue(
       candidate.encryptedValue,
     );
+    signal.throwIfAborted();
     const issuedAt = nowDate();
     const { accessToken, installationId, expiresIn } =
       await verifyVercelLegacyInstallation(
         { clientId, clientSecret, legacyAccessToken },
         AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
       );
+    signal.throwIfAborted();
     if (args.verifyOnly) {
       return "verified" as const;
     }
@@ -102,6 +106,7 @@ const backfillConnection$ = command(
       SELECT id, org_id, user_id, 'connector', ${installationIdName}, ${installationId}
       FROM token_write
     `);
+    signal.throwIfAborted();
     return rowCount === 1 ? ("migrated" as const) : ("changed" as const);
   },
 );
@@ -211,10 +216,10 @@ export const backfillVercelInstallations$ = command(
 
     const candidates = await set(readBackfillCandidates$, args);
 
+    signal.throwIfAborted();
     for (const candidate of candidates) {
-      signal.throwIfAborted();
-      try {
-        const result = await set(
+      const attempt = await settleIncludingAbort(
+        set(
           backfillConnection$,
           {
             candidate,
@@ -223,28 +228,27 @@ export const backfillVercelInstallations$ = command(
             verifyOnly: args.verifyConnectionId !== undefined,
           },
           signal,
-        );
-        results[result] += 1;
-      } catch (error) {
-        signal.throwIfAborted();
-        const status = isProviderHttpError(error) ? error.status : null;
-        log.warn("Vercel installation backfill attempt failed", {
-          connectionId: candidate.id,
-          providerStatus: status,
-        });
-        if (
-          isProviderHttpError(error) &&
-          error.status < 500 &&
-          error.status !== 429
-        ) {
-          results.unresolved += 1;
-        } else {
-          results.retryable += 1;
-        }
+        ),
+      );
+      signal.throwIfAborted();
+      if (attempt.ok) {
+        results[attempt.value] += 1;
+        continue;
+      }
+      const error = attempt.error;
+      const status = isProviderHttpError(error) ? error.status : null;
+      log.warn("Vercel installation backfill attempt failed", {
+        connectionId: candidate.id,
+        providerStatus: status,
+      });
+      if (status !== null && status < 500 && status !== 429) {
+        results.unresolved += 1;
+      } else {
+        results.retryable += 1;
       }
     }
 
-    log.info("Vercel installation backfill batch completed", results);
+    log.debug("Vercel installation backfill batch completed", results);
     return {
       ...results,
       status: "processed",
