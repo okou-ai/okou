@@ -443,7 +443,15 @@ function MailDraftBatchEmailHeader({
           <ChevronRight size={15} className="shrink-0" />
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{rowTitle}</span>
+          <span
+            className={
+              expanded
+                ? "block break-words text-sm font-medium whitespace-normal"
+                : "block truncate text-sm font-medium"
+            }
+          >
+            {rowTitle}
+          </span>
           {recipients && subject !== signals.title ? (
             <span className="block truncate text-xs font-normal text-muted-foreground">
               {subject}
