@@ -6,18 +6,22 @@ import {
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { webhooksGoogleFormsRoutes } from "../webhooks-google-forms";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { executionEnvironment } from "./helpers/chat-events-fixture";
@@ -539,5 +543,141 @@ test(
       { runId: execution.runId, text: message(email) },
     ]);
     await expect(delivered(secondary)).resolves.toStrictEqual([]);
+  },
+);
+
+test(
+  "webhooks-google-forms-013 acknowledges events without dispatching after Forms access becomes unavailable",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const realNowMs = now();
+    mockNow(new Date(realNowMs));
+    onTestFinished(() => {
+      clearMockNow();
+    });
+
+    const actor = bdd.user();
+    await bdd.provisionWorkspace(actor);
+    const connectors = createConnectorBddApi(context);
+    const provider = formsProvider(realNowMs);
+    let refreshAttempts = 0;
+
+    function mockFormsOauth(tokenName: string) {
+      mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-forms-test-client");
+      mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-forms-test-secret");
+      server.use(
+        http.post(
+          "https://oauth2.googleapis.com/token",
+          async ({ request }) => {
+            const params = new URLSearchParams(await request.text());
+            if (params.get("grant_type") === "refresh_token") {
+              refreshAttempts += 1;
+              return HttpResponse.json(
+                { error: "invalid_grant" },
+                { status: 400 },
+              );
+            }
+            return HttpResponse.json({
+              access_token: `${tokenName}-forms-token`,
+              refresh_token: `${tokenName}-forms-refresh`,
+              expires_in: 3600,
+              token_type: "Bearer",
+              scope:
+                "https://www.googleapis.com/auth/forms.body.readonly https://www.googleapis.com/auth/forms.responses.readonly https://www.googleapis.com/auth/userinfo.email",
+            });
+          },
+        ),
+        http.get("https://www.googleapis.com/oauth2/v2/userinfo", () => {
+          return HttpResponse.json({
+            id: "primary-forms-owner",
+            email: "primary@forms.test",
+            name: "Forms Primary",
+          });
+        }),
+      );
+    }
+
+    mockFormsOauth("primary");
+    await workflowFixture.connectConnector(actor, "google-forms");
+
+    const workflowId = await workflowFixture.createWorkflow(actor, {
+      name: `survey-expired-${randomUUID().slice(0, 8)}`,
+    });
+    const created = await accept(
+      automations.create({
+        headers: session(actor),
+        params: { workflowId },
+        body: {
+          kind: "event",
+          eventType: "google-forms-response-submitted",
+          eventConfig: {
+            provider: "google-forms",
+            event: "response_submitted",
+            formUrl: provider.formUrl,
+          },
+        },
+      }),
+      [201],
+    );
+    await flushWaitUntilForTest();
+    const watchId = provider.watchFor("primary");
+
+    mockNow(new Date(realNowMs + 2 * 3_600_000));
+    const laterToken = signedPush(realNowMs);
+
+    for (const messageId of ["expired-push-1", "expired-push-2"]) {
+      const response = await accept(
+        forms.post({
+          body: JSON.stringify({
+            message: {
+              messageId,
+              attributes: {
+                formId: provider.formId,
+                watchId,
+                eventType: "RESPONSES",
+              },
+            },
+          }),
+          extraHeaders: {
+            authorization: `Bearer ${laterToken}`,
+            "content-type": "application/json",
+          },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      expect(response.body).toStrictEqual({
+        success: true,
+        watchStates: 1,
+        dispatched: 0,
+        duplicates: 0,
+      });
+    }
+
+    expect(refreshAttempts).toBe(1);
+
+    const accounts = await connectors.listBuiltinConnectorAccounts(
+      actor,
+      "google-forms",
+    );
+    const defaultAccount = accounts.find((entry) => {
+      return entry.isDefault;
+    });
+    expect(defaultAccount).toMatchObject({
+      connectionStatus: "reconnect-required",
+      reconnectReason: "authorization_expired_or_revoked",
+    });
+
+    mockFormsOauth("reconnected");
+    await workflowFixture.connectConnector(actor, "google-forms");
+
+    await accept(
+      automations.delete({
+        headers: session(actor),
+        params: { id: created.body.id },
+      }),
+      [204],
+    );
+    await flushWaitUntilForTest();
   },
 );
