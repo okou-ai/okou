@@ -3,6 +3,7 @@ import {
   createRunnerRuntimeFirewallCatalog,
   projectRunnerConnectorFirewall,
   projectRunnerRuntimeFirewall,
+  type RunnerRuntimeFirewallCatalog,
 } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import type { RunnerBuiltinFirewall } from "@okouai/connectors/firewall-contracts";
 
@@ -24,18 +25,8 @@ import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.se
 
 const MODEL_PROVIDER_FIREWALL_PREFIX = "model-provider:";
 
-interface ConnectorRunnerFirewallCatalog {
-  readonly catalogDigest: string;
-  readonly catalogVersion: string;
-  readonly names: readonly string[];
-  has(name: string): boolean;
-  load(
-    names: readonly string[] | undefined,
-  ): Promise<Record<string, RunnerBuiltinFirewall>>;
-}
-
 interface CatalogCache {
-  catalog: ConnectorRunnerFirewallCatalog | undefined;
+  catalog: RunnerRuntimeFirewallCatalog | undefined;
   key: string | undefined;
 }
 
@@ -63,38 +54,15 @@ const localModelProviderFirewalls = singleton(
 
 function createCatalog(
   connectors: readonly Parameters<typeof projectRunnerConnectorFirewall>[0][],
-): ConnectorRunnerFirewallCatalog {
+): RunnerRuntimeFirewallCatalog {
   const connectorFirewalls = connectors.flatMap((connector) => {
     const firewall = projectRunnerConnectorFirewall(connector);
     return firewall === null ? [] : [firewall];
   });
-  const materialized = createRunnerRuntimeFirewallCatalog([
+  return createRunnerRuntimeFirewallCatalog([
     ...connectorFirewalls,
     ...localModelProviderFirewalls(),
   ]);
-  const nameSet = new Set(materialized.names);
-  return {
-    catalogDigest: materialized.catalogDigest,
-    catalogVersion: materialized.catalogVersion,
-    names: materialized.names,
-    has: (name) => {
-      return nameSet.has(name);
-    },
-    load: (names) => {
-      const selectedNames = names ?? materialized.names;
-      return Promise.resolve(
-        Object.fromEntries(
-          selectedNames.map((name) => {
-            const firewall = materialized.firewalls[name];
-            if (!firewall) {
-              throw new Error(`Missing runner runtime firewall: ${name}`);
-            }
-            return [name, firewall];
-          }),
-        ),
-      );
-    },
-  };
 }
 
 const catalogCache = singleton((): CatalogCache => {

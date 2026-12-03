@@ -55,39 +55,6 @@ fn active_input_source_requires_a_thread_run() {
     assert!(!supports_thread_active_input(None));
 }
 
-#[test]
-fn builtin_firewall_catalog_resolve_request_uses_bounded_timeout_and_empty_body() {
-    let api = ApiClient::new(
-        HttpClient::new(HttpClientConfig {
-            api_url: "https://api.vm0.dev".to_string(),
-            vercel_bypass: None,
-            client_session_id: "runner-session-test".to_string(),
-            runner_version: env!("CARGO_PKG_VERSION"),
-        })
-        .unwrap(),
-        "runner-token".to_string(),
-    );
-
-    let request = api
-        .builtin_firewall_catalog_resolve_request()
-        .build()
-        .unwrap();
-
-    assert_eq!(request.method(), reqwest::Method::POST);
-    assert_eq!(
-        request.url().path(),
-        routes::runners::builtin_firewalls::resolve::RESOLVE.path
-    );
-    assert_eq!(
-        request.timeout(),
-        Some(&BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT)
-    );
-    assert_eq!(
-        request.body().and_then(reqwest::Body::as_bytes),
-        Some(br#"{}"#.as_slice())
-    );
-}
-
 fn api_client_for_server(server: &MockServer) -> ApiClient {
     api_client_for_url(server.base_url())
 }
@@ -210,20 +177,12 @@ async fn api_client_sync_requires_complete_terminal_diagnostics() {
 }
 
 #[tokio::test]
-async fn api_client_resolves_builtin_firewall_catalog_from_older_api() {
+async fn api_client_resolves_builtin_firewall_catalog() {
     let server = MockServer::start_async().await;
-    let missing_get = server
-        .mock_async(|when, then| {
-            when.method(httpmock::Method::GET)
-                .path(routes::runners::builtin_firewalls::GET.path);
-            then.status(404);
-        })
-        .await;
     let mock = server
             .mock_async(|when, then| {
-                when.method(POST)
-                    .path(routes::runners::builtin_firewalls::resolve::RESOLVE.path)
-                    .json_body(serde_json::json!({}));
+                when.method(httpmock::Method::GET)
+                    .path(routes::runners::builtin_firewalls::GET.path);
                 then.status(200).json_body(serde_json::json!({
                     "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "catalogVersion": "test-catalog",
@@ -254,10 +213,9 @@ async fn api_client_resolves_builtin_firewall_catalog_from_older_api() {
     let BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator } =
         api.resolve_builtin_firewall_catalog(None).await.unwrap()
     else {
-        panic!("expected a full catalog from the old API");
+        panic!("expected a full catalog");
     };
     assert!(validator.is_none());
-    missing_get.assert_calls_async(1).await;
 
     assert_eq!(catalog.catalog_version, "test-catalog");
     assert_eq!(

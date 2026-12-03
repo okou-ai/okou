@@ -733,16 +733,9 @@ impl ApiClient {
             None => request,
         };
         let mut resp = send_api(request, LABEL).await?;
-        // Older API builds return 404 for this route. Remove the fallback after
-        // all serving API deployments and supported rollback targets have GET.
-        let legacy = resp.status() == StatusCode::NOT_FOUND;
-        if legacy {
-            resp = send_api(self.builtin_firewall_catalog_resolve_request(), LABEL).await?;
-        }
-
         let status = resp.status();
         if status == StatusCode::NOT_MODIFIED {
-            return if !legacy && validator.is_some() {
+            return if validator.is_some() {
                 Ok(BuiltinFirewallCatalogResolveOutcome::Unchanged)
             } else {
                 Err(ProviderError::Api(format!(
@@ -827,23 +820,8 @@ impl ApiClient {
                 "builtin firewall catalog resolve invalid catalog: {e}"
             ))
         })?;
-        let validator = if legacy {
-            None
-        } else {
-            resp.headers().get(ETAG).cloned()
-        };
+        let validator = resp.headers().get(ETAG).cloned();
         Ok(BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator })
-    }
-
-    fn builtin_firewall_catalog_resolve_request(&self) -> ApiRequestBuilder {
-        self.http
-            .request_route(
-                routes::runners::builtin_firewalls::resolve::RESOLVE,
-                &self.token,
-            )
-            .timeout(BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT)
-            .json(&serde_json::json!({}))
-            .idempotent()
     }
 }
 

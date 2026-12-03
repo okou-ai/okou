@@ -18,8 +18,6 @@ import {
   heartbeatBodySchema,
   heldHomeStateSchema,
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
-  RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX,
-  runnersBuiltinFirewallsResolveContract,
   runnersConnectorRuntimeSyncContract,
   sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
   storageMountEntrySchema,
@@ -1374,85 +1372,6 @@ describe("runner reuse preference contract", () => {
             homeAffinityVersion: 2,
           },
         ],
-      }).success,
-    ).toBe(false);
-  });
-});
-
-describe("runner builtin firewall resolve contract", () => {
-  it("accepts omitted names for full catalog resolution", () => {
-    const result =
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({});
-
-    expect(result.success).toBe(true);
-  });
-
-  it("accepts connector and model-provider names", () => {
-    const result =
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["github", "model-provider:openrouter-codex"],
-      });
-
-    expect(result.success).toBe(true);
-  });
-
-  it("rejects malformed and oversized requests", () => {
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse(null)
-        .success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse([]).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["ModelProvider:openrouter-codex"],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["model-provider:"],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: [],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: null,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: "github",
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: [""],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        name: ["github"],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["github"],
-        extra: true,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: Array.from(
-          { length: RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX + 1 },
-          (_, index) => {
-            return `github-${index}`;
-          },
-        ),
       }).success,
     ).toBe(false);
   });
