@@ -164,7 +164,7 @@ internal fun ArtifactCatalogList(
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
     val returnRow = returnRequest?.let { request ->
-        request.refreshFocusKey?.let { groups.returnRow(it, null) }
+        request.refreshRow?.let { groups.returnRow(it.key, null) }
             ?: groups.returnRow(
                 request.rowKey,
                 request.previousIndex.takeIf { request.rowOffset != null },
@@ -364,7 +364,7 @@ internal fun Modifier.artifactReturnRowFocus(
     query: ArtifactQuery,
 ): Modifier =
     then(PreserveCatalogRowPosition).focusRequester(requester).onFocusChanged {
-        if (!it.hasFocus && request.refreshFocusKey == rowKey) {
+        if (!it.hasFocus && request.refreshRow?.key == rowKey) {
             val latest = model?.state?.value
             // A row removed by refresh still needs a focus handoff.
             if (latest?.query == query && latest.page?.items?.any { it.id == rowKey } == true) {

@@ -181,46 +181,71 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun chatResourcesRestoresTheOpeningRowOffsetAfterRefreshMovesItOffscreen() {
-        val fixture = installGallery(extraFiles = 24)
-        val opening = fixture.allItems.single { it.title == "Launch reference 16" }
-        fixture.removedCatalogIds =
-            fixture.allItems.drop(1).takeWhile { it != opening }.map { it.id }.toSet()
-        openChatResources(fixture)
-        awaitText(opening.title)
-        val model = ready.chatArtifacts
-        val list = compose.onNodeWithTag("chat_resources_list")
-        val opened = compose.onNodeWithText(opening.title)
-        val openingOffset =
-            opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top
-        opened.performClick()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("artifact_preview_title") and hasText(opening.title),
-            8_000,
-        )
+    fun chatResourcesRestoresTheOpeningRowOffsetAfterRefreshMovesItOffscreen() =
+        verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh = false)
 
-        val initialReads = fixture.catalogScopes.size
-        fixture.removedCatalogIds = emptySet()
-        resumeArtifactRoute()
-        compose.waitUntil("resource catalog refresh finished", 8_000) {
-            compose.runOnIdle {
-                fixture.catalogScopes.size > initialReads && model.state.value.reading == null
+    @Test
+    fun chatResourcesKeepsTheOpeningRowVisibleWhenItMovesAfterReturning() =
+        verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh = true)
+
+    private fun verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh: Boolean) {
+        val releaseRefresh = CountDownLatch(1)
+        try {
+            val fixture = installGallery(extraFiles = 24)
+            val opening = fixture.allItems.single { it.title == "Launch reference 16" }
+            fixture.removedCatalogIds =
+                fixture.allItems.drop(1).takeWhile { it != opening }.map { it.id }.toSet()
+            openChatResources(fixture)
+            awaitText(opening.title)
+            val model = ready.chatArtifacts
+            val list = compose.onNodeWithTag("chat_resources_list")
+            val opened = compose.onNodeWithText(opening.title)
+            val openingOffset =
+                opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top
+            opened.performClick()
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("artifact_preview_title") and hasText(opening.title),
+                8_000,
+            )
+
+            val refreshStarted = CountDownLatch(1)
+            fixture.removedCatalogIds = emptySet()
+            fixture.beforeCatalog = { request ->
+                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
+                    refreshStarted.countDown()
+                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                }
             }
-        }
-        val refreshed = model.state.value
-        val refreshedRows = refreshed.page?.items.orEmpty()
-        assertTrue(
-            "Expected the opening row below the old viewport after refresh. " +
-                "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}",
-            refreshedRows.indexOfFirst { it.id == opening.id } >= 16,
-        )
-        compose.onNodeWithContentDescription("Back to chat resources").performClick()
+            resumeArtifactRoute()
+            compose.waitUntil("resource catalog refresh started", 8_000) {
+                refreshStarted.count == 0L
+            }
+            val back = compose.onNodeWithContentDescription("Back to chat resources")
+            if (closeDuringRefresh) {
+                back.performClick()
+                opened.assertIsDisplayed().assertIsFocused()
+            }
+            releaseRefresh.countDown()
+            compose.waitUntil("resource catalog refresh finished", 8_000) {
+                compose.runOnIdle { model.state.value.reading == null }
+            }
+            val refreshed = model.state.value
+            val refreshedRows = refreshed.page?.items.orEmpty()
+            assertTrue(
+                "Expected the opening row below the old viewport after refresh. " +
+                    "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}",
+                refreshedRows.indexOfFirst { it.id == opening.id } >= 16,
+            )
+            if (!closeDuringRefresh) back.performClick()
 
-        opened.assertIsDisplayed().assertIsFocused()
-        assertEquals(
-            openingOffset,
-            opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top,
-        )
+            opened.assertIsDisplayed().assertIsFocused()
+            assertEquals(
+                openingOffset,
+                opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top,
+            )
+        } finally {
+            releaseRefresh.countDown()
+        }
     }
 
     @Test
