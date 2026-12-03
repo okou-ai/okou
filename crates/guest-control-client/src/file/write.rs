@@ -214,7 +214,6 @@ impl ChunkedWriteCleanupGuard {
                     normal_operation,
                     self.write_observer.clone(),
                 ),
-                CLEANUP_EXEC_TIMEOUT_MS,
             )
             .await
             .and_then(validate_cleanup_result)
@@ -229,29 +228,22 @@ impl ChunkedWriteCleanupGuard {
     }
 }
 
-async fn cleanup_outcome_timeout<F>(
-    cleanup: F,
-    timeout_ms: u32,
-) -> ExecOperationWaitOutcome<ExecOperationResult>
+async fn cleanup_outcome_timeout<F>(cleanup: F) -> ExecOperationWaitOutcome<ExecOperationResult>
 where
     F: Future<Output = ExecOperationWaitOutcome<ExecOperationResult>>,
 {
-    match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), cleanup).await {
+    match tokio::time::timeout(
+        Duration::from_millis(u64::from(CLEANUP_EXEC_TIMEOUT_MS)),
+        cleanup,
+    )
+    .await
+    {
         Ok(outcome) => outcome,
         Err(_) => ExecOperationWaitOutcome::unproven(io::Error::new(
             io::ErrorKind::TimedOut,
             "cleanup command timed out",
         )),
     }
-}
-
-async fn cleanup_timeout<F>(cleanup: F, timeout_ms: u32) -> io::Result<ExecOperationResult>
-where
-    F: Future<Output = io::Result<ExecOperationResult>>,
-{
-    tokio::time::timeout(Duration::from_millis(timeout_ms as u64), cleanup)
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "cleanup command timed out"))?
 }
 
 fn write_helper_exec_output(
@@ -337,8 +329,8 @@ impl Drop for ChunkedWriteCleanupGuard {
         let write_observer = FrameWriteObserver::default();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
-                let _ = cleanup_timeout(
-                    exec_operation::exec_operation_cleanup_untracked_on_shared_with_write_observer(
+                let _ = cleanup_outcome_timeout(
+                    exec_operation::exec_operation_cleanup_untracked_with_outcome(
                         &shared,
                         &command,
                         CLEANUP_EXEC_TIMEOUT_MS,
@@ -346,7 +338,6 @@ impl Drop for ChunkedWriteCleanupGuard {
                         sudo,
                         write_observer,
                     ),
-                    CLEANUP_EXEC_TIMEOUT_MS,
                 )
                 .await;
             });
