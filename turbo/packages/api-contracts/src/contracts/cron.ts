@@ -697,6 +697,51 @@ export const cronProcessBackgroundJobsContract = c.router({
       503: apiErrorSchema,
     },
     summary:
-      "Resume compatible background jobs and reclaim terminal export resources",
+      "Process minute-level background jobs (link approvals and hosted domain checks)",
+  },
+});
+
+export const cronProcessMarketingRewardJobsContract = c.router({
+  process: {
+    method: "GET",
+    path: "/api/cron/process-marketing-reward-jobs",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ processed: number() }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Observe marketing invitations and deliver pending reward and workflow events",
+  },
+});
+
+export const cronProcessUserExportsContract = c.router({
+  process: {
+    method: "GET",
+    path: "/api/cron/process-user-exports",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        processed: number(),
+        cleaned: number(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Advance durable user exports and reclaim terminal export resources",
+  },
+});
+
+export const cronCleanupBackgroundJobsContract = c.router({
+  cleanup: {
+    method: "GET",
+    path: "/api/cron/cleanup-background-jobs",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ cleaned: number() }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Clean up expired onboarding recommendation records and retired workflow attachments",
   },
 });

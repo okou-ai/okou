@@ -1,5 +1,5 @@
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
-import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { cronProcessMarketingRewardJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronProcessMarketingRewardJobsRoutes } from "../cron-process-marketing-reward-jobs";
 import { mockNow, now } from "../../../lib/time";
 import { marketingRewardSettlementContract } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
@@ -123,7 +123,7 @@ test("retains the creator separately from the executor and the complete lineage 
   // The retry cron drains due jobs for every organization.
   const cronApp = await setupApp({
     context,
-    routes: cronProcessBackgroundJobsRoutes,
+    routes: cronProcessMarketingRewardJobsRoutes,
     isolatePg: true,
   });
   const received = capture();
@@ -220,7 +220,7 @@ test("retains the creator separately from the executor and the complete lineage 
   });
   expect(atom).toStrictEqual([completionFact]);
   // A mismatching Atom receipt retries only Atom. Both survive a repeated Run callback.
-  const cron = cronApp(cronProcessBackgroundJobsContract);
+  const cron = cronApp(cronProcessMarketingRewardJobsContract);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await accept(
       cron.process({

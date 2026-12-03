@@ -128,16 +128,9 @@ export const deliverMarketingRewardProjections$ = command(
         jobs.push(job);
       }
     }
-    const outcomes = await Promise.allSettled(
-      jobs.map((job) => {
-        return set(publishProjection$, job, signal);
-      }),
-    );
-    signal.throwIfAborted();
-    for (const outcome of outcomes) {
-      if (outcome.status === "rejected") {
-        throw outcome.reason;
-      }
+    for (const job of jobs) {
+      await set(publishProjection$, job, signal);
+      signal.throwIfAborted();
     }
     return jobs.length;
   },

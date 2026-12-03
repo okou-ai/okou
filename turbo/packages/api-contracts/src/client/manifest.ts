@@ -248,6 +248,7 @@ export const clientDescriptorManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
@@ -260,7 +261,9 @@ export const clientDescriptorManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
+      "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",

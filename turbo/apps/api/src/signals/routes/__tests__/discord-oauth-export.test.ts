@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import AdmZip from "adm-zip";
 import { expect, onTestFinished, test } from "vitest";
 import { iso, literal, object, string, uuid } from "zod";
+import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { discordOauthContract } from "@okouai/api-contracts/contracts/discord-oauth";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { discordOauthRoutes } from "../discord-oauth";
 import { userExportRoutes } from "../user-export";
 import { createBddApi } from "./helpers/api-bdd";
@@ -53,6 +56,11 @@ async function startAttempt(user: DiscordActor, guildId: string) {
 }
 
 test("downloads only the requesting owner's OAuth export content without capabilities through the normal export request", async () => {
+  const app = await setupApp({
+    context,
+    routes: [...userExportRoutes, ...cronProcessUserExportsRoutes],
+    isolatePg: true,
+  });
   configureDiscordApp();
   const owner = actor();
   const peer = {
@@ -90,12 +98,17 @@ test("downloads only the requesting owner's OAuth export content without capabil
     data: [{ role: owner.orgRole, organization: { id: owner.orgId } }],
     totalCount: 1,
   });
-  const client = setupApp({ context, routes: userExportRoutes })(
-    userExportContract,
-  );
+  const client = app(userExportContract);
   const started = await accept(
     client.post({ headers: authenticate(owner) }),
     [202],
+  );
+  mockEnv("CRON_SECRET", "discord-export-cron-secret");
+  await accept(
+    app(cronProcessUserExportsContract).process({
+      headers: { authorization: "Bearer discord-export-cron-secret" },
+    }),
+    [200],
   );
   await flushWaitUntilForTest();
   const status = await accept(
