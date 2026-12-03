@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.166.1](https://github.com/okou-ai/okou/compare/api-v2.166.0...api-v2.166.1) (2026-12-03)
+
+
+### Refactoring
+
+* **api:** simplify run event batch ownership ([#53151](https://github.com/okou-ai/okou/issues/53151)) ([e5c5213](https://github.com/okou-ai/okou/commit/e5c52133845944684b33022ba4485fd8fc5904c5))
+
 ## [2.166.0](https://github.com/okou-ai/okou/compare/api-v2.165.0...api-v2.166.0) (2026-12-03)
 
 

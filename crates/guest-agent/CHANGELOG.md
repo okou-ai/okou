@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.116.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.9...guest-agent-v0.116.10) (2026-12-03)
+
+
+### Refactoring
+
+* **api:** simplify run event batch ownership ([#53151](https://github.com/okou-ai/okou/issues/53151)) ([e5c5213](https://github.com/okou-ai/okou/commit/e5c52133845944684b33022ba4485fd8fc5904c5))
+
 ## [0.116.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.8...guest-agent-v0.116.9) (2026-12-03)
 
 
