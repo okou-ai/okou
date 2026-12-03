@@ -284,7 +284,8 @@ internal fun ArtifactCatalogList(
                         val focusModifier =
                             when {
                                 returnRequest != null && item.id == returnRow?.key ->
-                                    returnFocus.artifactReturnRowFocus(
+                                    Modifier.artifactReturnRowFocus(
+                                        returnFocus,
                                         returnRequest,
                                         rowFocus,
                                         item.id,
@@ -354,19 +355,20 @@ private fun Map<ArtifactDay, List<ArtifactItem>>.returnRow(
     return nearest
 }
 
-internal fun DirectoryReturnFocus.artifactReturnRowFocus(
+internal fun Modifier.artifactReturnRowFocus(
+    returnFocus: DirectoryReturnFocus,
     request: DirectoryReturnFocus.Request,
     requester: FocusRequester,
     rowKey: String,
     model: ArtifactCatalogModel?,
     query: ArtifactQuery,
 ): Modifier =
-    PreserveCatalogRowPosition.focusRequester(requester).onFocusChanged {
+    then(PreserveCatalogRowPosition).focusRequester(requester).onFocusChanged {
         if (!it.hasFocus && request.refreshFocusKey == rowKey) {
             val latest = model?.state?.value
             // A row removed by refresh still needs a focus handoff.
             if (latest?.query == query && latest.page?.items?.any { it.id == rowKey } == true) {
-                finish(request)
+                returnFocus.finish(request)
             }
         }
     }

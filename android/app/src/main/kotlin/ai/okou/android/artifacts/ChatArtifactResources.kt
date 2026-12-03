@@ -392,7 +392,8 @@ internal fun ChatArtifactResources(
                     val focusModifier =
                         when {
                             returnRequest != null && item.id == artifactReturnRow?.key ->
-                                focusReturn.artifactReturnRowFocus(
+                                Modifier.artifactReturnRowFocus(
+                                    focusReturn,
                                     returnRequest,
                                     rowFocus,
                                     item.id,
