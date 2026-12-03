@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.84.1](https://github.com/okou-ai/okou/compare/android-v0.84.0...android-v0.84.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** align the for you direction composer width ([#53174](https://github.com/okou-ai/okou/issues/53174)) ([72a451c](https://github.com/okou-ai/okou/commit/72a451c168f598c5d9d284acea87481ab5556d46))
+* **android:** bind artifact refresh feedback to the visible pane ([#53243](https://github.com/okou-ai/okou/issues/53243)) ([4f19428](https://github.com/okou-ai/okou/commit/4f19428c0d7ce42aa9744fb48f81658d08c15372))
+* **android:** keep delayed follow-ups visible at the end of chat ([#53242](https://github.com/okou-ai/okou/issues/53242)) ([5e090e3](https://github.com/okou-ai/okou/commit/5e090e313f81bc51fef4ccf36757de2a1a925340))
+
 ## [0.84.0](https://github.com/okou-ai/okou/compare/android-v0.83.6...android-v0.84.0) (2026-12-03)
 
 
