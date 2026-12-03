@@ -20,7 +20,12 @@ import {
   Table2,
   Video,
 } from "lucide-react";
-import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
+import type {
+  ComponentPropsWithoutRef,
+  ComponentPropsWithRef,
+  CSSProperties,
+  ReactNode,
+} from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { useTranslation } from "react-i18next";
 import { iso } from "zod";
@@ -56,6 +61,7 @@ import {
 } from "../okou-page/chat-body-cards.tsx";
 import type { SharedThreadArtifactSignals } from "../../signals/shared-thread-page/shared-thread-rich-content.ts";
 import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
+import { ArtifactLinkHoverCard } from "../okou-page/artifact-link-hover-card.tsx";
 import {
   fallbackHtmlPreviewTitle,
   shouldUseNativeAnchorNavigation,
@@ -74,7 +80,7 @@ import { urlLabel } from "./url-label.tsx";
 import { MermaidDiagramView } from "./mermaid-diagram.tsx";
 
 type MarkdownNodeProp = { node?: Element };
-type MarkdownAnchorProps = ComponentPropsWithoutRef<"a"> & MarkdownNodeProp;
+type MarkdownAnchorProps = ComponentPropsWithRef<"a"> & MarkdownNodeProp;
 type MarkdownImageProps = ComponentPropsWithoutRef<"img"> & MarkdownNodeProp;
 type MarkdownVideoProps = ComponentPropsWithoutRef<"video"> & MarkdownNodeProp;
 type MarkdownSpanProps = ComponentPropsWithoutRef<"span"> & MarkdownNodeProp;
@@ -283,7 +289,7 @@ function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
   const openMailDraft = useSet(openThreadMailDraft$);
   const openMailBatch = useSet(openThreadMailBatch$);
   const card = rest.node?.data?.card;
-  return (
+  const link = (
     <PlainLink
       href={href}
       {...rest}
@@ -314,6 +320,18 @@ function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
       {children}
     </PlainLink>
   );
+  if (card?.kind === "artifact") {
+    const offset = rest.node?.position?.start?.offset;
+    const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
+    return (
+      <ArtifactLinkHoverCard
+        card={card}
+        hoverCardKey={hoverCardKey}
+        trigger={link}
+      />
+    );
+  }
+  return link;
 }
 
 function ArtifactImage({

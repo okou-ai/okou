@@ -252,6 +252,7 @@ type ArtifactAction =
       readonly surface:
         | "dialog"
         | "page"
+        | "hover_card"
         | "file_preview"
         | "attachment_chip"
         | "shared_preview"
@@ -260,17 +261,17 @@ type ArtifactAction =
     }
   | {
       readonly action: "markdown_export";
-      readonly surface: "dialog" | "page";
+      readonly surface: "dialog" | "page" | "hover_card";
       readonly format: "pdf" | "docx";
     }
   | {
       readonly action: "google_drive_sync";
-      readonly surface: "dialog" | "page" | "inline_table";
+      readonly surface: "dialog" | "page" | "hover_card" | "inline_table";
       readonly target: "file" | "document" | "spreadsheet" | "presentation";
     }
   | {
       readonly action: "banner_share";
-      readonly surface: "dialog" | "sidebar";
+      readonly surface: "dialog" | "sidebar" | "hover_card";
       readonly target: "hosted_site";
       readonly show_banner: boolean | "unknown";
     };

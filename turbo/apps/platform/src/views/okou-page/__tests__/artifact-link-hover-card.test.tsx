@@ -1,0 +1,183 @@
+// @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { test, expect } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { click } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  artifactFile,
+  findNamedMenuItem,
+} from "./chat-attachment-test-helpers.ts";
+import {
+  assistantRow,
+  attachment,
+  conversation,
+  serveReference,
+} from "./attachment-preview-boundaries.ts";
+import { findAction } from "./connector-integrations-test-helpers.ts";
+
+const context = testContext();
+
+test("artifact-link-hover-card-001 hovering an image link opens an upward card with thumbnail and unified actions", async () => {
+  const user = userEvent.setup();
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const browser = context.mocks.browser.blobDownload();
+  const image = attachment("architecture-diagram.png", "image/png");
+  serveReference(context, image);
+  await conversation(context, {
+    chatEvents: [assistantRow("[Architecture diagram](" + image.path + ")")],
+    artifacts: [
+      artifactFile(image.filename, {
+        id: image.id,
+        url: image.path,
+        contentType: image.contentType,
+      }),
+    ],
+  });
+
+  const link = await findAction("link", "Architecture diagram");
+  await user.hover(link);
+
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  expect(card.closest('[data-slot="hover-card-content"]')).toHaveAttribute(
+    "data-side",
+    "top",
+  );
+  const thumbnail = await within(card).findByTestId(
+    "artifact-hover-card-thumbnail",
+  );
+  await waitFor(() => {
+    const src = thumbnail.querySelector("img")?.getAttribute("src");
+    expect(src).toContain("/cdn-cgi/image/");
+    expect(src).toContain(new URL(image.url).pathname);
+  });
+
+  click(await findAction("button", "Copy link", card));
+  await waitFor(() => {
+    expect(clipboard.writes).toContain("https://app.okou.ai" + image.path);
+  });
+
+  click(await findAction("button", "Download artifact", card));
+  click(await findNamedMenuItem("Download"));
+  await waitFor(() => {
+    expect(browser.downloads).toStrictEqual([
+      { url: image.url, filename: image.filename, blob: null },
+    ]);
+  });
+
+  click(thumbnail);
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  await waitFor(() => {
+    expect(sidebar.querySelector("img")).toHaveAttribute("src", image.url);
+  });
+});
+
+test("artifact-link-hover-card-002 hovering another link keeps the open sidebar share scope isolated", async () => {
+  const user = userEvent.setup();
+  const first = attachment("sidebar-notes.md", "text/markdown");
+  const second = attachment("roadmap-brief.md", "text/markdown");
+  context.mocks.api(
+    artifactAccessContract.getVisibility,
+    ({ params, respond }) => {
+      const file = [first, second].find((candidate) => {
+        return candidate.id === params.artifactId;
+      });
+      if (!file) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Unknown artifact" },
+        });
+      }
+      return respond(200, {
+        artifactId: file.id,
+        kind: "file",
+        visibility: file.id === first.id ? "public" : "private",
+        ownerUrl: "https://app.okou.ai" + file.path,
+        shareUrl:
+          file.id === first.id ? "https://a.okou.io/pubsidebar.md" : null,
+        shortUrl: null,
+        organization: { id: "org_default", name: "Field team" },
+      });
+    },
+  );
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares: [] });
+  });
+  serveReference(context, first);
+  await conversation(context, {
+    chatEvents: [
+      assistantRow(
+        [
+          "[Sidebar notes](" + first.path + ")",
+          "[Roadmap brief](" + second.path + ")",
+        ].join(" and "),
+      ),
+    ],
+    artifacts: [first, second].map((file) => {
+      return artifactFile(file.filename, {
+        id: file.id,
+        url: file.path,
+        contentType: file.contentType,
+      });
+    }),
+  });
+
+  // Open the first artifact in the sidebar first.
+  click(await findAction("link", "Sidebar notes"));
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+
+  // Hover the second link and open its share menu from the hover card.
+  const secondLink = await findAction("link", "Roadmap brief");
+  await user.hover(secondLink);
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  expect(
+    within(card).queryByTestId("artifact-hover-card-thumbnail"),
+  ).toBeNull();
+  await expect(
+    findAction("button", "Share artifact", card),
+  ).resolves.toBeVisible();
+  await expect(
+    findAction("button", "Download artifact", card),
+  ).resolves.toBeVisible();
+
+  // The sidebar's own Share button remains intact after closing the hover card.
+  await user.unhover(secondLink);
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-link-hover-card")).toBeNull();
+  });
+  await expect(
+    findAction("button", "Share artifact", sidebar),
+  ).resolves.toBeVisible();
+});
+
+test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, copy link, and share actions", async () => {
+  const user = userEvent.setup();
+  const browser = context.mocks.browser.blobDownload();
+  const bundle = attachment("release-bundle.zip", "application/zip");
+  serveReference(context, bundle);
+  await conversation(context, {
+    chatEvents: [assistantRow("[Release bundle](" + bundle.path + ")")],
+    artifacts: [
+      artifactFile(bundle.filename, {
+        id: bundle.id,
+        url: bundle.path,
+        contentType: bundle.contentType,
+      }),
+    ],
+  });
+
+  const link = await findAction("link", "Release bundle");
+  await user.hover(link);
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  expect(
+    within(card).queryByTestId("artifact-hover-card-thumbnail"),
+  ).toBeNull();
+
+  click(await findAction("button", "Download", card));
+  await waitFor(() => {
+    expect(browser.downloads).toStrictEqual([
+      { url: bundle.url, filename: bundle.filename, blob: null },
+    ]);
+  });
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+});
