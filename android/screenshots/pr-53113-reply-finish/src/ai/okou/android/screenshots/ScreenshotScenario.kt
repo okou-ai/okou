@@ -130,7 +130,7 @@ class ScreenshotScenario {
             device.executeShellCommand("settings put system font_scale ${if (largeText) 2.0 else 1.0}")
             device.executeShellCommand("wm density 160")
             device.executeShellCommand("wm size ${if (largeText) "320x892" else "440x892"}")
-            device.executeShellCommand("cmd uimode night yes")
+            device.executeShellCommand("cmd uimode night ${if (largeText) "yes" else "no"}")
             val opened = ActivityScenario.launch(MainActivity::class.java)
             activity = opened
             device.awaitChatList(app)
