@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
   click,
@@ -18,9 +17,6 @@ import {
 } from "./template-submission-fixtures.ts";
 
 const context = testContext();
-const enabledFeatures = Object.freeze({
-  [FeatureSwitchKey.PresentationOutputFormat]: true,
-});
 const presentationMode =
   "Presentation mode: produce new content as a presentation; handle questions and revision requests as asked.";
 
@@ -63,7 +59,7 @@ test.each(["html", "pptx"] as const)(
   async (presentationFormat) => {
     context.mocks.data.userPreferences({ presentationFormat });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+    await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     await selectPresentation();
     expect(
@@ -84,7 +80,7 @@ test.each(["html", "pptx"] as const)(
 test("A template attached to a question keeps the question with mode context instead of a create instruction", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);
-  await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+  await setupPage({ context, path: "/" });
   await selectPresentation();
   const prompt = "What prompt did you receive? Do not generate a presentation.";
   await fill(await findComposerEditor(), prompt);
@@ -111,7 +107,7 @@ test.each([
   async ({ option, setting }) => {
     context.mocks.data.userPreferences({ presentationFormat: "pptx" });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+    await setupPage({ context, path: "/" });
     await selectPresentation();
     click(screen.getByRole("combobox", { name: "Slide count" }));
     click(await screen.findByRole("option", { name: option }));
@@ -154,7 +150,7 @@ test.each(["html", "pptx"] as const)(
       });
     });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+    await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     await waitFor(() => {
       expect(editor).toHaveTextContent(deck.title);
@@ -197,7 +193,7 @@ test("A restored feedback template keeps its explicit format with a different me
     });
   });
   const submission = captureTemplateSubmission(context);
-  await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+  await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
   await waitFor(() => {
     expect(editor).toHaveTextContent(feedback.quote);
@@ -214,7 +210,7 @@ test.each(["html", "pptx"] as const)(
   async (presentationFormat) => {
     context.mocks.data.userPreferences({ presentationFormat });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+    await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     const chart = await openChart();
     const outputs = within(chart).getByRole("group", { name: "Output format" });
@@ -251,7 +247,7 @@ test.each(["Website", "Report"] as const)(
   async (output) => {
     context.mocks.data.userPreferences({ presentationFormat: "pptx" });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+    await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     const chart = await openChart();
     const outputs = within(chart).getByRole("group", { name: "Output format" });
@@ -276,7 +272,7 @@ test.each(["Website", "Report"] as const)(
 test("An untagged message submits only the user's request with a saved presentation default", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);
-  await setupPage({ context, path: "/", featureSwitches: enabledFeatures });
+  await setupPage({ context, path: "/" });
   const prompt = "哈哈哈";
   await fill(await findComposerEditor(), prompt);
   click(button("Send"));
@@ -287,13 +283,12 @@ test("An untagged message submits only the user's request with a saved presentat
   expect(body.prompt).toBe(prompt);
 });
 
-test("A chosen template keeps its slide range when format preferences are disabled", async () => {
+test("A chosen template keeps its slide range with a saved presentation format", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.PresentationOutputFormat]: false },
   });
   await selectPresentation();
   click(screen.getByRole("combobox", { name: "Slide count" }));

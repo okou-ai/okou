@@ -7,7 +7,6 @@ import {
   type UpdateUserPreferencesRequest,
   type UserPreferencesResponse,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -32,9 +31,6 @@ import {
 } from "./chat-continuity-test-helpers.ts";
 
 const context = testContext();
-const features = Object.freeze({
-  [FeatureSwitchKey.PresentationOutputFormat]: true,
-});
 const menuTitle = "Choose your default presentation format";
 
 function control(
@@ -137,7 +133,7 @@ test.each(["html", "pptx"] as const)(
   async (format) => {
     const preferences = mockPreferences();
     const capture = createTemplateGalleryHelpers(context).mockTemplateChat();
-    await setupPage({ context, path: "/", featureSwitches: features });
+    await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     const slides = await openPresentation();
     click(slides);
@@ -182,7 +178,7 @@ test("Escape and outside clicks leave the original draft and attachments ready a
     contentType: file.type,
     url: "/artifacts/30000000000040008000000000000023.txt",
   });
-  await setupPage({ context, path: "/", featureSwitches: features });
+  await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
   await openPresentation();
   await fill(editor, "Keep the original briefing");
@@ -221,7 +217,7 @@ test("A failed save keeps setup and the draft, then an explicit retry sends once
     failFirstSave: true,
   });
   const capture = createTemplateGalleryHelpers(context).mockTemplateChat();
-  await setupPage({ context, path: "/", featureSwitches: features });
+  await setupPage({ context, path: "/" });
   const editor = await findComposerEditor();
   await openPresentation();
   await fill(editor, "Retain this draft until saving succeeds");
@@ -261,7 +257,6 @@ test("A saved default survives a rejected send and resubmitting does not resave"
   await setupPage({
     context,
     path: `/chats/${THREAD_ID}`,
-    featureSwitches: features,
   });
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("radiogroup", { name: "Create" });
@@ -318,7 +313,6 @@ test("Opening a side pane releases the retained composer's old send lock without
     context,
     ...workspace.pageOptions,
     path: `/chats/${main.id}`,
-    featureSwitches: { [FeatureSwitchKey.PresentationOutputFormat]: false },
   });
   try {
     await fill(await findComposerEditor(), firstPrompt);
@@ -359,7 +353,7 @@ test.each(["enter", "cmd-enter"] as const)(
     mockPreferences({ sendMode });
     context.mocks.browser.userAgent("Mozilla/5.0 (X11; Linux x86_64)");
     createTemplateGalleryHelpers(context).mockTemplateChat();
-    await setupPage({ context, path: "/", featureSwitches: features });
+    await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();
     await openPresentation();
     await fill(editor, "Keep composing this presentation");
@@ -414,7 +408,6 @@ test("Visualization Presentation queues through first-use setup without replacin
   await setupPage({
     context,
     path: `/chats/${THREAD_ID}`,
-    featureSwitches: features,
   });
   await screen.findByText("Review underway");
   await clickComposerAddMenuItem("Create");
@@ -462,7 +455,6 @@ test("Stop remains available without asking for a presentation default", async (
   await setupPage({
     context,
     path: `/chats/${THREAD_ID}`,
-    featureSwitches: features,
   });
   await screen.findByText("An active presentation");
   await openTemplateRecommendations("Presentation");
