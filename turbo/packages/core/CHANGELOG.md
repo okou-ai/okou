@@ -1,5 +1,25 @@
 # Changelog
 
+## [8.906.0](https://github.com/okou-ai/okou/compare/core-v8.905.1...core-v8.906.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+* **mail:** enable batch draft review for staff workspaces ([#53166](https://github.com/okou-ai/okou/issues/53166)) ([e82273f](https://github.com/okou-ai/okou/commit/e82273f842f45238941091cd6cabadfefd9e47d7))
+
+
+### Refactoring
+
+* remove the presentation convert feature switch ([#53167](https://github.com/okou-ai/okou/issues/53167)) ([c553383](https://github.com/okou-ai/okou/commit/c55338386f3fa3d72e17eb3ea64cae087aecfb81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.0
+
 ## [8.905.1](https://github.com/okou-ai/okou/compare/core-v8.905.0...core-v8.905.1) (2026-12-03)
 
 

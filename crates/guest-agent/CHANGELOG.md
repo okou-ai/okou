@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.116.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.11...guest-agent-v0.116.12) (2026-12-03)
+
+
+### Refactoring
+
+* **guest:** use the rpc budget for diagnostic events ([#53160](https://github.com/okou-ai/okou/issues/53160)) ([a2d29c0](https://github.com/okou-ai/okou/commit/a2d29c0d419501fc962877e0ab71b0b05a97ffd2))
+
 ## [0.116.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.10...guest-agent-v0.116.11) (2026-12-03)
 
 ## [0.116.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.9...guest-agent-v0.116.10) (2026-12-03)

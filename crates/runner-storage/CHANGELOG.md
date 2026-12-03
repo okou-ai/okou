@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.67](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.66...runner-storage-v0.12.67) (2026-12-03)
+
+
+### Performance Improvements
+
+* **runner-storage:** read cached archives in one blocking task ([#53147](https://github.com/okou-ai/okou/issues/53147)) ([7094411](https://github.com/okou-ai/okou/commit/7094411d75e0a21801b6cc37fbbd87383a629e9b))
+
 ## [0.12.66](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.65...runner-storage-v0.12.66) (2026-12-03)
 
 ## [0.12.65](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.64...runner-storage-v0.12.65) (2026-12-03)

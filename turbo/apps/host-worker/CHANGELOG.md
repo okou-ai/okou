@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.11.0](https://github.com/okou-ai/okou/compare/host-worker-v1.10.82...host-worker-v1.11.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.0
+    * @okouai/core bumped to 8.906.0
+    * @okouai/ui bumped to 1.24.0
+
 ## [1.10.82](https://github.com/okou-ai/okou/compare/host-worker-v1.10.81...host-worker-v1.10.82) (2026-12-03)
 
 

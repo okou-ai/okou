@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.167.0](https://github.com/okou-ai/okou/compare/api-v2.166.2...api-v2.167.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+* **api:** include workspace and entitlement plan key in billing status ([#53164](https://github.com/okou-ai/okou/issues/53164)) ([40c56c1](https://github.com/okou-ai/okou/commit/40c56c1ea2a1fd9245343a49c8f60f5bf8ca69a1))
+* **mail:** enable batch draft review for staff workspaces ([#53166](https://github.com/okou-ai/okou/issues/53166)) ([e82273f](https://github.com/okou-ai/okou/commit/e82273f842f45238941091cd6cabadfefd9e47d7))
+
+
+### Bug Fixes
+
+* **api:** choose artifact format by intended use ([#52986](https://github.com/okou-ai/okou/issues/52986)) ([5f1b039](https://github.com/okou-ai/okou/commit/5f1b039c5ac9629321b57deec9c1ec06a24fc77a))
+
+
+### Refactoring
+
+* **guest:** use the rpc budget for diagnostic events ([#53160](https://github.com/okou-ai/okou/issues/53160)) ([a2d29c0](https://github.com/okou-ai/okou/commit/a2d29c0d419501fc962877e0ab71b0b05a97ffd2))
+* remove the presentation convert feature switch ([#53167](https://github.com/okou-ai/okou/issues/53167)) ([c553383](https://github.com/okou-ai/okou/commit/c55338386f3fa3d72e17eb3ea64cae087aecfb81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.0
+    * @okouai/core bumped to 8.906.0
+    * @okouai/db bumped to 2.80.0
+    * @okouai/pi-agent-runtime bumped to 1.52.150
+
 ## [2.166.2](https://github.com/okou-ai/okou/compare/api-v2.166.1...api-v2.166.2) (2026-12-03)
 
 

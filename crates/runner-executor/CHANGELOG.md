@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.28.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.14...runner-executor-v0.28.15) (2026-12-03)
+
 ## [0.28.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.13...runner-executor-v0.28.14) (2026-12-03)
 
 ## [0.28.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.12...runner-executor-v0.28.13) (2026-12-03)
