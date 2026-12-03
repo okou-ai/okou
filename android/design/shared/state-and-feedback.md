@@ -7,13 +7,14 @@ for different operations. Scope requests, results, and timers to the account,
 workspace, and actual object or query. Apply results only while that scope
 remains current and authorized.
 
-| Pattern                                        | Use                                                                                                                                                                                                           |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart. |
-| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, and connectors. Evaluate freshness at reopen per scope.                                     |
-| On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                    |
-| One operation with bounded retry               | Preview, link creation, access changes and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                    |
-| Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                           |
+| Pattern                                        | Use                                                                                                                                                                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart.                 |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, and connectors. Evaluate freshness at reopen per scope.                                                     |
+| Process-memory cache by reply event            | [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups). Keep successful, usable suggestions by account, workspace, chat, and `userEventId`. Eligibility and access govern reuse, with no fixed TTL. |
+| On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                    |
+| One operation with bounded retry               | Preview, link creation, access changes and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                                    |
+| Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                                           |
 
 Show usable persisted data as soon as the account and previously confirmed
 scope are identified. Its age affects refresh feedback. Cached confirmed

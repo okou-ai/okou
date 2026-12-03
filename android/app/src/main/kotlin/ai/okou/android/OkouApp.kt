@@ -2611,7 +2611,7 @@ internal fun OkouApp(
                                     composerTarget != null &&
                                         composer != null &&
                                         (newTarget != null || pendingNewChat == null)
-                                var followup by
+                                val pendingFollowup =
                                     remember(chatTarget, confirmedTarget) {
                                         mutableStateOf<String?>(null)
                                     }
@@ -2660,7 +2660,11 @@ internal fun OkouApp(
                                                 readVisit = conversationReadVisit,
                                                 onFollowup =
                                                     if (hasComposer && confirmedTarget != null) {
-                                                        { prompt -> followup = prompt }
+                                                        { prompt ->
+                                                            pendingFollowup.value =
+                                                                pendingFollowup.value.orEmpty() +
+                                                                    prompt
+                                                        }
                                                     } else null,
                                                 artifactActions =
                                                     thread?.let {
@@ -2812,8 +2816,8 @@ internal fun OkouApp(
                                             composer,
                                             composerTarget,
                                             modifier = contentWidth,
-                                            followup = followup,
-                                            onFollowupInserted = { followup = null },
+                                            pendingFollowup =
+                                                pendingFollowup.takeIf { confirmedTarget != null },
                                             beforeSend = {
                                                 if (wideWelcome)
                                                     startNewChat(null, resetDestination = false)

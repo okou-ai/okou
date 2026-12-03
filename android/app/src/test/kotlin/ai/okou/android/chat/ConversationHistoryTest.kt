@@ -124,6 +124,85 @@ internal abstract class ConversationHistoryTestFixture {
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
+internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() {
+    @Test
+    fun cachesOnlyWithinTheAuthorizedWorkspaceChatAndEventAndEvictsOnDenial() = runTest {
+        val requests = mutableListOf<Pair<String, String>>()
+        val service =
+            object : Service() {
+                override suspend fun suggestFollowup(
+                    threadId: String,
+                    userEventId: String,
+                ): ConversationFollowup {
+                    requests += threadId to userEventId
+                    return ConversationFollowup(
+                        "Follow up in $threadId on $userEventId",
+                        ConversationFollowupKind.Talk,
+                    )
+                }
+            }
+        val store = cache()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val leases = mutableListOf<ChatCacheStore.Lease>()
+        val models = mutableListOf<ConversationHistoryModel>()
+        fun history(scope: WorkspaceIdentity): ConversationHistoryModel {
+            val lease = store.open(scope) { true }.also(leases::add)
+            return ConversationHistoryModel(
+                    service,
+                    lease,
+                    backgroundScope,
+                    { true },
+                    {},
+                    {},
+                    dispatcher,
+                )
+                .also(models::add)
+        }
+        suspend fun ConversationHistoryModel.show(threadId: String, event: String) {
+            open(thread(threadId))
+            uiState.first { it.thread?.id == threadId && it.phase == HistoryPhase.Ready }
+            val visit = checkNotNull(beginVisit(threadId, uiState.value.generation))
+            visit.showFollowup(event)
+            val result = visit.followup.first { it != null }
+            assertEquals("Follow up in $threadId on $event", result?.followup?.prompt)
+            endVisit(visit)
+        }
+        try {
+            val model = history(identity)
+            model.show(CHAT_PERSONAL, "event-1")
+            model.show(CHAT_IN_PROJECT, "event-1")
+            advanceTimeBy(660_000)
+            model.show(CHAT_PERSONAL, "event-1")
+            assertEquals(listOf(CHAT_PERSONAL to "event-1", CHAT_IN_PROJECT to "event-1"), requests)
+
+            model.show(CHAT_PERSONAL, "event-2")
+            service.threadStatus = 403
+            model.refresh()
+            model.uiState.first { it.phase == HistoryPhase.Missing }
+            service.threadStatus = null
+            model.refresh()
+            model.show(CHAT_PERSONAL, "event-2")
+            model.show(CHAT_IN_PROJECT, "event-1")
+            assertEquals(
+                listOf(CHAT_PERSONAL to "event-2", CHAT_PERSONAL to "event-2"),
+                requests.drop(2),
+            )
+
+            model.close()
+            history(identity.copy(workspaceId = "different-workspace"))
+                .show(CHAT_PERSONAL, "event-2")
+            history(identity.copy(userId = "different-user")).show(CHAT_PERSONAL, "event-2")
+            assertEquals(6, requests.size)
+        } finally {
+            models.forEach { it.close() }
+            leases.forEach { it.close() }
+        }
+    }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     @Test
     fun readingAnchorSurvivesReopenAndStaysScopedToAccountWorkspaceAndThread() = runTest {

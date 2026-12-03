@@ -474,8 +474,9 @@ class CanonicalWorkspaceSession(
                 if (refused.status == 403 || refused.status == 404) return null
                 throw refused
             }
+        if (suggestion.userEventId != userEventId) throw ApiFailure.IncompatibleResponse()
         if (suggestion.status != FollowupSuggestionStatus.AVAILABLE) return null
-        val followup = suggestion.followup ?: return null
+        val followup = suggestion.followup?.takeIf { it.prompt.isNotBlank() } ?: return null
         return ConversationFollowup(
             followup.prompt,
             when (followup.kind) {

@@ -11,6 +11,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -57,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -87,6 +89,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -397,13 +400,44 @@ internal fun ConversationRoute(
         var paneFeedbackHeight by remember(feedback, queueFeedback) { mutableIntStateOf(0) }
         val waitingForFeedbackLayout = paneFeedbackVisible && paneFeedbackHeight == 0
         val showFeedbackLane = paneFeedbackVisible || paneFeedbackHeight > 0
-        val endSpacerHeight =
-            if (paneFeedbackHeight > 0) {
+        val followupPrompt =
+            followupResult?.followup?.prompt.takeIf { stopPlacement?.workflowBounds == null }
+        var retainedPrompt by remember { mutableStateOf<String?>(null) }
+        SideEffect { if (followupPrompt != null) retainedPrompt = followupPrompt }
+        val displayedPrompt = followupPrompt ?: retainedPrompt
+        var measuredFollowupHeight by remember { mutableIntStateOf(0) }
+        val followupFade = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
+        val followupOpacity = followupFade.asState()
+        val hasMeasuredFollowup = measuredFollowupHeight > 0
+        val feedbackClearance =
+            if (paneFeedbackHeight > 0)
                 paneFeedbackHeight +
                     with(density) {
                         ReadingEdgeFadeHeight.roundToPx() - TimelineEndPadding.roundToPx()
                     }
-            } else 0
+            else 0
+        val followupClearance = (measuredFollowupHeight * followupOpacity.value).roundToInt()
+        val overlayHeight = paneFeedbackHeight + followupClearance
+        val endSpacerHeight = feedbackClearance + followupClearance
+        val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        LaunchedEffect(followupPrompt != null, hasMeasuredFollowup, fadeSpec) {
+            val target = if (followupPrompt != null && hasMeasuredFollowup) 1f else 0f
+            fun keepAnchor(progress: Float) {
+                val clearance = (measuredFollowupHeight * progress).roundToInt()
+                position.keepMessageAboveEndSpacer(feedbackClearance + clearance)
+            }
+            // Wait for measurement, then drive both the drawing and the list from this value.
+            if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
+                keepAnchor(target)
+                followupFade.snapTo(target)
+            } else if (followupOpacity.value != target) {
+                followupFade.animateTo(target, fadeSpec) { keepAnchor(value) }
+            }
+            if (followupPrompt == null) {
+                retainedPrompt = null
+                measuredFollowupHeight = 0
+            }
+        }
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
         val recentKeys =
@@ -601,7 +635,7 @@ internal fun ConversationRoute(
                             false
                         atEnd -> laidOut.any { it.key == TimelineEnd }
                         latest != null && latest.key == completionAnchor ->
-                            // Suggestions can fill a short viewport below the newest reply.
+                            // The completion and bottom overlays can fill a short viewport.
                             position.firstVisibleItemIndex < latest.index ||
                                 position.firstVisibleItemIndex == latest.index &&
                                     position.firstVisibleItemScrollOffset == 0
@@ -616,14 +650,10 @@ internal fun ConversationRoute(
         LaunchedEffect(visit, displayedConfirmation) {
             displayedConfirmation?.let { visit?.confirmDisplayed(it) }
         }
-        var waitingFollowupKey by remember(position) { mutableStateOf<String?>(null) }
         SideEffect {
-            val lateFollowup =
-                followupResult?.followup != null && waitingFollowupKey == followupResult.key
             if (readingReady) {
-                // At the end, the reverse list stays anchored as the completion row grows.
                 if (!atEnd) {
-                    position.keepMessageWhenStatusMoves(timeline, keepOffset = lateFollowup)
+                    position.keepMessageWhenStatusMoves(timeline)
                 }
                 if (visible && latestAtReadingEdge) {
                     hasSeenLatest = true
@@ -636,7 +666,6 @@ internal fun ConversationRoute(
                     newReply = true
                 }
             }
-            waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
         LaunchedEffect(model, thread?.id, position, readingReady, visible, density) {
@@ -788,12 +817,8 @@ internal fun ConversationRoute(
                         when (entry) {
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
-                                    followupResult
-                                        ?.takeIf { it.key == entry.followupKey }
-                                        ?.followup,
                                     trackSize.padding(top = 20.dp),
                                     completedAtMillis = entry.completedAtMillis,
-                                    onFollowup = onFollowup,
                                 )
                             is ConversationActivityRow ->
                                 Column(
@@ -921,18 +946,36 @@ internal fun ConversationRoute(
                                     Brush.verticalGradient(listOf(Color.Transparent, background)),
                                 ),
                         )
-                        if (paneFeedbackHeight > 0) {
+                        if (overlayHeight > 0) {
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .height(with(density) { paneFeedbackHeight.toDp() })
+                                    .height(with(density) { overlayHeight.toDp() })
                                     .background(background),
                             )
                         }
                     }
                 }
+                if (displayedPrompt != null) {
+                    Box(
+                        contentWidth
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = composerHorizontalInset(window)),
+                    ) {
+                        ConversationFollowupChip(
+                            displayedPrompt,
+                            followupOpacity,
+                            followupPrompt?.let { prompt -> onFollowup?.let { { it(prompt) } } },
+                            Modifier.onSizeChanged { measuredFollowupHeight = it.height },
+                        )
+                    }
+                }
                 // The jump and feedback float over the transcript to preserve its reading viewport.
                 Column(
-                    contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
+                    contentWidth
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = with(density) { followupClearance.toDp() }),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (jump != null) {
@@ -1061,17 +1104,24 @@ private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     return layoutInfo.visibleItemsInfo.any { it.index == index && it.key in TimelineFixedKeys }
 }
 
-private fun LazyListState.keepMessageWhenStatusMoves(
-    timeline: List<ConversationTimelineRow>,
-    keepOffset: Boolean,
-) {
+private fun LazyListState.keepMessageWhenStatusMoves(timeline: List<ConversationTimelineRow>) {
     if (isScrollInProgress || !firstVisibleRowIsStatus()) return
     val message = firstVisibleMessage() ?: return
     val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
-    // Preserve the message edge when the status moves or grows because a suggestion arrives.
-    if (newIndex > 0 && (keepOffset || newIndex != message.index)) {
+    if (newIndex > 0 && newIndex != message.index) {
         requestScrollToItem(newIndex, -message.offset)
     }
+}
+
+private fun LazyListState.keepMessageAboveEndSpacer(newHeight: Int) {
+    // The reverse list already keeps the real end and keyed messages anchored. Only a partly
+    // scrolled spacer needs compensation, and a gesture always owns its own scrolling.
+    if (isScrollInProgress || firstVisibleItemIndex != 0 || firstVisibleItemScrollOffset == 0)
+        return
+    val spacer = layoutInfo.visibleItemsInfo.firstOrNull { it.key == TimelineEnd } ?: return
+    val delta = newHeight - spacer.size
+    if (delta != 0 && spacer.offset < 0)
+        requestScrollToItem(0, (delta - spacer.offset).coerceAtLeast(0))
 }
 
 private fun LazyListState.pastEnd(

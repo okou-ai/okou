@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -54,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -350,11 +350,8 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun textActionsExtendIntoTheGutterAndActivateOnRelease() {
-        val prompt = "Review the checklist"
-        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
+    fun summaryExtendsIntoTheGutterAndActivatesOnRelease() {
         var toggles = 0
-        var selected: String? = null
         compose.setContent {
             OkouTheme {
                 LazyColumn(Modifier.width(240.dp).padding(horizontal = 24.dp)) {
@@ -367,51 +364,30 @@ class ConversationTurnFeedbackTest {
                             toggles++
                         }
                     }
-                    item {
-                        ConversationCompletionRow(followup) { selected = it }
-                    }
                 }
             }
         }
 
         val summary = compose.onNodeWithTag("conversation_reply_summary")
-        val suggestion = compose.onNodeWithTag("conversation_followup")
         val summaryBounds = summary.getUnclippedBoundsInRoot()
-        val suggestionBounds = suggestion.getUnclippedBoundsInRoot()
         assertEquals(16.dp, summaryBounds.left)
-        assertEquals(16.dp, suggestionBounds.left)
-        assertEquals(216.dp, suggestionBounds.right)
-        assertTrue(summaryBounds.right < suggestionBounds.right)
-
-        for (action in listOf(summary, suggestion)) {
-            action.assertHeightIsEqualTo(48.dp)
-            action.performTouchInput { down(Offset(2f, centerY)) }
-            compose.runOnIdle {
-                assertEquals(0, toggles)
-                assertNull(selected)
-            }
-            action.performTouchInput { cancel() }
+        assertTrue(summaryBounds.right < 216.dp)
+        summary.assertHeightIsEqualTo(48.dp)
+        summary.performTouchInput { down(Offset(2f, centerY)) }
+        compose.runOnIdle { assertEquals(0, toggles) }
+        summary.performTouchInput { cancel() }
+        compose.runOnIdle { assertEquals(0, toggles) }
+        summary.performTouchInput {
+            down(Offset(2f, centerY))
+            up()
         }
-        compose.runOnIdle {
-            assertEquals(0, toggles)
-            assertNull(selected)
-        }
-        for (action in listOf(summary, suggestion)) {
-            action.performTouchInput {
-                down(Offset(2f, centerY))
-                up()
-            }
-        }
-        compose.runOnIdle {
-            assertEquals(1, toggles)
-            assertEquals(prompt, selected)
-        }
+        compose.runOnIdle { assertEquals(1, toggles) }
     }
 
     @Test
-    fun completionWithoutASuggestionShowsOnlyTheFinishMark() {
+    fun completionWithoutATimestampShowsOnlyTheFinishMark() {
         compose.setContent {
-            OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
+            OkouTheme { ConversationCompletionRow() }
         }
         compose.onNodeWithTag("conversation_finish_mark").assertExists()
         compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
@@ -426,10 +402,8 @@ class ConversationTurnFeedbackTest {
                 val density = Density(LocalDensity.current.density, if (compact.value) 2f else 1f)
                 CompositionLocalProvider(LocalDensity provides density) {
                     ConversationCompletionRow(
-                        followup = null,
                         modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
                         completedAtMillis = 1_796_144_100_000L,
-                        onFollowup = null,
                     )
                 }
             }
@@ -456,13 +430,15 @@ class ConversationTurnFeedbackTest {
     fun anEllipsizedSuggestionStillProvidesItsFullTextAndAction() {
         val prompt =
             "Summarize the release notes, include the deployment dates and flag follow-up tasks."
-        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
         var selected: String? = null
         compose.setContent {
             OkouTheme {
-                ConversationCompletionRow(followup, Modifier.width(160.dp)) {
-                    selected = it
-                }
+                ConversationFollowupChip(
+                    prompt,
+                    remember { mutableFloatStateOf(1f) },
+                    onClick = { selected = prompt },
+                    modifier = Modifier.width(160.dp),
+                )
             }
         }
 
