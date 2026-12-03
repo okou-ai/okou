@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -11,7 +11,7 @@ import { createPublicFirewallFixture } from "./helpers/public-firewall-fixture";
 
 const context = testContext();
 
-it("binds the slide limit to the staff workspace's current Free entitlement", async () => {
+test("binds the slide limit to the staff workspace's current Free entitlement", async () => {
   // This scenario changes the entitlement of the shared staff organization.
   await setupApp({ context, routes: billingStatusRoutes, isolatePg: true });
   const fixture = createPublicFirewallFixture(context, {
