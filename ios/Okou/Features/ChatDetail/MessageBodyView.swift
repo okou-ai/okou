@@ -244,18 +244,11 @@ private struct MessageRenderUnitView: View {
       if let card = message.approvals?.remoteDevice(action) {
         RemoteDeviceApprovalCard(store: card, loadsState: message.loadsActions)
       }
-    case .artifact(let resource, let label, let destination):
+    case .result(let card):
       if let viewer = message.artifacts {
-        MessageArtifactCard(
-          resource: resource, label: label, destination: destination, images: resources,
-          group: message.artifactGroup, viewer: viewer,
+        card.view(
+          viewer: viewer, images: resources, group: message.artifactGroup,
           loadsContent: message.loadsActions)
-      }
-    case .imageStack(let images, let label):
-      if let viewer = message.artifacts, let first = images.first {
-        MessageArtifactCard(
-          resource: first, label: label, destination: nil, images: images, group: .imageStack,
-          viewer: viewer, loadsContent: message.loadsActions)
       }
     case .diagram(let code, let original):
       MessageMermaidView(

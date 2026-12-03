@@ -2,6 +2,18 @@ import CCStateSwiftUI
 import ChatDomain
 import SwiftUI
 
+extension MessageArtifactBody.Card {
+  @MainActor func view(
+    viewer: MessageArtifactStore, images: [ChatArtifact], group: MessageArtifactGroup?,
+    loadsContent: Bool
+  ) -> MessageArtifactCard {
+    MessageArtifactCard(
+      resource: resource, label: label, destination: destination,
+      images: stack ?? images, group: stack == nil ? group : .imageStack,
+      viewer: viewer, loadsContent: loadsContent)
+  }
+}
+
 /// A result in the transcript. Pictures and videos are fixed tiles; a website, slides or a
 /// document is a card with its title over a cover; anything else is the card's header alone.
 /// The shape comes from the resource as written in the message, never from loaded metadata,
@@ -18,6 +30,14 @@ struct MessageArtifactCard: View {
 
   fileprivate var needsThumbnail: Bool {
     resource.kind == .image || resource.kind == .video || resource.hasCover
+  }
+
+  func open(_ resolved: ChatArtifact, thumbnail: Data?, openURL: (URL) -> Void) {
+    if let destination {
+      openURL(destination)
+    } else {
+      viewer.open(resolved, images: images, group: group, thumbnail: thumbnail)
+    }
   }
 
   var body: some View {
@@ -113,13 +133,7 @@ private struct MessageArtifactCardContent: View {
 
   var body: some View {
     Button {
-      if let destination = card.destination {
-        openURL(destination)
-      } else {
-        card.viewer.open(
-          artifact, images: card.images, group: card.group,
-          thumbnail: value.data?.thumbnail)
-      }
+      card.open(artifact, thumbnail: value.data?.thumbnail) { openURL($0) }
     } label: {
       switch layout {
       case .tile:

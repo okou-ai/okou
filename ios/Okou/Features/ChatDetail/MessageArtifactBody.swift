@@ -83,6 +83,62 @@ enum MessageArtifactBody {
     return blocks
   }
 
+  struct Card: Sendable {
+    let resource: ChatArtifact
+    let label: String
+    let destination: URL?
+    var stack: [ChatArtifact]?
+  }
+
+  /// Deliver the visible prose and actionable results in the reply's reading order.
+  static func forEachReplyPart(
+    in content: AttributedString, stacksImages: Bool, resolve: (String) -> ChatArtifact?,
+    markdown: (AttributedString) -> Void, card: (Card) -> Void
+  ) {
+    let blocks = blocks(content, resolve: resolve)
+    var shown = Set<ChatArtifact.Source>()
+    for block in blocks {
+      if case .artifact(let resource, _, _) = block { shown.insert(resource.id) }
+    }
+    var images: [ChatArtifact] = []
+    var seen = Set<ChatArtifact.Source>()
+    var firstLabel = ""
+    func flushImages() {
+      guard let first = images.first else { return }
+      card(
+        Card(
+          resource: first, label: firstLabel, destination: nil,
+          stack: images.count > 1 ? images : nil))
+      images.removeAll(keepingCapacity: true)
+      seen.removeAll(keepingCapacity: true)
+    }
+    func result(_ resource: ChatArtifact, label: String, destination: URL?) {
+      if stacksImages, resource.kind == .image, destination == nil {
+        if images.isEmpty { firstLabel = label }
+        if seen.insert(resource.id).inserted { images.append(resource) }
+      } else {
+        flushImages()
+        card(Card(resource: resource, label: label, destination: destination))
+      }
+    }
+    for block in blocks {
+      switch block {
+      case .markdown(let fragment):
+        guard fragment.characters.contains(where: { !$0.isWhitespace }) else { continue }
+        flushImages()
+        markdown(fragment)
+        // A linked result follows its passage unless the reply already contains its picture.
+        let links = links(fragment, resolve: resolve)
+        for link in links where shown.insert(link.resource.id).inserted {
+          result(link.resource, label: link.label, destination: nil)
+        }
+      case .artifact(let resource, let label, let destination):
+        result(resource, label: label, destination: destination)
+      }
+    }
+    flushImages()
+  }
+
   private static func isCode(_ run: AttributedString.Runs.Run) -> Bool {
     run.inlinePresentationIntent?.contains(.code) == true
       || run.presentationIntent?.components.contains(where: { component in

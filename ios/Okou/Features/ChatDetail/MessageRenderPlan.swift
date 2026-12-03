@@ -52,8 +52,7 @@ struct MessageRenderPlan: Sendable {
     case subscriptionReset(ChatSubscriptionResetAction)
     case planUpgrade(ChatPlanUpgradeAction)
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
-    case artifact(ChatArtifact, label: String, destination: URL?)
-    case imageStack([ChatArtifact], label: String)
+    case result(MessageArtifactBody.Card)
     case diagram(code: String, original: AttributedString)
 
     var hasStableHeight: Bool {
@@ -61,7 +60,7 @@ struct MessageRenderPlan: Sendable {
       case .group(let children, _):
         children.allSatisfy(\.hasStableHeight)
       case .markdown(_, let stableHeight): stableHeight
-      case .artifact, .imageStack:
+      case .result:
         // Artifact cards reserve the preview and information sizes before loading metadata.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
@@ -82,7 +81,7 @@ struct MessageRenderPlan: Sendable {
       switch self {
       case .markdown(let content, true) where content.characters.prefix(4_097).count <= 4_096:
         .markdown(content)
-      case .artifact(let resource, let label, _): .artifact(resource, label: label)
+      case .result(let card) where card.stack == nil: .artifact(card.resource, label: card.label)
       default: nil
       }
     }
@@ -143,53 +142,12 @@ struct MessageRenderPlan: Sendable {
     _ content: AttributedString, source: String, context: Context
   ) -> Unit {
     guard let origin = context.artifacts else { return diagramUnits(content, source: source) }
-    let blocks = MessageArtifactBody.blocks(content, resolve: origin.resource)
-    // A result shows once: an image already drawn as a card is not repeated for a link to it.
-    var shown = Set<ChatArtifact.Source>()
-    for block in blocks {
-      if case .artifact(let resource, _, _) = block { shown.insert(resource.id) }
-    }
     var units: [Unit] = []
-    for block in blocks {
-      switch block {
-      case .markdown(let fragment):
-        guard hasText(fragment) else { continue }
-        units.append(diagramUnits(fragment, source: source))
-        // A linked website, deck or file gets its card after the passage that names it, as
-        // Manus places a result under "You can view it below".
-        for link in MessageArtifactBody.links(fragment, resolve: origin.resource)
-        where shown.insert(link.resource.id).inserted {
-          units.append(.artifact(link.resource, label: link.label, destination: nil))
-        }
-      case .artifact(let resource, let label, let destination):
-        units.append(.artifact(resource, label: label, destination: destination))
-      }
-    }
-    guard context.stacksImages else { return .group(units, spacing: 8) }
-    var grouped: [Unit] = []
-    var images: [ChatArtifact] = []
-    var seen = Set<ChatArtifact.Source>()
-    var firstLabel = ""
-    func flushImages() {
-      guard let first = images.first else { return }
-      grouped.append(
-        images.count > 1
-          ? .imageStack(images, label: firstLabel)
-          : .artifact(first, label: firstLabel, destination: nil))
-      images.removeAll(keepingCapacity: true)
-      seen.removeAll(keepingCapacity: true)
-    }
-    for unit in units {
-      if case .artifact(let image, let label, nil) = unit, image.kind == .image {
-        if images.isEmpty { firstLabel = label }
-        if seen.insert(image.id).inserted { images.append(image) }
-      } else {
-        flushImages()
-        grouped.append(unit)
-      }
-    }
-    flushImages()
-    return .group(grouped, spacing: 8)
+    MessageArtifactBody.forEachReplyPart(
+      in: content, stacksImages: context.stacksImages, resolve: origin.resource,
+      markdown: { units.append(diagramUnits($0, source: source)) },
+      card: { units.append(.result($0)) })
+    return .group(units, spacing: 8)
   }
 
   private static func diagramUnits(_ content: AttributedString, source: String) -> Unit {
