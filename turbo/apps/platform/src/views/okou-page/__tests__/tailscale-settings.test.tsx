@@ -16,7 +16,10 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { getConnectorAction } from "./connector-page-test-helpers.ts";
+import {
+  remoteMenuItem,
+  getConnectorAction,
+} from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
@@ -119,9 +122,9 @@ async function fillDraft(name: string): Promise<HTMLElement> {
 
 async function openNetwork(name: string): Promise<void> {
   await waitFor(() => {
-    expect(getConnectorAction("link", `Manage ${name}`)).toBeInTheDocument();
+    expect(getConnectorAction("link", name)).toBeInTheDocument();
   });
-  click(getConnectorAction("link", `Manage ${name}`));
+  click(getConnectorAction("link", name));
   await expect(
     screen.findByRole("heading", { name, level: 2 }),
   ).resolves.toBeInTheDocument();
@@ -166,7 +169,9 @@ test("Creating a network saves the entered tags and clears credentials", async (
   click(screen.getByText("Allowed tags", { selector: "summary" }));
   await fill(screen.getByLabelText("Allowed tags"), "tag:okou tag:build");
 
-  click(getConnectorAction("button", "Save network"));
+  click(
+    getConnectorAction("button", "Add network", screen.getByRole("dialog")),
+  );
 
   await openNetwork("New network");
   expect(screen.getByText("tag:okou, tag:build")).toBeInTheDocument();
@@ -191,9 +196,9 @@ test("Realtime impact refresh invalidates an old acknowledgement without discard
   const user = userEvent.setup({ delay: null });
   await openPrivateNetworks();
   await openNetwork("Team tailnet");
-  click(getConnectorAction("button", "Delete Tailscale"));
+  click(await remoteMenuItem("Team tailnet", "Delete network"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Delete Tailscale",
+    name: "Delete network",
   });
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Affected: 1 member and 2 hosts.",
@@ -201,7 +206,7 @@ test("Realtime impact refresh invalidates an old acknowledgement without discard
   await user.click(acknowledgement(dialog));
   await waitFor(() => {
     expect(
-      getConnectorAction("button", "Delete Tailscale", dialog),
+      getConnectorAction("button", "Delete network", dialog),
     ).toBeEnabled();
   });
 
@@ -215,9 +220,7 @@ test("Realtime impact refresh invalidates an old acknowledgement without discard
     );
   });
   expect(acknowledgement(dialog)).toHaveAttribute("aria-checked", "false");
-  expect(
-    getConnectorAction("button", "Delete Tailscale", dialog),
-  ).toBeDisabled();
+  expect(getConnectorAction("button", "Delete network", dialog)).toBeDisabled();
   expect(dialog).toBeInTheDocument();
   expect(within(dialog).getByText("Team tailnet")).toBeInTheDocument();
 });
@@ -229,12 +232,16 @@ test("An unconfirmed network creation keeps the credential draft frozen without 
   await startTailscaleDraft();
   const secret = await fillDraft("New network");
 
-  click(getConnectorAction("button", "Save network"));
+  click(
+    getConnectorAction("button", "Add network", screen.getByRole("dialog")),
+  );
 
   await expect(screen.findByText("Save failed.")).resolves.toBeInTheDocument();
   expect(secret).toHaveValue(SECRET);
   expect(secret).toBeDisabled();
-  expect(getConnectorAction("button", "Save network")).toBeDisabled();
+  expect(
+    getConnectorAction("button", "Add network", screen.getByRole("dialog")),
+  ).toBeDisabled();
   expect(document.body).not.toHaveTextContent(PROVIDER_DETAIL);
 });
 
@@ -280,13 +287,13 @@ test("An impact conflict rejects an outdated network restriction without exposin
   const user = userEvent.setup({ delay: null });
   await openPrivateNetworks();
   await openNetwork("Team tailnet");
-  click(getConnectorAction("button", "Edit settings"));
+  click(getConnectorAction("button", "Edit network"));
   await expect(
     screen.findByRole("heading", { name: "Edit Tailscale" }),
   ).resolves.toBeInTheDocument();
   const onlyMe = scopeRadio("Only me");
   await user.click(onlyMe);
-  click(getConnectorAction("button", "Save network"));
+  click(getConnectorAction("button", "Save"));
   const confirmation = await screen.findByRole("dialog", {
     name: "Make this network available only to you?",
   });

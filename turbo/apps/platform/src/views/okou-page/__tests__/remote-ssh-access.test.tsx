@@ -22,7 +22,10 @@ import {
 } from "@okouai/api-contracts/contracts/ssh-connections";
 import type { SshCredentialResponse } from "@okouai/api-contracts/contracts/ssh-credentials";
 import userEvent from "@testing-library/user-event";
-import { getConnectorAction } from "./connector-page-test-helpers.ts";
+import {
+  remoteMenuItem,
+  getConnectorAction,
+} from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
@@ -458,10 +461,7 @@ async function openDeletion(
       session: { token: OWNER_TOKEN, id: OWNER_SESSION_ID },
     },
   });
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Delete connection")).toBeEnabled();
-  });
-  click(getConnectorAction("button", "Delete connection"));
+  click(await remoteMenuItem(connection.displayName, "Delete connection"));
   return await screen.findByRole("dialog", { name: "Delete connection" });
 }
 

@@ -1,4 +1,7 @@
-import type { ReactNode } from "react";
+import { useSet } from "ccstate-react";
+import { rememberRemoteFormDraft$ } from "../../signals/remote-form-draft.ts";
+import { useTranslation } from "react-i18next";
+import type { ComponentProps, ReactNode } from "react";
 import { Button, DialogFooter } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 
@@ -21,10 +24,82 @@ export function RemoteDialogFooter({
   );
 }
 
+export function RemoteBackButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      {...props}
+      type="button"
+      variant="quiet"
+      className={cn("mr-auto", className)}
+    >
+      {t(($) => {
+        return $.remoteControlSetup.back;
+      })}
+    </Button>
+  );
+}
+
+export function RemoteFormBackButton({
+  onClick,
+  disabled,
+}: {
+  readonly onClick: () => void;
+  readonly disabled: boolean;
+}) {
+  const remember = useSet(rememberRemoteFormDraft$);
+  return (
+    <RemoteBackButton
+      disabled={disabled}
+      onClick={(event) => {
+        const form = event.currentTarget.closest("form");
+        if (form) {
+          remember(form);
+        }
+        onClick();
+      }}
+    />
+  );
+}
+
+export function RemoteCancelButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      {...props}
+      type="button"
+      variant="quiet"
+      className={cn("mr-auto", className)}
+    >
+      {t(($) => {
+        return $.remoteDevices.cancel;
+      })}
+    </Button>
+  );
+}
+
+export function RemoteEditButton(props: ComponentProps<typeof Button>) {
+  const { t } = useTranslation();
+  return (
+    <Button {...props} type="button" variant="outline">
+      {t(($) => {
+        return $.connectors.actions.edit;
+      })}
+    </Button>
+  );
+}
+
 export function RemoteFormFooter({
   separated,
   destructive,
   leading,
+  onBack,
   onCancel,
   cancelLabel,
   cancelDisabled,
@@ -34,6 +109,7 @@ export function RemoteFormFooter({
   readonly separated: boolean;
   readonly destructive: boolean;
   readonly leading?: ReactNode;
+  readonly onBack?: () => void;
   readonly onCancel?: () => void;
   readonly cancelLabel: ReactNode;
   readonly cancelDisabled: boolean;
@@ -43,10 +119,14 @@ export function RemoteFormFooter({
   return (
     <RemoteDialogFooter separated={separated}>
       {leading}
-      {onCancel && (
+      {onBack && (
+        <RemoteFormBackButton onClick={onBack} disabled={cancelDisabled} />
+      )}
+      {!onBack && onCancel && (
         <Button
           type="button"
-          variant="outline"
+          variant="quiet"
+          className="mr-auto"
           disabled={cancelDisabled}
           onClick={onCancel}
         >

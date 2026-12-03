@@ -1,14 +1,11 @@
+import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import {
   RemoteNetworkScopeField,
   RemoteNetworkScopeConfirmation,
 } from "./remote-network-scope.tsx";
 import {
-  RemoteNetworkSummary,
-  RemoteNetworkDeleteAction,
-} from "./remote-network-summary.tsx";
-import {
-  useRemoteNetworkSaveLabel,
+  useRemoteNetworkSubmitLabel,
   useRemoteNetworkGuidePage,
 } from "./remote-network-help.tsx";
 import { remoteNetworkScopeStatus$ } from "../../signals/remote-network-scope.ts";
@@ -23,7 +20,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { RemoteFormFooter } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../lib/api-error.ts";
-import { Button, Checkbox, DialogBody, LoadErrorRow } from "@okouai/ui";
+import { Checkbox, DialogBody, LoadErrorRow } from "@okouai/ui";
 import type {
   TailscaleConfig,
   TailscaleImpactPreview,
@@ -32,7 +29,6 @@ import {
   acknowledgeTailscale$,
   closeTailscaleDialog$,
   mountTailscaleForm$,
-  openTailscaleDialog$,
   saveTailscale$,
   tailscaleAcknowledged$,
   tailscaleDialog$,
@@ -61,7 +57,7 @@ function useOperationCopy(kind: TailscaleOperation | undefined) {
     case "delete": {
       return {
         title: t(($) => {
-          return $.tailscale.delete;
+          return $.remoteControlSetup.deleteNetwork;
         }),
         description: t(($) => {
           return $.tailscale.deleteHelp;
@@ -281,8 +277,6 @@ function useTailscaleFormSubmission(
   saveAction: typeof saveTailscale$,
   dialog: TailscaleDialogState,
 ) {
-  const { t } = useTranslation();
-  const saveLabel = useRemoteNetworkSaveLabel();
   const uncertain = useGet(tailscaleSaveUncertain$);
   const [operation, save] = useLoadableSet(saveAction);
   const error =
@@ -305,13 +299,7 @@ function useTailscaleFormSubmission(
     uncertain,
     error,
     submitDisabled: busy || uncertain || blocked || !!scopeStatus.error,
-    submitLabel: busy
-      ? t(($) => {
-          return $.connectors.actions.saving;
-        })
-      : dialog.kind !== "delete"
-        ? saveLabel
-        : title,
+    submitLabel: useRemoteNetworkSubmitLabel(dialog.kind, busy),
     submit(form: HTMLFormElement) {
       if (!busy && !uncertain && !scopeStatus.error && !blocked) {
         detach(save(form, signal), Reason.DomCallback);
@@ -323,10 +311,12 @@ function useTailscaleFormSubmission(
 export function TailscaleDialog({
   inline = false,
   onCancel,
+  onBack,
   saveAction = saveTailscale$,
 }: {
   readonly inline?: boolean;
   readonly onCancel?: () => void;
+  readonly onBack?: () => void;
   readonly saveAction?: typeof saveTailscale$;
 } = {}) {
   const dialog = useLastResolved(tailscaleDialog$);
@@ -337,6 +327,7 @@ export function TailscaleDialog({
       dialog={dialog}
       inline={inline}
       onCancel={onCancel}
+      onBack={onBack}
       saveAction={saveAction}
     />
   ) : null;
@@ -346,11 +337,13 @@ function TailscaleDialogForm({
   dialog,
   inline,
   onCancel,
+  onBack,
   saveAction,
 }: {
   readonly dialog: TailscaleDialogState;
   readonly inline: boolean;
   readonly onCancel?: () => void;
+  readonly onBack?: () => void;
   readonly saveAction: typeof saveTailscale$;
 }) {
   const { t } = useTranslation();
@@ -380,6 +373,7 @@ function TailscaleDialogForm({
     >
       <form
         id="remote-network-tailscale"
+        data-draft-version={remoteFormVersion(dialog)}
         ref={mount}
         autoComplete="off"
         hidden={Boolean(guide)}
@@ -404,7 +398,8 @@ function TailscaleDialogForm({
           />
         </DialogBody>
         <RemoteFormFooter
-          separated={inline}
+          separated
+          onBack={onBack}
           onCancel={onCancel ?? close}
           cancelLabel={t(($) => {
             return $.cloudflareAccess.cancel;
@@ -416,87 +411,5 @@ function TailscaleDialogForm({
         />
       </form>
     </RemoteEditorFrame>
-  );
-}
-
-function TailscaleConfigCard({
-  config,
-  canManage,
-}: {
-  readonly config: TailscaleConfig;
-  readonly canManage: boolean;
-}) {
-  const { t } = useTranslation();
-  const open = useSet(openTailscaleDialog$);
-  const signal = useGet(pageSignal$);
-  return (
-    <article className="grid gap-5">
-      <RemoteNetworkSummary
-        config={config}
-        kind="tailscale"
-        tags={config.tags}
-      />
-      {canManage && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="neutral"
-            onClick={() => {
-              return detach(open("edit", config, signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.remoteControlSetup.networkEditSettings;
-            })}
-          </Button>
-          <RemoteNetworkDeleteAction
-            label={t(($) => {
-              return $.tailscale.delete;
-            })}
-            disabled={privateNetworkHostCount(config) > 0}
-            onClick={() => {
-              return detach(open("delete", config, signal), Reason.DomCallback);
-            }}
-          />
-        </div>
-      )}
-    </article>
-  );
-}
-
-export function TailscaleSection({
-  scope,
-  configs,
-  admin,
-}: {
-  readonly scope: "personal" | "organization";
-  readonly configs: readonly TailscaleConfig[];
-  readonly admin: boolean;
-}) {
-  const { t } = useTranslation();
-  const canManage = scope === "personal" || admin;
-  return (
-    <section
-      className="grid gap-3"
-      aria-label={
-        scope === "personal"
-          ? t(($) => {
-              return $.cloudflareAccess.personal;
-            })
-          : t(($) => {
-              return $.cloudflareAccess.organization;
-            })
-      }
-    >
-      {configs.map((config) => {
-        return (
-          <TailscaleConfigCard
-            key={config.id}
-            config={config}
-            canManage={canManage}
-          />
-        );
-      })}
-    </section>
   );
 }

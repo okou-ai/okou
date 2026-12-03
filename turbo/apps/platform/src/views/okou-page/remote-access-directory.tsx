@@ -1,3 +1,4 @@
+import { remoteDraftBoundary$ } from "../../signals/remote-form-draft.ts";
 import {
   Select,
   SelectContent,
@@ -184,6 +185,7 @@ function ResourceControls({ network }: { readonly network: boolean }) {
       ) : (
         <div className="ml-auto">
           <DirectoryAddButton
+            primary
             id="remote-directory-add"
             label={t(($) => {
               return network
@@ -230,6 +232,7 @@ function OwnerDirectory({
 }) {
   const { t } = useTranslation();
   const items = useResourceLabels();
+  const mountDraft = useSet(useGet(remoteDraftBoundary$));
   const current = items.find((item) => {
     return item.value === scope;
   });
@@ -239,7 +242,7 @@ function OwnerDirectory({
     return $.connectors.catalog.remoteAccess;
   });
   return (
-    <div className="@container">
+    <div className="@container" ref={mountDraft}>
       <div className="grid min-w-0 gap-3 @2xl:grid-cols-[11.5rem_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
         <nav
           aria-label={label}

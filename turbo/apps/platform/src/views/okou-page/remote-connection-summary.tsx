@@ -7,6 +7,7 @@ export function RemoteConnectionSummary({
   protocol,
   route,
   account,
+  actions,
 }: {
   readonly connection: {
     readonly displayName: string;
@@ -16,13 +17,23 @@ export function RemoteConnectionSummary({
   readonly protocol: "ssh" | "vnc";
   readonly route: ReactNode;
   readonly account?: string;
+  readonly actions: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
     <div className="grid gap-6">
-      <header className="flex items-center justify-between gap-4">
-        <div className="grid gap-2">
-          <h2 className="text-lg font-semibold">{connection.displayName}</h2>
+      <header className="flex min-w-0 items-center gap-3">
+        <span className="shrink-0 rounded-xl bg-gray-50 p-3">
+          {protocol === "ssh" ? (
+            <Terminal size={20} aria-hidden />
+          ) : (
+            <Monitor size={20} aria-hidden />
+          )}
+        </span>
+        <div className="grid min-w-0 flex-1 gap-1">
+          <h2 className="break-words text-lg font-semibold">
+            {connection.displayName}
+          </h2>
           <p className="text-sm text-muted-foreground">
             {protocol.toUpperCase()} ·{" "}
             {t(($) => {
@@ -32,13 +43,7 @@ export function RemoteConnectionSummary({
             })}
           </p>
         </div>
-        <span className="rounded-xl bg-gray-50 p-3">
-          {protocol === "ssh" ? (
-            <Terminal size={20} aria-hidden />
-          ) : (
-            <Monitor size={20} aria-hidden />
-          )}
-        </span>
+        {actions}
       </header>
       <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-6 gap-y-4 text-sm sm:grid-cols-[7.25rem_minmax(0,1fr)]">
         <dt className="text-muted-foreground">

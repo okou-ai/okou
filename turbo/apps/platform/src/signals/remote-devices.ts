@@ -92,9 +92,13 @@ export const remoteDeviceRenameRequest$ = computed((get) => {
   return get(renameDraft$)?.request ?? null;
 });
 
-export const openRemoteDeviceRename$ = command(({ set }, deviceId: string) => {
-  set(renameDraft$, { deviceId, name: null, open: true, request: null });
-});
+export const openRemoteDeviceRename$ = command(
+  ({ get, set }, deviceId: string) => {
+    const previous = get(renameDraft$);
+    const name = previous?.deviceId === deviceId ? previous.name : null;
+    set(renameDraft$, { deviceId, name, open: true, request: null });
+  },
+);
 
 export const updateRemoteDeviceRename$ = command(
   ({ get, set }, name: string) => {
@@ -105,15 +109,22 @@ export const updateRemoteDeviceRename$ = command(
   },
 );
 
-export const closeRemoteDeviceRename$ = command(({ get, set }) => {
-  const draft = get(renameDraft$);
-  if (draft?.open) {
-    set(renameDraft$, { ...draft, open: false });
-  }
-});
+export const closeRemoteDeviceRename$ = command(
+  ({ get, set }, keepName = false) => {
+    const draft = get(renameDraft$);
+    if (draft?.open) {
+      set(renameDraft$, {
+        ...draft,
+        name: keepName ? draft.name : null,
+        open: false,
+      });
+    }
+  },
+);
 
 export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
-  if (!get(renameDraft$)?.open) {
+  const draft = get(renameDraft$);
+  if (draft && !draft.open && draft.name === null) {
     set(renameDraft$, null);
   }
 });
@@ -347,6 +358,8 @@ export const moveRemoteDeviceConnection$ = command(
         params.get("remoteResource") === `${connection.kind}:${connection.id}`)
     ) {
       params.set("remoteDevice", deviceId);
+      params.delete("remoteView");
+      params.delete("remoteCredential");
       params.delete("remoteResource");
       params.delete("returnNetwork");
       params.delete("connectionSearch");

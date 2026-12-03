@@ -15,23 +15,9 @@ import type { TailscaleConfig } from "@okouai/api-contracts/contracts/tailscale"
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  Network,
-  Cloud,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  Terminal,
-  Monitor,
-  ChevronRight,
-} from "lucide-react";
+import { Network, Cloud, Terminal, Monitor, ChevronRight } from "lucide-react";
 import {
   Button,
-  IconButton,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
   Dialog,
   DialogBody,
   DialogContent,
@@ -42,28 +28,19 @@ import {
   Skeleton,
 } from "@okouai/ui";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { Reason, detach } from "../../signals/utils.ts";
 import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
-import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { Link } from "../router/link.tsx";
 import { sshConnections$, sshIdentity$ } from "../../signals/ssh.ts";
 import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { sortByName } from "../../lib/remote-resource-order.ts";
 import { vncConnections$ } from "../../signals/vnc.ts";
-import {
-  openTailscaleDialog$,
-  tailscaleConfigs$,
-} from "../../signals/tailscale.ts";
-import {
-  openCloudflareAccessDialog$,
-  openCloudflareAccessDeletion$,
-  cloudflareAccessConfigs$,
-} from "../../signals/cloudflare-access.ts";
+import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
+import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { SshDialog } from "./ssh-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
 import { SshLoadError } from "./ssh-load-error.tsx";
 import { VncLoadError } from "./vnc-load-error.tsx";
+import { NetworkActionsMenu } from "./remote-network-actions.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { RemoteNetworkConnections } from "./remote-network-summary.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
 import {
@@ -86,17 +63,18 @@ function RemoteConnectionRow({
   readonly protocol: "ssh" | "vnc";
   readonly children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const params = useGet(searchParams$);
-  const options = {
-    searchParams: remoteResourceSearchParams(params, protocol, connection.id),
-  };
+  const detailParams = remoteResourceSearchParams(
+    params,
+    protocol,
+    connection.id,
+  );
   return (
     <li aria-label={connection.displayName}>
       <RemoteDirectoryCard
         name={connection.displayName}
         linkLabel={connection.displayName}
-        params={options.searchParams}
+        params={detailParams}
         icon={
           protocol === "ssh" ? (
             <Terminal size={18} aria-hidden />
@@ -114,17 +92,7 @@ function RemoteConnectionRow({
             />
           </div>
         }
-        actions={
-          <Link
-            pathname="/connectors"
-            options={options}
-            className={buttonVariants({ variant: "quiet", size: "sm" })}
-          >
-            {t(($) => {
-              return $.remoteNetworkScope.manage;
-            })}
-          </Link>
-        }
+        actions={null}
       />
     </li>
   );
@@ -395,99 +363,6 @@ export function GuidedRemoteControlPanel({
     </div>
   );
 }
-type NetworkCardResource =
-  | { readonly kind: "tailscale"; readonly config: TailscaleConfig }
-  | {
-      readonly kind: "cloudflare";
-      readonly config: ScopedCloudflareAccessConfig;
-    };
-
-function PrivateNetworkCardMenu({
-  row,
-  params,
-}: {
-  readonly row: NetworkCardResource;
-  readonly params: URLSearchParams;
-}) {
-  const { t } = useTranslation();
-  const { kind, config } = row;
-  const count = privateNetworkHostCount(config);
-  const signal = useGet(pageSignal$);
-  const openTs = useSet(openTailscaleDialog$);
-  const openCf = useSet(openCloudflareAccessDialog$);
-  const deleteOrgCf = useSet(openCloudflareAccessDeletion$);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <IconButton
-            aria-label={t(
-              ($) => {
-                return $.remoteDevices.moreOptions;
-              },
-              { name: config.name },
-            )}
-            className="size-7"
-          />
-        }
-      >
-        <MoreHorizontal size={16} aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          nativeButton={false}
-          render={
-            <Link pathname="/connectors" options={{ searchParams: params }} />
-          }
-        >
-          {t(($) => {
-            return $.remoteNetworkScope.manage;
-          })}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => {
-            detach(
-              kind === "tailscale"
-                ? openTs("edit", config, signal)
-                : openCf("edit", config, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          <Pencil size={14} aria-hidden />
-          {t(($) => {
-            return $.remoteControlSetup.networkEditSettings;
-          })}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={
-            count > 0 ||
-            (kind === "cloudflare" && !!config.customConnectors?.length)
-          }
-          className="text-destructive focus:text-destructive"
-          onClick={() => {
-            detach(
-              kind === "tailscale"
-                ? openTs("delete", config, signal)
-                : config.scope === "organization"
-                  ? deleteOrgCf(config, signal)
-                  : openCf("delete", config, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          <Trash2 size={14} aria-hidden />
-          {t(($) => {
-            return kind === "tailscale"
-              ? $.tailscale.delete
-              : $.cloudflareAccess.delete;
-          })}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 function PrivateNetworkGroupRows({
   ts,
   cf,
@@ -537,11 +412,6 @@ function PrivateNetworkGroupRows({
         const canManage =
           config.scope === "personal" ||
           (admin.state === "hasData" && admin.data);
-        const action = t(($) => {
-          return canManage
-            ? $.remoteNetworkScope.manage
-            : $.remoteNetworkScope.view;
-        });
         const count = privateNetworkHostCount(config);
         const countLabel = t(
           ($) => {
@@ -553,7 +423,7 @@ function PrivateNetworkGroupRows({
           <li key={`${kind}:${config.id}`} aria-label={config.name}>
             <RemoteDirectoryCard
               name={config.name}
-              linkLabel={`${action} ${config.name}`}
+              linkLabel={config.name}
               params={detailParams}
               icon={
                 kind === "tailscale" ? (
@@ -579,7 +449,7 @@ function PrivateNetworkGroupRows({
               }
               actions={
                 canManage ? (
-                  <PrivateNetworkCardMenu row={row} params={detailParams} />
+                  <NetworkActionsMenu resource={row} includeEdit />
                 ) : null
               }
             />
@@ -709,7 +579,11 @@ function PrivateNetworkConnectionsDialog({
         }
       }}
     >
-      <DialogContent maxWidth="sm">
+      <DialogContent
+        maxWidth="sm"
+        scrollable={false}
+        contentClassName="flex flex-col"
+      >
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -723,6 +597,9 @@ function PrivateNetworkConnectionsDialog({
         <DialogBody>
           <RemoteNetworkConnections config={config} showHeading={false} />
         </DialogBody>
+        <RemoteDialogFooter>
+          <RemoteBackButton onClick={close} />
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-import { credentialMenuItem } from "./connector-page-test-helpers.ts";
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -59,7 +59,7 @@ test("vnc-settings-052 Unsupported characters remain in the invalid classic VNC 
     dialog = await createLogin();
   const secret = password(dialog);
   await fill(secret, "密码");
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Add credential", dialog));
   expect(secret).toBeInvalid();
   expect(secret).toHaveValue("密码");
   expect(dialog).toBeVisible();
@@ -76,7 +76,7 @@ test("vnc-settings-044 A 1,026-byte password fails validation in the username-an
     selector: "input",
   });
   await fill(input, "界".repeat(342));
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Add credential", dialog));
   await screen.findByRole("alert");
   expect(dialog).toBeVisible();
   expect(store.vncCredentials).toStrictEqual([]);
@@ -94,7 +94,7 @@ test("vnc-settings-053 A known invalid-input response keeps the VNC password edi
   const dialog = await createLogin();
   const secret = password(dialog);
   await fill(secret, "fixture7");
-  const save = await findFastControl("button", "Save", dialog);
+  const save = await findFastControl("button", "Add credential", dialog);
   click(save);
   await screen.findByRole("alert");
   expect(secret).toHaveValue("fixture7");
@@ -152,11 +152,11 @@ async function edit(
   await setupPage({ context, path });
   await screen.findByText(saved.name);
   if (inspectCard) {
-    const deletion = await credentialMenuItem(saved.name, "Delete credential");
+    const deletion = await remoteMenuItem(saved.name, "Delete credential");
     inspectCard(deletion);
     await userEvent.setup({ delay: null }).keyboard("{Escape}");
   }
-  click(await credentialMenuItem(saved.name, "Edit credential"));
+  click(await remoteMenuItem(saved.name, "Edit credential"));
   return screen.findByRole("dialog");
 }
 async function replaceLogin(dialog: HTMLElement) {
@@ -261,7 +261,7 @@ test("vnc-settings-043 Renaming a reusable VNC credential preserves authenticati
   ]);
   expect(writes[0]).not.toHaveProperty("authentication");
   await screen.findByText("Night operator");
-  click(await credentialMenuItem("Night operator", "Edit credential"));
+  click(await remoteMenuItem("Night operator", "Edit credential"));
   dialog = await screen.findByRole("dialog");
   await replaceLogin(dialog);
   const user = await within(dialog).findByLabelText("Username", {

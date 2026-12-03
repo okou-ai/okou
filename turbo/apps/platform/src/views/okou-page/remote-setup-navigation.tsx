@@ -1,7 +1,6 @@
-import { Button } from "@okouai/ui";
-import { ArrowLeft, Laptop } from "lucide-react";
+import { RemoteBackButton } from "./remote-form-footer.tsx";
+import { Laptop } from "lucide-react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { useTranslation } from "react-i18next";
 import {
   goBackRemoteSetup$,
   remoteSetup$,
@@ -56,24 +55,10 @@ export function RemoteSetupNavigation({
 }: {
   readonly saving?: boolean;
 }) {
-  const { t } = useTranslation();
   const back = useSet(goBackRemoteSetup$);
   const setup = useGet(remoteSetup$);
   // Pending VNC saves lock the fields but allow reviewing earlier steps.
   const disabled =
     saving && (setup?.protocol !== "vnc" || setup.vncStep === "profile");
-  return (
-    <Button
-      type="button"
-      variant="quiet"
-      className="mr-auto"
-      onClick={back}
-      disabled={disabled}
-    >
-      <ArrowLeft size={16} aria-hidden />
-      {t(($) => {
-        return $.remoteControlSetup.back;
-      })}
-    </Button>
-  );
+  return <RemoteBackButton onClick={back} disabled={disabled} />;
 }

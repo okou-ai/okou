@@ -60,7 +60,7 @@ test("remote-control-guided-setup-016 Adding a computer network retains the sele
   await fill(field("Client ID"), "local-id");
   await fill(field("Client Secret"), "local-secret");
   await fill(field("Allowed tags"), "tag:okou");
-  await press("Save network");
+  await press("Add network", guide);
   const next = await findFastControl("button", "Continue with this network");
   expect(next).toBeDisabled();
   const combo = await screen.findByRole("combobox", { name: /network/i });

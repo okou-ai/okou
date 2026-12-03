@@ -30,6 +30,7 @@ import {
 import { CLOUDFLARE_ACCESS_ERROR_CODES } from "@okouai/api-contracts/contracts/cloudflare-access-errors";
 import userEvent from "@testing-library/user-event";
 import {
+  remoteMenuItem,
   getConnectorAction,
   queryConnectorAction,
 } from "./connector-page-test-helpers.ts";
@@ -213,7 +214,7 @@ async function startAccessDraft(): Promise<HTMLElement> {
 
 async function openTeamGateway(): Promise<void> {
   await openPrivateNetworks();
-  click(getConnectorAction("link", "Manage Team gateway"));
+  click(getConnectorAction("link", "Team gateway"));
   await expect(
     screen.findByRole("heading", { name: "Team gateway", level: 2 }),
   ).resolves.toBeInTheDocument();
@@ -221,7 +222,7 @@ async function openTeamGateway(): Promise<void> {
 
 async function editTeamGateway(): Promise<void> {
   await openTeamGateway();
-  click(getConnectorAction("button", "Edit settings"));
+  click(getConnectorAction("button", "Edit network"));
   await expect(
     screen.findByRole("heading", { name: "Edit Cloudflare Access" }),
   ).resolves.toBeInTheDocument();
@@ -230,7 +231,7 @@ async function editTeamGateway(): Promise<void> {
 async function requestPersonalScope(): Promise<HTMLElement> {
   const user = userEvent.setup({ delay: null });
   await user.click(onlyMe());
-  click(getConnectorAction("button", "Save network"));
+  click(getConnectorAction("button", "Save"));
   return await screen.findByRole("dialog", {
     name: "Make this network available only to you?",
   });
@@ -267,12 +268,16 @@ test("An unconfirmed Access creation preserves its frozen credentials", async ()
   await openPrivateNetworks();
   const secret = await startAccessDraft();
 
-  click(getConnectorAction("button", "Save network"));
+  click(
+    getConnectorAction("button", "Add network", screen.getByRole("dialog")),
+  );
 
   await expect(screen.findByText("Save failed.")).resolves.toBeInTheDocument();
   expect(secret).toHaveValue(SECRET);
   expect(secret).toBeDisabled();
-  expect(getConnectorAction("button", "Save network")).toBeDisabled();
+  expect(
+    getConnectorAction("button", "Add network", screen.getByRole("dialog")),
+  ).toBeDisabled();
   expect(document.body).not.toHaveTextContent(PROVIDER_DETAIL);
 });
 
@@ -325,17 +330,15 @@ test("Deletion preview permission loss blocks shared deletion", async () => {
   });
   await openTeamGateway();
 
-  click(getConnectorAction("button", "Delete Cloudflare Access"));
+  click(await remoteMenuItem("Team gateway", "Delete network"));
 
   const dialog = await screen.findByRole("dialog", {
-    name: "Delete Cloudflare Access",
+    name: "Delete network",
   });
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "This Cloudflare Access is no longer available. Select another one or create one.",
   );
-  expect(
-    queryConnectorAction("button", "Delete Cloudflare Access", dialog),
-  ).toBeNull();
+  expect(queryConnectorAction("button", "Delete network", dialog)).toBeNull();
   expect(document.body).not.toHaveTextContent(PROVIDER_DETAIL);
 });
 
