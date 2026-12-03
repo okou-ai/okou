@@ -66,7 +66,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
     let second = try resources.store.get(resources.page)
     let values = try await (first.value, second.value)
     XCTAssertEqual(values.0.accounts.map(\.id), [FixtureData.accountID])
-    XCTAssertEqual(values.1.access.accounts.first(where: \.isDefault)?.id, FixtureData.accountID)
+    XCTAssertEqual(
+      values.1.access.accounts.filter(\.enabled).map(\.id),
+      [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertEqual(fixture.pageRequests.count, 1)
     await resources.loadMore()
     let all = try await resources.store.get(resources.page).value
