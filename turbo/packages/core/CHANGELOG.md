@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.907.0](https://github.com/okou-ai/okou/compare/core-v8.906.2...core-v8.907.0) (2026-12-03)
+
+
+### Features
+
+* record daily check-ins independently of reward delivery ([#52989](https://github.com/okou-ai/okou/issues/52989)) ([ffbbeca](https://github.com/okou-ai/okou/commit/ffbbeca2547db41401a49a5b3763408e9a28d9d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.163.0
+
 ## [8.906.2](https://github.com/okou-ai/okou/compare/core-v8.906.1...core-v8.906.2) (2026-12-03)
 
 
