@@ -161,6 +161,7 @@ interface AxiomHttpIngestErrorOptions extends AxiomHttpErrorResponse {
   readonly reason: "http_status";
   readonly dataset: string;
   readonly status: number;
+  readonly retryAfterMs?: number;
   readonly eventCount: number;
   readonly requestBytes: number;
   readonly elapsedMs: number;
@@ -196,6 +197,7 @@ export class DirectAxiomIngestError extends Error {
     "http_status" | "invalid_response" | "partial_ingest" | "transport_error";
   readonly dataset: string;
   readonly status?: number;
+  readonly retryAfterMs?: number;
   readonly expected?: number;
   readonly ingested?: number;
   readonly failed?: number;
@@ -222,6 +224,7 @@ export class DirectAxiomIngestError extends Error {
     this.dataset = options.dataset;
     if (options.reason === "http_status") {
       this.status = options.status;
+      this.retryAfterMs = options.retryAfterMs;
       this.upstreamRequestId = options.upstreamRequestId;
       this.responseContentType = options.responseContentType;
       this.responseBodySummary = options.responseBodySummary;
@@ -315,6 +318,19 @@ function prepareAxiomIngest(
     eventCount: events.length,
     requestBytes: Buffer.byteLength(body, "utf8"),
   };
+}
+
+function axiomRetryAfterMs(value: string | null): number | undefined {
+  if (!value?.trim()) {
+    return undefined;
+  }
+  const text = value.trim();
+  const milliseconds = /^\d+(?:\.\d+)?$/u.test(text)
+    ? Number(text) * 1000
+    : Date.parse(text) - now();
+  return Number.isFinite(milliseconds) && milliseconds >= 0
+    ? milliseconds
+    : undefined;
 }
 
 function sanitizedAxiomErrorDetail(
@@ -426,6 +442,7 @@ async function axiomHttpErrorDetails(
     reason: "http_status",
     dataset: request.dataset,
     status: response.status,
+    retryAfterMs: axiomRetryAfterMs(response.headers.get("Retry-After")),
     eventCount: request.eventCount,
     requestBytes: request.requestBytes,
     elapsedMs: Math.max(0, now() - startedAt),
