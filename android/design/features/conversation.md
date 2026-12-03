@@ -231,20 +231,20 @@ while a second reply turns a static row into an expandable one.
 
 Keep the reply header and its overflow menu.
 
-Place a centered finish mark after the final reply and results, 20dp
-below the preceding item. Use the official 16dp four-petal Okou mark in
-`OnSurface` at 60% opacity, with 18dp × 1dp `OutlineVariant` lines and 9dp gaps
-on both sides in a 24dp-high row. The mark is decorative.
+Center the finish row after the final reply and results, 20dp below the
+preceding item. From start to end, show a short line, the official 16dp
+four-petal Okou mark, the normal completion event's local date and time,
+and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
+and a minimum row height of 24dp. Render the decorative mark in
+`OnSurface` at 60% opacity. Vertically center all items in the row.
 
-Place the normal completion event's local date and time 8dp after the
-trailing line. Keep the finish mark centered and the work summary in
-its existing layout. Use 12/16sp regular `OnSurfaceVariant` text, the app
-locale, device time zone, and system hour cycle. When the timestamp does
-not fit beside the mark, center it below the mark with a 4dp gap. Omit
-the timestamp when the completion event has no time.
+Use 12/16sp regular `OnSurfaceVariant` text, the app locale, device time
+zone, and system hour cycle. Allow the timestamp to wrap within its slot
+at narrow widths or large text sizes. Omit the timestamp when the
+completion event has no time. Keep the work summary in its existing layout.
 
 Render zero or one suggestion from the nullable `followup` result,
-beginning 4dp below the mark. Use the full-width inline text action with
+beginning 4dp below the finish row. Use the full-width inline text action with
 14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
 Use the inbox draft icon (`edit_note`) for talk, `inventory_2` for
 generation, `account_tree` for workflows and `mail` for email.
@@ -266,8 +266,8 @@ Verify a finished reply with no suggestion, with a failed suggestion request,
 and with a delayed suggestion while reading or editing.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
-Verify the timestamp beside and below the mark, including a missing time
-and the device's 12- and 24-hour formats.
+Verify the order and centering of the finish row at regular and narrow
+widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 
