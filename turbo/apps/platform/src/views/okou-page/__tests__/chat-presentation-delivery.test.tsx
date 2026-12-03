@@ -179,7 +179,7 @@ test.each([
   },
 );
 
-test("keeps the existing actions available while inspection is pending", async () => {
+test("shows only the resolved actions after inspection", async () => {
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,
   });
@@ -203,20 +203,17 @@ test("keeps the existing actions available while inspection is pending", async (
     },
   );
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await screen.findByText(/Keep going/);
+  await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+
+  inspection.resolve();
   const footer = await screen.findByRole("group", { name: "Keep going" });
   expect(
     queryAllByRoleFast("button", footer).map((button) => {
       return button.textContent?.trim();
     }),
-  ).toStrictEqual(labels);
-  inspection.resolve();
-  await waitFor(() => {
-    expect(
-      queryAllByRoleFast("button", footer).map((button) => {
-        return button.textContent?.trim();
-      }),
-    ).toStrictEqual([labels[2]]);
-  });
+  ).toStrictEqual([labels[2]]);
 });
 
 test("keeps advisory requests editable when the inspection read fails", async () => {

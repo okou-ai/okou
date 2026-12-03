@@ -133,7 +133,7 @@ internal class ChatConnectorOptions(
         previous: List<ChatConnectorSummary>?,
     ) {
         retryConnectorRead(
-            read = { service.chatOverview(target.threadId) },
+            read = { service.chatOverview() },
             canRead = { canRead(target) },
             onError = onError,
             publish = { next ->

@@ -48,40 +48,72 @@ describe("isFeatureEnabled", () => {
       }),
     ).toBe(false);
   });
-  it.each([
-    FeatureSwitchKey.MailBatchSend,
-    FeatureSwitchKey.ProjectArtifactMentions,
-  ])(
-    "limits %s and its overrides to Bingjie's account across workspaces",
-    (key) => {
-      for (const orgId of ["org_3ANttyrbWYJk6JKRSTRLEsbsDLe", "external-org"]) {
-        const owner = {
-          userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-          orgId,
-        };
-        expect(isFeatureSwitchAvailable(key, owner)).toBe(true);
-        expect(isFeatureEnabled(key, owner)).toBe(true);
-        expect(getAllFeatureStates(owner)[key]).toBe(true);
-        const optedOut = { ...owner, overrides: { [key]: false } };
-        expect(isFeatureEnabled(key, optedOut)).toBe(false);
-        expect(getAllFeatureStates(optedOut)[key]).toBe(false);
+  it("limits project artifact mentions and their overrides to Bingjie's account across workspaces", () => {
+    const key = FeatureSwitchKey.ProjectArtifactMentions;
+    for (const orgId of ["org_3ANttyrbWYJk6JKRSTRLEsbsDLe", "external-org"]) {
+      const owner = {
+        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+        orgId,
+      };
+      expect(isFeatureSwitchAvailable(key, owner)).toBe(true);
+      expect(isFeatureEnabled(key, owner)).toBe(true);
+      expect(getAllFeatureStates(owner)[key]).toBe(true);
+      const optedOut = { ...owner, overrides: { [key]: false } };
+      expect(isFeatureEnabled(key, optedOut)).toBe(false);
+      expect(getAllFeatureStates(optedOut)[key]).toBe(false);
 
-        const peer = {
-          userId: "another-user",
-          email: "bingjie@okou.ai",
-          orgId,
-          overrides: { [key]: true },
-        };
-        expect(isFeatureSwitchAvailable(key, peer)).toBe(false);
-        expect(isFeatureEnabled(key, peer)).toBe(false);
-        expect(getAllFeatureStates(peer)[key]).toBe(false);
-      }
-      expect(isFeatureEnabled(key, {})).toBe(false);
-      expect(getAllFeatureStates({ overrides: { [key]: true } })[key]).toBe(
-        false,
-      );
-    },
-  );
+      const peer = {
+        userId: "another-user",
+        email: "bingjie@okou.ai",
+        orgId,
+        overrides: { [key]: true },
+      };
+      expect(isFeatureSwitchAvailable(key, peer)).toBe(false);
+      expect(isFeatureEnabled(key, peer)).toBe(false);
+      expect(getAllFeatureStates(peer)[key]).toBe(false);
+    }
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    expect(getAllFeatureStates({ overrides: { [key]: true } })[key]).toBe(
+      false,
+    );
+  });
+  it("enables batch mail for staff workspaces and the original pilot account", () => {
+    const key = FeatureSwitchKey.MailBatchSend;
+    for (const identity of [
+      {
+        userId: "staff-member",
+        orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+      },
+      {
+        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+        orgId: "external-org",
+      },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+      const optedOut = { ...identity, overrides: { [key]: false } };
+      expect(isFeatureEnabled(key, optedOut)).toBe(false);
+      expect(getAllFeatureStates(optedOut)[key]).toBe(false);
+    }
+  });
+  it("rejects batch-mail overrides outside the rollout audience", () => {
+    const key = FeatureSwitchKey.MailBatchSend;
+    for (const identity of [
+      {},
+      {
+        userId: "another-user",
+        email: "bingjie@okou.ai",
+        orgId: "external-org",
+      },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(false);
+      expect(isFeatureEnabled(key, identity)).toBe(false);
+      const optedIn = { ...identity, overrides: { [key]: true } };
+      expect(isFeatureEnabled(key, optedIn)).toBe(false);
+      expect(getAllFeatureStates(optedIn)[key]).toBe(false);
+    }
+  });
   it.each([
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.IosChatImageStacks,
@@ -121,68 +153,6 @@ describe("isFeatureEnabled", () => {
       expect(isFeatureEnabled(key, identity)).toBe(true);
       expect(getAllFeatureStates(identity)[key]).toBe(true);
       for (const enabled of [false, true]) {
-        const context = { ...identity, overrides: { [key]: enabled } };
-        expect(isFeatureEnabled(key, context)).toBe(enabled);
-        expect(getAllFeatureStates(context)[key]).toBe(enabled);
-      }
-    }
-  });
-
-  it("keeps presentation format available to Bingjie across workspaces", () => {
-    const key = FeatureSwitchKey.PresentationOutputFormat;
-    for (const orgId of [
-      undefined,
-      "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-      "external-org",
-    ]) {
-      for (const identity of [
-        { userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" },
-        { email: "BINGJIE@OKOU.AI" },
-      ]) {
-        const context = { ...identity, orgId };
-        expect(isFeatureSwitchAvailable(key, context)).toBe(true);
-        expect(isFeatureEnabled(key, context)).toBe(true);
-        expect(getAllFeatureStates(context)[key]).toBe(true);
-        const optedOut = { ...context, overrides: { [key]: false } };
-        expect(isFeatureEnabled(key, optedOut)).toBe(false);
-        expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-      }
-    }
-  });
-
-  it("enables presentation format for staff and honors Lab overrides", () => {
-    const key = FeatureSwitchKey.PresentationOutputFormat;
-    const identity = {
-      userId: "staff-colleague",
-      orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-    };
-    expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
-    expect(isFeatureEnabled(key, identity)).toBe(true);
-    expect(getAllFeatureStates(identity)[key]).toBe(true);
-    for (const enabled of [false, true]) {
-      const context = { ...identity, overrides: { [key]: enabled } };
-      expect(isFeatureEnabled(key, context)).toBe(enabled);
-      expect(getAllFeatureStates(context)[key]).toBe(enabled);
-    }
-  });
-
-  it.each([
-    FeatureSwitchKey.PresentationConvert,
-    FeatureSwitchKey.PresentationOutputFormat,
-  ])("enables %s for everyone and honors Lab overrides", (key) => {
-    for (const identity of [
-      {},
-      { userId: "external-user", orgId: "external-org" },
-      {
-        userId: "staff-colleague",
-        email: "ethan@okou.ai",
-        orgId: "external-org",
-      },
-    ]) {
-      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
-      expect(isFeatureEnabled(key, identity)).toBe(true);
-      expect(getAllFeatureStates(identity)[key]).toBe(true);
-      for (const enabled of [true, false]) {
         const context = { ...identity, overrides: { [key]: enabled } };
         expect(isFeatureEnabled(key, context)).toBe(enabled);
         expect(getAllFeatureStates(context)[key]).toBe(enabled);
@@ -245,22 +215,6 @@ describe("isFeatureEnabled", () => {
           }),
         ).toBe(enabled);
       }
-    }
-  });
-
-  it("enables presentation conversion for Bingjie across workspaces", () => {
-    for (const orgId of [
-      undefined,
-      "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-      "org_nonexistent",
-    ]) {
-      const context = { email: "BINGJIE@OKOU.AI", orgId };
-      expect(
-        isFeatureEnabled(FeatureSwitchKey.PresentationConvert, context),
-      ).toBe(true);
-      expect(
-        getAllFeatureStates(context)[FeatureSwitchKey.PresentationConvert],
-      ).toBe(true);
     }
   });
 
@@ -371,7 +325,6 @@ describe("getAllFeatureStates", () => {
     expect(staffOrgStates[FeatureSwitchKey.Lab]).toBe(true);
     expect(staffOrgStates[FeatureSwitchKey.OkouDebug]).toBe(false);
     expect(staffOrgStates[FeatureSwitchKey.Banking]).toBe(false);
-    expect(staffOrgStates[FeatureSwitchKey.PresentationConvert]).toBe(true);
 
     const otherOrgStates = getAllFeatureStates({
       orgId: "org_nonexistent",
@@ -379,7 +332,6 @@ describe("getAllFeatureStates", () => {
     expect(otherOrgStates[FeatureSwitchKey.Lab]).toBe(false);
     expect(otherOrgStates[FeatureSwitchKey.OkouDebug]).toBe(false);
     expect(otherOrgStates[FeatureSwitchKey.Banking]).toBe(false);
-    expect(otherOrgStates[FeatureSwitchKey.PresentationConvert]).toBe(true);
   });
 
   it("should apply overrides to enable disabled features", () => {
@@ -473,13 +425,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.ComposerVoiceMessages].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.PresentationConvert].rolloutStage).toBe(
-      "released",
-    );
-    expect(
-      metadata[FeatureSwitchKey.PresentationOutputFormat].rolloutStage,
-    ).toBe("released");
-    expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
   });
 });
 

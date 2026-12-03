@@ -977,7 +977,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
       });
 
-      it("guides ordinary runs to choose document formats by content", async () => {
+      it("guides ordinary runs to choose document formats by intended use", async () => {
         const api = createRunsApi(context);
         const { actor, runnerGroup } = await entitledRunActor();
         const run = await api.createThreadRun(actor, {
@@ -990,7 +990,19 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           "Honor the user's explicitly requested delivery format.",
         );
         expect(appendSystemPrompt).toContain(
-          "use Markdown for text-focused documents and reports, and HTML for visual or interactive deliverables.",
+          "choose the format based on how the user will use the result.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Static text-and-image layouts are sufficient; interactivity is not required.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Deliver HTML as an artifact; use Markdown for the accompanying chat reply.",
         );
         expect(appendSystemPrompt).toContain(
           "Keep Markdown as the source of truth and let the user export DOCX or PDF",
@@ -8682,54 +8694,43 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
       });
 
-      it.each([false, true])(
-        "gates presentation conversion CLI capabilities while preserving delivery guidance (%s)",
-        async (enabled) => {
-          const api = createRunsApi(context);
-          const connectors = createConnectorBddApi(context);
-          const webhooks = createWebhookCallbackApi(context);
-          const { actor, runnerGroup } = await entitledRunActor();
+      it("grants presentation conversion and preserves presentation delivery guidance", async () => {
+        const api = createRunsApi(context);
+        const webhooks = createWebhookCallbackApi(context);
+        const { actor, runnerGroup } = await entitledRunActor();
 
-          await connectors.updateFeatureSwitches(actor, {
-            [FeatureSwitchKey.PresentationConvert]: enabled,
-          });
-          const run = await api.createThreadRun(actor, {
-            prompt: "make me a deck about our quarterly plan",
-          });
-          expect(run.status).toBe("running");
-          await api.heartbeatRunner(runnerGroup);
-          const execution = await api.executionInput(run.runId);
-          const prompt = execution.appendSystemPrompt ?? "";
-          const token = execution.platformEnvironment.OKOU_TOKEN;
-          if (!token) {
-            throw new Error("Expected a minted Run token");
-          }
-          const capabilities = verifyOkouToken(token)?.capabilities;
-          expect(capabilities).toBeDefined();
-          expect(prompt).toContain("Presentation delivery:");
-          expect(prompt).toContain("Author HTML-only templates as HTML");
-          expect(prompt).toContain(
-            "then this input's frozen presentation default, then HTML",
-          );
-          expect(prompt).toContain(
-            "An existing HTML deck requires an explicit conversion request",
-          );
-          expect(prompt).toContain(
-            "Deliver one format unless the user requests multiple formats",
-          );
-          if (enabled) {
-            expect(capabilities).toContain("presentation-convert:write");
-          } else {
-            expect(capabilities).not.toContain("presentation-convert:write");
-          }
-          await api.requestCancelRun(actor, run.runId, [200]);
-          await webhooks.requestAgentComplete(
-            { runId: run.runId, exitCode: 1 },
-            { authorization: `Bearer ${execution.sandboxToken}` },
-            [200],
-          );
-        },
-      );
+        const run = await api.createThreadRun(actor, {
+          prompt: "make me a deck about our quarterly plan",
+        });
+        expect(run.status).toBe("running");
+        await api.heartbeatRunner(runnerGroup);
+        const execution = await api.executionInput(run.runId);
+        const prompt = execution.appendSystemPrompt ?? "";
+        const token = execution.platformEnvironment.OKOU_TOKEN;
+        if (!token) {
+          throw new Error("Expected a minted Run token");
+        }
+        const capabilities = verifyOkouToken(token)?.capabilities;
+        expect(capabilities).toBeDefined();
+        expect(prompt).toContain("Presentation delivery:");
+        expect(prompt).toContain("Author HTML-only templates as HTML");
+        expect(prompt).toContain(
+          "then this input's frozen presentation default, then HTML",
+        );
+        expect(prompt).toContain(
+          "An existing HTML deck requires an explicit conversion request",
+        );
+        expect(prompt).toContain(
+          "Deliver one format unless the user requests multiple formats",
+        );
+        expect(capabilities).toContain("presentation-convert:write");
+        await api.requestCancelRun(actor, run.runId, [200]);
+        await webhooks.requestAgentComplete(
+          { runId: run.runId, exitCode: 1 },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+      });
 
       it("includes batch permission approval guidance for the run", async () => {
         const api = createRunsApi(context);

@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1219.1](https://github.com/okou-ai/okou/compare/app-v0.1219.0...app-v0.1219.1) (2026-12-03)
+
+
+### Refactoring
+
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.1
+    * @okouai/core bumped to 8.905.1
+    * @okouai/ui bumped to 1.23.12
+
 ## [0.1219.0](https://github.com/okou-ai/okou/compare/app-v0.1218.0...app-v0.1219.0) (2026-12-03)
 
 

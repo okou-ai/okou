@@ -111,6 +111,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Review and send multiple email drafts in one card.",
     enabled: false,
     enabledUserHashes: ["032a75d8"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
@@ -261,15 +262,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Expose personal subscription linking in the composer model slot and the account menu.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationConvert]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Convert an HTML presentation into an editable pptx from the CLI.",
-    enabled: true,
-    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.Dummy]: {

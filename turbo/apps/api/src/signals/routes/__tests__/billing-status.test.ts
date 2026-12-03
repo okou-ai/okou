@@ -88,21 +88,36 @@ describe("GET /api/billing/status", () => {
       client.get({ headers: { authorization: "Bearer clerk-session" } }),
       [200],
     );
-    expect(firstA.body).toMatchObject({ tier: "pro", status: "active" });
+    expect(firstA.body).toMatchObject({
+      orgId: actorA.orgId,
+      planKey: "pro",
+      tier: "pro",
+      status: "active",
+    });
 
     mocks.clerk.session(actorB.userId, actorB.orgId);
     const responseB = await accept(
       client.get({ headers: { authorization: "Bearer clerk-session" } }),
       [200],
     );
-    expect(responseB.body).toMatchObject({ tier: "team", status: "active" });
+    expect(responseB.body).toMatchObject({
+      orgId: actorB.orgId,
+      planKey: "team",
+      tier: "team",
+      status: "active",
+    });
 
     mocks.clerk.session(actorA.userId, actorA.orgId);
     const secondA = await accept(
       client.get({ headers: { authorization: "Bearer clerk-session" } }),
       [200],
     );
-    expect(secondA.body).toMatchObject({ tier: "pro", status: "active" });
+    expect(secondA.body).toMatchObject({
+      orgId: actorA.orgId,
+      planKey: "pro",
+      tier: "pro",
+      status: "active",
+    });
   });
 
   it("returns billing status for authenticated user", async () => {
@@ -961,6 +976,7 @@ describe("GET /api/billing/status", () => {
     );
 
     expect(response.body.tier).toBe("limited-free-1");
+    expect(response.body.planKey).toBeNull();
     expect(response.body.status).toBe("suspended");
     expect(response.body.credits).toBe(0);
     expect(response.body.hasSubscription).toBeFalsy();

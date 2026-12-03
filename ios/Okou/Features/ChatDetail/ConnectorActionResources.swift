@@ -22,8 +22,8 @@ final class ConnectorActionResources {
         kind = "reconnect"
         target = value
         account = id
-      case .select(let value, let id):
-        kind = "select"
+      case .memberApproval(let value, let id, _):
+        kind = "member-approval"
         target = value
         account = id
       case .configuration(let value, let id):

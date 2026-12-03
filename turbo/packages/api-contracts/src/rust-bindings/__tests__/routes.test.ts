@@ -104,6 +104,12 @@ const expectedBindings = [
     rustConstName: "SYNC",
   },
   {
+    method: "GET",
+    path: "/api/runners/builtin-firewalls",
+    rustModulePath: ["runners", "builtin_firewalls"],
+    rustConstName: "GET",
+  },
+  {
     method: "POST",
     path: "/api/runners/builtin-firewalls/resolve",
     rustModulePath: ["runners", "builtin_firewalls", "resolve"],

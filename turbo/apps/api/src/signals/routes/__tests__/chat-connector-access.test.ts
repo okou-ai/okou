@@ -105,6 +105,47 @@ describe("Chat connector account configuration", () => {
       }),
       [200],
     );
+    const member = await accept(
+      client().memberOverview({ headers, query: {} }),
+      [200],
+    );
+    expect(member.body).toHaveLength(2);
+    const memberBuiltin = await accept(
+      client().memberOverviewTarget({
+        headers,
+        query: target,
+      }),
+      [200],
+    );
+    expect(memberBuiltin.body).toStrictEqual([
+      {
+        target,
+        label: "OpenAI",
+        icon: expect.any(Object),
+        hasPermissions: expect.any(Boolean),
+        accounts: [
+          {
+            connectionId: a.id,
+            displayName: "Work",
+            authMethod: "api-token",
+            externalId: null,
+            externalUsername: null,
+            externalEmail: null,
+            enabled: false,
+          },
+          {
+            connectionId: b.id,
+            displayName: "Personal",
+            authMethod: "api-token",
+            externalId: null,
+            externalUsername: null,
+            externalEmail: null,
+            enabled: true,
+          },
+        ],
+      },
+    ]);
+    expect(member.body).toContainEqual(memberBuiltin.body[0]);
     const existing = await accept(
       client().overview({ headers, query: params }),
       [200],

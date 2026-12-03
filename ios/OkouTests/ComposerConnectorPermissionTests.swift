@@ -417,7 +417,7 @@ final class PermissionEditorFixture: Sendable {
           return ChatHTTPResponse(body: Self.metadata)
         case "/api/connector-permissions":
           return ChatHTTPResponse(body: try Self.grants(value))
-        case "/api/chat-connector-overview":
+        case "/api/connector-account-access":
           return ChatHTTPResponse(body: "[]")
         case "/api/remotes/overview":
           return ChatHTTPResponse(

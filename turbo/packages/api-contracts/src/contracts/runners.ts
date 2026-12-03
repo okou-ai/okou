@@ -1192,6 +1192,20 @@ export const runnersConnectorRuntimeSyncContract = c.router({
 });
 
 export const runnersBuiltinFirewallsResolveContract = c.router({
+  get: {
+    method: "GET",
+    path: "/api/runners/builtin-firewalls",
+    headers: authHeadersSchema.extend({
+      "if-none-match": string().optional(),
+    }),
+    responses: {
+      200: runnerBuiltinFirewallsResolveResponseSchema,
+      304: c.noBody(),
+      401: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Get the complete builtin firewall catalog for runners",
+  },
   resolve: {
     method: "POST",
     path: "/api/runners/builtin-firewalls/resolve",

@@ -197,6 +197,11 @@ pub struct ApiRequestBuilder {
 }
 
 impl ApiRequestBuilder {
+    pub(crate) fn header(mut self, name: &'static str, value: HeaderValue) -> Self {
+        self.builder = self.builder.header(name, value);
+        self
+    }
+
     pub fn json<T: Serialize + ?Sized>(mut self, json: &T) -> Self {
         self.builder = self.builder.json(json);
         self
@@ -294,9 +299,8 @@ impl ApiRequestBuilder {
     }
 
     #[cfg(test)]
-    fn header_for_test(mut self, name: &'static str, value: &'static str) -> Self {
-        self.builder = self.builder.header(name, value);
-        self
+    fn header_for_test(self, name: &'static str, value: &'static str) -> Self {
+        self.header(name, HeaderValue::from_static(value))
     }
 }
 

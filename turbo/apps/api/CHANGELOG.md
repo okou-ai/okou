@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.166.2](https://github.com/okou-ai/okou/compare/api-v2.166.1...api-v2.166.2) (2026-12-03)
+
+
+### Refactoring
+
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
+
+### Performance Improvements
+
+* **api,runner:** skip unchanged runner firewall catalog downloads ([#53126](https://github.com/okou-ai/okou/issues/53126)) ([51810d0](https://github.com/okou-ai/okou/commit/51810d0e6f4356d86641f4be754ff3af37c51fcd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.1
+    * @okouai/core bumped to 8.905.1
+    * @okouai/db bumped to 2.79.7
+    * @okouai/pi-agent-runtime bumped to 1.52.149
+
 ## [2.166.1](https://github.com/okou-ai/okou/compare/api-v2.166.0...api-v2.166.1) (2026-12-03)
 
 

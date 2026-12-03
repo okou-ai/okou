@@ -1042,10 +1042,12 @@ function MailDraftMessage({
 
 export function MailDraftDetails({
   close,
+  compactHeader,
   draft,
   signals,
 }: {
   readonly close: (() => void) | undefined;
+  readonly compactHeader?: ReactNode;
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
 }) {
@@ -1067,11 +1069,17 @@ export function MailDraftDetails({
     });
   return (
     <div ref={setAttachmentScopeRef} className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-5 pt-5">
-        <MailMessageHeader close={close} draft={draft} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-        <div className="py-5">
+      {compactHeader ?? (
+        <div className="shrink-0 px-5 pt-5">
+          <MailMessageHeader close={close} draft={draft} />
+        </div>
+      )}
+      <div
+        className={
+          compactHeader ? undefined : "min-h-0 flex-1 overflow-y-auto px-5 pb-5"
+        }
+      >
+        <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
             inlineImages={attachmentPreviews?.inlineImages ?? null}
             inlineImagesLoading={attachmentPreviewsLoading}

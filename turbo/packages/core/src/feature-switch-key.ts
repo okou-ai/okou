@@ -45,7 +45,6 @@ export enum FeatureSwitchKey {
   CodexExecution = "_codexExecution",
   GeminiAntigravity = "_geminiAntigravity",
   CodexSubscriptionUltrafast = "codexSubscriptionUltrafast",
-  PresentationConvert = "presentationConvert",
   GoogleDrivePicker = "googleDrivePicker",
   GiftRedemptionPage = "giftRedemptionPage",
   UsagePackGiftCodes = "usagePackGiftCodes",

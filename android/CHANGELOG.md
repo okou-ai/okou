@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.83.6](https://github.com/okou-ai/okou/compare/android-v0.83.5...android-v0.83.6) (2026-12-03)
+
+
+### Refactoring
+
+* **android:** share artifact retry policy ([#53153](https://github.com/okou-ai/okou/issues/53153)) ([a398b6d](https://github.com/okou-ai/okou/commit/a398b6d6c3d364a222ffb7adcf7cabb548a4a7a0))
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
 ## [0.83.5](https://github.com/okou-ai/okou/compare/android-v0.83.4...android-v0.83.5) (2026-12-03)
 
 

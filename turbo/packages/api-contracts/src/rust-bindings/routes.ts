@@ -119,6 +119,11 @@ export const rustRouteBindings = [
     rustConstName: "SYNC",
   },
   {
+    route: runnersBuiltinFirewallsResolveContract.get,
+    rustModulePath: ["runners", "builtin_firewalls"],
+    rustConstName: "GET",
+  },
+  {
     route: runnersBuiltinFirewallsResolveContract.resolve,
     rustModulePath: ["runners", "builtin_firewalls", "resolve"],
     rustConstName: "RESOLVE",

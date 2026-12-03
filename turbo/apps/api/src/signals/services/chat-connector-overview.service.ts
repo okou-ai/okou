@@ -1,5 +1,8 @@
 import { computed, type Computed } from "ccstate";
-import type { ChatConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
+import type {
+  ChatConnectorOverviewEntry,
+  MemberConnectorOverviewEntry,
+} from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   connectorAccountTargetKey,
   connectorAccountTargetSchema,
@@ -16,11 +19,112 @@ import { db$ } from "../external/db";
 import { connectorAccessAccountOwner } from "./connector-access-owner";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
-interface OverviewOwner {
+interface MemberOverviewOwner {
   readonly orgId: string;
   readonly userId: string;
-  readonly threadId?: string;
   readonly target?: ConnectorAccountTarget;
+}
+
+interface OverviewOwner extends MemberOverviewOwner {
+  readonly threadId?: string;
+}
+
+function accountColumns() {
+  return {
+    connectionId: connectors.id,
+    connectorSlug: connectors.connectorSlug,
+    customConnectorId: connectors.customConnectorId,
+    displayName: connectors.displayName,
+    authMethod: connectors.authMethod,
+    externalId: connectors.externalId,
+    externalUsername: connectors.externalUsername,
+    externalEmail: connectors.externalEmail,
+    enabled: memberConnectorAccountAllowedSql(),
+  };
+}
+
+function accountOwner(owner: MemberOverviewOwner) {
+  return owner.target
+    ? connectorAccessAccountOwner({ ...owner, target: owner.target })
+    : and(
+        eq(connectors.orgId, owner.orgId),
+        eq(connectors.userId, owner.userId),
+      );
+}
+
+function accountTargetKey(
+  connectorSlug: string | null,
+  customConnectorId: string | null,
+) {
+  return connectorAccountTargetKey(
+    connectorAccountTargetSchema.parse(
+      connectorSlug !== null
+        ? { kind: "builtin", connectorSlug }
+        : { kind: "custom", customConnectorId },
+    ),
+  );
+}
+
+function connectorEntries(connected: ConnectedConnectors) {
+  return [
+    ...connected.builtinConnectors.map((connector) => {
+      return {
+        target: { kind: "builtin" as const, connectorSlug: connector.slug },
+        label: connector.label,
+        icon: connector.icon,
+        hasPermissions: connector.hasPermissions,
+      };
+    }),
+    ...connected.customConnectors.map((connector) => {
+      return {
+        target: { kind: "custom" as const, customConnectorId: connector.id },
+        label: connector.displayName,
+        icon: null,
+        hasPermissions: false,
+      };
+    }),
+  ];
+}
+
+export function memberConnectorOverview(
+  owner$: Computed<MemberOverviewOwner>,
+  connected$: Computed<Promise<ConnectedConnectors>>,
+) {
+  return computed(async (get): Promise<MemberConnectorOverviewEntry[]> => {
+    const owner = get(owner$);
+    const [connected, rows] = await Promise.all([
+      get(connected$),
+      get(db$)
+        .select(accountColumns())
+        .from(connectors)
+        .where(accountOwner(owner))
+        .orderBy(asc(connectors.createdAt), asc(connectors.id)),
+    ]);
+    const accounts = new Map<
+      string,
+      MemberConnectorOverviewEntry["accounts"]
+    >();
+    for (const {
+      connectorSlug,
+      customConnectorId,
+      authMethod,
+      ...row
+    } of rows) {
+      const key = accountTargetKey(connectorSlug, customConnectorId);
+      const group = accounts.get(key) ?? [];
+      group.push({
+        ...row,
+        authMethod: connectorAuthMethodIdSchema.parse(authMethod),
+      });
+      accounts.set(key, group);
+    }
+    return connectorEntries(connected).map((entry) => {
+      return {
+        ...entry,
+        accounts: accounts.get(connectorAccountTargetKey(entry.target)) ?? [],
+      };
+    });
+  });
 }
 
 function overviewAccountRows(owner$: Computed<OverviewOwner>) {
@@ -28,16 +132,8 @@ function overviewAccountRows(owner$: Computed<OverviewOwner>) {
     const owner = get(owner$);
     return await get(db$)
       .select({
-        connectionId: connectors.id,
-        connectorSlug: connectors.connectorSlug,
-        customConnectorId: connectors.customConnectorId,
-        displayName: connectors.displayName,
-        authMethod: connectors.authMethod,
-        externalId: connectors.externalId,
-        externalUsername: connectors.externalUsername,
-        externalEmail: connectors.externalEmail,
+        ...accountColumns(),
         isDefault: connectors.isDefault,
-        enabled: memberConnectorAccountAllowedSql(),
         selectedId: chatThreadConnectorSelections.connectorId,
       })
       .from(connectors)
@@ -50,14 +146,7 @@ function overviewAccountRows(owner$: Computed<OverviewOwner>) {
             )
           : sql`false`,
       )
-      .where(
-        owner.target
-          ? connectorAccessAccountOwner({ ...owner, target: owner.target })
-          : and(
-              eq(connectors.orgId, owner.orgId),
-              eq(connectors.userId, owner.userId),
-            ),
-      )
+      .where(accountOwner(owner))
       .orderBy(asc(connectors.createdAt), asc(connectors.id));
   });
 }
@@ -109,12 +198,7 @@ export function chatConnectorOverview(
         selectedId,
         ...row
       } of rows) {
-        const target = connectorAccountTargetSchema.parse(
-          connectorSlug !== null
-            ? { kind: "builtin", connectorSlug }
-            : { kind: "custom", customConnectorId },
-        );
-        const key = connectorAccountTargetKey(target);
+        const key = accountTargetKey(connectorSlug, customConnectorId);
         const group = groups.get(key) ?? { accounts: [], selectedId: null };
         group.accounts.push({
           ...row,
@@ -127,28 +211,7 @@ export function chatConnectorOverview(
         }
         groups.set(key, group);
       }
-      const targets = [
-        ...connected.builtinConnectors.map((connector) => {
-          return {
-            target: { kind: "builtin" as const, connectorSlug: connector.slug },
-            label: connector.label,
-            icon: connector.icon,
-            hasPermissions: connector.hasPermissions,
-          };
-        }),
-        ...connected.customConnectors.map((connector) => {
-          return {
-            target: {
-              kind: "custom" as const,
-              customConnectorId: connector.id,
-            },
-            label: connector.displayName,
-            icon: null,
-            hasPermissions: false,
-          };
-        }),
-      ];
-      return targets.map((entry) => {
+      return connectorEntries(connected).map((entry) => {
         const group = groups.get(connectorAccountTargetKey(entry.target));
         const accounts = group?.accounts ?? [];
         const allowed = accounts.filter((account) => {

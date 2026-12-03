@@ -1,6 +1,6 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
-import type { ChatConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
+import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountExternalIdentity } from "@okouai/api-contracts/validators/connector-accounts";
 import {
@@ -71,14 +71,13 @@ function ChatAccountChoices({
   entry,
 }: {
   readonly signals: ComposerSignals;
-  readonly entry: ChatConnectorOverviewEntry;
+  readonly entry: MemberConnectorOverviewEntry;
 }) {
   const { t } = useTranslation();
   const accounts = signals.connector.chatAccess;
   const policySettings = useGet(accounts.policySettings$);
   const policies = useLastLoadable(accounts.policies$);
   const list = useLoadable(accounts.list.accounts$);
-  const current = useLoadable(accounts.current$);
   const previous = useLastResolved(accounts.list.accounts$);
   const search = useGet(accounts.list.search$);
   const setSearch = useSet(accounts.list.setSearch$);
@@ -91,15 +90,6 @@ function ChatAccountChoices({
         ? previous
         : undefined;
   const rows = page?.connections ?? [];
-  const displayed =
-    !search &&
-    current.state === "hasData" &&
-    current.data &&
-    !rows.some((row) => {
-      return row.id === current.data?.id;
-    })
-      ? [current.data, ...rows]
-      : rows;
   return (
     <>
       {(entry.accounts.length > 6 || search) && (
@@ -119,7 +109,7 @@ function ChatAccountChoices({
         </div>
       )}
       <div className="px-1">
-        {displayed.map((account) => {
+        {rows.map((account) => {
           const available = entry.accounts.some((candidate) => {
             return candidate.connectionId === account.id;
           });
@@ -151,7 +141,7 @@ function ChatAccountChoices({
           className="px-3 py-2"
         />
       )}
-      {(list.state === "hasError" || current.state === "hasError") && (
+      {list.state === "hasError" && (
         <p className="px-3 py-2 text-sm text-muted-foreground">
           {t(($) => {
             return $.connectors.accounts.accountsUnavailable;
@@ -187,7 +177,7 @@ function ConnectorOverviewRow({
   entry,
 }: {
   readonly signals: ComposerSignals;
-  readonly entry: ChatConnectorOverviewEntry;
+  readonly entry: MemberConnectorOverviewEntry;
 }) {
   const { t } = useTranslation();
   const target = useGet(signals.connector.chatAccess.target$);
@@ -257,7 +247,7 @@ function ChatConnectorOverviewList({
   entries,
 }: {
   readonly signals: ComposerSignals;
-  readonly entries: readonly ChatConnectorOverviewEntry[];
+  readonly entries: readonly MemberConnectorOverviewEntry[];
 }) {
   return (
     <div className="p-1">
@@ -368,7 +358,7 @@ function ChatConnectorAccountPanel({
   entry,
 }: {
   readonly signals: ComposerSignals;
-  readonly entry: ChatConnectorOverviewEntry;
+  readonly entry: MemberConnectorOverviewEntry;
 }) {
   return (
     <>

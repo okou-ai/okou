@@ -52,14 +52,16 @@
 //! rules in executable validation and tests rather than duplicating them here.
 
 use std::collections::BTreeMap;
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::future::Future;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
 use nix::fcntl::Flock;
+use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -69,7 +71,7 @@ use api_contracts::generated::constants::runners::{
     BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION, BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
 };
 
-use super::api::{ApiClient, DegradationEpisodeTracker};
+use super::api::{ApiClient, BuiltinFirewallCatalogResolveOutcome, DegradationEpisodeTracker};
 use super::worker_join::join_retained_worker;
 use crate::duration::duration_ms;
 use crate::error::{
@@ -140,6 +142,36 @@ impl BuiltinFirewallCatalogCache {
             && self.catalog_version == other.catalog_version
             && self.firewalls == other.firewalls
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CatalogFileIdentity {
+    device: u64,
+    inode: u64,
+    changed_at: (i64, i64),
+}
+
+impl CatalogFileIdentity {
+    fn from_metadata(metadata: &Metadata) -> Option<Self> {
+        (metadata.is_file()
+            && metadata.uid() == nix::unistd::geteuid().as_raw()
+            && metadata.mode() & 0o022 == 0)
+            .then(|| Self {
+                device: metadata.dev(),
+                inode: metadata.ino(),
+                changed_at: (metadata.ctime(), metadata.ctime_nsec()),
+            })
+    }
+
+    async fn read(path: &Path) -> Option<Self> {
+        Self::from_metadata(&tokio::fs::symlink_metadata(path).await.ok()?)
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ValidatedCatalog {
+    validator: HeaderValue,
+    file_identity: CatalogFileIdentity,
 }
 
 pub(super) struct BuiltinFirewallCatalogRefreshHandle {
@@ -226,7 +258,8 @@ impl BuiltinFirewallCatalogRefreshHandle {
         lock_path: PathBuf,
         provider_cancel: CancellationToken,
     ) -> ProviderResult<Self> {
-        run_initial_refresh(&api, &cache_path, &lock_path, &provider_cancel).await?;
+        let validated =
+            run_initial_refresh(&api, &cache_path, &lock_path, &provider_cancel).await?;
 
         let cancel = provider_cancel.child_token();
         let task = tokio::spawn(run_periodic_refresh(
@@ -235,6 +268,7 @@ impl BuiltinFirewallCatalogRefreshHandle {
             lock_path,
             cancel.clone(),
             BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+            validated,
         ));
         Ok(Self {
             inner: Arc::new(BuiltinFirewallCatalogRefreshInner {
@@ -266,9 +300,9 @@ async fn run_initial_refresh(
     cache_path: &Path,
     lock_path: &Path,
     cancel: &CancellationToken,
-) -> ProviderResult<()> {
+) -> ProviderResult<Option<ValidatedCatalog>> {
     run_initial_refresh_with_delays(
-        |cancel| refresh_once(api, cache_path, lock_path, cancel),
+        |cancel| refresh_once(api, cache_path, lock_path, cancel, None),
         cache_path,
         cancel,
         &BUILTIN_FIREWALL_CATALOG_INITIAL_RETRY_DELAYS,
@@ -276,15 +310,15 @@ async fn run_initial_refresh(
     .await
 }
 
-async fn run_initial_refresh_with_delays<F, Fut>(
+async fn run_initial_refresh_with_delays<F, Fut, T>(
     mut refresh: F,
     cache_path: &Path,
     cancel: &CancellationToken,
     retry_delays: &[Duration],
-) -> ProviderResult<()>
+) -> ProviderResult<T>
 where
     F: FnMut(CancellationToken) -> Fut,
-    Fut: Future<Output = ProviderResult<()>>,
+    Fut: Future<Output = ProviderResult<T>>,
 {
     let max_attempts = retry_delays.len() + 1;
     for attempt_index in 0..max_attempts {
@@ -298,7 +332,7 @@ where
             return Err(initial_refresh_cancelled_error());
         }
         match result {
-            Ok(()) => {
+            Ok(value) => {
                 if attempt > 1 {
                     info!(
                         attempt,
@@ -307,7 +341,7 @@ where
                         "initial builtin firewall catalog refresh succeeded after retry"
                     );
                 }
-                return Ok(());
+                return Ok(value);
             }
             Err(error) => {
                 let Some(retry_delay) = retry_delays.get(attempt_index) else {
@@ -352,12 +386,14 @@ async fn run_periodic_refresh(
     lock_path: PathBuf,
     cancel: CancellationToken,
     interval: Duration,
+    validated: Option<ValidatedCatalog>,
 ) {
     run_periodic_refresh_with_interval(
-        |cancel| refresh_once(&api, &cache_path, &lock_path, cancel),
+        |cancel, validated| refresh_once(&api, &cache_path, &lock_path, cancel, validated),
         &cache_path,
         &cancel,
         interval,
+        validated,
     )
     .await
 }
@@ -367,9 +403,10 @@ async fn run_periodic_refresh_with_interval<F, Fut>(
     cache_path: &Path,
     cancel: &CancellationToken,
     interval: Duration,
+    mut validated: Option<ValidatedCatalog>,
 ) where
-    F: FnMut(CancellationToken) -> Fut,
-    Fut: Future<Output = ProviderResult<()>>,
+    F: FnMut(CancellationToken, Option<ValidatedCatalog>) -> Fut,
+    Fut: Future<Output = ProviderResult<Option<ValidatedCatalog>>>,
 {
     let degradation = DegradationEpisodeTracker::new();
     loop {
@@ -382,12 +419,13 @@ async fn run_periodic_refresh_with_interval<F, Fut>(
         if cancel.is_cancelled() {
             return;
         }
-        let result = refresh(cancel.clone()).await;
+        let result = refresh(cancel.clone(), validated.clone()).await;
         if cancel.is_cancelled() {
             return;
         }
         match result {
-            Ok(()) => {
+            Ok(current) => {
+                validated = current;
                 if let Some(recovery) = degradation
                     .recover(tokio::time::Instant::now().into_std())
                     .await
@@ -542,23 +580,53 @@ async fn refresh_once(
     cache_path: &Path,
     lock_path: &Path,
     cancel: CancellationToken,
-) -> ProviderResult<()> {
-    let catalog = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err(initial_refresh_cancelled_error()),
-        result = api.resolve_builtin_firewall_catalog() => result?,
-    };
-    if cancel.is_cancelled() {
-        return Err(initial_refresh_cancelled_error());
+    mut validated: Option<ValidatedCatalog>,
+) -> ProviderResult<Option<ValidatedCatalog>> {
+    if let Some(current) = &validated
+        && CatalogFileIdentity::read(cache_path).await != Some(current.file_identity)
+    {
+        validated = None;
     }
-    write_catalog_cache(cache_path, lock_path, catalog).await
+
+    loop {
+        let validator = validated.as_ref().map(|current| &current.validator);
+        let resolved = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(initial_refresh_cancelled_error()),
+            result = api.resolve_builtin_firewall_catalog(validator) => result?,
+        };
+        if cancel.is_cancelled() {
+            return Err(initial_refresh_cancelled_error());
+        }
+        match resolved {
+            BuiltinFirewallCatalogResolveOutcome::Unchanged => {
+                if let Some(current) = &validated
+                    && CatalogFileIdentity::read(cache_path).await == Some(current.file_identity)
+                {
+                    return Ok(validated);
+                }
+                // The file changed during the request. An unconditional resolve
+                // must return a full catalog before the refresh can succeed.
+                validated = None;
+            }
+            BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator } => {
+                let file_identity = write_catalog_cache(cache_path, lock_path, catalog).await?;
+                return Ok(validator
+                    .zip(file_identity)
+                    .map(|(validator, file_identity)| ValidatedCatalog {
+                        validator,
+                        file_identity,
+                    }));
+            }
+        }
+    }
 }
 
 async fn write_catalog_cache(
     cache_path: &Path,
     lock_path: &Path,
     catalog: BuiltinFirewallCatalog,
-) -> ProviderResult<()> {
+) -> ProviderResult<Option<CatalogFileIdentity>> {
     let cache = BuiltinFirewallCatalogCache::from_catalog(catalog);
     cache.validate().map_err(|e| {
         ProviderError::Internal(format!("validate builtin firewall catalog cache: {e}"))
@@ -582,31 +650,39 @@ async fn write_catalog_cache(
             )));
         }
     };
+    let existing_identity = CatalogFileIdentity::read(cache_path).await;
     if let Some(existing) = read_existing_catalog_cache_for_skip(cache_path).await
         && existing.has_same_catalog_payload(&cache)
     {
-        return Ok(());
+        // The trusted read and its witness must describe the same file.
+        let observed_identity = CatalogFileIdentity::read(cache_path).await;
+        return Ok(existing_identity.filter(|identity| observed_identity == Some(*identity)));
     }
-    publish_catalog_cache(cache_path.to_path_buf(), content, guard).await?;
+    let identity = publish_catalog_cache(cache_path.to_path_buf(), content, guard).await?;
     info!(cache_path = %cache_path.display(), "builtin firewall catalog cache refreshed");
-    Ok(())
+    Ok(identity)
 }
 
 async fn publish_catalog_cache(
     cache_path: PathBuf,
     content: Vec<u8>,
     guard: Flock<File>,
-) -> ProviderResult<()> {
-    let report =
-        runner_host::state_file::spawn_locked_private_atomic_write(cache_path, content, guard)
-            .await
-            .map_err(|error| {
-                ProviderError::Internal(format!(
-                    "builtin firewall catalog cache publication task failed: {error}"
-                ))
-            })?;
-    report.result?;
-    Ok(())
+) -> ProviderResult<Option<CatalogFileIdentity>> {
+    tokio::task::spawn_blocking(move || {
+        // Hold the lock through both publication and observing the published file.
+        let _guard = guard;
+        runner_host::state_file::write_private_atomic_blocking(&cache_path, &content)?;
+        Ok(std::fs::symlink_metadata(&cache_path)
+            .ok()
+            .as_ref()
+            .and_then(CatalogFileIdentity::from_metadata))
+    })
+    .await
+    .map_err(|error| {
+        ProviderError::Internal(format!(
+            "builtin firewall catalog cache publication task failed: {error}"
+        ))
+    })?
 }
 
 async fn read_existing_catalog_cache_for_skip(
