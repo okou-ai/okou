@@ -44,7 +44,6 @@ import {
 import { notifyRunningChatRunOfPendingInput$ } from "../services/chat-thread-queue-drain.service";
 import { connectorRunnerFirewallCatalog$ } from "../services/connector-runner-firewall-catalog.service";
 import { resolveConnectorRuntimeTargets$ } from "../services/connector-runtime-sync.service";
-import { cleanupStaleRunnerState$ } from "../services/runner-state-cleanup.service";
 
 const unauthorizedNotAuthenticated = Object.freeze({
   status: 401 as const,
@@ -216,13 +215,6 @@ const heartbeatInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         ),
       ),
     });
-  signal.throwIfAborted();
-
-  await set(
-    cleanupStaleRunnerState$,
-    { runnerGroup: body.data.group, at: currentDate },
-    signal,
-  );
   signal.throwIfAborted();
 
   return { status: 200 as const, body: { ok: true as const } };
