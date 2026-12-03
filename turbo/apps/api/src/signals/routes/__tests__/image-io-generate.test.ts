@@ -482,43 +482,49 @@ describe("POST /api/image-io/generate", () => {
 
   it.each([
     {
-      enabled: true,
-      preferred: "gpt-image-2.5-flare",
-      expected: FAL_GPT_IMAGE_2_URL,
+      staff: true,
+      models: [
+        ["gpt-image-2.5-flare", FAL_GPT_IMAGE_2_URL],
+        ["gpt-image-1", FAL_GPT_IMAGE_1_URL],
+      ] as const,
     },
-    { enabled: true, preferred: "gpt-image-1", expected: FAL_GPT_IMAGE_1_URL },
     {
-      enabled: false,
-      preferred: "fal-ai/nano-banana-2",
-      expected: FAL_NANO_BANANA_2_URL,
+      staff: false,
+      models: [["fal-ai/nano-banana-2", FAL_NANO_BANANA_2_URL]] as const,
     },
   ])(
-    "uses $expected for $preferred on Free with the paywall set to $enabled",
-    async ({ enabled, preferred, expected }) => {
-      const fixture = await createPublicImageMember(context, { credits: 1000 });
+    "applies the image model paywall on Free only within the staff rollout (staff: $staff)",
+    async ({ staff, models }) => {
+      const fixture = await createPublicImageMember(context, {
+        credits: 1000,
+        orgId: staff ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : undefined,
+      });
       await fixture.run(async () => {
-        await useImageModel(fixture, preferred);
-        await updateFeatureSwitchesForUser(context, fixture, {
-          [FeatureSwitchKey.ImageModelPaywall]: enabled,
-        });
+        if (!staff) {
+          await updateFeatureSwitchesForUser(context, fixture, {
+            [FeatureSwitchKey.ImageModelPaywall]: true,
+          });
+        }
         let providerUrl: string | undefined;
         server.use(
           http.post("https://queue.fal.run/*", ({ request }) => {
             const url = new URL(request.url);
             providerUrl = url.origin + url.pathname;
-            return HttpResponse.json(falQueueHandle("image-paywall"));
+            return HttpResponse.json(falQueueHandle(randomUUID()));
           }),
         );
-        const response = await createImageIoTestApp(fixture).request(
-          "/api/image-io/generate",
-          {
+        const app = createImageIoTestApp(fixture);
+        for (const [preferred, expected] of models) {
+          await useImageModel(fixture, preferred);
+          providerUrl = undefined;
+          const response = await app.request("/api/image-io/generate", {
             method: "POST",
             headers: authHeaders(),
             body: JSON.stringify({ prompt: "A product illustration" }),
-          },
-        );
-        expect(response.status).toBe(202);
-        expect(providerUrl).toBe(expected);
+          });
+          expect(response.status).toBe(202);
+          expect(providerUrl).toBe(expected);
+        }
       });
     },
   );
