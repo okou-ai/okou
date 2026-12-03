@@ -19,6 +19,7 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
@@ -168,7 +169,7 @@ internal fun ForYouScreen(
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
     val inset = if (wide) 32.dp else 20.dp
-    val width = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
+    val cardWidth = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
     val resumed =
         LocalLifecycleOwner.current.lifecycle
             .currentStateAsState()
@@ -209,11 +210,11 @@ internal fun ForYouScreen(
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (card == null) {
-                    ForYouReadState(state, width)
+                    ForYouReadState(state, cardWidth)
                 } else {
                     ForYouCardPages(model, state, card) { page, active ->
                         cardPositions.Content(page.id) {
-                            ForYouCardBody(model, state, page, composer, width, active)
+                            ForYouCardBody(model, state, page, composer, cardWidth, active)
                         }
                     }
                 }
@@ -231,12 +232,13 @@ internal fun ForYouScreen(
                     composer,
                     attachmentPicker,
                     direction,
-                    width.heightIn(max = editorHeight),
+                    Modifier.widthIn(max = ConversationContentMaxWidth)
+                        .heightIn(max = editorHeight),
                     snackbar,
                     compactEditor,
                 )
             } else if (card != null) {
-                ForYouPager(model, state, card.id, width)
+                ForYouPager(model, state, card.id, cardWidth)
             }
         }
     }
@@ -647,6 +649,7 @@ private fun ForYouDirectionEditor(
         else
             direction.chat.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.chat_untitled)
+    val horizontalInset = composerHorizontalInset(currentWindowSizeDp())
     val closeSize = 48.dp
     // The floating destination uses this row and the composer's top inset.
     val closeHeight =
@@ -656,14 +659,13 @@ private fun ForYouDirectionEditor(
         if (pending && !state.busy && state.notice?.value?.retry !is ForYouAction.SendDirection) {
             TextButton(
                 onClick = { model.act(direction.cardId, ForYouAction.SendDirection(null)) },
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = horizontalInset),
             ) {
                 Text(stringResource(R.string.retry))
             }
         }
         Row(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = composerHorizontalInset(currentWindowSizeDp())),
+            Modifier.fillMaxWidth().padding(horizontal = horizontalInset),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {

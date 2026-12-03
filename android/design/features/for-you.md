@@ -85,16 +85,21 @@ card and present the next actionable card in order, or the empty state.
 This transition is the send success feedback.
 
 `Write your own direction` opens and focuses the shared composer under the
-card while keeping its title and reason. Use the prompt
+card while keeping its title and reason. Center `ChatComposerField` in
+the available pane using the shared [composer width, side insets, and base
+style](composer.md#input-layout). Apply the 560dp cap and the feed's side
+insets to the scrolling body independently. Use the prompt
 `What do you have in mind?`. Above the input use the
 [Send to overlay](composer.md#project-target) with the default selected
 `InputChip` appearance. Use a leading `chat_bubble` for an existing chat
 or `edit_square` for `New chat`. Show `Send to` with the destination name
 on one line with ellipsis. The chip is read-only and uses the selected
 appearance throughout editing and submission. The input announces the
-full destination. A separate trailing Close icon button collapses the
-editor. Keep the chip and Close control clear of each other when the
-overlay follows IME insets. In compact height keep the body scrollable
+full destination. Align the chip's visible start with the input frame's
+start. A separate trailing Close icon button aligns its target with the
+frame's end and collapses the editor. Reserve the Close target's width
+when sizing the chip so they stay clear of each other as the overlay
+follows IME insets. In compact height keep the body scrollable
 and the input above the IME. When an inline retry is needed, place it
 above the destination and Close row so it stays visible and reachable.
 
@@ -174,6 +179,11 @@ or the whole card when the card itself becomes inaccessible.
   badge text, alignment at large font and scrolling with the Inbox row.
 - Compare first open with cache, no-cache skeleton, empty, and terminal
   failure. Retain Back and exercise the business-triggered recovery.
+- Compare the direction frame's horizontal bounds and base style with new
+  and existing chat at the same window and pane widths on a phone and in
+  two panes. Repeat in compact height and with the IME open. Check that the
+  body keeps its own margins and that the chip and Close align with the
+  frame and stay clear of each other for a long destination name.
 - Compose with an accessible source and without one. Verify the selected
   read-only chip in light and dark, the single-line name at large text sizes,
   and the full destination in the input's accessible name. In a short window
