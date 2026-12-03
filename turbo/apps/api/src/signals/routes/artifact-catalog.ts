@@ -17,7 +17,10 @@ import {
 import { ownedGoogleDriveThreadContext$ } from "../services/artifact-google-drive-authorization.service";
 import { googleDriveArtifactDetailStatus$ } from "../services/google-drive-artifact-sync.service";
 import { deleteArtifact$ } from "../services/artifact-deletion.service";
-import { readArtifactChatReferences$ } from "../services/artifact-mention.service";
+import {
+  canUseArtifactLibraryReferences,
+  readArtifactChatReferences$,
+} from "../services/artifact-mention.service";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -146,10 +149,7 @@ const getArtifactCatalogEntryInner$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (
-        auth.tokenType !== "session" ||
-        !isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, featureContext)
-      ) {
+      if (!canUseArtifactLibraryReferences(auth, featureContext)) {
         return resourceUnavailable("Artifact reference is unavailable");
       }
       const references = await set(

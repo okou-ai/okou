@@ -4,7 +4,6 @@ import type { AuthContext } from "../../types/auth";
 import { command } from "ccstate";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { db$ } from "../external/db";
 import {
   CHAT_SEND_SCOPES,
   chatEventsContract,
@@ -39,8 +38,8 @@ import {
 } from "../services/project-reference.service";
 import { userMessageReferences } from "../services/chat-user-message.service";
 import {
-  artifactMentionResourcesQuery,
-  materializeArtifactMentionRows,
+  artifactMentionResourcesAvailable$,
+  canUseArtifactLibraryReferences,
   type ArtifactMentionInput,
 } from "../services/artifact-mention.service";
 import {
@@ -221,9 +220,10 @@ export const sendValidatedChatEvent$ = command(
       if (mentions && bootstrap) {
         const featureContext = await get(bootstrap.context.featureSwitches$);
         signal.throwIfAborted();
-        const libraryReferences =
-          auth.tokenType === "session" &&
-          isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, featureContext);
+        const libraryReferences = canUseArtifactLibraryReferences(
+          auth,
+          featureContext,
+        );
         if (
           !libraryReferences &&
           !isFeatureEnabled(
@@ -233,22 +233,13 @@ export const sendValidatedChatEvent$ = command(
         ) {
           return resourceUnavailable("Artifact reference is unavailable");
         }
-        const rows = await get(db$)
-          .select()
-          .from(
-            artifactMentionResourcesQuery({
-              ...mentions.input,
-              allowStandalone: libraryReferences,
-            }).as("artifact_mention_resources"),
-          );
-        signal.throwIfAborted();
-        if (
-          materializeArtifactMentionRows(mentions.references, rows).some(
-            (mention) => {
-              return mention.resource === null;
-            },
-          )
-        ) {
+        const available = await set(
+          artifactMentionResourcesAvailable$,
+          { ...mentions.input, allowStandalone: libraryReferences },
+          mentions.references,
+          signal,
+        );
+        if (!available) {
           return resourceUnavailable("Artifact reference is unavailable");
         }
       }

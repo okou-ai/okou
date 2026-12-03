@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -161,7 +161,7 @@ async function deleteResource(actor: ApiTestUser, artifactId: string) {
   );
 }
 
-it("offers a standalone Library reference and resolves it for the new chat only while authorized", async () => {
+test("offers a standalone Library reference and resolves it for the new chat only while authorized", async () => {
   const { actor } = await fixture.entitledNativeChatActor();
   await setEnabled(actor, true, FeatureSwitchKey.ArtifactLibrary);
   const source = await fixture.chat.createThread(actor, {});
@@ -187,7 +187,7 @@ it("offers a standalone Library reference and resolves it for the new chat only 
       query: { forChat: "1" },
     });
   };
-  expect((await accept(click(), [200])).body.chatReference).toEqual({
+  expect((await accept(click(), [200])).body.chatReference).toStrictEqual({
     projectId: null,
   });
 

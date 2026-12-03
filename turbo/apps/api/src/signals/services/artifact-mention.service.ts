@@ -1,5 +1,10 @@
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
 import type { ArtifactChatReference } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   artifacts,
@@ -28,6 +33,7 @@ import {
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { command, computed, type Computed } from "ccstate";
 import { env } from "../../lib/env";
+import type { AuthContext } from "../../types/auth";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import {
   nullableDriverValueDecoder,
@@ -42,6 +48,16 @@ import {
 interface ArtifactMentionActor {
   readonly orgId: string;
   readonly userId: string;
+}
+
+export function canUseArtifactLibraryReferences(
+  auth: Pick<AuthContext, "tokenType">,
+  context: FeatureSwitchContext,
+) {
+  return (
+    auth.tokenType === "session" &&
+    isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
+  );
 }
 
 type ArtifactMentionDestination =
@@ -336,6 +352,27 @@ export function materializeArtifactMentionRows(
     };
   });
 }
+
+export const artifactMentionResourcesAvailable$ = command(
+  async (
+    { get },
+    input: ArtifactMentionInput,
+    references: UserMessageReferences["artifacts"],
+    signal: AbortSignal,
+  ) => {
+    const rows = await get(db$)
+      .select()
+      .from(
+        artifactMentionResourcesQuery(input).as("artifact_mention_resources"),
+      );
+    signal.throwIfAborted();
+    return materializeArtifactMentionRows(references, rows).every(
+      ({ resource }) => {
+        return resource !== null;
+      },
+    );
+  },
+);
 
 export const readArtifactChatReferences$ = command(
   async (
