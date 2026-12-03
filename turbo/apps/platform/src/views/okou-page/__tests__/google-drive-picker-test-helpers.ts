@@ -129,6 +129,7 @@ export function installGoogleSdk(
           );
           config.callback?.({
             access_token: accountTokens?.[config.login_hint ?? ""] ?? token,
+            expires_in: "3600",
           } as google.accounts.oauth2.TokenResponse);
         },
       };

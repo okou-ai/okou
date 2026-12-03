@@ -3,6 +3,7 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import type { SupportedLocale } from "../i18n/resources.ts";
 import { createDeferredPromise } from "../signals/utils.ts";
 import { fetchResource } from "./resource-fetch.ts";
+import { now } from "./time.ts";
 
 export type { GoogleDrivePickerConfig };
 
@@ -203,14 +204,19 @@ export async function loadGoogleDrivePicker(
   return await loaded.promise;
 }
 
+export interface GoogleDriveAuthorization {
+  readonly accessToken: string;
+  readonly expiresAt: number;
+}
+
 const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
 async function authorizeGoogleDrive(
   clientId: string,
   accountEmail: string | undefined,
   signal: AbortSignal,
-): Promise<string | null> {
-  const authorization = createDeferredPromise<string | null>(
+): Promise<GoogleDriveAuthorization | null> {
+  const authorization = createDeferredPromise<GoogleDriveAuthorization | null>(
     { rejection: "owner" },
     signal,
   );
@@ -236,7 +242,10 @@ async function authorizeGoogleDrive(
         fail();
         return;
       }
-      authorization.resolve(response.access_token);
+      authorization.resolve({
+        accessToken: response.access_token,
+        expiresAt: now() + Number(response.expires_in) * 1000,
+      });
     },
     error_callback: (error) => {
       if (authorization.settled()) {
@@ -354,18 +363,23 @@ async function openGoogleDriveFilePicker(
 export async function pickGoogleDriveFiles(
   config: GoogleDrivePickerConfig,
   locale: SupportedLocale,
-  account: { readonly email: string; readonly onOpen: () => void } | undefined,
+  account:
+    | {
+        readonly email: string;
+        readonly authorization?: GoogleDriveAuthorization;
+        readonly onOpen: (authorization: GoogleDriveAuthorization) => void;
+      }
+    | undefined,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  const accessToken = await authorizeGoogleDrive(
-    config.clientId,
-    account?.email,
-    signal,
-  );
-  if (!accessToken) {
+  const authorization =
+    account?.authorization ??
+    (await authorizeGoogleDrive(config.clientId, account?.email, signal));
+  if (!authorization) {
     return null;
   }
+  const { accessToken } = authorization;
   if (account) {
     await verifyGoogleDriveAccount(account.email, accessToken, signal);
   }
@@ -374,7 +388,10 @@ export async function pickGoogleDriveFiles(
     config,
     locale,
     accessToken,
-    account?.onOpen,
+    account &&
+      (() => {
+        account.onOpen(authorization);
+      }),
     signal,
   );
   return files ? { files, accessToken } : null;

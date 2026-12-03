@@ -6,11 +6,13 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state, type Command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
+import { now } from "../../lib/time.ts";
 import {
   downloadGoogleDriveAttachment,
   googleDriveAttachmentMetadata,
   loadGoogleDrivePicker,
   pickGoogleDriveFiles,
+  type GoogleDriveAuthorization,
   type GoogleDrivePickerConfig,
   type PickedGoogleDriveFile,
 } from "../../lib/google-drive-picker.ts";
@@ -182,8 +184,87 @@ function createUploadPickedDriveFiles(options: PickerOptions) {
   );
 }
 
+function createPickerAuthorizationCache() {
+  const cached$ = state<{
+    readonly key: string;
+    readonly authorization: GoogleDriveAuthorization;
+  } | null>(null);
+  return {
+    read$: command(({ get }, key: string) => {
+      const cached = get(cached$);
+      return cached?.key === key &&
+        Number.isFinite(cached.authorization.expiresAt) &&
+        cached.authorization.expiresAt > now() + 30_000
+        ? cached.authorization
+        : undefined;
+    }),
+    save$: command(
+      ({ set }, key: string, authorization: GoogleDriveAuthorization) => {
+        set(cached$, { key, authorization });
+      },
+    ),
+    clear$: command(({ set }) => {
+      set(cached$, null);
+    }),
+  };
+}
+
+function createPickWithAuthorization(
+  cache: ReturnType<typeof createPickerAuthorizationCache>,
+) {
+  return command(
+    async (
+      { get, set },
+      prepared: PickerPreparation,
+      config: GoogleDrivePickerConfig,
+      account: PickerAccount | undefined,
+      signal: AbortSignal,
+    ) => {
+      const key =
+        account &&
+        JSON.stringify([
+          prepared.owner,
+          account.connectionId,
+          account.externalEmail,
+          config.clientId,
+        ]);
+      const authorization = key ? set(cache.read$, key) : undefined;
+      const selectionAccount =
+        account && key
+          ? {
+              email: account.externalEmail,
+              ...(authorization ? { authorization } : {}),
+              onOpen: (openedAuthorization: GoogleDriveAuthorization) => {
+                if (prepared.owner === get(authenticatedSessionKey$)) {
+                  set(cache.save$, key, openedAuthorization);
+                  if (prepared.preference) {
+                    set(prepared.preference.set$, account.connectionId);
+                  }
+                }
+              },
+            }
+          : undefined;
+      const locale = get(locale$);
+      const [selection] = await Promise.allSettled([
+        pickGoogleDriveFiles(config, locale, selectionAccount, signal),
+      ]);
+      signal.throwIfAborted();
+      if (selection.status === "rejected") {
+        if (authorization) {
+          set(cache.clear$);
+        }
+        reportSelectionFailure();
+        throw selection.reason;
+      }
+      return selection.value;
+    },
+  );
+}
+
 export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const uploadFiles$ = createUploadPickedDriveFiles(options);
+  const cache = createPickerAuthorizationCache();
+  const pick$ = createPickWithAuthorization(cache);
   const preparation$ = state<Promise<PickerPreparation> | null>(null);
   const prepared$ = state<PickerPreparation | null>(null);
   const resetPreparation$ = resetSignal();
@@ -242,6 +323,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const close$ = command(({ set }) => {
     set(resetPreparation$);
     set(resetPicker$);
+    set(cache.clear$);
     set(preparation$, null);
     set(prepared$, null);
   });
@@ -269,40 +351,20 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         reportSelectionFailure();
         return;
       }
-      const selectionAccount = account
-        ? {
-            email: account.externalEmail,
-            onOpen: () => {
-              if (
-                prepared.owner === get(authenticatedSessionKey$) &&
-                prepared.preference
-              ) {
-                set(prepared.preference.set$, account.connectionId);
-              }
-            },
-          }
-        : undefined;
-      const locale = get(locale$);
-      const [selection] = await Promise.allSettled([
-        pickGoogleDriveFiles(prepared.config, locale, selectionAccount, signal),
-      ]);
-      signal.throwIfAborted();
-      if (selection.status === "rejected") {
-        reportSelectionFailure();
-        throw selection.reason;
-      }
+      const selection = await set(
+        pick$,
+        prepared,
+        prepared.config,
+        account,
+        signal,
+      );
       if (
-        !selection.value?.files.length ||
+        !selection?.files.length ||
         prepared.owner !== get(authenticatedSessionKey$)
       ) {
         return;
       }
-      await set(
-        uploadFiles$,
-        selection.value.files,
-        selection.value.accessToken,
-        parent,
-      );
+      await set(uploadFiles$, selection.files, selection.accessToken, parent);
     },
   );
 

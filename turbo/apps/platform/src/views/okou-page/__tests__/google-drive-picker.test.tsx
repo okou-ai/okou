@@ -13,6 +13,7 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { RUN_PATH, RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -269,6 +270,10 @@ async function cancelGooglePicker() {
 }
 
 test("Drive remembers the last verified account and the right-side action switches it", async () => {
+  let clock = new Date("2026-12-03T00:00:00Z").getTime();
+  mockNow(() => {
+    return clock;
+  }, context.signal);
   const sdk = installGoogleSdk(context, {
     accountTokens: {
       [personalDrive.externalEmail]: "personal-token",
@@ -292,6 +297,8 @@ test("Drive remembers the last verified account and the right-side action switch
 
   await clickUploadFromDrive();
   await cancelGooglePicker();
+
+  expect(sdk.initTokenClient).toHaveBeenCalledTimes(1);
 
   const menu = await openAddMenu();
   const switchAccount = await findFastControl(
@@ -344,6 +351,11 @@ test("Drive remembers the last verified account and the right-side action switch
   click(await findDriveAccount(personalDrive.externalEmail));
   await cancelGooglePicker();
   expect(sdk.accessTokens.at(-1)).toBe("personal-token");
+  const authorizations = sdk.initTokenClient.mock.calls.length;
+  clock += 3_600_000;
+  await clickUploadFromDrive();
+  await cancelGooglePicker();
+  expect(sdk.initTokenClient).toHaveBeenCalledTimes(authorizations + 1);
 });
 
 test("Drive refuses to open or remember a different Google account", async () => {
