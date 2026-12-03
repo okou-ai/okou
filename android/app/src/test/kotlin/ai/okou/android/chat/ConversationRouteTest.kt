@@ -463,13 +463,15 @@ class ConversationRouteTest {
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
                 run = run,
             )
+        val earlierReply =
+            "The release is ready." + "\n\nPrepare each release checklist entry.".repeat(32)
         val rows =
             listOf(
                 input(1, "Prepare the release.", HISTORY_RUN),
                 historyEventWire(
                     scrollEventId(2),
                     2,
-                    payload = """{"content":"The release is ready."}""",
+                    payload = """{"content":${JsonPrimitive(earlierReply)}}""",
                 ),
                 historyEventWire(scrollEventId(3), 3, type = "run.completed", payload = "null"),
                 input(4, "Announce it.", secondRun),
@@ -522,28 +524,36 @@ class ConversationRouteTest {
                 )
             }
         }
-        try {
-            openPersonalHistory(model)
-            val first = hasText("Draft the announcement") and hasClickAction()
-            compose.waitUntilExactlyOneExists(first, 5_000)
-            compose.onNode(first).performClick()
-            compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
+        val reply = compose.onNodeWithText("The announcement is drafted.")
+        val beforeSuggestion =
+            try {
+                openPersonalHistory(model)
+                val first = hasText("Draft the announcement") and hasClickAction()
+                compose.waitUntilExactlyOneExists(first, 5_000)
+                compose.onNodeWithTag("conversation").performScrollToIndex(0)
+                compose.onNode(first).assertIsDisplayed().performClick()
+                compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
 
-            compose.runOnIdle {
-                published.set(rows.size)
-                model.history.refresh()
+                compose.runOnIdle {
+                    published.set(rows.size)
+                    model.history.refresh()
+                }
+                compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
+                compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
+                compose.onNodeWithTag("conversation_finish_mark").assertExists()
+                compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+                // The previous key's suggestion never stands in while the current key is pending.
+                compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
+                reply.getUnclippedBoundsInRoot()
+            } finally {
+                secondResponse.countDown()
             }
-            compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
-            compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
-            // The previous key's suggestion never stands in while the current key is pending.
-            compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
-        } finally {
-            secondResponse.countDown()
-        }
         compose.waitUntilExactlyOneExists(
             hasText("Schedule the launch") and hasClickAction(),
             5_000,
         )
+        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        assertEquals(beforeSuggestion, reply.getUnclippedBoundsInRoot())
         assertEquals(listOf(scrollEventId(1), scrollEventId(4)), requested.toList())
     }
 
