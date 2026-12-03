@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +38,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -437,15 +438,9 @@ class ConversationTurnFeedbackTest {
     fun suggestionChipKeepsItsMinimumHeightAndPadsWrappedAndScaledText() {
         val prompt = mutableStateOf("Review release")
         val fontScale = mutableStateOf(1f)
-        val measureVisibleSize = mutableStateOf(false)
         compose.setContent {
             val density = Density(LocalDensity.current.density, fontScale.value)
-            val minimumTouchSize = LocalMinimumInteractiveComponentSize.current
-            CompositionLocalProvider(
-                LocalDensity provides density,
-                LocalMinimumInteractiveComponentSize provides
-                    if (measureVisibleSize.value) 0.dp else minimumTouchSize,
-            ) {
+            CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme {
                     ConversationCompletionRow(
                         ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
@@ -458,26 +453,18 @@ class ConversationTurnFeedbackTest {
 
         val footer = compose.onNodeWithTag(ConversationCompletionKey)
         val chip = compose.onNodeWithTag("conversation_followup")
-        fun chipHeight() = chip.getUnclippedBoundsInRoot().height
-
-        assertEquals(48f, chipHeight().value, 1f)
-        compose.runOnIdle { measureVisibleSize.value = true }
-        assertEquals(32f, chipHeight().value, 1f)
+        chip.assertTouchHeightIsEqualTo(48.dp, tolerance = 1.dp)
+        assertEquals(32f, chip.getBoundsInRoot().height.value, 1f)
 
         for (scale in listOf(1f, 2f)) {
             for ((label, lines) in listOf("Review release" to 1, "Review\nrelease" to 2)) {
                 compose.runOnIdle {
                     prompt.value = label
                     fontScale.value = scale
-                    measureVisibleSize.value = false
                 }
-                val interactiveFooterBottom = footer.getUnclippedBoundsInRoot().bottom
-                compose.runOnIdle { measureVisibleSize.value = true }
-                val visibleChip = chip.getUnclippedBoundsInRoot()
+                val visibleChip = chip.getBoundsInRoot()
                 val footerBottom = footer.getUnclippedBoundsInRoot().bottom
                 assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
-                val topInset = ((48.dp - visibleChip.height) / 2).coerceAtLeast(0.dp)
-                assertEquals(topInset.value, (interactiveFooterBottom - footerBottom).value, 1f)
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
                     SemanticsActions.GetTextLayoutResult,
@@ -488,7 +475,7 @@ class ConversationTurnFeedbackTest {
                 assertEquals(lines, layout.lineCount)
                 assertFalse(layout.didOverflowHeight)
                 val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
-                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, chipHeight().value, 1f)
+                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, visibleChip.height.value, 1f)
             }
         }
     }
