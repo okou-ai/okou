@@ -317,8 +317,8 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
       ).toBeFalsy();
     });
 
-    // Enable OkouDebug before launching a second run: execution gets debugRun=true
-    // and /run/events ingests to Axiom with zero user_feature_switches reads.
+    // Launch captures OkouDebug. The event webhook needs neither the feature
+    // switches nor the active-run row.
     const ownedDebug = await publicChatActor(context);
     ownedDebug.ownsFeatureSwitches();
     await createBillingMediaApi(context).updateFeatureSwitches(
@@ -328,26 +328,10 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
       },
     );
     const debugRun = await ownedDebug.sendChatRun(ownedDebug.actor, {
-      prompt: "verify static debugRun=true skips feature switch queries",
+      prompt: "verify debug runs use the same webhook ownership query",
     });
     const debugExec = await ownedDebug.runExecution(debugRun.runId);
     expect(debugExec.execution.debugRun).toBeTruthy();
-
-    let axiomCalls = 0;
-    server.use(
-      http.post(
-        "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-        () => {
-          axiomCalls += 1;
-          return HttpResponse.json({
-            ingested: 1,
-            failed: 0,
-            failures: [],
-            processedBytes: 1,
-          });
-        },
-      ),
-    );
 
     await ownedDebug.run(async () => {
       const { statements } = await captureDbStatements(async () => {
@@ -368,8 +352,12 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         await flushWaitUntilForTest();
       });
 
-      expect(axiomCalls).toBe(1);
       expect(statements.length).toBeGreaterThan(0);
+      expect(
+        statements.some((sql) => {
+          return sql.includes("active_agent_runs");
+        }),
+      ).toBeFalsy();
       expect(
         statements.some((sql) => {
           return sql.includes("user_feature_switches");

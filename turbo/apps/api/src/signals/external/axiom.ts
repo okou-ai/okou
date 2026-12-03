@@ -113,8 +113,8 @@ export function ingestToAxiom(
   dataset: string,
   events: readonly Record<string, unknown>[],
 ): boolean {
-  // These are observability streams. Product datasets such as run-context and
-  // agent-run-events retain their direct Axiom ingestion and reader contracts.
+  // This routes observability streams. Product datasets such as run-context
+  // and agent-run-events have their own writers and readers.
   if (
     currentRequestRuntime()?.nativeTelemetry &&
     (dataset === getDatasetName("web-logs") ||
