@@ -81,23 +81,26 @@ scroll and keyboard across resize, Back and returns from other surfaces.
 
 ## Project target
 
-On the new-chat screen, show the current `Send to` destination in a
-selected Material 3 `InputChip`. Use the component defaults for color,
-including `SecondaryContainer` when enabled, shape, border, label,
-padding and interaction feedback. Use the leading icon slot for Project
-icons and the trailing slot for the down chevron. Keep the platform minimum
-touch target. Expose the chip as a button with the full `Send to` label.
-Keep the visible label on one line and ellipsize long names.
+Show the floating `Send to` destination in a selected Material 3
+`InputChip`. Use the component defaults for color, shape, border, label,
+padding and interaction feedback. The enabled selected container uses
+`SecondaryContainer`. Put the destination icon, when present, in the
+leading slot, followed by a single-line label containing `Send to` and the
+destination name. Ellipsize long labels. Use the trailing slot for a down
+chevron when the chip has a destination picker.
+
+In new chat, expose the chip as a button with the full `Send to` label and
+keep the platform minimum touch target.
 
 Align the chip's visible start with the input start, 6dp above the frame.
 The overlay follows the input and IME without resizing the input or
 moving surrounding content when the chip appears or leaves.
 
-| Destination      | Label and selector                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Outside Project  | `Send to Outside Projects` with chevron. This is the Home default.                                                                         |
-| Existing Project | `Send to`, folder icon and Project name. This is the default when started inside that Project.                                             |
-| Pending Project  | `Send to`, Material Symbols Outlined `create_new_folder` (folder with a plus), and the chosen name. Keep it in the draft until first send. |
+| Destination      | Leading icon                             | Single-line label                       | Notes                                        |
+| ---------------- | ---------------------------------------- | --------------------------------------- | -------------------------------------------- |
+| Outside Projects | None                                     | `Send to Outside Projects`              | Home default.                                |
+| Existing Project | `folder`                                 | `Send to` followed by the Project name. | Default when started inside the Project.     |
+| Pending Project  | `create_new_folder` (folder with a plus) | `Send to` followed by the chosen name.  | Keep the name in the draft until first send. |
 
 Open the [shared selection panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 titled `Send to`. Show `Outside Projects`, then available Projects in list
@@ -111,8 +114,8 @@ Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, references and cursor or selection
 on every change. Restore focus and the previous keyboard state.
 
-Freeze the target on Send. Keep the chip visible with its default disabled
-selected appearance while confirming the attempt. Existing Project or
+Freeze the target on Send. Keep the chip and chevron visible with the default
+disabled selected appearance while confirming the attempt. Existing Project or
 outside uses normal first send. The pending-Project operation covers Project, chat
 and first message as one submission. Publish the new Project and its
 chat together after confirming receipt. From that point the chat bar
@@ -432,9 +435,10 @@ and gesture context and return once.
   retain draft, cursor, upload and reading position. At 200% text in
   short landscape, exercise full-screen review with both actions reachable.
 - Open outside Project, existing Project, and pending-name destinations.
-  Verify no icon outside Projects, a plain folder for an existing Project,
-  and a folder with a plus for a pending name, including while the first
-  send is pending and after a first-send rejection.
+  Verify the label starts the chip for Outside Projects. For an existing
+  Project or pending name, verify the plain folder or folder with a plus
+  appears before the label. Check the trailing down chevron for all three
+  destinations, including while the first send is pending and after rejection.
   Check one-line clipped label, focus, IME and no content displacement,
   including the post-send fade. Lose the first-send receipt and verify
   automatic retries retain the original input and destination. Accept a
