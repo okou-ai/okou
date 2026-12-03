@@ -1676,10 +1676,12 @@
       "attach": "Adjuntar",
       "fileTooLarge": "{{filename}} supera el límite de 5 GB",
       "googleDrivePicker": {
-        "action": "Google Drive (demostración)",
+        "accountChoice": "Cuenta para esta carga",
+        "action": "Subir desde Google Drive",
         "authorizationError": "No se pudo abrir Google Drive. Revisa los permisos de las ventanas emergentes y la configuración de orígenes permitidos en Google Cloud y vuelve a intentarlo.",
         "description": "Prueba el selector de archivos oficial de Google. Esta demostración solo muestra tu selección; no importa archivos a tu chat.",
-        "selected": "Archivos seleccionados"
+        "selected": "Archivos seleccionados",
+        "switchAccount": "Cambiar de cuenta"
       },
       "imageUnavailable": "[Imagen no disponible: {{filename}}]",
       "loadingFile": "Cargando {{filename}}",

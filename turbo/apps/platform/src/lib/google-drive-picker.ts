@@ -103,6 +103,7 @@ export async function pickGoogleDriveFiles(
   accessToken: string,
   locale: SupportedLocale,
   signal: AbortSignal,
+  onOpened: () => void,
 ): Promise<readonly PickedGoogleDriveFile[] | null> {
   signal.throwIfAborted();
   const selected = createDeferredPromise<
@@ -172,5 +173,6 @@ export async function pickGoogleDriveFiles(
     })
     .build();
   picker.setVisible(true);
+  onOpened();
   return await selected.promise;
 }

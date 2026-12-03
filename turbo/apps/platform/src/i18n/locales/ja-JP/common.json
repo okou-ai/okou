@@ -1647,10 +1647,12 @@
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
       "googleDrivePicker": {
-        "action": "Google Drive（デモ）",
+        "accountChoice": "今回のアップロードに使うアカウント",
+        "action": "Google Drive からアップロード",
         "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
         "description": "Google 公式のファイル選択ツールをお試しください。このデモでは選択したファイルを表示するだけで、チャットにファイルをインポートすることはありません。",
-        "selected": "選択したファイル"
+        "selected": "選択したファイル",
+        "switchAccount": "アカウントを切り替える"
       },
       "imageUnavailable": "[画像は利用できません: {{filename}}]",
       "loadingFile": "{{filename}} をロードしています",

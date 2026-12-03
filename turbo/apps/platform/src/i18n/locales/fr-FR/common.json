@@ -1676,10 +1676,12 @@
       "attach": "Joindre",
       "fileTooLarge": "{{filename}} dépasse la limite de 5 Go",
       "googleDrivePicker": {
-        "action": "Google Drive (démo)",
+        "accountChoice": "Compte pour cet ajout",
+        "action": "Importer depuis Google Drive",
         "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
         "description": "Essayez le sélecteur de fichiers officiel de Google. Cette démo affiche uniquement votre sélection et n’importe aucun fichier dans votre discussion.",
-        "selected": "Fichiers sélectionnés"
+        "selected": "Fichiers sélectionnés",
+        "switchAccount": "Changer de compte"
       },
       "imageUnavailable": "[Image non disponible : {{filename}}]",
       "loadingFile": "Chargement de {{filename}}",

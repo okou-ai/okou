@@ -1,5 +1,6 @@
 import {
   createGoogleDrivePickerSignals,
+  drivePickerMenuItemId,
   type GoogleDrivePickerSignals,
 } from "./google-drive-picker.ts";
 import {
@@ -638,6 +639,9 @@ export function createComposerSignals(
     threadId: options.threadId,
     connector,
     refreshConnectors$: connectorCompletion.refreshConnectors$,
+    openAccountSubmenu$: command(({ set }) => {
+      set(ui.addMenu.setSubmenuOpen$, drivePickerMenuItemId, true);
+    }),
   });
   return {
     threadId: options.threadId,
@@ -713,6 +717,7 @@ export function createComposerSignals(
       annotation.imageAnnotation,
       draft,
       googleDrivePicker,
+      ui.addMenu,
     ),
   };
 }
@@ -729,6 +734,7 @@ function createComposerLifecycleRef(
   imageAnnotation: ImageAnnotationSignals,
   draft: DraftSignals,
   googleDrivePicker: GoogleDrivePickerSignals,
+  addMenu: ComposerUiSignalGroups["addMenu"],
 ) {
   return onRef<HTMLElement>(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
@@ -737,6 +743,7 @@ function createComposerLifecycleRef(
         "abort",
         () => {
           set(googleDrivePicker.close$);
+          set(addMenu.setOpen$, false);
           set(imageAnnotation.closeAnnotationEditor$);
           for (const attachment of get(draft.attachments$)) {
             set(attachment.cancelAnnotationUpload$);

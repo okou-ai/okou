@@ -28,6 +28,7 @@ import {
   type BuiltinConnectorCredentialRefreshResult,
 } from "./builtin-connector-credential-runtime.service";
 import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 const DRIVE_TOKEN_ENVIRONMENT_NAME = "GOOGLE_DRIVE_TOKEN";
 const PICKER_TOKEN_VALIDITY_SKEW_MS = 60_000;
@@ -41,6 +42,7 @@ interface PickerOwner {
   readonly orgId: string;
   readonly userId: string;
   readonly chatThreadId?: string;
+  readonly requestedConnectionId?: string;
 }
 
 interface ResolvedPickerAccount {
@@ -51,7 +53,13 @@ interface ResolvedPickerAccount {
 
 type PickerAccount =
   | ResolvedPickerAccount
-  | { readonly kind: "connect" | "account-required" | "thread-not-found" };
+  | {
+      readonly kind:
+        | "connect"
+        | "account-required"
+        | "thread-not-found"
+        | "selection-unavailable";
+    };
 
 type PickerSessionResponse =
   | { readonly status: 200; readonly body: GoogleDrivePickerSession }
@@ -76,16 +84,20 @@ const effectivePickerAccount$ = command(
       if (!(await set(ownedGoogleDriveThreadContext$, thread, signal))) {
         return { kind: "thread-not-found" };
       }
-      const current = await set(chatGoogleDriveAccount$, thread, signal);
-      if (current.type === "resolved") {
-        currentConnectionId = current.connectorId;
+      if (!owner.requestedConnectionId) {
+        const current = await set(chatGoogleDriveAccount$, thread, signal);
+        if (current.type === "resolved") {
+          currentConnectionId = current.connectorId;
+        }
       }
     }
+    const connectionId = owner.requestedConnectionId ?? currentConnectionId;
     const [account] = await get(db$)
       .select({
         connectionId: connectors.id,
         authMethod: connectors.authMethod,
         isDefault: connectors.isDefault,
+        allowed: memberConnectorAccountAllowedSql(),
       })
       .from(connectors)
       .where(
@@ -93,18 +105,23 @@ const effectivePickerAccount$ = command(
           eq(connectors.orgId, owner.orgId),
           eq(connectors.userId, owner.userId),
           eq(connectors.connectorSlug, "google-drive"),
-          currentConnectionId
-            ? eq(connectors.id, currentConnectionId)
-            : undefined,
+          connectionId ? eq(connectors.id, connectionId) : undefined,
         ),
       )
       .orderBy(desc(connectors.isDefault))
       .limit(1);
     signal.throwIfAborted();
+    if (owner.requestedConnectionId && !account?.allowed) {
+      return { kind: "selection-unavailable" };
+    }
     if (!account) {
       return { kind: currentConnectionId ? "account-required" : "connect" };
     }
-    if (owner.chatThreadId ? !currentConnectionId : !account.isDefault) {
+    if (
+      !owner.requestedConnectionId &&
+      (!account.allowed ||
+        (owner.chatThreadId ? !currentConnectionId : !account.isDefault))
+    ) {
       return { kind: "account-required" };
     }
     return {
@@ -323,6 +340,7 @@ const admitPickerSession$ = command(
       orgId: args.orgId,
       userId: args.userId,
       chatThreadId: args.chatThreadId,
+      requestedConnectionId: args.requestedConnectionId,
     };
     const currentConnection = await set(
       loadPickerConnection$,
@@ -382,6 +400,9 @@ export const prepareGoogleDrivePickerSession$ = command(
     const account = await set(effectivePickerAccount$, args, signal);
     if (account.kind === "thread-not-found") {
       return chatThreadNotFound();
+    }
+    if (account.kind === "selection-unavailable") {
+      return resourceUnavailable("Google Drive account is unavailable");
     }
     if (account.kind !== "account") {
       return { status: 200, body: { kind: account.kind } };

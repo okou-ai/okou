@@ -1,3 +1,7 @@
+import {
+  chatConnectorAccessContract,
+  type ChatConnectorOverviewEntry,
+} from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -9,7 +13,12 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -46,6 +55,43 @@ const connectionId = "a0000000-0000-4000-a000-000000000821";
 const otherConnectionId = "a0000000-0000-4000-a000-000000000822";
 const driveTarget = { kind: "builtin", connectorSlug: "google-drive" } as const;
 
+const currentDrive = Object.freeze({
+  connectionId,
+  displayName: "Work Drive",
+  isDefault: true,
+  defaultEnabled: true,
+  authMethod: "oauth" as const,
+  externalId: "work-drive",
+  externalUsername: null,
+  externalEmail: "work@example.test",
+  overrideEnabled: null,
+  enabled: true,
+});
+const personalDrive = Object.freeze({
+  ...currentDrive,
+  connectionId: otherConnectionId,
+  displayName: "Personal Drive",
+  externalId: "personal-drive",
+  externalEmail: "personal@example.test",
+  isDefault: false,
+});
+
+function driveAccountOverview(
+  accounts: ChatConnectorOverviewEntry["accounts"] = [
+    personalDrive,
+    currentDrive,
+  ],
+): ChatConnectorOverviewEntry {
+  return {
+    target: driveTarget,
+    label: "Google Drive",
+    icon: null,
+    hasPermissions: true,
+    accounts,
+    currentConnectionId: connectionId,
+  };
+}
+
 function readySession(accessToken = "connector-access-token") {
   return {
     kind: "ready" as const,
@@ -59,6 +105,7 @@ function configurePicker(
   readSession: () =>
     GoogleDrivePickerSession | Promise<GoogleDrivePickerSession> = readySession,
   chatThreadId?: string,
+  requestedConnectionId?: string,
 ) {
   context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
     return respond(200, config);
@@ -66,7 +113,12 @@ function configurePicker(
   context.mocks.api(
     googleDrivePickerContract.getSession,
     async ({ body, respond }) => {
-      expect(body).toStrictEqual(chatThreadId ? { chatThreadId } : {});
+      expect(body).toStrictEqual({
+        ...(chatThreadId ? { chatThreadId } : {}),
+        ...(requestedConnectionId
+          ? { connectionId: requestedConnectionId }
+          : {}),
+      });
       return respond(200, await readSession());
     },
   );
@@ -91,9 +143,25 @@ async function openAddMenu(container: ParentNode = document.body) {
 
 /** Drive is selectable as soon as Add opens; its preparation never disables it. */
 async function findPickerItem(menu: HTMLElement) {
-  const item = await findFastControl("menuitem", "Google Drive (demo)", menu);
+  const item = await findFastControl(
+    "menuitem",
+    "Upload from Google Drive",
+    menu,
+  );
   expect(item).not.toHaveAttribute("aria-disabled", "true");
   return item;
+}
+
+async function findPickerAccount(menu: HTMLElement, email: string) {
+  return await waitFor(() => {
+    const account = queryAllByRoleFast("menuitemradio", menu).find((item) => {
+      return item.textContent?.startsWith(email);
+    });
+    if (!account) {
+      throw new Error(`Missing account ${email}`);
+    }
+    return account;
+  });
 }
 
 /**
@@ -150,7 +218,7 @@ test("the default-off add menu keeps local attachments without offering Google D
     findFastControl("menuitem", "Attach", menu),
   ).resolves.toBeInTheDocument();
   expect(
-    queryFastControl("menuitem", "Google Drive (demo)", menu),
+    queryFastControl("menuitem", "Upload from Google Drive", menu),
   ).not.toBeInTheDocument();
 });
 
@@ -276,7 +344,7 @@ test("keyboard selection opens Picker directly and preserves the Add trigger", a
   await findPickerItem(menu);
   await userEvent.keyboard("{Home}{ArrowDown}");
   await expect(
-    findFastControl("menuitem", "Google Drive (demo)", menu),
+    findFastControl("menuitem", "Upload from Google Drive", menu),
   ).resolves.toHaveFocus();
   await userEvent.keyboard("{Enter}");
   const picker = await findPicker();
@@ -284,6 +352,217 @@ test("keyboard selection opens Picker directly and preserves the Add trigger", a
   await waitFor(() => {
     expect(add).toHaveFocus();
   });
+});
+
+test("Drive opens the last used account and lets the user switch or recover", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  let workRevoked = false;
+  let workListed = true;
+  const overview = context.mocks.deferred<ChatConnectorOverviewEntry>();
+  context.mocks.api(
+    chatConnectorAccessContract.overviewTarget,
+    async ({ query, respond }) => {
+      expect(query).toStrictEqual(driveTarget);
+      return respond(200, {
+        connector: workListed
+          ? await overview.promise
+          : driveAccountOverview([personalDrive]),
+      });
+    },
+  );
+  context.mocks.api(
+    googleDrivePickerContract.getSession,
+    ({ body, respond }) => {
+      const wanted = body.connectionId;
+      if (workRevoked && wanted === connectionId) {
+        workListed = false;
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Account unavailable" },
+        });
+      }
+      expect([connectionId, otherConnectionId]).toContain(wanted);
+      return respond(200, {
+        ...readySession(
+          wanted === otherConnectionId ? "personal-token" : "work-token",
+        ),
+        connectionId: wanted ?? connectionId,
+      });
+    },
+  );
+  await setupPage({ context, path: "/", featureSwitches });
+  await launchPicker();
+  overview.resolve(
+    driveAccountOverview([
+      personalDrive,
+      {
+        ...personalDrive,
+        connectionId: "a0000000-0000-4000-a000-000000000823",
+        externalEmail: "denied@example.test",
+        defaultEnabled: false,
+        enabled: false,
+      },
+      currentDrive,
+    ]),
+  );
+  const accounts = await screen.findByRole("menu", { name: "Add" });
+  await findPickerAccount(accounts, "personal@example.test");
+  const choices = queryAllByRoleFast("menuitemradio", accounts);
+  expect(
+    choices.map((choice) => {
+      return choice.textContent;
+    }),
+  ).toStrictEqual([
+    "work@example.testWork Drive",
+    "personal@example.testPersonal Drive",
+  ]);
+  expect(choices[0]).toHaveAttribute("aria-checked", "true");
+  click(await findPickerAccount(accounts, "personal@example.test"));
+  const personalPicker = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token"]);
+  click(await findFastControl("button", "Cancel", personalPicker));
+
+  await launchPicker();
+  const reopened = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token", "personal-token"]);
+  click(await findFastControl("button", "Cancel", reopened));
+
+  const menu = await openAddMenu();
+  await userEvent.click(
+    await findFastControl("menuitem", "Switch account", menu),
+  );
+  const next = await screen.findByRole("menu", { name: "Add" });
+  await expect(
+    findPickerAccount(next, "personal@example.test"),
+  ).resolves.toHaveAttribute("aria-checked", "true");
+  click(await findPickerAccount(next, "work@example.test"));
+  const workPicker = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual([
+    "personal-token",
+    "personal-token",
+    "work-token",
+  ]);
+  click(await findFastControl("button", "Cancel", workPicker));
+  workRevoked = true;
+  await launchPicker();
+  const recovery = await screen.findByRole("menu", { name: "Add" });
+  const remainingAccount = await findPickerAccount(
+    recovery,
+    "personal@example.test",
+  );
+  expect(queryAllByRoleFast("menuitemradio", recovery)).toHaveLength(1);
+  expect(remainingAccount).toHaveAttribute("aria-checked", "false");
+  expect(sdk.accessTokens).toHaveLength(3);
+  click(remainingAccount);
+  const recoveredPicker = await findPicker();
+  expect(sdk.accessTokens.at(-1)).toBe("personal-token");
+  click(await findFastControl("button", "Cancel", recoveredPicker));
+});
+
+test("Drive opens the only allowed account even when the default is disabled", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker(
+    () => {
+      return {
+        ...readySession("personal-token"),
+        connectionId: otherConnectionId,
+      };
+    },
+    undefined,
+    otherConnectionId,
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.overviewTarget,
+    ({ respond }) => {
+      return respond(200, {
+        connector: {
+          ...driveAccountOverview([
+            { ...currentDrive, enabled: false, defaultEnabled: false },
+            personalDrive,
+          ]),
+          currentConnectionId: otherConnectionId,
+        },
+      });
+    },
+  );
+  await openPicker();
+  const picker = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token"]);
+  click(await findFastControl("button", "Cancel", picker));
+});
+
+test("disabling the last-used Drive opens the account manager", async () => {
+  installGoogleSdk(context);
+  configureCatalog();
+  let enabled = true;
+  mockSavedConnectorAccounts(context, () => {
+    return [
+      connectorAccountFixture(driveTarget, {
+        id: connectionId,
+        displayName: "Work Drive",
+      }),
+    ];
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.overviewTarget,
+    ({ respond }) => {
+      return respond(200, {
+        connector: {
+          ...driveAccountOverview([
+            { ...currentDrive, enabled, defaultEnabled: enabled },
+          ]),
+          currentConnectionId: enabled ? connectionId : null,
+        },
+      });
+    },
+  );
+  context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
+    return respond(200, config);
+  });
+  context.mocks.api(googleDrivePickerContract.getSession, ({ respond }) => {
+    return respond(
+      200,
+      enabled ? readySession() : { kind: "account-required" },
+    );
+  });
+  await openPicker();
+  const picker = await findPicker();
+  click(await findFastControl("button", "Cancel", picker));
+  enabled = false;
+  await launchPicker();
+  const manager = await screen.findByRole("dialog", {
+    name: "Manage Google Drive accounts",
+  });
+  await expect(
+    within(manager).findByRole("group", { name: "Work Drive" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("a narrow screen shows the accounts in the Add menu and can go back", async () => {
+  installGoogleSdk(context);
+  configurePicker(readySession, RUN_THREAD_ID);
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation("Open Google Drive on a narrow screen"),
+  });
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(max-width: 575px)";
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.overviewTarget,
+    ({ respond }) => {
+      return respond(200, { connector: driveAccountOverview() });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH, featureSwitches });
+  await userEvent.click(await findPickerItem(await openAddMenu()));
+  const accountMenu = await screen.findByRole("menu", { name: "Add" });
+  const back = await findFastControl("menuitem", "Back", accountMenu);
+  expect(
+    queryFastControl("menuitem", "Attach", accountMenu),
+  ).not.toBeInTheDocument();
+  expect(queryAllByRoleFast("menuitemradio", accountMenu)).toHaveLength(2);
+  await userEvent.click(back);
+  await expect(findPickerItem(accountMenu)).resolves.toBeInTheDocument();
 });
 
 test("an unconnected Drive session uses the existing Composer connection guide without loading Google SDKs", async () => {
@@ -415,17 +694,37 @@ function mockDriveConnection() {
   );
 }
 
-async function reconnectPicker(sessionConnectionId: string) {
+async function reconnectPicker(
+  sessionConnectionId: string,
+  selectAccount?: true,
+) {
   const sdk = installGoogleSdk(context, { loaded: false });
   let authorized = false;
-  configurePicker(() => {
-    return authorized
-      ? {
-          ...readySession("reconnected-token"),
-          connectionId: sessionConnectionId,
-        }
-      : { kind: "authorize", connectionId, authMethod: "oauth" };
-  });
+  configurePicker(
+    () => {
+      return authorized
+        ? {
+            ...readySession("reconnected-token"),
+            connectionId: sessionConnectionId,
+          }
+        : { kind: "authorize", connectionId, authMethod: "oauth" };
+    },
+    undefined,
+    selectAccount ? connectionId : undefined,
+  );
+  if (selectAccount) {
+    context.mocks.api(
+      chatConnectorAccessContract.overviewTarget,
+      ({ respond }) => {
+        return respond(200, {
+          connector: driveAccountOverview([
+            { ...currentDrive, isDefault: false },
+            { ...personalDrive, isDefault: true },
+          ]),
+        });
+      },
+    );
+  }
   configureCatalog("reconnect-required");
   const attemptId = crypto.randomUUID();
   const completed = mockOAuthCompletions(context);
@@ -458,7 +757,20 @@ async function reconnectPicker(sessionConnectionId: string) {
   await act(() => {
     completeModule();
   });
-  click(await findPickerItem(menu));
+  const pickerItem = await findPickerItem(menu);
+  if (selectAccount) {
+    await userEvent.click(pickerItem);
+    const accountMenu = await screen.findByRole("menu", {
+      name: "Add",
+    });
+    click(await findPickerAccount(accountMenu, "work@example.test"));
+    const reconnect = await screen.findByRole("dialog", {
+      name: "Google Drive",
+    });
+    click(await findFastControl("button", "Reconnect", reconnect));
+  } else {
+    click(pickerItem);
+  }
   expect(browser.calls.at(-1)).toMatchObject({ target: "_blank" });
   startResponse.resolve();
   await waitFor(() => {
@@ -491,6 +803,16 @@ test("exact-account Drive reconnect starts immediately and resumes Picker for th
   expect(browser.calls).toHaveLength(1);
   click(await findFastControl("button", "Cancel", nextPicker));
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
+});
+
+test("reconnecting an explicitly chosen Drive account resumes Picker for that account", async () => {
+  const { sdk } = await reconnectPicker(connectionId, true);
+  const picker = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual(["reconnected-token"]);
+  expect(
+    screen.queryByRole("dialog", { name: "Google Drive" }),
+  ).not.toBeInTheDocument();
+  click(await findFastControl("button", "Cancel", picker));
 });
 
 test("a different refreshed account cannot resume the intended Drive selection", async () => {
