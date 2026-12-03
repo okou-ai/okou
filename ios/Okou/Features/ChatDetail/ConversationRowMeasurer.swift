@@ -105,12 +105,12 @@ final class ConversationRowMeasurer<Content: View> {
     for row: ConversationCollectionRow, namespace: [String],
     layout: ConversationHeightDiskCache.Layout, source: ConversationCollectionView<Content>
   ) -> ConversationHeightDiskCache.Key? {
-    // A row showing the message actions is taller; only rows without them share cached heights.
+    // Collapsed work only changes the row when it leaves deliverables beneath the answer.
     guard
       case .message(
-        let message, let avatar, let spacing, nil, false, let work, false, let sources
+        let message, let avatar, let spacing, nil, false, let work, let actions, let sources
       ) = row.content,
-      sources.isEmpty,
+      source.addsNoDeliverables(sources, below: message),
       message.attachments.isEmpty, message.modelChange == nil, message.inputError == nil,
       !message.isError, message.role != .system
     else { return nil }
@@ -127,8 +127,12 @@ final class ConversationRowMeasurer<Content: View> {
           .hasStableHeight == true
       else { return nil }
     }
+    var variant = namespace
+    if row.stacksImages { variant.append("image-stacks") }
+    // The message actions add a fixed-height bar, so rows that show them keep separate heights.
+    if actions { variant.append("message-actions") }
     return ConversationHeightDiskCache.Key(
-      namespace: row.stacksImages ? namespace + ["image-stacks"] : namespace, id: row.id,
+      namespace: variant, id: row.id,
       text: text, role: message.role.rawValue,
       showsAvatar: avatar, spacing: spacing, workHistory: work, layout: layout)
   }

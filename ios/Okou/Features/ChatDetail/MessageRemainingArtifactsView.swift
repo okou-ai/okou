@@ -53,6 +53,36 @@ enum MessageRemainingArtifacts {
     }
     return entries
   }
+
+  /// Collapsed work that leaves no deliverable draws nothing beneath the answer, so its row
+  /// measures and renders exactly like one without collapsed work. A source the Markdown
+  /// worker has not parsed yet counts as a possible deliverable.
+  @MainActor
+  static func addsNothing(
+    hiddenSources: [String], finalSource: String, markdown: MessageMarkdownCache,
+    origin: MessageRenderPlan.Context.ArtifactOrigin?
+  ) -> Bool {
+    guard !hiddenSources.isEmpty else { return true }
+    guard let origin, let finalContent = markdown.cached(finalSource) else { return false }
+    var hiddenContents: [AttributedString] = []
+    for source in hiddenSources {
+      guard let content = markdown.cached(source) else { return false }
+      hiddenContents.append(content)
+    }
+    return extract(
+      hiddenContents: hiddenContents, finalContent: finalContent, resolve: origin.resource
+    ).isEmpty
+  }
+}
+
+extension ConversationCollectionView {
+  /// Whether an answer's collapsed work adds no deliverable rail or card beneath it.
+  @MainActor
+  func addsNoDeliverables(_ sources: [String], below message: ChatMessage) -> Bool {
+    MessageRemainingArtifacts.addsNothing(
+      hiddenSources: sources, finalSource: message.text, markdown: markdown,
+      origin: renderContext(message).artifacts)
+  }
 }
 
 /// Hybrid presentation for deliverables produced in collapsed work history:
