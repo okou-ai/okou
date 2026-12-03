@@ -226,6 +226,18 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
         });
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+        let mut telemetry = test_telemetry(&config, &ctx);
+        let mut controls = RunControls::new(tokio_util::sync::CancellationToken::new(), None);
+        controls.prepared_storage = crate::executor::sandbox_run::prepare_storage(
+            &ctx,
+            Some(&previous),
+            &config,
+            &controls.cancel,
+            &mut telemetry,
+        )
+        .await
+        .unwrap();
+        assert!(controls.prepared_storage.is_some());
         run_in_sandbox(
             sandbox.as_ref(),
             &ctx,
@@ -237,8 +249,8 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
                 home_reuse_result: HomeReuseResult::Reused,
                 prev_storage: Some(&previous),
             },
-            &mut test_telemetry(&config, &ctx),
-            RunControls::new(tokio_util::sync::CancellationToken::new(), None),
+            &mut telemetry,
+            controls,
         )
         .await
         .unwrap();
