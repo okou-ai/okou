@@ -382,7 +382,10 @@ function PersonalProviderAccountTable({
                 <OAuthAccountTableRowSkeleton />
               </div>
             ) : (
-              <div role="rowgroup" className="p-2">
+              <div
+                role="rowgroup"
+                className="grid grid-cols-[1fr_auto_min-content] gap-x-3 p-2 lg:block"
+              >
                 {group.accounts.map((account, index) => {
                   return (
                     <OAuthAccountTableRow
@@ -456,7 +459,10 @@ function OAuthAccountTableRow({
     <div
       role="row"
       data-testid={`oauth-account-${account.id}`}
-      className={PERSONAL_ACCOUNT_ROW_CLASS}
+      className={cn(
+        PERSONAL_ACCOUNT_ROW_CLASS,
+        "max-lg:col-span-full max-lg:grid-cols-subgrid",
+      )}
     >
       <div
         role="cell"
@@ -489,7 +495,7 @@ function OAuthAccountTableRow({
       </div>
       <div
         role="cell"
-        className="col-start-2 col-end-4 row-start-2 flex min-w-0 items-center justify-end gap-3 lg:col-start-3 lg:col-end-4 lg:row-start-1 lg:justify-start"
+        className="col-start-2 col-end-4 row-start-2 flex min-w-0 items-center gap-3 lg:col-start-3 lg:col-end-4 lg:row-start-1"
       >
         {account.needsReconnect && showReconnectAction ? (
           <Button
