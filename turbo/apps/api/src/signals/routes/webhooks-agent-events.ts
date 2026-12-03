@@ -6,7 +6,7 @@ import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
-  dispatchOptionalAgentEventConsumers$,
+  publishAcceptedRunEvents$,
   receiveAgentEvents$,
 } from "../services/agent-webhook-events.service";
 import {
@@ -31,9 +31,7 @@ const receiveEvents$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if ("acceptedEvents" in result && result.acceptedEvents !== undefined) {
-    waitUntil(
-      set(dispatchOptionalAgentEventConsumers$, result.acceptedEvents, signal),
-    );
+    waitUntil(set(publishAcceptedRunEvents$, result.acceptedEvents, signal));
   }
   return result.response;
 });

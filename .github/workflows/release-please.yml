@@ -3031,17 +3031,6 @@ jobs:
           promotion_warning_dir="${RUNNER_TEMP}/runner-promotion-warnings"
           mkdir -p "$promotion_warning_dir"
           cd ansible
-          axiom_compat_args=()
-          # A merge-queue push can include a release commit older than this workflow.
-          # Remove in #52863 after old promotion targets have drained.
-          if [[ ! -f tasks/install-production-runner-service.yml ]]; then
-            axiom_compat_args=(
-              -e '{
-                "axiom_token_telemetry": "{{ lookup(\"ansible.builtin.env\", \"AXIOM_TOKEN_TELEMETRY\") }}",
-                "axiom_dataset_suffix": "prod"
-              }'
-            )
-          fi
           ansible-playbook \
             -i "${RUNNER_HOSTS}," \
             playbooks/promote-runner.yml \
@@ -3050,7 +3039,6 @@ jobs:
             -e "runner_version=${RUNNER_VERSION}" \
             -e "runner_target=${RUNNER_TARGET}" \
             -e "promotion_warning_dir=${promotion_warning_dir}" \
-            "${axiom_compat_args[@]}" \
             -v
 
           warning_manifest="${RUNNER_TEMP}/runner-promotion-warning-files"
