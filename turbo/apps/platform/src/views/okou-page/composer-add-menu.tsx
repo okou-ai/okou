@@ -113,9 +113,9 @@ function ComposerAddMenuItems({
                     <DropdownMenuItem
                       disabled={item.disabled}
                       closeOnClick={false}
+                      aria-label={split.label}
                       onClick={showAccounts}
                     >
-                      {split.label}
                       <ChevronRight
                         className="text-muted-foreground"
                         aria-hidden="true"
@@ -246,7 +246,6 @@ export function ComposerAddMenu({
                 className="text-muted-foreground"
                 aria-hidden="true"
               />
-              {accountMenu.label}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {accountMenu.submenu}
