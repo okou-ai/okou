@@ -6551,10 +6551,6 @@
       "help": "我们随时为你提供帮助",
       "title": "哎呀，出了点小问题"
     },
-    "forceUpgrade": {
-      "description": "{{brandName}} 上线了新功能，刷新即可使用最新版本。",
-      "title": "需要更新"
-    },
     "mermaid": {
       "diagramLabel": "图表",
       "expand": "放大图表",

@@ -6577,10 +6577,6 @@
       "help": "We're here to help",
       "title": "Oops! Something went sideways"
     },
-    "forceUpgrade": {
-      "description": "We've released new features in {{brandName}}. Refresh to get the latest version.",
-      "title": "Update required"
-    },
     "mermaid": {
       "diagramLabel": "Diagram",
       "expand": "Expand diagram",

@@ -6655,10 +6655,6 @@
       "help": "Siamo qui per aiutarti",
       "title": "Ops! Qualcosa è andato storto"
     },
-    "forceUpgrade": {
-      "description": "Abbiamo rilasciato nuove funzionalità in {{brandName}}. Aggiorna per usare la versione più recente.",
-      "title": "Aggiornamento richiesto"
-    },
     "mermaid": {
       "diagramLabel": "Diagramma",
       "expand": "Ingrandisci diagramma",

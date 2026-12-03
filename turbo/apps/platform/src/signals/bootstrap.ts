@@ -33,7 +33,6 @@ import { refreshChatListLayout$ } from "./chat-page/chat-list-layout.ts";
 import "./pwa-install.ts";
 import { ROUTES, type RoutePath } from "./route-paths.ts";
 
-import { listenForceUpgradeDialog$ } from "./force-upgrade.ts";
 import { setupGlobalMethod$ } from "./bootstrap/global-method.ts";
 import { setupLoggers$ } from "./bootstrap/loggers.ts";
 import { setupSlackConnectPage$ } from "./okou-page/slack-connect-page.ts";
@@ -645,7 +644,6 @@ const completeBootstrap$ = command(
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
 
-    set(listenForceUpgradeDialog$, signal);
     const [features] = await Promise.allSettled([get(featureSwitches$)]);
     signal.throwIfAborted();
     if (features.status === "rejected") {

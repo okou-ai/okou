@@ -577,11 +577,13 @@ export function triggerAblyChannelEvent(
 }
 
 /** Re-invoke the newest client's auth callback to simulate token renewal. */
-export function triggerAblyReauth(): Promise<AuthCallbackToken> {
+export function triggerAblyReauth(
+  signal?: AbortSignal,
+): Promise<AuthCallbackToken> {
   if (!capturedAuthCallback) {
     throw new Error("triggerAblyReauth called before Realtime was constructed");
   }
-  return invokeAuthCallback(capturedAuthCallback);
+  return invokeAuthCallback(capturedAuthCallback, signal);
 }
 
 /** Token bodies returned by every successful auth callback invocation. */

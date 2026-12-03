@@ -180,9 +180,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
           return networkResponse;
         })());
 
-      if (reportForceUpgradeResponse(response)) {
-        return response;
-      }
+      reportForceUpgradeResponse(response);
 
       if (IN_VITEST || options.validateResponse) {
         return validateClientResponse(args.route, response);

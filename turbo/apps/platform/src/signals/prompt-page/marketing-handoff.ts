@@ -1,5 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { CLIENT_FORCE_UPGRADE_STATUS } from "@okouai/api-contracts/contracts/client-headers";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { marketingHandoffsContract } from "@okouai/api-contracts/client/marketing-handoffs";
 import type { MarketingHandoffManifest } from "@okouai/api-contracts/contracts/marketing-handoffs";
@@ -34,11 +33,7 @@ async function receiveMarketingHandoff<T>(
   if (isAbortError(error)) {
     throw error;
   }
-  if (
-    error instanceof ApiError &&
-    error.status !== 401 &&
-    error.status !== CLIENT_FORCE_UPGRADE_STATUS
-  ) {
+  if (error instanceof ApiError && error.status !== 401) {
     L.warn("Unable to receive task", { status: error.status });
     return { ok: false, notified: httpErrorNotified };
   }

@@ -6579,10 +6579,6 @@
       "help": "Wir sind hier, um zu helfen",
       "title": "Hoppla! Etwas ging schief"
     },
-    "forceUpgrade": {
-      "description": "Wir haben neue Funktionen für {{brandName}} veröffentlicht. Lade neu, um die neueste Version zu nutzen.",
-      "title": "Update erforderlich"
-    },
     "mermaid": {
       "diagramLabel": "Diagramm",
       "expand": "Diagramm vergrößern",

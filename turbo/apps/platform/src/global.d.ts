@@ -28,6 +28,7 @@ interface OkouClerkRouterHandlers {
 interface OkouGlobal {
   readonly rootSignal: AbortSignal;
   readonly switchClerkSession: (sessionId: string) => Promise<void>;
+  readonly requireForceUpgrade: () => void;
   loggers?: DebugLoggers;
   inspectLogs?: () => void;
   getBuildCommitSha?: () => string | null;

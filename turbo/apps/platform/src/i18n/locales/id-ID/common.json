@@ -6551,10 +6551,6 @@
       "help": "Kami siap membantu",
       "title": "Ups! Ada yang salah"
     },
-    "forceUpgrade": {
-      "description": "Kami telah merilis fitur baru di {{brandName}}. Muat ulang untuk menggunakan versi terbaru.",
-      "title": "Pembaruan diperlukan"
-    },
     "mermaid": {
       "diagramLabel": "Diagram",
       "expand": "Perbesar diagram",
