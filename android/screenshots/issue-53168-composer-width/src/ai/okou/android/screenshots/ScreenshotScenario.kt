@@ -13,6 +13,7 @@ import ai.okou.android.awaitChatList
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.testAuthenticationState
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -168,12 +169,25 @@ class ScreenshotScenario {
             await(By.pkg(app.packageName).text(FIRST_SUGGESTION_TITLE))
             val directionAction = label(R.string.for_you_write)
             if (keepIme && !device.hasObject(directionAction)) {
-                device.swipe(width / 2, height - 100, width / 2, height / 3, 20)
+                device.swipe(width / 2, height - 120, width / 2, height / 3, 60)
             }
-            await(directionAction).click()
+            await(directionAction)
+            device.waitForIdle()
+            val directionText = app.getString(R.string.for_you_write)
+            val directionLabel =
+                instrumentation.uiAutomation.rootInActiveWindow
+                    .findAccessibilityNodeInfosByText(directionText)
+                    .first { it.text?.toString() == directionText && it.isVisibleToUser }
+            val directionButton =
+                generateSequence(directionLabel) { it.parent }.first { it.isClickable && it.isEnabled }
+            check(directionButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             val direction = captureEditor("for-you", forYou = true)
             assertEquals("Existing chat versus new chat in $name", existing, newChat)
             assertEquals("New chat versus For You in $name", newChat, direction)
+        } catch (failure: Throwable) {
+            runCatching { ScreenshotCapture.capture("$name-failure.png") }
+                .exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
         } finally {
             activity?.close()
             try {
