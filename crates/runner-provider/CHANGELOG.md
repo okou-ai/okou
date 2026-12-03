@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.13...runner-provider-v0.24.14) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** name the builtin firewall catalog get directly ([#53251](https://github.com/okou-ai/okou/issues/53251)) ([9c98e97](https://github.com/okou-ai/okou/commit/9c98e9722cf924163100414f76a4122e57d6fe77))
+
 ## [0.24.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.12...runner-provider-v0.24.13) (2026-12-03)
 
 

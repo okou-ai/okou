@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.85.0](https://github.com/okou-ai/okou/compare/android-v0.84.1...android-v0.85.0) (2026-12-03)
+
+
+### Features
+
+* add artifact library action to start a chat ([#53248](https://github.com/okou-ai/okou/issues/53248)) ([8a8b3fd](https://github.com/okou-ai/okou/commit/8a8b3fdcdb2265b8e8eedaf4e592b835f9429d9f))
+
+
+### Documentation
+
+* **android:** clarify send destination chip order ([#53253](https://github.com/okou-ai/okou/issues/53253)) ([d6a5604](https://github.com/okou-ai/okou/commit/d6a5604e8e121cb3d60693b90a8d736a1958228c))
+* **android:** specify the low-space for you direction editor ([#53310](https://github.com/okou-ai/okou/issues/53310)) ([68839ec](https://github.com/okou-ai/okou/commit/68839ec82bb25f0f0b82865c3c850cc18745d24c))
+
 ## [0.84.1](https://github.com/okou-ai/okou/compare/android-v0.84.0...android-v0.84.1) (2026-12-03)
 
 
