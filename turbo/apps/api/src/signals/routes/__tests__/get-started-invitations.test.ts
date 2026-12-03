@@ -106,6 +106,75 @@ test("returns an address-level error when Clerk rejects the email format without
   });
 });
 
+test("returns a nonzero retry hint without resending a rate-limited invitation", async () => {
+  await org();
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  send.mockRejectedValueOnce(
+    Object.assign(new ClerkInvitationTestError("too_many_requests", 429), {
+      retryAfter: 0,
+    }),
+  );
+
+  const response = await accept(
+    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).invite({
+      headers,
+      body: { email: `${randomUUID()}@example.com` },
+    }),
+    [429],
+  );
+
+  expect(response.body.error).toStrictEqual({
+    code: "INVITATION_SEND_RATE_LIMITED",
+    message:
+      "Too many invitation requests. Try sending the invitation again later.",
+  });
+  expect(response.headers.get("Retry-After")).toBe("1");
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test("preserves Clerk's retry hint when revoking a direct invitation", async () => {
+  await org();
+  const revoke = context.mocks.clerk.organizations.revokeOrganizationInvitation;
+  revoke.mockRejectedValueOnce(
+    Object.assign(new ClerkInvitationTestError("too_many_requests", 429), {
+      retryAfter: 12,
+    }),
+  );
+
+  const response = await accept(
+    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).revoke({
+      headers,
+      body: { invitationId: `inv_${randomUUID()}` },
+    }),
+    [429],
+  );
+
+  expect(response.body.error).toStrictEqual({
+    code: "INVITATION_REVOKE_RATE_LIMITED",
+    message:
+      "Too many invitation requests. Try revoking the invitation again later.",
+  });
+  expect(response.headers.get("Retry-After")).toBe("12");
+  expect(revoke).toHaveBeenCalledOnce();
+});
+
+test("keeps an unrecognized revoke failure with status 429 as a server error", async () => {
+  await org();
+  context.mocks.clerk.organizations.revokeOrganizationInvitation.mockRejectedValueOnce(
+    Object.assign(new Error("Unexpected upstream error"), { status: 429 }),
+  );
+  const response = await accept(
+    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).revoke({
+      headers,
+      body: { invitationId: `inv_${randomUUID()}` },
+    }),
+    [500],
+  );
+  expect(response.body).toStrictEqual({ error: "Internal server error" });
+  expect(response.headers.get("Retry-After")).toBeNull();
+});
+
 test.each([
   ["invalid_clerk_configuration", 400, "invalid_clerk_configuration"],
   ["form_param_format_invalid", 422, "Redirect URL must be a valid URL."],

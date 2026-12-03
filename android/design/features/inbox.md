@@ -35,12 +35,12 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 ## Filters and bulk read
 
-| Filter     | Content                                                                     |
-| ---------- | --------------------------------------------------------------------------- |
-| `Inbox`    | Default. Unarchived chats and applicable Projects.                          |
-| `Unread`   | Unmuted unread chats, including running and individually archived chats.    |
-| `Archived` | Archived chats and Projects. See [Project management](#project-management). |
-| `Muted`    | Muted chats, including those independently archived.                        |
+| Filter     | Content                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------- |
+| `Inbox`    | Default. Unarchived chats and applicable Projects.                                      |
+| `Unread`   | Unmuted unread chats, including individually archived chats. Running chats are omitted. |
+| `Archived` | Archived chats and Projects. See [Project management](#project-management).             |
+| `Muted`    | Muted chats, including those independently archived.                                    |
 
 Filters affect the list pane only. Keep each filter's own scroll position.
 Inbox leaves the filter header out. For other filters, show a header on the
@@ -59,11 +59,12 @@ with matching alignment. After filter selection return focus to Filter or
 More, whichever opened the menu. System Back in the Filter submenu returns
 to its item in More. Toolbar actions have identical chrome across filters.
 
-Enable Mark all read when this workspace has eligible unread chats.
-Include eligible chats inside collapsed Projects. Project the triggered
-set as read immediately while retaining list interactions, filling
-`No unread chats` under the header when the last eligible result disappears.
-Use the [bulk write settlement](#list-writes-and-undo) below.
+Enable Mark all read when the current indicators show an eligible unread
+chat in the workspace, including inside a collapsed Project. The action
+applies to the workspace, and the server selects the chats to acknowledge.
+Disable the action during submission and keep the list usable. Refresh the
+indicators after the request and show `No unread chats` under the header if
+the refreshed Unread filter is empty.
 
 ## Chat and Project rows
 
@@ -79,15 +80,15 @@ row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
 where an unread dot is visible. Use the selected theme treatment for the
 current two-pane chat independently of its placement or state.
 
-| Slot or state     | Specification                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Leading           | Project folder and draft `edit_note` are 18dp in supporting color, 8dp from the title. Without a draft, start title at the normal inset. Project expansion chevron is 16dp with 6dp gap to the name.                                                               |
-| Project children  | Indent the start by 24dp with a 1dp decorative `OutlineVariant` line. Use the same end alignment as chats outside a Project.                                                                                                                                       |
-| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid theme dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                                            |
-| Chat state        | At most one symbol, in priority order muted, running, unread. Running plus unread remains eligible for all unread operations and announces both states. A draft icon may coexist with any end state. Queue-only delivery keeps the ordinary muted or unread state. |
-| Muting            | Exclude a muted chat from Unread and bulk read, and omit its read toggle shortcut. Runs continue. Unmute marks the latest message at that time as read, with subsequent messages following the ordinary rule.                                                      |
-| Collapsed Project | Count unmuted unread and running children within the current filter and announce nonzero counts. A child can contribute to both. Show unread first, then running, otherwise an empty slot.                                                                         |
-| Expanded Project  | Use regular Project text and individual child indicators. Keep focus on the toggled header. Animate just the child-list height over 250ms standard easing, or reflow immediately at reduced motion.                                                                |
+| Slot or state     | Specification                                                                                                                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Leading           | Project folder and draft `edit_note` are 18dp in supporting color, 8dp from the title. Without a draft, start title at the normal inset. Project expansion chevron is 16dp with 6dp gap to the name.                                                      |
+| Project children  | Indent the start by 24dp with a 1dp decorative `OutlineVariant` line. Use the same end alignment as chats outside a Project.                                                                                                                              |
+| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid theme dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                                   |
+| Chat state        | At most one symbol, in priority order muted, running, unread. A running chat hides any unread indicator until the next eligible server result. A draft icon may coexist with any end state. Queue-only delivery keeps the ordinary muted or unread state. |
+| Muting            | Exclude a muted chat from Unread and bulk read, and omit its read toggle shortcut. Runs continue. Unmute marks the latest message at that time as read, with subsequent messages following the ordinary rule.                                             |
+| Collapsed Project | Count unmuted unread and running children within the current filter and announce nonzero counts. Show unread first, then running, otherwise an empty slot.                                                                                                |
+| Expanded Project  | Use regular Project text and individual child indicators. Keep focus on the toggled header. Animate just the child-list height over 250ms standard easing, or reflow immediately at reduced motion.                                                       |
 
 Keep chat rows at the same measured height for a given font even when the
 draft icon is added or removed. Restore focus by surviving item, and check
@@ -237,10 +238,8 @@ Undo. On manual read within Unread show `Chat marked as read` with Undo after
 confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
-Bulk read settles each item independently. Partial failure restores
-failed entries and gives one Snackbar with success and failure counts.
-Complete failure restores the affected set and reports
-`Could not mark chats as read.`.
+Bulk read uses confirmed indicator refresh to update the list after the
+workspace write. A failed request reports `Could not mark chats as read.`
 
 Start Move from the row or conversation menu. A sole destination can appear
 directly. For multiple destinations use the shared selection panel,
@@ -300,8 +299,12 @@ position and focus.
 ## Acceptance scenarios
 
 - Exercise all filters during loading, empty, and content. Verify shared
-  status priority, persisted expansion, leading draft icon, selection,
-  and Mark all read's per-item confirmed and partial-failure outcomes.
+  status priority, persisted expansion, leading draft icon, and selection.
+- Start a Run in a chat with an unread result. Verify the running chat
+  leaves Unread and can reappear when the next eligible result arrives.
+- Use Mark all read with an eligible unread chat in a collapsed Project.
+  Verify a single workspace submission, an updated list after refresh,
+  and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
   search baselines, tool orientation, and both New Chat placements.
 - Cross the swipe threshold, drag back, cancel, and commit in each

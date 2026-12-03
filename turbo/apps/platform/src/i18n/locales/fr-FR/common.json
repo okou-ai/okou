@@ -6588,6 +6588,8 @@
         "deleted": "Espace de travail supprimé",
         "invitationAlreadyAccepted": "Cette invitation a déjà été acceptée.",
         "invitationRevoked": "Invitation révoquée",
+        "invitationRevokeRateLimited": "Trop de demandes d’invitation. Réessayez de révoquer l’invitation plus tard.",
+        "invitationSendRateLimited": "Trop de demandes d’invitation. Réessayez d’envoyer l’invitation plus tard.",
         "invitationSent": "Invitation envoyée à {{email}}",
         "invitationUnavailable": "Cette invitation n’est plus disponible.",
         "left": "Vous avez quitté l'espace de travail",

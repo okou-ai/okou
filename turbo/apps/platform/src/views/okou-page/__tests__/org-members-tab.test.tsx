@@ -176,6 +176,13 @@ test.each([
     "The invitation service is unavailable.",
     "new@foundry.org",
   ],
+  [
+    "028",
+    429,
+    "INVITATION_SEND_RATE_LIMITED",
+    "Too many invitation requests. Try sending the invitation again later.",
+    "new@foundry.org",
+  ],
 ] as const)(
   "org-members-tab-%s Invitation failure %i %s preserves the recipient and retry",
   async (_id, status, code, message, email) => {
@@ -202,7 +209,8 @@ test.each([
       });
     };
     const expectedReports =
-      code === "INVITEE_ALREADY_MEMBER"
+      code === "INVITEE_ALREADY_MEMBER" ||
+      code === "INVITATION_SEND_RATE_LIMITED"
         ? []
         : [{ error: { code, status, message } }];
     await waitFor(() => {
@@ -210,6 +218,52 @@ test.each([
     });
   },
 );
+test("org-members-tab-029 A rate-limited revocation keeps the invitation pending until the admin retries", async () => {
+  roster();
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.api(orgInviteContract.revoke, ({ respond }) => {
+    return respond(429, {
+      error: {
+        code: "INVITATION_REVOKE_RATE_LIMITED",
+        message: "Too many requests",
+      },
+    });
+  });
+  await people();
+  const { menu } = await openActions(pending.email);
+  click(within(menu).getByText("Revoke invitation"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Revoke invitation?",
+  });
+  const reportsBeforeRevoke = sentry.reports.length;
+  click(await action("Revoke", dialog));
+  await expect(
+    screen.findByText(
+      "Too many invitation requests. Try revoking the invitation again later.",
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(screen.getByText(pending.email)).toBeInTheDocument();
+  expect(screen.queryByText("Invitation revoked")).toBeNull();
+  expect(
+    sentry.reports.slice(reportsBeforeRevoke).filter((report) => {
+      return report.type === "exception";
+    }),
+  ).toStrictEqual([]);
+
+  context.mocks.api(orgInviteContract.revoke, ({ respond }) => {
+    roster("admin", { pendingInvitations: [] });
+    return respond(200, { message: "Invitation revoked" });
+  });
+  click(await action("Revoke", dialog));
+  await expect(
+    screen.findByText("Invitation revoked"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(screen.queryByText(pending.email)).toBeNull();
+  });
+});
+
 test("org-members-tab-017 A suspended subscription offers reactivation before the invitation form", async () => {
   roster();
   setBilling(context, () => {

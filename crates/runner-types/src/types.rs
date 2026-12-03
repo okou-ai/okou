@@ -121,9 +121,7 @@ pub struct ExecutionContext {
     #[serde(default)]
     pub capture_network_bodies: Option<bool>,
     /// Static per-run debug-streaming flag captured by the API at launch.
-    /// `None` preserves Release 1 rollback compatibility with an older API.
-    #[serde(default)]
-    pub debug_run: Option<bool>,
+    pub debug_run: bool,
     /// Static external channel typing heartbeat configuration derived at launch.
     #[serde(default)]
     pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,

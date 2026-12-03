@@ -20,7 +20,6 @@
     <string name="chat_inbox">收件匣</string>
     <string name="chat_mark_all_read">全部標為已讀</string>
     <string name="chat_mark_all_read_failed">未能將聊天標為已讀</string>
-    <string name="chat_mark_all_read_partial_failed">已將 %1$d 條聊天標為已讀，%2$d 條未能更新</string>
     <string name="chat_filter">篩選</string>
     <string name="chat_back_to_inbox">回到收件匣</string>
     <string name="chat_more_actions">更多操作</string>

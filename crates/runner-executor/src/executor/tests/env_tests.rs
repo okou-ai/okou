@@ -1677,6 +1677,7 @@ fn execution_context_deserializes_with_firewalls() {
         "sandboxToken": "tok",
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
+        "debugRun": false,
         "billableFirewalls": [],
         "platformEnvironment": {},
         "connectorRuntimeTargets": [],
@@ -1728,6 +1729,7 @@ fn execution_context_deserializes_without_firewalls() {
         "sandboxToken": "tok",
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
+        "debugRun": false,
         "billableFirewalls": [],
         "platformEnvironment": {},
         "connectorRuntimeTargets": []
@@ -1849,11 +1851,6 @@ fn build_env_json_exports_debug_run_and_integration_heartbeat() {
     };
 
     let mut ctx = minimal_context();
-    let env_unset = build_env_for_test(&ctx, "http://localhost");
-    assert!(!env_unset.contains_key(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV));
-    assert!(!env_unset.contains_key(guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV));
-
-    ctx.debug_run = Some(false);
     ctx.integration_heartbeat = Some(IntegrationHeartbeatConfig {
         type_: IntegrationHeartbeatConfigType::Telegram,
         interval_seconds: 4,
@@ -1874,7 +1871,7 @@ fn build_env_json_exports_debug_run_and_integration_heartbeat() {
     assert_eq!(parsed.type_, IntegrationHeartbeatConfigType::Telegram);
     assert_eq!(parsed.interval_seconds, 4);
 
-    ctx.debug_run = Some(true);
+    ctx.debug_run = true;
     ctx.integration_heartbeat = None;
     let env_debug = build_env_for_test(&ctx, "http://localhost");
     assert_eq!(

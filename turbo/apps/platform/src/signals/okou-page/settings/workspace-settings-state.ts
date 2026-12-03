@@ -616,7 +616,12 @@ export const inviteMember$ = command(
       }),
       [200],
       signal,
-      { expectedErrors: { 409: ["INVITEE_ALREADY_MEMBER"] } },
+      {
+        expectedErrors: {
+          409: ["INVITEE_ALREADY_MEMBER"],
+          429: ["INVITATION_SEND_RATE_LIMITED"],
+        },
+      },
     );
     signal.throwIfAborted();
     toast.success(
@@ -760,6 +765,7 @@ export const revokeInvitation$ = command(
       }),
       [200, 409],
       signal,
+      { expectedErrors: { 429: ["INVITATION_REVOKE_RATE_LIMITED"] } },
     );
     signal.throwIfAborted();
     if (result.status === 200) {

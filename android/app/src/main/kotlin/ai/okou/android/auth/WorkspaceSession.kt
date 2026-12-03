@@ -492,6 +492,8 @@ class CanonicalWorkspaceSession(
 
     override suspend fun markUnread(threadId: String) = api.markUnread(threadId)
 
+    override suspend fun markAllRead() = api.markAllRead()
+
     override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) =
         api.setMuted(threadId, muted, eventId)
 

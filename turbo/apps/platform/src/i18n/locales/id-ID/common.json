@@ -6494,6 +6494,8 @@
         "deleted": "Ruang kerja dihapus",
         "invitationAlreadyAccepted": "Undangan ini sudah diterima.",
         "invitationRevoked": "Undangan dicabut",
+        "invitationRevokeRateLimited": "Terlalu banyak permintaan undangan. Coba batalkan undangan lagi nanti.",
+        "invitationSendRateLimited": "Terlalu banyak permintaan undangan. Coba kirim undangan lagi nanti.",
         "invitationSent": "Undangan dikirim ke {{email}}",
         "invitationUnavailable": "Undangan ini sudah tidak tersedia.",
         "left": "Anda telah meninggalkan ruang kerja",

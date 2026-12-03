@@ -17,8 +17,18 @@ interface AcceptErrorDetail {
   readonly message?: string;
 }
 
-function localizedAutomaticMcpOAuthError(code: string): string | undefined {
+function localizedApiError(code: string): string | undefined {
   switch (code) {
+    case "INVITATION_SEND_RATE_LIMITED": {
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.invitationSendRateLimited;
+      });
+    }
+    case "INVITATION_REVOKE_RATE_LIMITED": {
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.invitationRevokeRateLimited;
+      });
+    }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.AUTHENTICATION_RESPONSE_INVALID: {
       return i18n.t(($) => {
         return $.connectors.custom.connect.errors.authenticationResponseInvalid;
@@ -70,7 +80,7 @@ function localizedAutomaticMcpOAuthError(code: string): string | undefined {
       });
     }
     default: {
-      return undefined;
+      return localizedSshError(code) ?? localizedVncError(code);
     }
   }
 }
@@ -89,11 +99,7 @@ function presentAcceptError(detail: AcceptErrorDetail): string | undefined {
       return $.global.errors.requestFailed;
     });
   } else if (detail.code) {
-    message =
-      localizedSshError(detail.code) ??
-      localizedVncError(detail.code) ??
-      localizedAutomaticMcpOAuthError(detail.code) ??
-      message;
+    message = localizedApiError(detail.code) ?? message;
   }
   if (detail.show && message) {
     toast.error(message);

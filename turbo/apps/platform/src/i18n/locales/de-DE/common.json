@@ -6517,6 +6517,8 @@
         "deleted": "Arbeitsbereich gelöscht",
         "invitationAlreadyAccepted": "Diese Einladung wurde bereits angenommen.",
         "invitationRevoked": "Einladung widerrufen",
+        "invitationRevokeRateLimited": "Zu viele Einladungsanfragen. Versuche später erneut, die Einladung zurückzuziehen.",
+        "invitationSendRateLimited": "Zu viele Einladungsanfragen. Versuche später erneut, die Einladung zu senden.",
         "invitationSent": "Einladung gesendet an {{email}}",
         "invitationUnavailable": "Diese Einladung ist nicht mehr verfügbar.",
         "left": "Sie haben den Arbeitsbereich verlassen",
