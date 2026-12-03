@@ -62,9 +62,19 @@ impl ReconnectTokens {
         }
     }
 
-    fn invalidate(&mut self) {
+    fn invalidate_if_rejected(&mut self, code: i32) -> bool {
+        if !error_code::is_token_error(code) {
+            return false;
+        }
         self.refresh_required = true;
         self.pending.take();
+        true
+    }
+
+    fn observe_error(&mut self, error: &Error) {
+        if let Error::Protocol { code, .. } = error {
+            self.invalidate_if_rejected(*code);
+        }
     }
 }
 
@@ -179,18 +189,8 @@ pub(super) async fn attempt_reconnect(
         code: error_code::TIMEOUT,
         message: "Reconnect attempt timed out".to_string(),
     })?;
-    let (connected_msg, mut transport, use_pending_token) = match reconnect_setup {
-        Ok(setup) => setup,
-        Err(error) => {
-            if matches!(
-                &error,
-                Error::Protocol { code, .. } if error_code::is_token_error(*code)
-            ) {
-                tokens.invalidate();
-            }
-            return Err(error);
-        }
-    };
+    let (connected_msg, mut transport, use_pending_token) =
+        reconnect_setup.inspect_err(|error| tokens.observe_error(error))?;
 
     let attach_outcome = match tokio::time::timeout(p.timing.realtime_request_timeout, async {
         loop {
@@ -216,24 +216,14 @@ pub(super) async fn attempt_reconnect(
     })
     .await
     {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(error)) => {
-            if matches!(
-                &error,
-                Error::Protocol { code, .. } if error_code::is_token_error(*code)
-            ) {
-                tokens.invalidate();
-            }
-            return Err(error);
-        }
+        Ok(outcome) => outcome.inspect_err(|error| tokens.observe_error(error))?,
         Err(_) => AttachOutcome::TimedOut,
     };
 
     let attached_channel_serial = match attach_outcome {
         AttachOutcome::Attached { channel_serial } => Some(channel_serial),
         AttachOutcome::Detached(err) => {
-            if error_code::is_token_error(err.code) {
-                tokens.invalidate();
+            if tokens.invalidate_if_rejected(err.code) {
                 return Err(Error::Protocol {
                     code: err.code,
                     message: protocol_error_message(err.message),
