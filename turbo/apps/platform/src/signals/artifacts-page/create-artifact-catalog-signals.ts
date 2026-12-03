@@ -101,7 +101,7 @@ interface CatalogPageResponse extends ArtifactCatalogListResponse {
     Promise<Readonly<Record<string, boolean>>>
   >;
   readonly thumbnailPreviews$?: Computed<
-    Promise<readonly ArtifactLibraryPreview[]>
+    Promise<readonly ArtifactLibraryPreview[] | null>
   >;
   readonly favoriteCovers$?: Computed<
     Promise<ReadonlyMap<string, string | null>>
@@ -208,6 +208,9 @@ function catalogArtifact(
         )
           ? await get(page.thumbnailPreviews$)
           : [];
+      if (previews === null) {
+        return null;
+      }
       const preview = previews.find(({ artifactId }) => {
         return artifactId === artifact.id;
       });
@@ -476,7 +479,10 @@ function artifactLibraryPageRequest(
       // A cached page keeps its metadata and resolves covers for the visible tab.
       thumbnailPreviews$: computed((get) => {
         const active = activation$ ? get(activation$) : undefined;
-        return active === null || artifactIds.length === 0
+        if (active === null) {
+          return Promise.resolve(null);
+        }
+        return artifactIds.length === 0
           ? Promise.resolve([])
           : runForTab(active, requestPreviews);
       }),

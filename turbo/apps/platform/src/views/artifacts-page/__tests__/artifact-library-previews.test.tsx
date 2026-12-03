@@ -123,16 +123,35 @@ test("keeps legacy cover resolution when Artifact Library is disabled", async ()
   });
 });
 
-test("cancels a pending cover batch when the category changes", async () => {
+test("cancels an inactive cover batch without resolving its covers individually", async () => {
   const entries = createEntries();
   const pending = createDeferredPromise<void>(context.signal);
   const started = createDeferredPromise<Request>(context.signal);
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: [entries[query.category ? 1 : 0]!],
-      nextCursor: null,
-    });
-  });
+  const nextCategory = context.mocks.deferred<void>();
+  const nextCategoryRequested = context.mocks.deferred<void>();
+  const individuallyResolved: string[] = [];
+  context.mocks.api(
+    artifactReferencesContract.resolve,
+    ({ params, respond }) => {
+      individuallyResolved.push(params.reference);
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Cover unavailable" },
+      });
+    },
+  );
+  context.mocks.api(
+    artifactCatalogContract.list,
+    async ({ query, respond }) => {
+      if (query.category) {
+        nextCategoryRequested.resolve();
+        await nextCategory.promise;
+      }
+      return respond(200, {
+        artifacts: [entries[query.category ? 1 : 0]!],
+        nextCursor: null,
+      });
+    },
+  );
   context.mocks.api(
     artifactLibraryPreviewsContract.resolve,
     async ({ body, request, respond }) => {
@@ -169,18 +188,21 @@ test("cancels a pending cover batch when the category changes", async () => {
       throw new Error("Expected the Images category tab");
     }
     click(images);
-    await expect(
-      findArtifactAction("cover-1.png"),
-    ).resolves.toBeInTheDocument();
+    await nextCategoryRequested.promise;
     await waitFor(() => {
       expect(previous.signal.aborted).toBeTruthy();
     });
+    nextCategory.resolve();
+    await expect(
+      findArtifactAction("cover-1.png"),
+    ).resolves.toBeInTheDocument();
     const current = screen.getByRole("article", { name: "cover-1.png" });
     await waitFor(() => {
       expect(
         within(current).getByTestId("artifact-catalog-thumbnail"),
       ).toHaveAttribute("src", `https://covers.example.test/${ids[1]}.png`);
     });
+    expect(individuallyResolved).toStrictEqual([]);
   } finally {
     pending.resolve();
   }
