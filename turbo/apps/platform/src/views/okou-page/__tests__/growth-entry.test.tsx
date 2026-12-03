@@ -99,3 +99,19 @@ test("growth-entry-007 an ordinary member can compose in a workspace without the
   expect(screen.queryByText(/Invite humans/i)).toBeNull();
   expect(screen.queryByTestId("growth-entry-menu")).toBeNull();
 });
+test("growth-entry-008 a limited-free admin sees no invite controls in the growth entry or menu", async () => {
+  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+    return respond(200, {
+      ...defaultBillingStatus(),
+      tier: "limited-free-1",
+      restrictedBuiltInModels: true,
+    });
+  });
+  await home(true, true, true);
+  const lead = await screen.findByTestId("growth-entry");
+  expect(lead).toHaveTextContent("Okou is in Slack");
+  expect(lead.tagName).toBe("A");
+  const dropdown = await menu();
+  expect(within(dropdown).queryByTestId("growth-invite")).toBeNull();
+  expect(within(dropdown).getByTestId("growth-slack")).toBeInTheDocument();
+});

@@ -22,6 +22,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createMiscRoutesApi } from "./helpers/api-bdd-misc";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import {
@@ -524,6 +525,7 @@ test("captures a signed acceptance and settles the original inviter exactly once
   const consumer = marketingRewardConsumer();
   const actor = bdd.user();
   await bdd.completeOnboarding(actor);
+  await publicPlanLifecycle(context, actor).update("active");
   const inviteeUserId = `user_invitee_${randomUUID()}`;
   const { intent, claimId } = await invitationIntent(
     consumer,
@@ -548,7 +550,9 @@ test("enforces the inviter's fifteen-award limit across organizations and reward
   const actor = bdd.user();
   const anotherOrg = { ...actor, orgId: `org_${randomUUID()}` };
   await bdd.completeOnboarding(actor);
+  await publicPlanLifecycle(context, actor).update("active");
   await bdd.completeOnboarding(anotherOrg);
+  await publicPlanLifecycle(context, anotherOrg).update("active");
   const firstInvitee = `user_${randomUUID()}`;
   const api = client();
   const outcomes = [];
@@ -576,6 +580,7 @@ test("enforces the inviter's fifteen-award limit across organizations and reward
   ).toHaveLength(1);
   const otherInviter = bdd.user();
   await bdd.completeOnboarding(otherInviter);
+  await publicPlanLifecycle(context, otherInviter).update("active");
   const { intent } = await invitationIntent(
     consumer,
     otherInviter,

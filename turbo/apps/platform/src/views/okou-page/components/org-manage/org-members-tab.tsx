@@ -166,6 +166,22 @@ function displayName(m: OrgMember): string {
   return parts.length > 0 ? parts.join(" ") : "";
 }
 
+function MemberInviteControls() {
+  const capabilitiesLoadable = useLoadable(orgPlanCapabilities$);
+  if (
+    capabilitiesLoadable.state !== "hasData" ||
+    !capabilitiesLoadable.data.canInviteMembers
+  ) {
+    return null;
+  }
+  return (
+    <>
+      <InviteDialog />
+      <InvitePurchaseConfirmationDialog />
+    </>
+  );
+}
+
 export function OrgMembersTab() {
   const { t } = useTranslation();
   const membersLoadable = useLoadable(orgMembers$);
@@ -247,12 +263,7 @@ export function OrgMembersTab() {
             className="pl-9"
           />
         </div>
-        {isAdmin && (
-          <>
-            <InviteDialog />
-            <InvitePurchaseConfirmationDialog />
-          </>
-        )}
+        {isAdmin && <MemberInviteControls />}
       </div>
 
       <div className="isolate min-h-0 overflow-auto scroll-pt-12 rounded-xl bg-card border border-surface-border">

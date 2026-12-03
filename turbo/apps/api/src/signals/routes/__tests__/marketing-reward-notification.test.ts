@@ -18,6 +18,7 @@ import { orgInviteRoutes } from "../org-invite";
 import { createRouteMocks } from "./helpers/route-test";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import {
   campaignRequest,
@@ -43,6 +44,7 @@ async function invitationFixture() {
   const consumer = marketingRewardConsumer();
   const actor = bdd.user();
   await bdd.completeOnboarding(actor);
+  await publicPlanLifecycle(context, actor).update("active");
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
   context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValueOnce(
     { id: `inv_${randomUUID()}` },

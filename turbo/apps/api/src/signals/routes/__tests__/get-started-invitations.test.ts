@@ -9,6 +9,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
 import { createBddApi } from "./helpers/api-bdd";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -34,13 +35,60 @@ class ClerkInvitationTestError extends Error {
 
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
-async function org(userId = `user_${randomUUID()}`) {
+async function org(
+  userId = `user_${randomUUID()}`,
+  tier: "limited-free-1" | "pro" = "pro",
+) {
   const orgId = `org_${randomUUID()}`;
   const api = createBddApi(context);
-  await api.completeOnboarding(api.user({ userId, orgId }));
+  const actor = api.user({ userId, orgId });
+  await api.completeOnboarding(actor);
+  if (tier === "pro") {
+    await publicPlanLifecycle(context, actor).update("active");
+  }
   mocks.clerk.session(userId, orgId);
   return { userId, orgId };
 }
+
+test("rejects member invitations from a limited-free workspace without calling Clerk", async () => {
+  await org(`user_${randomUUID()}`, "limited-free-1");
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  send.mockClear();
+
+  const response = await accept(
+    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).invite({
+      headers,
+      body: { email: `${randomUUID()}@example.com`, role: "member" },
+    }),
+    [403],
+  );
+
+  expect(response.body).toStrictEqual({
+    error: {
+      code: "FORBIDDEN",
+      message: "Upgrade your workspace plan to invite members",
+    },
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("allows a limited-free workspace admin to revoke an existing pending invitation", async () => {
+  await org(`user_${randomUUID()}`, "limited-free-1");
+  const invitationId = `inv_${randomUUID()}`;
+  context.mocks.clerk.organizations.revokeOrganizationInvitation.mockResolvedValueOnce(
+    { id: invitationId, status: "revoked" },
+  );
+
+  const response = await accept(
+    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).revoke({
+      headers,
+      body: { invitationId },
+    }),
+    [200],
+  );
+
+  expect(response.body).toStrictEqual({ message: "Invitation revoked" });
+});
 
 test.each([
   [

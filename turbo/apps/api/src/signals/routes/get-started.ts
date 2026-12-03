@@ -29,8 +29,16 @@ import {
   readMarketingRewardStatus,
   requestMarketingCheckin,
 } from "../external/marketing-reward-campaign";
+import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { settle } from "../utils";
+
+const FREE_PLAN_KEY = "limited-free-1";
+
+const orgId$ = computed((get) => {
+  return get(organizationAuthContext$).orgId;
+});
+const planCapabilities$ = orgPlanCapabilities(orgId$);
 
 const featureContext$ = createUserFeatureSwitchContext(
   organizationAuthContext$,
@@ -80,6 +88,14 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!result.ok) {
     return unavailable();
   }
+  const capabilities = await get(planCapabilities$);
+  signal.throwIfAborted();
+  const visibleQuests =
+    capabilities?.planKey === FREE_PLAN_KEY
+      ? result.value.quests.filter((quest) => {
+          return quest.key !== "invite";
+        })
+      : result.value.quests;
   // Older clients still use the combined endpoint after signing in on a newer client.
   if (await set(hasAppCheckins$, auth.userId, signal)) {
     const day = getStartedUtcDay(nowDate());
@@ -95,7 +111,7 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
         ...result.value,
         claimedToday: checkedInToday,
         checkinStreak: streak,
-        quests: result.value.quests.map((quest) => {
+        quests: visibleQuests.map((quest) => {
           return quest.key === "checkin"
             ? { ...quest, canEarnMore: !checkedInToday }
             : quest;
@@ -103,7 +119,10 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
-  return { status: 200 as const, body: result.value };
+  return {
+    status: 200 as const,
+    body: { ...result.value, quests: visibleQuests },
+  };
 });
 
 function unavailable() {

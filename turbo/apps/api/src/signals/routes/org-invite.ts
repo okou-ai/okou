@@ -72,6 +72,8 @@ const adminRequired = Object.freeze({
   }),
 });
 
+const FREE_PLAN_KEY = "limited-free-1";
+
 const activePlanRequired = Object.freeze({
   status: 403 as const,
   body: Object.freeze({
@@ -81,6 +83,31 @@ const activePlanRequired = Object.freeze({
     }),
   }),
 });
+
+const paidPlanRequired = Object.freeze({
+  status: 403 as const,
+  body: Object.freeze({
+    error: Object.freeze({
+      message: "Upgrade your workspace plan to invite members",
+      code: "FORBIDDEN",
+    }),
+  }),
+});
+
+function invitationPlanRejection(
+  capabilities: {
+    readonly planKey: string;
+    readonly status: "active" | "suspended";
+  } | null,
+) {
+  if (capabilities?.status !== "active") {
+    return activePlanRequired;
+  }
+  if (capabilities.planKey === FREE_PLAN_KEY) {
+    return paidPlanRequired;
+  }
+  return null;
+}
 
 const INVITATION_CONFLICT_ERRORS = {
   already_accepted: {
@@ -282,8 +309,9 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const capabilities = await get(invitationPurchasePlanCapabilities$);
   signal.throwIfAborted();
-  if (capabilities?.status !== "active") {
-    return activePlanRequired;
+  const planRejection = invitationPlanRejection(capabilities);
+  if (planRejection) {
+    return planRejection;
   }
 
   // Clerk side effect: sends the invitation email server-side.
@@ -446,11 +474,19 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const invitationPurchasePlanActive$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal): Promise<boolean> => {
+const invitationPurchasePlanState$ = command(
+  async (
+    { set },
+    orgId: string,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly planKey: string;
+    readonly status: "active" | "suspended";
+  } | null> => {
     const db = set(writeDb$);
     const [capabilities] = await db
       .select({
+        planKey: orgPlanEntitlements.planKey,
         status: orgPlanEntitlements.status,
         restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
       })
@@ -468,14 +504,17 @@ const invitationPurchasePlanActive$ = command(
       if (org) {
         throw new Error(`Missing org plan entitlement for ${orgId}`);
       }
-      return false;
+      return null;
     }
     if (capabilities.restrictedBuiltInModels === null) {
       throw new Error(
         `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
       );
     }
-    return runtimeStatusForEntitlement(capabilities.status) === "active";
+    return {
+      planKey: capabilities.planKey,
+      status: runtimeStatusForEntitlement(capabilities.status),
+    };
   },
 );
 
@@ -523,8 +562,11 @@ const purchasePreviewInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    if (!(await set(invitationPurchasePlanActive$, auth.orgId, signal))) {
-      return activePlanRequired;
+    const planRejection = invitationPlanRejection(
+      await set(invitationPurchasePlanState$, auth.orgId, signal),
+    );
+    if (planRejection) {
+      return planRejection;
     }
     signal.throwIfAborted();
     const body = await get(purchasePreviewBody$);
@@ -750,8 +792,9 @@ const purchaseConfirmInner$ = command(
     signal.throwIfAborted();
     const capabilities = await get(invitationPurchasePlanCapabilities$);
     signal.throwIfAborted();
-    if (capabilities?.status !== "active") {
-      return activePlanRequired;
+    const planRejection = invitationPlanRejection(capabilities);
+    if (planRejection) {
+      return planRejection;
     }
     const body = await get(bodyResultOf(orgInviteContract.confirmPurchase));
     signal.throwIfAborted();

@@ -10,6 +10,7 @@ import { mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { orgInviteRoutes } from "../org-invite";
 import { createBddApi } from "./helpers/api-bdd";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
 import { createApp } from "../../../app-factory";
@@ -58,6 +59,7 @@ async function invited(
   const consumer = marketingRewardConsumer();
   const actor = bdd.user();
   await bdd.completeOnboarding(actor);
+  await publicPlanLifecycle(context, actor).update("active");
   mocks.clerk.session(actor.userId, actor.orgId);
   const invitationId = `inv_${randomUUID()}`;
   const expiry = new Date(now() + 24 * 3_600_000);
