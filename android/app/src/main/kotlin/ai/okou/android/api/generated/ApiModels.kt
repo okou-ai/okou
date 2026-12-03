@@ -13670,6 +13670,8 @@ data class RecoveryBillingConcurrencySubscriptionsItem(
 
 @Serializable
 data class RecoveryBilling(
+    val `orgId`: String? = null,
+    val `planKey`: String? = null,
     val `tier`: String,
     val `status`: RecoveryBillingStatus,
     val `canBuyConcurrency`: Boolean,
