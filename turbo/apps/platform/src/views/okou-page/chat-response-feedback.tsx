@@ -372,6 +372,7 @@ export function ChatResponseFeedbackActions({
   const dialogOpen = useGet(signals.openRunId$) === runId;
   const [liking, like] = useLoadableSet(signals.like$);
   const rating = feedback?.get(runId)?.rating;
+  const RatingIcon = rating === "down" ? ThumbsDown : ThumbsUp;
   const pending = activeMutation !== undefined && mutation.state === "loading";
   const disabled = feedback === undefined || pending;
   const feedbackLabel = t(($) => {
@@ -419,22 +420,16 @@ export function ChatResponseFeedbackActions({
                   aria-description={ratingLabel}
                   className="group/feedback text-muted-foreground/60"
                 >
-                  {!celebrating &&
-                    (rating === "up" ? (
-                      <ThumbsUp aria-hidden />
-                    ) : rating === "down" ? (
-                      <ThumbsDown aria-hidden />
-                    ) : (
-                      // Dim the pair as one icon and preserve the stroke width
-                      // of the surrounding toolbar icons after scaling.
-                      <span
-                        className="relative size-4 text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100 [&_svg]:scale-65 [&_svg]:stroke-[length:calc(var(--stroke-width-icon)/0.65)]"
-                        aria-hidden
-                      >
-                        <ThumbsUp className="absolute left-0 top-0 origin-top-left" />
-                        <ThumbsDown className="absolute bottom-0 right-0 origin-bottom-right" />
-                      </span>
-                    ))}
+                  {!celebrating && (
+                    // The library glyph at the toolbar's 16px size. A saved
+                    // rating fills it; dimming the whole glyph once keeps the
+                    // fill and outline in the toolbar's single muted tone.
+                    <RatingIcon
+                      aria-hidden
+                      fill={rating === undefined ? "none" : "currentColor"}
+                      className="text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100"
+                    />
+                  )}
                 </Button>
               }
             />
