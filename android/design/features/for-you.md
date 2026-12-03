@@ -89,12 +89,12 @@ card while keeping its title and reason. Center `ChatComposerField` in
 the available pane using the shared [composer width, side insets, and base
 style](composer.md#input-layout). Apply the 560dp cap and the feed's side
 insets to the scrolling body independently. Use the prompt
-`What do you have in mind?`. Above the input use the
-[Send to overlay](composer.md#project-target) with the default selected
-`InputChip` appearance. Use a leading `chat_bubble` for an existing chat
-or `edit_square` for `New chat`. Show `Send to` with the destination name
-on one line with ellipsis. The chip is read-only and uses the selected
-appearance throughout editing and submission. The input announces the
+`What do you have in mind?`. Above the input, use a selected `InputChip`
+with the [shared Send to layout](composer.md#project-target). Use a leading
+`chat_bubble` for an existing chat or `edit_square` for `New chat`, followed
+by the single-line `Send to` label with the destination name and ellipsis
+as needed. The read-only chip has no down chevron and keeps the default
+selected colors throughout editing and submission. The input announces the
 full destination. Align the chip's visible start with the input frame's
 start. A separate trailing Close icon button aligns its target with the
 frame's end and collapses the editor. Reserve the Close target's width
@@ -185,7 +185,8 @@ or the whole card when the card itself becomes inaccessible.
   body keeps its own margins and that the chip and Close align with the
   frame and stay clear of each other for a long destination name.
 - Compose with an accessible source and without one. Verify the selected
-  read-only chip in light and dark, the single-line name at large text sizes,
+  read-only chip in light and dark, with the chat or new-chat icon before the
+  label and no down chevron. Check the single-line label at large text sizes
   and the full destination in the input's accessible name. In a short window
   with the IME open, verify Close is independently reachable. Collapse and
   reopen the draft. Send to the accessible source, then repeat with no
