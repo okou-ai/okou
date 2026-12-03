@@ -111,6 +111,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Review and send multiple email drafts in one card.",
     enabled: false,
     enabledUserHashes: ["032a75d8"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.PresentationDeliveryActions]: {

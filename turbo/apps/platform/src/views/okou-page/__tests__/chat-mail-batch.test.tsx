@@ -748,22 +748,9 @@ test("With MailBatchSend off the batch stays a portable plain link and legacy si
   expect(mailbox.sends).toStrictEqual([]);
 });
 
-test.each([
-  {
-    name: "staff",
-    userId: "test-user-123",
-    orgId: MAIL_BATCH_STAFF_ORG_ID,
-    view: "batch",
-  },
-  {
-    name: "customer",
-    userId: "customer-mail-user",
-    orgId: "org_customer",
-    view: "detail",
-  },
-])(
-  "An unauthorized $name with a stored true override cannot load batch markdown or a direct thread URL",
-  async ({ userId, orgId, view }) => {
+test.each(["batch", "detail"] as const)(
+  "A customer with a stored true override cannot load batch markdown or a direct %s URL",
+  async (view) => {
     const id = batchMailId(1);
     const url = batchMailUrl([id], "Private review");
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
@@ -784,7 +771,7 @@ test.each([
       context,
       path: `${RUN_PATH}?${params.toString()}`,
       host: "app.okou.ai",
-      ...batchMailPageFixture(true, userId, orgId),
+      ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
     });
 
     const transcript = await readyChat();
