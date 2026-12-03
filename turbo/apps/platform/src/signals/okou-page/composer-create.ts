@@ -124,7 +124,10 @@ export function createComposerCreateSignals(
     set(composer.clearSlashRange$);
     set(setMode$, mode);
   });
-  const restoreCheckout$ = command(({ set }) => {
+  const restoreCheckout$ = command(({ set }, forwardComposer: boolean) => {
+    if (forwardComposer) {
+      return;
+    }
     const previous = set(takePresentationCheckoutReturn$);
     if (previous === undefined) {
       return;
