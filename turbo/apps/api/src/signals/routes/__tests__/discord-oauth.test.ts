@@ -1,19 +1,29 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
+import { strFromU8, unzipSync } from "fflate";
 import { http, HttpResponse } from "msw";
 import { object, string } from "zod";
 import { describe, expect, it } from "vitest";
+import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { discordOauthContract } from "@okouai/api-contracts/contracts/discord-oauth";
 import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/integrations-discord";
+import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { discordOauthRoutes } from "../discord-oauth";
 import { integrationsDiscordRoutes } from "../integrations-discord";
+import { userExportRoutes } from "../user-export";
+import { createBddApi } from "./helpers/api-bdd";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { configureDiscordApp, uniqueDiscordSnowflake } from "./helpers/discord";
+import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
@@ -1299,4 +1309,187 @@ describe("Discord product OAuth", () => {
     });
     expect(provider.welcomes()).toHaveLength(0);
   });
+
+  it(
+    "discord-oauth-export-001 downloads only the requesting owner's OAuth export content without capabilities through the normal export request",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const provider = discordProvider();
+      const members = workspace();
+      const owner = await members.member("admin");
+      const peer = await members.member("admin", owner.orgId);
+      mockClerkUsers(context, [
+        {
+          id: owner.userId,
+          emailAddresses: [
+            {
+              id: `email_${owner.userId}`,
+              emailAddress: `${owner.userId}@example.com`,
+            },
+          ],
+          primaryEmailAddressId: `email_${owner.userId}`,
+        },
+      ]);
+      createBddApi(context).acceptStorageWrites();
+      const storage = installDurableUserExportStorage(context, {
+        prefixes: [""],
+      });
+
+      const ownerDiscordUserId = uniqueDiscordSnowflake();
+      const ownerGuildId = provider.guild(ownerDiscordUserId);
+      const ownerCompletedAttempt = await startOauth(owner);
+      await consentAndApprove(provider, owner, ownerCompletedAttempt, {
+        discordUserId: ownerDiscordUserId,
+        guildId: ownerGuildId,
+        install: true,
+      });
+      expect((await completeOauth(owner, ownerCompletedAttempt)).status).toBe(
+        200,
+      );
+
+      const ownerPendingAttempt = await startOauth(owner, {
+        guildId: ownerGuildId,
+      });
+      const ownerPendingLanding = await callback({
+        code: provider.consent({
+          discordUserId: ownerDiscordUserId,
+          guildId: ownerGuildId,
+          install: false,
+        }),
+        state: ownerPendingAttempt.state,
+      });
+      if (!ownerPendingLanding.approvalProof) {
+        throw new Error(
+          `Expected owner pending approval proof: ${ownerPendingLanding.location}`,
+        );
+      }
+
+      const peerDiscordUserId = uniqueDiscordSnowflake();
+      const peerGuildId = provider.guild(peerDiscordUserId);
+      const peerCompletedAttempt = await startOauth(peer);
+      await consentAndApprove(provider, peer, peerCompletedAttempt, {
+        discordUserId: peerDiscordUserId,
+        guildId: peerGuildId,
+        install: true,
+      });
+      expect((await completeOauth(peer, peerCompletedAttempt)).status).toBe(
+        200,
+      );
+      const peerPendingAttempt = await startOauth(peer, {
+        guildId: peerGuildId,
+      });
+      const peerPendingLanding = await callback({
+        code: provider.consent({
+          discordUserId: peerDiscordUserId,
+          guildId: peerGuildId,
+          install: false,
+        }),
+        state: peerPendingAttempt.state,
+      });
+
+      const exportsApi = setupApp({ context, routes: userExportRoutes })(
+        userExportContract,
+      );
+      const exportCronApi = setupApp({
+        context,
+        routes: cronProcessUserExportsRoutes,
+      })(cronProcessUserExportsContract);
+
+      signIn(owner);
+      const started = await accept(
+        exportsApi.post({ headers: SESSION, body: undefined }),
+        [202],
+      );
+      await flushWaitUntilForTest();
+      mockEnv("CRON_SECRET", "test-cron-secret");
+      await accept(
+        exportCronApi.process({
+          headers: { authorization: "Bearer test-cron-secret" },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      signIn(owner);
+      const status = await accept(exportsApi.get({ headers: SESSION }), [200]);
+      const downloadUrl = status.body.job?.downloadUrl;
+      if (!downloadUrl) {
+        throw new Error("The completed export has no download URL");
+      }
+
+      expect(status.body.job).toMatchObject({
+        id: started.body.jobId,
+        status: "completed",
+        error: null,
+      });
+
+      const files = unzipSync(storage.download(downloadUrl));
+      const readJsonEntries = (prefix: string): unknown[] => {
+        return Object.entries(files)
+          .filter(([path]) => {
+            return path.startsWith(prefix) && path.endsWith(".json");
+          })
+          .map(([, bytes]) => {
+            return JSON.parse(strFromU8(bytes)) as unknown;
+          });
+      };
+
+      const oauthAttempts = readJsonEntries(
+        "integrations/discord/oauth-attempts/",
+      );
+      const personalConsents = readJsonEntries(
+        "integrations/discord/personal-consents/",
+      );
+      expect(oauthAttempts).toStrictEqual([
+        expect.objectContaining({
+          orgId: owner.orgId,
+          userId: owner.userId,
+          guildId: ownerGuildId,
+          phase: "verified",
+        }),
+      ]);
+      expect(personalConsents).toStrictEqual([
+        expect.objectContaining({
+          orgId: owner.orgId,
+          userId: owner.userId,
+          guildId: ownerGuildId,
+          discordUserId: ownerDiscordUserId,
+        }),
+      ]);
+
+      const fullArchiveText = Object.entries(files)
+        .map(([path, bytes]) => {
+          return `${path}\n${strFromU8(bytes)}`;
+        })
+        .join("\n");
+      const sha256Hex = (value: string) => {
+        return createHash("sha256").update(value).digest("hex");
+      };
+      const forbiddenTokens = [
+        peer.userId,
+        peerDiscordUserId,
+        peerGuildId,
+        peerPendingAttempt.state,
+        ownerCompletedAttempt.completionToken,
+        sha256Hex(ownerCompletedAttempt.completionToken),
+        ownerPendingAttempt.completionToken,
+        sha256Hex(ownerPendingAttempt.completionToken),
+        ownerPendingLanding.approvalProof,
+        sha256Hex(ownerPendingLanding.approvalProof),
+        peerPendingAttempt.completionToken,
+        sha256Hex(peerPendingAttempt.completionToken),
+        ...(peerPendingLanding.approvalProof
+          ? [
+              peerPendingLanding.approvalProof,
+              sha256Hex(peerPendingLanding.approvalProof),
+            ]
+          : []),
+        "completionTokenHash",
+        "approvalProofHash",
+      ];
+      for (const token of forbiddenTokens) {
+        expect(fullArchiveText).not.toContain(token);
+      }
+    },
+  );
 });
