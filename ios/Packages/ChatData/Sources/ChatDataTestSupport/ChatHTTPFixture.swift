@@ -185,13 +185,28 @@ public func chatRequestBody(_ request: URLRequest) -> Data {
   return result
 }
 
-/// `/api/chat-threads/:id/followup` fixture: the requested key without a follow-up.
-public func unavailableFollowupResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
-  let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
-  let data = try JSONSerialization.data(withJSONObject: [
-    "userEventId": body["userEventId"] ?? "", "followup": NSNull(), "status": "unavailable"
-  ])
-  return ChatHTTPResponse(body: String(bytes: data, encoding: .utf8) ?? "")
+/// The follow-up API accepts a single UUID in an authenticated POST to the owning thread.
+public func followupRequestEventID(_ request: URLRequest, threadID: String) throws -> String {
+  guard request.httpMethod == "POST", request.url?.path == "/api/chat-threads/\(threadID)/followup",
+    request.value(forHTTPHeaderField: "Authorization") == "Bearer local-test-session",
+    let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
+    body.count == 1, let id = body["userEventId"]
+  else { throw URLError(.unsupportedURL) }
+  let value = id.lowercased()
+  guard
+    value == "00000000-0000-0000-0000-000000000000"
+      || value == "ffffffff-ffff-ffff-ffff-ffffffffffff"
+      || value.wholeMatch(
+        of: #/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/#) != nil
+  else { throw URLError(.unsupportedURL) }
+  return id
+}
+
+public func unavailableFollowupResponse(_ request: URLRequest, threadID: String) throws
+  -> ChatHTTPResponse
+{
+  let id = try followupRequestEventID(request, threadID: threadID)
+  return ChatHTTPResponse(body: #"{"userEventId":"\#(id)","followup":null,"status":"unavailable"}"#)
 }
 
 /// `/api/model-catalog` fixture with one retired model.

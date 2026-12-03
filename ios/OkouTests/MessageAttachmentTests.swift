@@ -89,9 +89,10 @@ final class MessageAttachmentTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
-      guard let url = request.url, url.path == "/api/web/file-url",
+      guard request.httpMethod == "GET", let url = request.url, url.path == "/api/web/file-url",
         let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-          .queryItems?.first(where: { $0.name == "file_id" })?.value
+          .queryItems?.first(where: { $0.name == "file_id" })?.value,
+        ["one", "annotated"].contains(id)
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/\(id)\",\"downloadUrl\":\"\(origin)/\(id)\"}")
