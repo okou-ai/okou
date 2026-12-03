@@ -23,6 +23,7 @@ internal data class ReplySummary(
     val phase: ReplyPhase,
     val startedAtMillis: Long?,
     val endedAtMillis: Long?,
+    val completedAtMillis: Long? = null,
 ) {
     fun elapsedMillis(now: Long): Long? {
         val start = startedAtMillis ?: return null
@@ -32,9 +33,7 @@ internal data class ReplySummary(
 }
 
 internal data class ConversationCompletion(
-    val eventId: String,
     val anchorKey: String?,
-    val finishedAtMillis: Long?,
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
 ) : ConversationTimelineRow {
@@ -111,6 +110,7 @@ internal fun conversationTurns(
                         nextStart == null -> end
                         else -> minOf(end, nextStart)
                     },
+                    completedAtMillis = end.takeIf { latestTurn && phase == ReplyPhase.Completed },
                 )
             val firstRowOfTurn = size
             val displayOrder =
@@ -148,8 +148,7 @@ internal fun conversationTurns(
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {
-                    completion =
-                        ConversationCompletion(terminal.id, getOrNull(firstRowOfTurn)?.key, end)
+                    completion = ConversationCompletion(getOrNull(firstRowOfTurn)?.key)
                 }
                 latestTurn = false
             }

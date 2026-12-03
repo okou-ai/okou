@@ -12,7 +12,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -23,7 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +39,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -49,14 +49,14 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -136,31 +136,98 @@ internal fun ConversationReplySummary(
         }
     val phaseLabel = stringResource(phaseLabelId)
     val summaryTag = Modifier.testTag("conversation_reply_summary")
-    if (steps > 0) {
-        val disclosure =
-            stringResource(
-                if (expanded) R.string.conversation_replies_expanded
-                else R.string.conversation_replies_collapsed,
-            )
-        ConversationTextAction(
-            onClick = onToggle,
-            modifier = summaryTag.semantics { stateDescription = "$phaseLabel, $disclosure" },
-        ) { foreground ->
-            ReplySummaryLabel(icon, label, expanded, foreground)
-        }
-    } else {
-        Box(
-            summaryTag.heightIn(min = 32.dp).padding(vertical = 4.dp).semantics(
-                mergeDescendants = true,
+    ReplySummaryWithCompletionTime(summary.completedAtMillis) {
+        if (steps > 0) {
+            val disclosure =
+                stringResource(
+                    if (expanded) R.string.conversation_replies_expanded
+                    else R.string.conversation_replies_collapsed,
+                )
+            ConversationTextAction(
+                onClick = onToggle,
+                modifier = summaryTag.semantics { stateDescription = "$phaseLabel, $disclosure" },
+            ) { foreground ->
+                ReplySummaryLabel(icon, label, expanded, foreground)
+            }
+        } else {
+            Box(
+                summaryTag.heightIn(min = 32.dp).padding(vertical = 4.dp).semantics(
+                    mergeDescendants = true,
+                ) {
+                    if (phaseLabel != label) stateDescription = phaseLabel
+                },
+                contentAlignment = Alignment.CenterStart,
             ) {
-                if (phaseLabel != label) stateDescription = phaseLabel
-            },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            ReplySummaryLabel(icon, label, null, MaterialTheme.colorScheme.onSurfaceVariant)
+                ReplySummaryLabel(icon, label, null, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
+
+@Composable
+private fun ReplySummaryWithCompletionTime(
+    completedAtMillis: Long?,
+    summary: @Composable () -> Unit,
+) {
+    if (completedAtMillis == null) {
+        summary()
+        return
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val twentyFourHours = DateFormat.is24HourFormat(LocalContext.current)
+    val timezone = TimeZone.getDefault().id
+    val time =
+        remember(completedAtMillis, locale, twentyFourHours, timezone) {
+            val skeleton = if (twentyFourHours) "MMMdHm" else "MMMdhm"
+            SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+                .apply { timeZone = TimeZone.getTimeZone(timezone) }
+                .format(Date(completedAtMillis))
+        }
+    Layout(
+        content = {
+            Box { summary() }
+            Text(
+                stringResource(R.string.conversation_completed_at, time),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = replySummaryStyle(),
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val available = constraints.maxWidth
+        val summaryLabel = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val indent = 24.dp.roundToPx().coerceAtMost(available)
+        val timestamp =
+            measurables[1].measure(
+                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = available - indent),
+            )
+        val gap = 8.dp.roundToPx()
+        val sameLine = summaryLabel.width + gap + timestamp.width <= available
+        val stacked = summaryLabel.height + timestamp.height
+        val rowHeight = maxOf(summaryLabel.height, timestamp.height)
+        layout(available, constraints.constrainHeight(if (sameLine) rowHeight else stacked)) {
+            if (sameLine) {
+                summaryLabel.placeRelative(0, (rowHeight - summaryLabel.height) / 2)
+                timestamp.placeRelative(
+                    available - timestamp.width,
+                    (rowHeight - timestamp.height) / 2,
+                )
+            } else {
+                summaryLabel.placeRelative(0, 0)
+                timestamp.placeRelative(indent, summaryLabel.height)
+            }
+        }
+    }
+}
+
+@Composable
+private fun replySummaryStyle() =
+    MaterialTheme.typography.bodySmall.copy(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Normal,
+        fontFeatureSettings = null,
+    )
 
 @Composable
 private fun ReplySummaryLabel(
@@ -183,7 +250,7 @@ private fun ReplySummaryLabel(
             label,
             Modifier.weight(1f, fill = false),
             color = foreground,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = replySummaryStyle(),
         )
         if (expanded != null) {
             Icon(
@@ -217,60 +284,29 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
 
 @Composable
 internal fun ConversationCompletionRow(
-    completion: ConversationCompletion,
     followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
     onFollowup: ((String) -> Unit)?,
 ) {
     val suggestion = followup.takeIf { onFollowup != null }
     val colors = MaterialTheme.colorScheme
-    val locale = LocalConfiguration.current.locales[0]
-    val twentyFourHours = DateFormat.is24HourFormat(LocalContext.current)
-    val timezone = TimeZone.getDefault().id
-    val time =
-        remember(completion.finishedAtMillis, locale, twentyFourHours, timezone) {
-            completion.finishedAtMillis?.let {
-                val skeleton = if (twentyFourHours) "MMMdHm" else "MMMdhm"
-                SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-                    .apply { timeZone = TimeZone.getTimeZone(timezone) }
-                    .format(Date(it))
-            }
-        }
-    val phrases = stringArrayResource(R.array.conversation_completion_phrases)
-    val label =
-        if (suggestion != null) {
-            val next = stringResource(R.string.conversation_followup_continue)
-            if (time == null) next
-            else stringResource(R.string.conversation_feedback_pair, next, time)
-        } else {
-            val phrase = phrases[(completion.eventId.lastOrNull()?.code ?: 0) % phrases.size]
-            if (time == null) phrase
-            else stringResource(R.string.conversation_feedback_pair, time, phrase)
-        }
     Column(modifier.fillMaxWidth().testTag(ConversationCompletionKey)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val lineGap = 8.dp
-            val minimumLineWidth = 8.dp
-            val labelWidth = (maxWidth - lineGap - minimumLineWidth).coerceAtLeast(0.dp)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(lineGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    label,
-                    Modifier.widthIn(max = labelWidth),
-                    color = colors.onSurfaceVariant,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontStyle = FontStyle.Italic,
-                            fontFeatureSettings = "tnum",
-                        ),
-                )
-                HorizontalDivider(Modifier.weight(1f), color = colors.outlineVariant)
-            }
+        Row(
+            Modifier.fillMaxWidth().height(24.dp).testTag("conversation_finish_mark"),
+            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
+            Icon(
+                painterResource(R.drawable.okou_logomark),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = colors.onSurface.copy(alpha = 0.6f),
+            )
+            HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
         }
         if (onFollowup != null && suggestion != null) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             ConversationFollowupRow(suggestion) { onFollowup(suggestion.prompt) }
         }
     }
@@ -278,7 +314,13 @@ internal fun ConversationCompletionRow(
 
 @Composable
 private fun ConversationFollowupRow(followup: ConversationFollowup, onClick: () -> Unit) {
-    val textStyle = MaterialTheme.typography.bodyMedium
+    val textStyle =
+        MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Normal,
+        )
+    val foreground = MaterialTheme.colorScheme.onSurfaceVariant
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
     val icon =
         when (followup.kind) {
@@ -290,7 +332,7 @@ private fun ConversationFollowupRow(followup: ConversationFollowup, onClick: () 
     ConversationTextAction(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().testTag("conversation_followup"),
-    ) { foreground ->
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
                 Icon(

@@ -29,23 +29,13 @@
     <string name="conversation_work_hours">%1$d h</string>
     <string name="conversation_work_minutes_seconds">%1$d min %2$d s</string>
     <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
-    <string name="conversation_followup_continue">Continua così</string>
+    <string name="conversation_completed_at">Completato: %1$s</string>
     <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d passaggio</item>
         <item quantity="many">%d di passaggi</item>
         <item quantity="other">%d passaggi</item>
     </plurals>
-    <string-array name="conversation_completion_phrases">
-        <item>Concluso</item>
-        <item>Tutto fatto</item>
-        <item>Consegnato</item>
-        <item>Terminato, al tuo servizio</item>
-        <item>Lavoro concluso</item>
-        <item>Missione completata</item>
-        <item>Uscita effettuata</item>
-        <item>Fatto e finito</item>
-    </string-array>
     <string name="conversation_reply_actions">Azioni della risposta</string>
     <string name="conversation_copy_reply">Copia risposta</string>
     <string name="conversation_reply_copied">Risposta copiata</string>

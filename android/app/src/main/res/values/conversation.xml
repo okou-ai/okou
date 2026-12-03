@@ -29,22 +29,12 @@
     <string name="conversation_work_hours">%1$d hr</string>
     <string name="conversation_work_minutes_seconds" tools:ignore="PluralsCandidate">%1$d min %2$d sec</string>
     <string name="conversation_work_hours_minutes">%1$d hr %2$d min</string>
-    <string name="conversation_followup_continue">Keep going</string>
+    <string name="conversation_completed_at">Completed at %1$s</string>
     <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d step</item>
         <item quantity="other">%d steps</item>
     </plurals>
-    <string-array name="conversation_completion_phrases">
-        <item>Wrapped up</item>
-        <item>All done</item>
-        <item>Delivered</item>
-        <item>Finished, at your service</item>
-        <item>That was a wrap</item>
-        <item>Mission complete</item>
-        <item>Signed off</item>
-        <item>Done and dusted</item>
-    </string-array>
     <string name="conversation_reply_actions">Reply actions</string>
     <string name="conversation_copy_reply">Copy reply</string>
     <string name="conversation_reply_copied">Reply copied</string>
