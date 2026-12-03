@@ -389,7 +389,9 @@ class ConversationTurnFeedbackTest {
         compose.setContent {
             OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
         }
-        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        val mark = compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        val footer = compose.onNodeWithTag(ConversationCompletionKey).getUnclippedBoundsInRoot()
+        assertEquals(8.dp, footer.bottom - mark.bottom)
         compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
         compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
     }
@@ -411,6 +413,7 @@ class ConversationTurnFeedbackTest {
             }
         }
         val row = compose.onNodeWithTag("conversation_finish_row")
+        val footer = compose.onNodeWithTag(ConversationCompletionKey)
         val mark = compose.onNodeWithTag("conversation_finish_mark")
         val timestamp = compose.onNodeWithTag("conversation_finish_time").assertHasNoClickAction()
         for (isCompact in listOf(false, true)) {
@@ -418,6 +421,8 @@ class ConversationTurnFeedbackTest {
             val rowBounds = row.getUnclippedBoundsInRoot()
             val markBounds = mark.getUnclippedBoundsInRoot()
             val timeBounds = timestamp.getUnclippedBoundsInRoot()
+            val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+            assertEquals(8f, (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value, 1f)
             assertTrue(timeBounds.left > markBounds.right)
             val rowCenter = (rowBounds.left + rowBounds.right) / 2
             val groupCenter = (markBounds.left + timeBounds.right) / 2
@@ -452,11 +457,8 @@ class ConversationTurnFeedbackTest {
         }
 
         val footer = compose.onNodeWithTag(ConversationCompletionKey)
-        val finish = compose.onNodeWithTag("conversation_finish_row")
-        fun chipHeight() =
-            footer.getUnclippedBoundsInRoot().bottom -
-                finish.getUnclippedBoundsInRoot().bottom -
-                4.dp
+        val chip = compose.onNodeWithTag("conversation_followup")
+        fun chipHeight() = chip.getUnclippedBoundsInRoot().height
 
         assertEquals(48f, chipHeight().value, 1f)
         compose.runOnIdle { measureVisibleSize.value = true }
@@ -467,7 +469,15 @@ class ConversationTurnFeedbackTest {
                 compose.runOnIdle {
                     prompt.value = label
                     fontScale.value = scale
+                    measureVisibleSize.value = false
                 }
+                val interactiveFooterBottom = footer.getUnclippedBoundsInRoot().bottom
+                compose.runOnIdle { measureVisibleSize.value = true }
+                val visibleChip = chip.getUnclippedBoundsInRoot()
+                val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+                assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
+                val topInset = ((48.dp - visibleChip.height) / 2).coerceAtLeast(0.dp)
+                assertEquals(topInset.value, (interactiveFooterBottom - footerBottom).value, 1f)
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
                     SemanticsActions.GetTextLayoutResult,

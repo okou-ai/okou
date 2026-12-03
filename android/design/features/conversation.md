@@ -282,6 +282,12 @@ measure about 48dp. Let the chip grow with the measured content at larger
 text sizes.
 Ellipsize after two lines and expose the full suggestion to accessibility.
 
+Keep 8dp of space between the bottom of the last visible footer element and
+the end of the footer. Measure from the finish group when it stands alone
+and from the chip outline when a suggestion appears. Count the chip's lower
+touch-target inset toward that space. The transcript and composer keep their
+usual insets.
+
 On tap, append the full suggestion to the draft on a new line when needed,
 or select an existing complete-line match. Preserve attachments and
 references, focus the editor, and wait for an explicit Send.

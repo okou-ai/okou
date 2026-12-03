@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MinimumInteractiveTopAlignmentLine
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
@@ -42,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -223,23 +224,47 @@ internal fun ConversationCompletionRow(
     completedAtMillis: Long? = null,
     onFollowup: ((String) -> Unit)?,
 ) {
-    Column(modifier.fillMaxWidth().testTag(ConversationCompletionKey)) {
-        ConversationFinishMark(completedAtMillis)
-        if (followup != null && onFollowup != null) {
-            Spacer(Modifier.height(4.dp))
-            SuggestionChip(
-                onClick = { onFollowup(followup.prompt) },
-                label = { Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.testTag("conversation_followup"),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                icon = {
-                    Icon(
-                        painterResource(R.drawable.ic_lightbulb),
-                        contentDescription = null,
-                        modifier = Modifier.size(SuggestionChipDefaults.IconSize),
-                    )
-                },
-            )
+    Layout(
+        modifier = modifier.fillMaxWidth().testTag(ConversationCompletionKey),
+        content = {
+            ConversationFinishMark(completedAtMillis)
+            if (followup != null && onFollowup != null) {
+                SuggestionChip(
+                    onClick = { onFollowup(followup.prompt) },
+                    label = {
+                        Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    },
+                    modifier = Modifier.testTag("conversation_followup"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    icon = {
+                        Icon(
+                            painterResource(R.drawable.ic_lightbulb),
+                            contentDescription = null,
+                            modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                        )
+                    },
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val itemConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val finish = measurables.first().measure(itemConstraints)
+        val chip = measurables.getOrNull(1)?.measure(itemConstraints)
+        val finishRowHeight = maxOf(finish.height, 24.dp.roundToPx())
+        val finishTop = (finishRowHeight - finish.height + 1) / 2
+        val chipTop = finishRowHeight + 4.dp.roundToPx()
+        val visibleBottomGap = 8.dp.roundToPx()
+        val height =
+            if (chip == null) {
+                finishTop + finish.height + visibleBottomGap
+            } else {
+                // The native chip centers its outline inside the minimum touch target.
+                val touchInset = chip[MinimumInteractiveTopAlignmentLine].coerceAtLeast(0)
+                chipTop + chip.height + (visibleBottomGap - touchInset).coerceAtLeast(0)
+            }
+        layout(finish.width, constraints.constrainHeight(height)) {
+            finish.placeRelative(0, finishTop)
+            chip?.placeRelative(0, chipTop)
         }
     }
 }
@@ -249,7 +274,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
     val colors = MaterialTheme.colorScheme
     val time = completedAtMillis?.let { completionTimeLabel(it) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 24.dp).testTag("conversation_finish_row"),
+        Modifier.fillMaxWidth().testTag("conversation_finish_row"),
         horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
