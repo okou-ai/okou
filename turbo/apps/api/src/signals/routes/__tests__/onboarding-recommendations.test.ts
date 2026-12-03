@@ -315,4 +315,46 @@ describe("onboarding recommendations", () => {
       expect(modelRequest).not.toContain("github-access-github-context-code");
     },
   );
+
+  it("marks a failed recommendation attempt failed immediately without leaving it pending", async () => {
+    const actor = bdd.user({
+      userId: `user_onboarding_recommendation_fail_${randomUUID()}`,
+      orgId: `org_onboarding_recommendation_fail_${randomUUID()}`,
+      orgRole: "org:admin",
+    });
+    if (!actor.orgId) {
+      throw new Error("Expected an organization actor");
+    }
+    await bdd.provisionWorkspace(actor);
+    mockGoogleText();
+    server.use(
+      http.post(GOOGLE_GENERATION_URL, () => {
+        return HttpResponse.json(
+          { error: { message: "temporary outage" } },
+          { status: 503 },
+        );
+      }),
+    );
+
+    mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+    const started = await accept(
+      apiClient().start({
+        headers: authHeaders(),
+        body: { industry: "operations", locale: "en-US" },
+      }),
+      [202],
+    );
+    await flushWaitUntilForTest();
+    const status = await accept(
+      apiClient().get({
+        headers: authHeaders(),
+        params: { jobId: started.body.jobId },
+      }),
+      [200],
+    );
+    expect(status.body).toStrictEqual({
+      jobId: started.body.jobId,
+      status: "failed",
+    });
+  });
 });

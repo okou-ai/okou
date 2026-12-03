@@ -4,6 +4,7 @@ import {
   cronBrowserReconcileContract,
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
+  cronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract,
   cronCleanupXResourceReadsContract,
   cronConnectorCatalogContract,
@@ -15,7 +16,9 @@ import {
   cronProactiveContract,
   cronMonitorChatEventQueueContract,
   cronProcessBackgroundJobsContract,
+  cronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract,
+  cronProcessUserExportsContract,
   cronProjectChatEventSearchContract,
   cronRenewGmailWatchesContract,
   cronSnapshotChatEventsContract,
@@ -58,6 +61,18 @@ const expectedVercelCrons = [
   {
     path: cronProcessBackgroundJobsContract.process.path,
     schedule: "* * * * *",
+  },
+  {
+    path: cronProcessMarketingRewardJobsContract.process.path,
+    schedule: "*/5 * * * *",
+  },
+  {
+    path: cronProcessUserExportsContract.process.path,
+    schedule: "*/10 * * * *",
+  },
+  {
+    path: cronCleanupBackgroundJobsContract.cleanup.path,
+    schedule: "0 * * * *",
   },
   {
     path: cronCleanupSandboxesContract.cleanup.path,

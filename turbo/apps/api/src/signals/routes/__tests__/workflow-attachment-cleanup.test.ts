@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronCleanupBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
 import {
   workflowsCollectionContract,
   workflowsDetailContract,
@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
-import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { cronCleanupBackgroundJobsRoutes } from "../cron-cleanup-background-jobs";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRouteMocks } from "./helpers/route-test";
@@ -23,13 +23,13 @@ test("deletes retired Workflow attachment packages without reaping an in-flight 
   // The cleanup worker claims queued deletions across every tenant.
   const app = await setupApp({
     context,
-    routes: [...workflowsRoutes, ...cronProcessBackgroundJobsRoutes],
+    routes: [...workflowsRoutes, ...cronCleanupBackgroundJobsRoutes],
     isolatePg: true,
   });
   mockEnv("CRON_SECRET", CRON_SECRET);
   const sweep = async () => {
     await accept(
-      app(cronProcessBackgroundJobsContract).process({
+      app(cronCleanupBackgroundJobsContract).cleanup({
         headers: { authorization: `Bearer ${CRON_SECRET}` },
       }),
       [200],

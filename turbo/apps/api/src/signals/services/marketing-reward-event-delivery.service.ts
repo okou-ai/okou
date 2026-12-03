@@ -240,37 +240,32 @@ export const deliverMarketingRewardEvents$ = command(
     if (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > 100) {
       throw new Error("Reward delivery batch must be between 1 and 100");
     }
-    const results = await Promise.all(
-      (
-        [
-          MARKETING_REWARD_EVENT_HANDLER_VERSION,
-          MARKETING_REWARD_LINK_EVENT_HANDLER_VERSION,
-          MARKETING_REWARD_INVITATION_EVENT_HANDLER_VERSION,
-          MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
-          MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION,
-          MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-        ] as const
-      )
-        .filter((handlerVersion) => {
-          return (
-            args.handlerVersion === undefined ||
-            args.handlerVersion === handlerVersion
-          );
-        })
-        .map((handlerVersion) => {
-          return set(
-            deliverEventVersion$,
-            { destination, handlerVersion, jobId: args.jobId, maxJobs },
-            signal,
-          );
-        }),
-    );
-    signal.throwIfAborted();
-    return {
-      processed: results.reduce((sum, result) => {
-        return sum + result.processed;
-      }, 0),
-    };
+    const versions = (
+      [
+        MARKETING_REWARD_EVENT_HANDLER_VERSION,
+        MARKETING_REWARD_LINK_EVENT_HANDLER_VERSION,
+        MARKETING_REWARD_INVITATION_EVENT_HANDLER_VERSION,
+        MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
+        MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION,
+        MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
+      ] as const
+    ).filter((handlerVersion) => {
+      return (
+        args.handlerVersion === undefined ||
+        args.handlerVersion === handlerVersion
+      );
+    });
+    let processed = 0;
+    for (const handlerVersion of versions) {
+      const result = await set(
+        deliverEventVersion$,
+        { destination, handlerVersion, jobId: args.jobId, maxJobs },
+        signal,
+      );
+      signal.throwIfAborted();
+      processed += result.processed;
+    }
+    return { processed };
   },
 );
 

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronProcessMarketingRewardJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -14,7 +14,7 @@ import {
 import { mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { server } from "../../../mocks/server";
-import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { cronProcessMarketingRewardJobsRoutes } from "../cron-process-marketing-reward-jobs";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   createConnectorBddApi,
@@ -49,8 +49,8 @@ function enableDelivery() {
 async function cron() {
   return (
     await accept(
-      setupApp({ context, routes: cronProcessBackgroundJobsRoutes })(
-        cronProcessBackgroundJobsContract,
+      setupApp({ context, routes: cronProcessMarketingRewardJobsRoutes })(
+        cronProcessMarketingRewardJobsContract,
       ).process({ headers: { authorization: "Bearer test-cron-secret" } }),
       [200],
     )
@@ -85,7 +85,7 @@ function receipt(event: MarketingRewardSourceEvent) {
 test("cron recovers a retained source after configuration returns and retries its exact identity without forwarding credentials", async () => {
   await setupApp({
     context,
-    routes: cronProcessBackgroundJobsRoutes,
+    routes: cronProcessMarketingRewardJobsRoutes,
     isolatePg: true,
   });
   mockNow(new Date("2026-01-01T08:00:00.000Z"));

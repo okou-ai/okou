@@ -13,6 +13,18 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/process-marketing-reward-jobs",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/process-user-exports",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/cleanup-background-jobs",
+      "schedule": "0 * * * *"
+    },
+    {
       "path": "/api/cron/cleanup-sandboxes",
       "schedule": "* * * * *"
     },

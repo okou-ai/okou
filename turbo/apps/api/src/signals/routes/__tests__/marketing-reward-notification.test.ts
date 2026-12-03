@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronProcessMarketingRewardJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { marketingRewardNotificationContract } from "@okouai/api-contracts/contracts/marketing-reward-notification";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { marketingRewardSettlementContract } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
@@ -10,7 +10,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { getStartedRoutes } from "../get-started";
-import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { cronProcessMarketingRewardJobsRoutes } from "../cron-process-marketing-reward-jobs";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { marketingRewardNotificationRoutes } from "../marketing-reward-notification";
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
@@ -387,8 +387,8 @@ test("cron recovers an acknowledged refresh without caller activity or renewing 
   // The caller already accepted the durable 200. Recovery must not need
   // another notify request or any owner activity after the failed publish.
   await accept(
-    setupApp({ context, routes: cronProcessBackgroundJobsRoutes })(
-      cronProcessBackgroundJobsContract,
+    setupApp({ context, routes: cronProcessMarketingRewardJobsRoutes })(
+      cronProcessMarketingRewardJobsContract,
     ).process({
       headers: { authorization: "Bearer projection-recovery-cron" },
     }),
