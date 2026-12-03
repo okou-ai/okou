@@ -280,11 +280,12 @@ export function createPromptAndPackageSignals(
     disabledPaidTools$,
   } = shared;
   const cloudBrowserEnabled$ = createCloudBrowserEnabled(pickedEvent$);
+  const actor = { orgId: bootstrap.orgId, userId: bootstrap.userId };
   const integrationPrompts = createIntegrationPrompts(
     pickedEvent$,
     featureSwitches$,
     threadContext,
-    { orgId: bootstrap.orgId, userId: bootstrap.userId },
+    actor,
   );
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
