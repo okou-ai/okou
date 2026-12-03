@@ -83,7 +83,14 @@ const findGooglePicker = () => {
 };
 
 async function chooseAnotherGoogleAccount() {
-  click(await findFastControl("menuitem", "Use another Google account"));
+  const menu = await findDriveMenu();
+  click(await findFastControl("menuitem", "Use another Google account", menu));
+}
+
+function findDriveMenu() {
+  return screen.findByRole("menu", {
+    name: /^(Switch account|Upload from Google Drive)$/u,
+  });
 }
 
 async function launchPicker() {
@@ -185,12 +192,18 @@ test("after preparation, keyboard selection opens Drive and cancel returns focus
   await user.keyboard("{Home}{ArrowDown}");
   expect(item).toHaveFocus();
   await user.keyboard("{Enter}");
+  const submenu = await findDriveMenu();
+  expect(menu).toBeVisible();
+  expect(submenu).toBeVisible();
+  expect(menu).toContainElement(item);
   const other = await findFastControl(
     "menuitem",
     "Use another Google account",
-    menu,
+    submenu,
   );
-  other.focus();
+  await waitFor(() => {
+    expect(other).toHaveFocus();
+  });
   await user.keyboard("{Enter}");
   await act(() => {
     configuration.resolve(config);
@@ -262,7 +275,7 @@ function mockGoogleDriveIdentity(
 }
 
 async function findDriveAccount(email: string) {
-  const menu = await screen.findByRole("menu", { name: "Add" });
+  const menu = await findDriveMenu();
   return await waitFor(() => {
     const account = queryAllByRoleFast("menuitemradio", menu).find((item) => {
       return item.getAttribute("title") === email;
@@ -316,10 +329,17 @@ test("saved Drive accounts open with server authorization and preserve keyboard 
     menu,
   );
   switchAccount.focus();
-  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard("{ArrowRight}");
+  expect(menu).toBeVisible();
   await expect(
     findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(switchAccount).toHaveFocus();
+    expect(screen.queryByRole("menu", { name: "Switch account" })).toBeNull();
+  });
+  expect(menu).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect(findFastControl("button", "Add")).resolves.toHaveFocus();
 
@@ -341,6 +361,44 @@ test("saved Drive accounts open with server authorization and preserve keyboard 
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
 
+test("linking a temporarily authorized Drive account shows one selected row and reuses the connection", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  mockGoogleDriveIdentity({ [accountB]: "Personal@example.test" });
+  let accounts: MemberConnectorOverviewEntry["accounts"] = [];
+  mockDriveAccounts(() => {
+    return accounts;
+  });
+  context.mocks.api(
+    googleDrivePickerContract.getSession,
+    ({ body, respond }) => {
+      expect(body.connectionId).toBe(personalDrive.connectionId);
+      return respond(200, {
+        kind: "ready",
+        connectionId: personalDrive.connectionId,
+        accessToken: "saved-token",
+        expiresAt: "2027-01-01T00:00:00.000Z",
+      });
+    },
+  );
+  await setupPage({ context, path: "/", featureSwitches });
+  await launchPicker();
+  await cancelGooglePicker();
+
+  accounts = [workDrive, personalDrive];
+  const menu = await openAddMenu();
+  click(await findFastControl("menuitem", "Switch account", menu));
+  const driveMenu = await findDriveMenu();
+  const account = await findDriveAccount(personalDrive.externalEmail);
+  expect(queryAllByRoleFast("menuitemradio", driveMenu)).toHaveLength(2);
+  expect(account).toHaveAttribute("aria-checked", "true");
+
+  click(await findFastControl("menuitem", "Upload from Google Drive", menu));
+  await cancelGooglePicker();
+  expect(sdk.initTokenClient).toHaveBeenCalledTimes(1);
+  expect(sdk.accessTokens).toStrictEqual([accountB, "saved-token"]);
+});
+
 test("a temporary Drive account stays available on the tab across composers and expires", async () => {
   let clock = new Date("2026-12-03T00:00:00Z").getTime();
   mockNow(() => {
@@ -356,9 +414,8 @@ test("a temporary Drive account stays available on the tab across composers and 
   click(await findFastControl("link", /^New chat/));
   await findComposerEditor();
 
-  const menu = await openAddMenu();
-  click(await findFastControl("menuitem", "Switch account", menu));
-  click(await findFastControl("menuitem", "Use another Google account", menu));
+  await clickUploadFromDrive();
+  await chooseAnotherGoogleAccount();
   await cancelGooglePicker();
   expect(sdk.initTokenClient).toHaveBeenCalledTimes(1);
 
@@ -377,8 +434,8 @@ test("a temporary Drive account stays available on the tab across composers and 
   expect(sdk.accessTokens).toStrictEqual([accountB, accountB]);
 
   clock += 3_600_000;
-  const expired = await openAddMenu();
-  click(await findFastControl("menuitem", "Switch account", expired));
+  await clickUploadFromDrive();
+  await findDriveMenu();
   expect(screen.queryByText("outside@example.test")).not.toBeInTheDocument();
 });
 
