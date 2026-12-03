@@ -543,6 +543,7 @@ internal fun ChatComposerField(
                         },
                         restoreImage = returnImage,
                         onImageFocusRestored = { returnImage = null },
+                        canRemove = editAvailable,
                     )
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
