@@ -1,6 +1,12 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
@@ -19,8 +25,11 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { Switch } from "@okouai/ui/components/ui/switch";
-import { IMAGE_MODEL_PRICE_TIER } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-models";
+import {
+  IMAGE_MODEL_PRICE_TIER,
+  isImageModelRestrictedForPlan,
+} from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
@@ -37,6 +46,7 @@ import {
   type PaidToolSettings,
 } from "../../../../../signals/okou-page/settings/paid-tools.ts";
 import { currentOrgInfo$ } from "../../../../../signals/auth.ts";
+import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../../../signals/okou-page/billing.ts";
 import {
   openSettingsBillingPlans$,
@@ -192,10 +202,10 @@ function imageModelOptions(selected: ImageModel | null): ImageModelOption[] {
 
 function ImageModelItems({
   options,
-  planKey,
+  isRestricted,
 }: {
   readonly options: readonly ImageModelOption[];
-  readonly planKey: string | null;
+  readonly isRestricted: (model: ImageModel) => boolean;
 }) {
   return options.map((option) => {
     const tier = IMAGE_MODEL_PRICE_TIER[option.value];
@@ -209,7 +219,7 @@ function ImageModelItems({
           >
             {tier}
           </span>
-          {isImageModelRestrictedForPlan(option.value, planKey) && <ProBadge />}
+          {isRestricted(option.value) && <ProBadge />}
         </span>
       </SelectItem>
     );
@@ -270,6 +280,9 @@ function ImageModelRow({
   const [save, update] = useLoadableSet(imageModel.update$);
   const signal = useGet(settingsActionSignal$);
   const billing = useLoadable(billingStatusAsync$);
+  const paywallEnabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ImageModelPaywall] ===
+    true;
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const showUpgrade = useGet(imageModel.upgradeDialogOpen$);
@@ -286,10 +299,11 @@ function ImageModelRow({
     billing.state === "hasData"
       ? (billing.data.planKey ?? billing.data.tier)
       : null;
+  const isRestricted = (model: ImageModel) => {
+    return paywallEnabled && isImageModelRestrictedForPlan(model, planKey);
+  };
   const current =
-    preferred && isImageModelRestrictedForPlan(preferred, planKey)
-      ? DEFAULT_IMAGE_MODEL
-      : preferred;
+    preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
   const options = imageModelOptions(current);
   const submit = (model: ImageModel) => {
     if (signal) {
@@ -311,7 +325,7 @@ function ImageModelRow({
     ) {
       return;
     }
-    if (isImageModelRestrictedForPlan(model, planKey)) {
+    if (isRestricted(model)) {
       if (admin.state === "hasData" && admin.data) {
         openBillingPlans("model_selection");
       } else {
@@ -352,7 +366,7 @@ function ImageModelRow({
           value={current}
           disabled={
             current === null ||
-            billing.state !== "hasData" ||
+            (paywallEnabled && billing.state !== "hasData") ||
             enabled.state !== "hasData" ||
             !enabled.data ||
             pending ||
@@ -369,7 +383,7 @@ function ImageModelRow({
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="max-h-72">
-            <ImageModelItems options={options} planKey={planKey} />
+            <ImageModelItems options={options} isRestricted={isRestricted} />
           </SelectContent>
         </Select>
         <ImageModelUpgradeDialog

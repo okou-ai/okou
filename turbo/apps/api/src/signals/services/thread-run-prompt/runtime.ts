@@ -1,14 +1,14 @@
-import {
-  isImageModelId,
-  isImageModelRestrictedForPlan,
-} from "@okouai/api-contracts/contracts/image-models";
+import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
-import type { ExecutionOrgPlan } from "../execution-org-context.service";
+import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import type { ExecutionMemberMetadata } from "../execution-member-metadata.service";
 import type { RunPrompt } from "../run-prompt-and-skills";
 
@@ -41,7 +41,7 @@ function builtInImageModelPrompt(model: ImageModel): string {
 export function createRuntimePrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
-  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
+  workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
 ): Computed<
   Promise<{
     readonly prompt: RunPrompt;
@@ -54,17 +54,22 @@ export function createRuntimePrompt(
     if (!disabledPaidTools.includes("image-generation")) {
       const stored = (await get(memberMetadata$)).preferences
         ?.selectedImageModel;
-      const preferredModel = isImageModelId(stored)
+      selectedImageModel = isImageModelId(stored)
         ? stored
         : DEFAULT_IMAGE_MODEL;
-      const plan =
-        preferredModel === DEFAULT_IMAGE_MODEL ? null : await get(plan$);
-      selectedImageModel = isImageModelRestrictedForPlan(
-        preferredModel,
-        plan?.planKey ?? null,
-      )
-        ? DEFAULT_IMAGE_MODEL
-        : preferredModel;
+      if (
+        isImageModelRestrictedForPlan(selectedImageModel, null) &&
+        isFeatureEnabled(
+          FeatureSwitchKey.ImageModelPaywall,
+          await get(workspace.featureSwitches$),
+        ) &&
+        isImageModelRestrictedForPlan(
+          selectedImageModel,
+          (await get(workspace.plan$))?.planKey ?? null,
+        )
+      ) {
+        selectedImageModel = DEFAULT_IMAGE_MODEL;
+      }
     }
     return {
       selectedImageModel,

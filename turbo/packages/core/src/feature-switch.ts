@@ -51,6 +51,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.ImageModelPaywall]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Require a paid plan for image models in the highest price tier, except the default.",
+    enabled: false,
+  },
   [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
     description: "Stack consecutive chat images on iOS and swipe through them.",

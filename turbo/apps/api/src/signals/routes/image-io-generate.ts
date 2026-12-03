@@ -4,10 +4,10 @@ import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
-import {
-  isImageModelId,
-  isImageModelRestrictedForPlan,
-} from "@okouai/api-contracts/contracts/image-models";
+import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { DEFAULT_IMAGE_MODEL } from "@okouai/core/image-model-catalog";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -43,6 +43,7 @@ import {
   openAiImageOrchestrationPricing$,
   submitOpenAiImageJob$,
 } from "../services/openai-image-generation.service";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import {
   completeRunBuiltInAdmission$,
@@ -286,20 +287,19 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
         ).selectedImageModel
       : null;
   signal.throwIfAborted();
-  const preferredModel =
-    runImageModel ?? memberImageModel ?? DEFAULT_IMAGE_MODEL;
-  // Recheck at submission so a preference or run captured before downgrade
-  // cannot use a paid model after the workspace moves to Free.
-  const plan =
-    preferredModel === DEFAULT_IMAGE_MODEL
-      ? null
-      : await set(loadOrgPlanCapabilities$, orgId, signal);
-  const model = isImageModelRestrictedForPlan(
-    preferredModel,
-    plan?.planKey ?? null,
-  )
-    ? DEFAULT_IMAGE_MODEL
-    : preferredModel;
+  let model = runImageModel ?? memberImageModel ?? DEFAULT_IMAGE_MODEL;
+  if (
+    isImageModelRestrictedForPlan(model, null) &&
+    isFeatureEnabled(
+      FeatureSwitchKey.ImageModelPaywall,
+      await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
+    )
+  ) {
+    const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
+    if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
+      model = DEFAULT_IMAGE_MODEL;
+    }
+  }
   const options = parseImageOptions(bodyResult.data, { model });
   if ("status" in options) {
     return options;
