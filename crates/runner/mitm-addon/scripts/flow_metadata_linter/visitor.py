@@ -1117,6 +1117,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         may_repeat = body_falls_through or loop_control_state.continues.aliases is not None
         return backedge_aliases, may_repeat, loop_control_state
 
+    def _visit_zero_iteration_loop_else(self, orelse: list[ast.stmt], aliases: set[str]) -> bool:
+        orelse_aliases, orelse_falls_through = self._visit_branch_body(orelse, aliases)
+        self._replace_current_aliases(orelse_aliases)
+        return orelse_falls_through
+
     def _visit_loop_else_and_join_exits(
         self,
         orelse: list[ast.stmt],
@@ -1139,11 +1144,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self._record_implicit_exception_aliases()
         base_aliases = set(self._metadata_aliases)
         if isinstance(node, ast.For) and _iterable_is_statically_empty(node.iter):
-            orelse_aliases, orelse_falls_through = self._visit_branch_body(
-                node.orelse, base_aliases
-            )
-            self._replace_current_aliases(orelse_aliases)
-            return orelse_falls_through
+            return self._visit_zero_iteration_loop_else(node.orelse, base_aliases)
         entry_aliases = set(base_aliases)
         loop_control_state = _LoopControlAliasState()
         remaining_iterations = (
@@ -1178,11 +1179,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         test_truth = _static_truth_value(node.test)
         entry_aliases = set(self._metadata_aliases)
         if test_truth is False:
-            orelse_aliases, orelse_falls_through = self._visit_branch_body(
-                node.orelse, entry_aliases
-            )
-            self._replace_current_aliases(orelse_aliases)
-            return orelse_falls_through
+            return self._visit_zero_iteration_loop_else(node.orelse, entry_aliases)
         loop_control_state = _LoopControlAliasState()
         while True:
             backedge_aliases, may_repeat, body_control_state = self._visit_loop_body(
