@@ -54,7 +54,25 @@ function artifactWorkspace(caseId: number) {
       nextAfter: null,
     });
   });
-  return { atlas, beacon, first, sibling, other, threads, ...workspace };
+  return {
+    atlas,
+    beacon,
+    first,
+    sibling,
+    other,
+    threads,
+    ...workspace,
+    pageOptions: {
+      ...workspace.pageOptions,
+      auth: {
+        ...workspace.pageOptions.auth,
+        user: {
+          ...workspace.pageOptions.auth.user,
+          id: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+        },
+      },
+    },
+  };
 }
 
 function artifact(

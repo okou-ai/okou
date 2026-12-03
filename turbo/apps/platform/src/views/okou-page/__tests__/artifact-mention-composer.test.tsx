@@ -90,6 +90,13 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
     context,
     path: "/chats/" + chat.id,
     ...workspace.pageOptions,
+    auth: {
+      ...workspace.pageOptions.auth,
+      user: {
+        ...workspace.pageOptions.auth.user,
+        id: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+      },
+    },
     featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
   });
   const editor = await findComposerEditor(),
