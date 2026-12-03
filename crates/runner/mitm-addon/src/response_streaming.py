@@ -683,6 +683,13 @@ def streamed_response_size(flow: http.HTTPFlow) -> int | None:
     )
 
 
+def _take_completed_model_json_finalizer(
+    flow: http.HTTPFlow,
+) -> Callable[[], tuple[dict | None, str | None]] | None:
+    _require_response_inspection_complete(flow)
+    return flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
+
+
 def finalize_model_json_usage(flow: http.HTTPFlow, proxy_log_path: str) -> None:
     """Finalize incremental or bounded terminal model-provider JSON usage extraction.
 
@@ -691,8 +698,7 @@ def finalize_model_json_usage(flow: http.HTTPFlow, proxy_log_path: str) -> None:
     On success, writes ``metadata_keys.MODEL_PROVIDER_USAGE``. Parse failures
     are logged to ``proxy_log_path``.
     """
-    _require_response_inspection_complete(flow)
-    finish = flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
+    finish = _take_completed_model_json_finalizer(flow)
     if finish is None:
         return
     usage_result, error = finish()
@@ -726,8 +732,7 @@ def finalize_model_sse_usage(flow: http.HTTPFlow) -> None:
 
 def observe_interrupted_model_json(flow: http.HTTPFlow) -> None:
     """Preserve complete JSON evidence on errors without changing billing admission."""
-    _require_response_inspection_complete(flow)
-    finish = flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
+    finish = _take_completed_model_json_finalizer(flow)
     if finish is not None:
         finish()
 
