@@ -361,35 +361,16 @@ impl std::error::Error for FencedExecError {
 }
 
 struct FencedNormalOperationGuard {
-    normal_operation: Option<CompositeNormalOperation>,
-    fence: Option<NormalOperationFence>,
+    // Fields drop in declaration order. An abandoned request that may have
+    // reached the guest marks the tracker NotParkable before the fence drops.
+    normal_operation: CompositeNormalOperation,
+    fence: NormalOperationFence,
 }
 
 impl FencedNormalOperationGuard {
-    fn complete(mut self) -> io::Result<NormalOperationFence> {
-        let normal_operation = self.normal_operation.take().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "fenced normal operation already completed",
-            )
-        })?;
-        normal_operation.complete()?;
-        self.fence.take().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "fenced normal operation is missing its fence",
-            )
-        })
-    }
-}
-
-impl Drop for FencedNormalOperationGuard {
-    fn drop(&mut self) {
-        // Release the operation token before the fence. If a request may have
-        // reached the guest, dropping the token first makes the tracker
-        // NotParkable before the fence can consider reopening it.
-        drop(self.normal_operation.take());
-        drop(self.fence.take());
+    fn complete(self) -> io::Result<NormalOperationFence> {
+        self.normal_operation.complete()?;
+        Ok(self.fence)
     }
 }
 
@@ -565,19 +546,13 @@ impl GuestControlClient {
             .try_reserve_and_fence()
             .map_err(|error| FencedExecError::FenceRejected(error.into()))?;
         let mut guard = FencedNormalOperationGuard {
-            normal_operation: Some(CompositeNormalOperation::from_token(normal_operation)),
-            fence: Some(NormalOperationFence { _inner: fence }),
+            normal_operation: CompositeNormalOperation::from_token(normal_operation),
+            fence: NormalOperationFence { _inner: fence },
         };
-        let normal_operation = guard.normal_operation.as_mut().ok_or_else(|| {
-            FencedExecError::Operation(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "fenced normal operation is unavailable",
-            ))
-        })?;
         let result = exec_operation::exec_operation_capture_with_composite_on_shared_and_observer(
             &self.shared,
             request,
-            normal_operation,
+            &mut guard.normal_operation,
             FrameWriteObserver::default(),
         )
         .await

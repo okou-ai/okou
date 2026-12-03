@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.83.1](https://github.com/okou-ai/okou/compare/android-v0.83.0...android-v0.83.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** keep one send indicator through automatic confirmation ([#53032](https://github.com/okou-ai/okou/issues/53032)) ([68f6ad8](https://github.com/okou-ai/okou/commit/68f6ad82b4ba7889dbf4c686812fa0f51088ff11))
+* **android:** retry rejected sends from the error icon ([#53054](https://github.com/okou-ai/okou/issues/53054)) ([e39b1f7](https://github.com/okou-ai/okou/commit/e39b1f7d72ffb29b27a5107dcd97e446bc2da686))
+
 ## [0.83.0](https://github.com/okou-ai/okou/compare/android-v0.82.1...android-v0.83.0) (2026-12-02)
 
 
