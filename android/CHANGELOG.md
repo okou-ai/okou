@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.86.0](https://github.com/okou-ai/okou/compare/android-v0.85.1...android-v0.86.0) (2026-12-03)
+
+
+### Features
+
+* **android:** move follow-up suggestions above the composer ([#53328](https://github.com/okou-ai/okou/issues/53328)) ([7ac220f](https://github.com/okou-ai/okou/commit/7ac220f81d904ff8b155ba5c42f6a7c0dc9f43d6))
+
 ## [0.85.1](https://github.com/okou-ai/okou/compare/android-v0.85.0...android-v0.85.1) (2026-12-03)
 
 

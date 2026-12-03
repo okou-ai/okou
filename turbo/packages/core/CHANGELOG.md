@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.908.0](https://github.com/okou-ai/okou/compare/core-v8.907.0...core-v8.908.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** enable gift redemption for all workspaces ([#53398](https://github.com/okou-ai/okou/issues/53398)) ([32b36af](https://github.com/okou-ai/okou/commit/32b36af6b01dc47ed622eb01987e1af2729a42e6))
+
 ## [8.907.0](https://github.com/okou-ai/okou/compare/core-v8.906.2...core-v8.907.0) (2026-12-03)
 
 
