@@ -454,7 +454,8 @@ class ConversationTurnFeedbackTest {
         val footer = compose.onNodeWithTag(ConversationCompletionKey)
         val chip = compose.onNodeWithTag("conversation_followup")
         chip.assertTouchHeightIsEqualTo(48.dp, tolerance = 1.dp)
-        assertEquals(32f, chip.getBoundsInRoot().height.value, 1f)
+        val singleLineBounds = chip.getBoundsInRoot()
+        assertEquals(32f, (singleLineBounds.bottom - singleLineBounds.top).value, 1f)
 
         for (scale in listOf(1f, 2f)) {
             for ((label, lines) in listOf("Review release" to 1, "Review\nrelease" to 2)) {
@@ -475,7 +476,8 @@ class ConversationTurnFeedbackTest {
                 assertEquals(lines, layout.lineCount)
                 assertFalse(layout.didOverflowHeight)
                 val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
-                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, visibleChip.height.value, 1f)
+                val visibleHeight = visibleChip.bottom - visibleChip.top
+                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, visibleHeight.value, 1f)
             }
         }
     }
