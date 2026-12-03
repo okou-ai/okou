@@ -55,7 +55,7 @@ export const rustDecodePathBindings = [
     rustDoc: ["Decode-path schema for the connector runtime sync response."],
   },
   {
-    schema: runnersBuiltinFirewallsResolveContract.resolve.responses[200],
+    schema: runnersBuiltinFirewallsResolveContract.get.responses[200],
     rustModulePath: ["runners", "builtin_firewalls", "resolve"],
     rustConstName: "RESPONSE",
     rustDoc: ["Decode-path schema for the builtin firewall catalog response."],

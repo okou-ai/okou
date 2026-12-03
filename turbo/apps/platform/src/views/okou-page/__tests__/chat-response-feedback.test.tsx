@@ -644,7 +644,7 @@ test("Disabled response feedback preserves the existing copy, share and PDF acti
   expect(queryButton(FEEDBACK_LABEL, actions)).not.toBeInTheDocument();
 });
 
-test("Liking shows a background-free happy avatar, settles to an outline thumb after three seconds and can be undone", async () => {
+test("Liking shows a background-free happy avatar, settles to a filled thumb after three seconds and can be undone", async () => {
   installConversation();
   await openConversation();
   const actions = await responseActions();
@@ -671,14 +671,15 @@ test("Liking shows a background-free happy avatar, settles to an outline thumb a
   } finally {
     observer.disconnect();
   }
-  expect(selected.querySelector("svg")).toHaveAttribute("fill", "none");
+  expect(selected.querySelector("svg")).toHaveAttribute("fill", "currentColor");
   expect(
     within(actions).queryByText("Thanks for your feedback"),
   ).not.toBeInTheDocument();
   expect(selected).toHaveAccessibleDescription(GOOD_RESPONSE);
 
   await chooseFeedback(actions, "Remove like");
-  await findFeedbackTrigger(actions);
+  const unrated = await findFeedbackTrigger(actions);
+  expect(unrated.querySelector("svg")).toHaveAttribute("fill", "none");
 });
 
 test.each([
@@ -824,7 +825,7 @@ test("Opening another chat beside the same thread settles its active like reacti
       within(retainedActions).queryByText("Thanks for your feedback"),
     ).not.toBeInTheDocument();
   });
-  expect(selected.querySelector("svg")).toHaveAttribute("fill", "none");
+  expect(selected.querySelector("svg")).toHaveAttribute("fill", "currentColor");
 });
 
 test("Negative feedback saves the chosen reasons and comment, closes the dialog and can be removed", async () => {

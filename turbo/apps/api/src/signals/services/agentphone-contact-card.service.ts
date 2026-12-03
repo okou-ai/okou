@@ -9,7 +9,7 @@ import {
   canSendAgentPhoneConversationMedia,
   getAgentPhoneMessagesAfter,
   isAgentPhoneApiError,
-  sendAgentPhoneMessage,
+  sendAgentPhoneMessage$,
 } from "../external/agentphone-client";
 import { db$, writeDb$ } from "../external/db";
 import { settleIncludingAbort } from "../utils";
@@ -195,7 +195,8 @@ export const sendPendingAgentPhoneContactCard$ = command(
     }
 
     const sent = await settleIncludingAbort(
-      sendAgentPhoneMessage(
+      set(
+        sendAgentPhoneMessage$,
         {
           agentphoneAgentId: target.agentphoneAgentId,
           toNumber: target.phoneHandle,

@@ -19,7 +19,7 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
       let path = request.url!.path
       paths.withLock { $0.append(path) }
       switch path {
-      case "/api/chat-connector-overview":
+      case "/api/connector-account-access":
         return ChatHTTPResponse(body: FixtureData.managedOverview)
       case "/api/connector-accounts/inspect":
         inspecting.fulfill()
@@ -53,7 +53,7 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
     }
     await fulfillment(of: [visible, inspecting], timeout: 3)
     XCTAssertEqual(
-      paths.withLock { $0 }, ["/api/chat-connector-overview", "/api/connector-accounts/inspect"])
+      paths.withLock { $0 }, ["/api/connector-account-access", "/api/connector-accounts/inspect"])
     let connector = try XCTUnwrap(store.connectors.first)
     XCTAssertEqual(connector.access.accounts.count, 2)
     XCTAssertTrue(store.snapshot.reconnectAccountIDs(for: connector).isEmpty)
@@ -71,7 +71,7 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
     let inspection = Mutex<String?>(FixtureData.managedInspection())
     let fixture = ChatHTTPFixture { request in
       switch request.url!.path {
-      case "/api/chat-connector-overview":
+      case "/api/connector-account-access":
         return ChatHTTPResponse(body: FixtureData.managedOverview)
       case "/api/connector-accounts/inspect":
         guard let body = inspection.withLock({ $0 }) else {

@@ -3,12 +3,8 @@ import { webhookEventsContract } from "@okouai/api-contracts/contracts/webhooks"
 
 import { authorization$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
-import {
-  publishAcceptedRunEvents$,
-  receiveAgentEvents$,
-} from "../services/agent-webhook-events.service";
+import { receiveAgentEvents$ } from "../services/agent-webhook-events.service";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
@@ -22,18 +18,18 @@ const receiveEvents$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const body = bodyResult.data;
-  const auth = getSandboxAuthForRun(body.runId, get(authorization$));
+  const { runId, events } = bodyResult.data;
+  const auth = getSandboxAuthForRun(runId, get(authorization$));
   if (!auth) {
     return unauthorizedRunMismatch;
   }
-  const result = await set(receiveAgentEvents$, { auth, body }, signal);
+  const response = await set(
+    receiveAgentEvents$,
+    { runId, events, owner: { userId: auth.userId, orgId: auth.orgId } },
+    signal,
+  );
   signal.throwIfAborted();
-
-  if ("acceptedEvents" in result && result.acceptedEvents !== undefined) {
-    waitUntil(set(publishAcceptedRunEvents$, result.acceptedEvents, signal));
-  }
-  return result.response;
+  return response;
 });
 
 export const webhooksAgentEventsRoutes: readonly RouteEntry[] = [

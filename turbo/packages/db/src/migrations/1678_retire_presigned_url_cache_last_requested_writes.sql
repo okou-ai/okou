@@ -1,0 +1,1 @@
+ALTER TABLE "system_storage_presigned_url_cache" ALTER COLUMN "last_requested_at" DROP NOT NULL;

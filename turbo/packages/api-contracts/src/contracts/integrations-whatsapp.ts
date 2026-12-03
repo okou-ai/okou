@@ -13,7 +13,10 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { integrationsAgentPhoneContract } from "./integrations-agentphone";
+import {
+  agentPhoneSendRateLimitSchema,
+  integrationsAgentPhoneContract,
+} from "./integrations-agentphone";
 
 const c = initContract();
 const linkStatusSchema = discriminatedUnion("linked", [
@@ -87,6 +90,7 @@ export const integrationsWhatsappContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      429: agentPhoneSendRateLimitSchema.extend({ file: whatsappFileSchema }),
       502: fileSendErrorSchema,
       503: apiErrorSchema,
     },
@@ -145,6 +149,7 @@ export const integrationsWhatsappContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      429: agentPhoneSendRateLimitSchema,
       502: sendErrorSchema,
       503: apiErrorSchema,
     },

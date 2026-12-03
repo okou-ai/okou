@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.85.1](https://github.com/okou-ai/okou/compare/ios-v0.85.0...ios-v0.85.1) (2026-12-03)
+
+
+### Refactoring
+
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
 ## [0.85.0](https://github.com/okou-ai/okou/compare/ios-v0.84.1...ios-v0.85.0) (2026-12-02)
 
 

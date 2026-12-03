@@ -48,6 +48,7 @@ export enum FeatureSwitchKey {
   PresentationConvert = "presentationConvert",
   GoogleDrivePicker = "googleDrivePicker",
   GiftRedemptionPage = "giftRedemptionPage",
+  UsagePackGiftCodes = "usagePackGiftCodes",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   FollowupPlaceholder = "followupPlaceholder",

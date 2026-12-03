@@ -5917,14 +5917,15 @@ describe("Atom member credit grants", () => {
     });
   }
 
-  it.each(["limited-free-1", "pro"] as const)(
+  it.each(["limited-free-1", "pro", "team"] as const)(
     "delivers member credits once to a %s workspace",
     async (tier) => {
       const actor = createBddApi(context).user();
       let customerId: string;
-      if (tier === "pro") {
-        customerId = (await createRunsApi(context).grantProEntitlement(actor))
-          .customerId;
+      if (tier !== "limited-free-1") {
+        customerId = (
+          await createRunsApi(context).grantProEntitlement(actor, { tier })
+        ).customerId;
       } else {
         await completeOnboardingWithoutCredits(actor);
         customerId = `cus_atom_free_${randomUUID()}`;

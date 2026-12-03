@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.31.14](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.13...runner-supervisor-v0.31.14) (2026-12-03)
+
+## [0.31.13](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.12...runner-supervisor-v0.31.13) (2026-12-03)
+
+## [0.31.12](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.11...runner-supervisor-v0.31.12) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
 ## [0.31.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.10...runner-supervisor-v0.31.11) (2026-12-03)
 
 ## [0.31.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.9...runner-supervisor-v0.31.10) (2026-12-02)

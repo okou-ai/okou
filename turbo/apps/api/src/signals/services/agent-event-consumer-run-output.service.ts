@@ -11,10 +11,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
 
-import type {
-  AgentEvent,
-  EventConsumerPayload,
-} from "../../lib/event-consumer/verify";
+import type { AgentEvent, RunEventBatch } from "../../lib/run-events";
 import { settleIncludingAbort } from "../utils";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -35,32 +32,15 @@ import {
   prepareRunOutputOwnership$,
   type PreparedRunOutputOwnership,
   type RunOutputDiagnostics,
-  type RunContentOwnership,
 } from "./run-content-ownership.service";
 
 const log = logger("api:run-output-projection");
 
-export interface MaterializedChatProjection {
-  readonly thread: {
-    readonly chatThreadId: string;
-    readonly userId: string;
-    readonly orgId: string;
-  };
-  readonly insertedRowCount: number;
-  readonly syncThroughSeqId?: number;
-  readonly eventPublished: boolean;
-}
-
-type RunOutputMaterializationResult =
-  | {
-      readonly outcome: "accepted";
-      readonly chatProjection: MaterializedChatProjection | null;
-    }
-  | { readonly outcome: "ignored-timeout" };
+type RunOutputMaterializationResult = "accepted" | "ignored-timeout";
 
 interface RunOutputEventAdmission {
   readonly diagnostics: RunOutputDiagnostics;
-  readonly payload: EventConsumerPayload;
+  readonly payload: RunEventBatch;
 }
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -206,8 +186,8 @@ interface AssistantEventInsertion {
   readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
-function preparedRunOutputProjection(payload: EventConsumerPayload): {
-  readonly payload: EventConsumerPayload;
+function preparedRunOutputProjection(payload: RunEventBatch): {
+  readonly payload: RunEventBatch;
   readonly latestResult: OutputCandidate | null;
 } {
   return {
@@ -217,13 +197,10 @@ function preparedRunOutputProjection(payload: EventConsumerPayload): {
 }
 
 interface AdmittedRunOutputArgs {
-  readonly ownership: RunContentOwnership;
-  readonly payload: EventConsumerPayload;
-  readonly thread: MaterializedChatProjection["thread"] | null;
+  readonly payload: RunEventBatch;
   readonly latestResult: OutputCandidate | null;
   readonly diagnostics: RunOutputDiagnostics;
   readonly insertion: AssistantEventInsertion | undefined;
-  readonly eventPublished: boolean;
 }
 
 async function observeRunOutputAuxiliaryWrite<T>(
@@ -271,11 +248,10 @@ const materializeAdmittedRunOutputEvents$ = command(
     { set },
     args: AdmittedRunOutputArgs,
     signal: AbortSignal,
-  ): Promise<RunOutputMaterializationResult> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
-    const { payload, thread } = args;
+    const { payload } = args;
     const failures: unknown[] = [];
-    const insertedRowCount = args.insertion?.insertedRowCount ?? 0;
 
     args.diagnostics.enter("run_materialization");
     const materializationStartedAt = performance.now();
@@ -290,16 +266,6 @@ const materializeAdmittedRunOutputEvents$ = command(
       signal,
     );
     signal.throwIfAborted();
-
-    if (!thread) {
-      if (failures.length > 0) {
-        throw failures[0];
-      }
-      return {
-        outcome: "accepted",
-        chatProjection: null,
-      };
-    }
 
     let firstAssistantAcknowledgement = null;
     if (args.insertion?.shouldAttemptFirstAssistantEventClaim ?? false) {
@@ -353,18 +319,6 @@ const materializeAdmittedRunOutputEvents$ = command(
       throw failures[0];
     }
     signal.throwIfAborted();
-
-    return {
-      outcome: "accepted",
-      chatProjection: {
-        thread,
-        insertedRowCount,
-        ...(args.insertion?.syncThroughSeqId !== undefined
-          ? { syncThroughSeqId: args.insertion.syncThroughSeqId }
-          : {}),
-        eventPublished: args.eventPublished,
-      },
-    };
   },
 );
 
@@ -377,7 +331,7 @@ const materializePreparedRunOutputEvents$ = command(
       readonly diagnostics: RunOutputDiagnostics;
     },
     signal: AbortSignal,
-  ): Promise<RunOutputMaterializationResult> => {
+  ): Promise<void> => {
     // Initialize the database before ownership, session and event side effects.
     set(writeDb$);
     const { prepared, preparedOwnership, diagnostics } = args;
@@ -389,7 +343,7 @@ const materializePreparedRunOutputEvents$ = command(
     });
     // No transaction or run lock: a timeout committed after preparation may admit
     // this batch. The single reserve+insert statement is the only write here.
-    assertRunOutputOwner(ownership, payload.context);
+    assertRunOutputOwner(ownership, payload.owner);
     await set(captureRunNativeSession$, payload);
     signal.throwIfAborted();
     const thread =
@@ -413,8 +367,7 @@ const materializePreparedRunOutputEvents$ = command(
     signal.throwIfAborted();
     // Auxiliary failures must not hide a committed event from live clients.
     // Retried receipts dedupe the row and therefore cannot own this wakeup.
-    const eventPublished = Boolean(thread && insertion?.insertedRowCount);
-    if (eventPublished && thread) {
+    if (thread && insertion?.insertedRowCount) {
       waitUntil(
         set(
           projectCommittedChatThreadSearch$,
@@ -439,15 +392,12 @@ const materializePreparedRunOutputEvents$ = command(
         signal,
       );
     }
-    return await set(
+    await set(
       materializeAdmittedRunOutputEvents$,
       {
-        ownership,
-        payload: prepared.payload,
-        thread,
+        payload,
         latestResult: prepared.latestResult,
         insertion,
-        eventPublished,
         diagnostics,
       },
       signal,
@@ -473,14 +423,15 @@ const prepareAndMaterializeRunOutputEvents$ = command(
     );
     signal.throwIfAborted();
     if (!preparedOwnership) {
-      return { outcome: "ignored-timeout" };
+      return "ignored-timeout";
     }
     diagnostics.enter("preparation");
-    return await set(
+    await set(
       materializePreparedRunOutputEvents$,
       { prepared, preparedOwnership, diagnostics },
       signal,
     );
+    return "accepted";
   },
 );
 
@@ -502,30 +453,5 @@ export const materializeRunOutputEvents$ = command(
     }
     admission.diagnostics.clear();
     return result.value;
-  },
-);
-
-export const publishMaterializedChatProjection$ = command(
-  async (
-    { set },
-    projection: MaterializedChatProjection,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (projection.insertedRowCount === 0 || projection.eventPublished) {
-      return;
-    }
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: projection.thread.userId,
-        orgId: projection.thread.orgId,
-        threadId: projection.thread.chatThreadId,
-        ...(projection.syncThroughSeqId !== undefined
-          ? { syncThroughSeqId: projection.syncThroughSeqId }
-          : {}),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
   },
 );

@@ -578,7 +578,7 @@ function scheduleAxiomRequestLog(context: Context, startedAt: number): void {
   }
 
   const flushed = safeSync(() => {
-    return flushAxiom({ client: "telemetry" });
+    return flushAxiom();
   });
   if ("ok" in flushed) {
     waitUntil(Promise.resolve(flushed.ok));
@@ -626,7 +626,7 @@ async function recordAxiomRequestLifecycle(
     return;
   }
   const flushed = safeSync(() => {
-    return flushAxiom({ client: "telemetry" });
+    return flushAxiom();
   });
   if ("ok" in flushed) {
     await flushed.ok;

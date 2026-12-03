@@ -3,6 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedChat
@@ -100,7 +102,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 
 private const val PreviewAspectRatio = 16f / 9f
@@ -603,8 +607,15 @@ private fun HostedArtifactPreview(
     }
     key(attempt) {
         val failure = attempt.failure
-        val remainingRetries = currentRead.remainingRetries - usedRetries
-        val retrying = failure?.problem == ArtifactProblem.Temporary && remainingRetries > 0
+        val retryDelay =
+            if (failure?.problem == ArtifactProblem.Temporary) {
+                val retriesBeforeDocument =
+                    finiteReadRetryDelays.size - currentRead.remainingRetries
+                boundedRetryDelayMillis(
+                    retriesBeforeDocument + usedRetries,
+                    retryAfterSeconds = failure.retryAfterSeconds,
+                )
+            } else null
         when {
             failure == null -> {
                 AndroidView(
@@ -650,18 +661,19 @@ private fun HostedArtifactPreview(
                     },
                 )
             }
-            retrying -> {
+            retryDelay != null -> {
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 LaunchedEffect(lifecycle) {
                     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        delay(artifactRetryDelayMillis(remainingRetries, failure.retryAfterSeconds))
+                        delay(retryDelay)
+                        currentCoroutineContext().ensureActive()
                         usedRetries++
                     }
                 }
             }
             else -> PreviewStatusText(failure.problem.previewLabel())
         }
-        if (failure == null || retrying) {
+        if (failure == null || retryDelay != null) {
             when {
                 showLoading -> PreviewLoading(Modifier.fillMaxSize(), announce = active)
                 pendingProblem != null -> PreviewStatusText(pendingProblem.previewLabel())

@@ -117,17 +117,27 @@ Project actions include new chat inside, rename, archive or restore, order
 and delete as availability allows.
 
 In a left-to-right list, swipe right for read/unread and left for
-archive/restore. Keep screen-edge gestures for Android. Clip the moving
-row and reveal to its full-pill outline. Reveal up to 112dp. Use the
-selected theme pair before the threshold. From either outer edge use
-12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all clipped
-to their visible portions. At 72dp horizontal distance, at least 1.5
-times vertical movement and on an enabled side, change to the accent
-pair and scale the icon to 112% over 150ms standard easing. Threshold
-entry can use `GestureThresholdActivate` haptics. Dragging back restores
-the earlier appearance. Release while eligible to commit and clear the
-reveal. A short or cancelled gesture returns in 200ms standard easing.
-At reduced motion use immediate state changes and return. The menu
+archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
+gestures for Android and vertical drags for list scrolling. Clip the moving
+row and reveal to its full-pill outline.
+
+The row follows horizontal finger displacement 1:1 through 72dp. From
+72dp to 152dp of finger displacement, the row moves progressively less per
+dp, with the rate decreasing linearly from 1 to 0. At 112dp of finger
+displacement the row has moved 102dp. At 152dp and beyond the reveal holds
+at 112dp. Both sides follow the same curve when dragging out or back.
+
+Use the selected theme pair before the threshold. From either outer edge
+use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
+clipped to their visible portions. A swipe is ready when the finger's
+horizontal displacement is at least 72dp and at least 1.5 times its vertical
+displacement, on an enabled side. Change to the accent pair and scale the
+icon to 112% over 150ms standard easing. Threshold entry can use
+`GestureThresholdActivate` haptics. Dragging back out of the ready state
+restores the earlier appearance. Commit only on release while the finger
+still meets those conditions and the held side matches the release. Clear
+the reveal on commit. A short or cancelled gesture returns in 200ms standard
+easing. At reduced motion use immediate state changes and return. The menu
 provides the same actions.
 
 ## New chat action and list bottom
@@ -200,15 +210,21 @@ Use the latest toggle if recovery finishes after the user has changed it.
   submission with `Project name must be 120 characters or fewer` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
   and returns to More.
-- Create freezes the name and disables repeated submission and close
-  with `Creating…` in the original action. An unknown result checks the
-  same creation with `Checking…`. Safe replay belongs to the same
-  attempt. On exhaustion or confirmed failure reenable editing and show
-  `Couldn’t create the project. The name has been kept.` under the field. On confirmation close the
-  panel and show one expanded new Project at its server order. Switch
-  to Inbox from other filters, scroll into view if needed, and focus
-  the new row. Keep the detail pane's chat, position and draft. An
-  expanded empty Project offers `New chat in this Project`.
+- For standalone creation, Create freezes the name and disables repeated
+  submission and close with `Creating…` in the original action. An unknown
+  result checks the same creation with `Checking…`. On rejection or if the
+  check ends without confirmation, reenable editing and show
+  `Couldn’t create the project. The name has been kept.` under the field.
+  After an inconclusive check the Project may already exist. While the
+  result is unconfirmed, submitting the same trimmed name from the retained
+  editor checks the original creation again. A matching result confirms it.
+  Any safe replay uses the original request and Project identity. A
+  different name starts a new creation. On confirmation close the panel
+  and show one expanded new Project at its server order. Switch to Inbox
+  from other filters, scroll into view if needed, and focus the new row.
+  Keep the detail pane's chat, position and draft. An expanded empty
+  Project offers `New chat in this Project`. Creating a Project with a
+  new chat uses [first-send confirmation](composer.md#first-send-confirmation).
 - Rename Project uses the same naming panel. Rename Chat shows current
   name in the field with accessibility name `New name`. Saving uses
   `Saving…` in place. Confirmation closes the form and updates list,
@@ -307,13 +323,19 @@ position and focus.
   and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
   search baselines, tool orientation, and both New Chat placements.
-- Cross the swipe threshold, drag back, cancel, and commit in each
-  available direction. Check clipping, focus, delayed action, confirmed
-  Undo and rollback to a concurrently updated list.
+- Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
+  Hold a long swipe through 152dp and check that the row eases into a 112dp
+  reveal. Drag back along the same curve and release inside 72dp to cancel.
+  Exercise each available direction and check clipping, focus, delayed action,
+  confirmed Undo and rollback to a concurrently updated list.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Check Project deletion
   preserves children and pending drafts, and that a failed operation
-  recovers the latest confirmed membership and order.
+  recovers the latest confirmed membership and order. Lose the standalone
+  creation receipt and exhaust the checks. Verify the failure message and
+  retained name. Resubmit that name in the same editor. Cover both a check
+  that finds the created Project and a safe replay of the original request.
+  Verify one Project in each case.
 - Search with local and remote results, a failed group and no results.
   Navigate to chat, highlighted message, workflow and artifact, and
   verify the source route, focus and scroll on Back.

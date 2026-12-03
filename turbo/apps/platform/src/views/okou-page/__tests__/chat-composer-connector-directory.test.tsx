@@ -1,5 +1,4 @@
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import userEvent from "@testing-library/user-event";
 import {
   namedMenuAccounts,
@@ -29,83 +28,23 @@ import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/con
 const context = testContext();
 
 const github = { kind: "builtin", connectorSlug: "github" } as const;
-function githubAccounts() {
-  const accounts = ["Work", "Personal", "Client"].map((name, i) => {
-    return connectorAccount({
-      id: "f0000000-0000-4000-a000-00000007820" + i,
-      target: github,
-      displayName: name,
-      isDefault: i === 0,
-    });
-  });
-  createComposerConnectorHelpers(context).installComposerConnectorFixture({
-    catalog: [builtinConnector({ slug: "github", label: "GitHub" })],
-    accounts,
-  });
-  return accounts;
-}
-
-test("chat-composer-connector-overview-008 opening account choices fetches details for the selected off-page account", async () => {
-  const accounts = githubAccounts(),
-    selected = accounts[1]!;
-  const requested = context.mocks.deferred<string>();
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [
-      {
-        ...chatConnectorOverviewFixture({
-          target: github,
-          label: "GitHub",
-          accounts,
-        }),
-        currentConnectionId: selected.id,
-      },
-    ]);
-  });
-  context.mocks.api(connectorAccountsContract.connections, ({ respond }) => {
-    return respond(200, {
-      connections: [accounts[0]!],
-      defaultConnection: accounts[0]!,
-      nextCursor: "page-two",
-    });
-  });
-  context.mocks.api(
-    connectorAccountsContract.connection,
-    ({ params, respond }) => {
-      if (!requested.settled()) {
-        requested.resolve(params.connectionId);
-      }
-      return respond(200, {
-        ...selected,
-        connectionStatus: "reconnect-required",
-      });
-    },
-  );
-  await setupPage({ context, path: "/chats/" + SCOUT_THREAD_ID });
-  click(await findFastControl("button", "Connectors"));
-  const githubRow = await findFastControl("button", /GitHub/);
-  expect(requested.settled()).toBeFalsy();
-  click(githubRow);
-  await expect(requested.promise).resolves.toBe(selected.id);
-  const ui = within(await screen.findByRole("group", { name: "GitHub" }));
-  await expect(ui.findByText("Personal")).resolves.toBeInTheDocument();
-  await expect(
-    ui.findByText("Reconnect required"),
-  ).resolves.toBeInTheDocument();
-});
 
 test("chat-composer-connector-overview-001 The same twenty connector choices remain available after closing the panel", async () => {
   const entries = namedMenuAccounts(context, "Connected tool", 20);
   let catalogAvailable = true;
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return catalogAvailable
-      ? respond(200, entries)
-      : respond(503, {
-          error: {
-            code: "UNAVAILABLE",
-            message: "Directory currently unavailable",
-          },
-        });
-  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return catalogAvailable
+        ? respond(200, entries)
+        : respond(503, {
+            error: {
+              code: "UNAVAILABLE",
+              message: "Directory currently unavailable",
+            },
+          });
+    },
+  );
   const launcher = await openChatMenu(context);
   async function allChoices() {
     const menu = await screen.findByRole("dialog", { name: "Connectors" });
@@ -165,20 +104,23 @@ test("chat-composer-connector-overview-003 targeted connector notifications upda
   const updated = { ...first, label: "Probe 1 updated" };
   const updates: string[] = [];
   let remove = false;
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [first, second]);
-  });
   context.mocks.api(
-    chatConnectorAccessContract.overviewTarget,
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [first, second]);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
     ({ query, respond }) => {
       if (query.kind !== "builtin") {
-        return respond(200, { connector: null });
+        return respond(200, []);
       }
       updates.push(query.connectorSlug);
-      return respond(200, {
-        connector:
-          query.connectorSlug === "github" ? (remove ? null : updated) : second,
-      });
+      return respond(
+        200,
+        query.connectorSlug === "github" ? (remove ? [] : [updated]) : [second],
+      );
     },
   );
   const trigger = await openChatMenu(context);
@@ -215,17 +157,20 @@ test("chat-composer-connector-overview-007 A failed account refresh can be retri
       label: changed ? "Probe 2 updated" : "Probe 2",
     };
   };
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [
-      recovered ? { ...githubRow, label: "Probe 1 recovered" } : githubRow,
-      slack(),
-    ]);
-  });
   context.mocks.api(
-    chatConnectorAccessContract.overviewTarget,
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        recovered ? { ...githubRow, label: "Probe 1 recovered" } : githubRow,
+        slack(),
+      ]);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
     ({ query, respond }) => {
       if (query.kind === "builtin" && query.connectorSlug === "slack") {
-        return respond(200, { connector: slack() });
+        return respond(200, [slack()]);
       }
       if (!recovered) {
         return respond(503, {
@@ -235,9 +180,7 @@ test("chat-composer-connector-overview-007 A failed account refresh can be retri
           },
         });
       }
-      return respond(200, {
-        connector: { ...githubRow, label: "Probe 1 refreshed" },
-      });
+      return respond(200, [{ ...githubRow, label: "Probe 1 refreshed" }]);
     },
   );
   await openChatMenu(context);
@@ -263,9 +206,12 @@ test("chat-composer-connector-overview-007 A failed account refresh can be retri
 test("chat-composer-connector-overview-009 Browser back restores the connector directory for the original chat", async () => {
   const [account] = twoProbeConnectors();
   let title = "Probe 1";
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [{ ...account, label: title }]);
-  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [{ ...account, label: title }]);
+    },
+  );
   await openChatMenu(context);
   await findFastControl("button", /^Probe 1\b/);
   await userEvent.keyboard("{Escape}");
@@ -381,14 +327,17 @@ async function reopenRestoredAccount(companions: number) {
       ],
     });
   });
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [...neighbors, restored]);
-  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [...neighbors, restored]);
+    },
+  );
   let available = false;
   context.mocks.api(
-    chatConnectorAccessContract.overviewTarget,
+    chatConnectorAccessContract.memberOverviewTarget,
     ({ respond }) => {
-      return respond(200, { connector: available ? restored : null });
+      return respond(200, available ? [restored] : []);
     },
   );
   await openChatMenu(context);

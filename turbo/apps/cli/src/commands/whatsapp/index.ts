@@ -81,6 +81,9 @@ Long messages are split; never blindly retry an uncertain or partial send.`,
               code: error.code,
               message: error.message,
               status: error.status,
+              ...(error.retryAfterSeconds !== undefined && {
+                retryAfterSeconds: error.retryAfterSeconds,
+              }),
             },
           }),
         );

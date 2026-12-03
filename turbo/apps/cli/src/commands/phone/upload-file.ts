@@ -1,10 +1,10 @@
+import { renderPhoneSendError } from "./send-error";
 import { readFileSync, statSync } from "fs";
 import { basename, extname } from "path";
 import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
 import { Command, InvalidArgumentError } from "commander";
 import {
   completePhoneFileUpload,
-  PhoneUploadDeliveryError,
   initPhoneFileUpload,
 } from "../../lib/api/domains/integrations-phone";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -168,23 +168,7 @@ Output:
         );
       },
       (error, options) => {
-        if (!(error instanceof PhoneUploadDeliveryError) || !options.json) {
-          return false;
-        }
-        console.log(
-          JSON.stringify({
-            integration: "phone",
-            messages: (error.result.acceptedMessages ?? []).map(({ id }) => {
-              return {
-                id,
-                url: null,
-              };
-            }),
-            delivery: error.result.delivery,
-            error: { ...error.result.error, status: error.status },
-          }),
-        );
-        return true;
+        return renderPhoneSendError(error, options, "phone");
       },
     ),
   );

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.83.6](https://github.com/okou-ai/okou/compare/android-v0.83.5...android-v0.83.6) (2026-12-03)
+
+
+### Refactoring
+
+* **android:** share artifact retry policy ([#53153](https://github.com/okou-ai/okou/issues/53153)) ([a398b6d](https://github.com/okou-ai/okou/commit/a398b6d6c3d364a222ffb7adcf7cabb548a4a7a0))
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
+## [0.83.5](https://github.com/okou-ai/okou/compare/android-v0.83.4...android-v0.83.5) (2026-12-03)
+
+
+### Refactoring
+
+* **android:** share restored preview loading timing ([#53138](https://github.com/okou-ai/okou/issues/53138)) ([d732311](https://github.com/okou-ai/okou/commit/d732311e49fc5be1411549149cb5a3a3a3e82787))
+
+## [0.83.4](https://github.com/okou-ai/okou/compare/android-v0.83.3...android-v0.83.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** ease chat row swipes into the reveal limit ([#53129](https://github.com/okou-ai/okou/issues/53129)) ([ced2bee](https://github.com/okou-ai/okou/commit/ced2bee4506b31fe33b43209a762a77bd24a4084))
+
+## [0.83.3](https://github.com/okou-ai/okou/compare/android-v0.83.2...android-v0.83.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** align active unread and bulk read with web ([#53111](https://github.com/okou-ai/okou/issues/53111)) ([5b93f41](https://github.com/okou-ai/okou/commit/5b93f417d951dd0ecf3e8badd656938edf14902f))
+
 ## [0.83.2](https://github.com/okou-ai/okou/compare/android-v0.83.1...android-v0.83.2) (2026-12-03)
 
 

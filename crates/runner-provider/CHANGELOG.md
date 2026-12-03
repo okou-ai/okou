@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.24.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.11...runner-provider-v0.24.12) (2026-12-03)
+
+
+### Performance Improvements
+
+* **api,runner:** skip unchanged runner firewall catalog downloads ([#53126](https://github.com/okou-ai/okou/issues/53126)) ([51810d0](https://github.com/okou-ai/okou/commit/51810d0e6f4356d86641f4be754ff3af37c51fcd))
+
+## [0.24.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.10...runner-provider-v0.24.11) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
 ## [0.24.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.9...runner-provider-v0.24.10) (2026-12-02)
 
 ## [0.24.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.8...runner-provider-v0.24.9) (2026-12-02)

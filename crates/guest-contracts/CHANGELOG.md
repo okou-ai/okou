@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.35.8](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.7...guest-contracts-v0.35.8) (2026-12-03)
+
+## [0.35.7](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.6...guest-contracts-v0.35.7) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
 ## [0.35.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.5...guest-contracts-v0.35.6) (2026-12-02)
 
 

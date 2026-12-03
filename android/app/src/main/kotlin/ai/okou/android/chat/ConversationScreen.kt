@@ -616,9 +616,14 @@ internal fun ConversationRoute(
         LaunchedEffect(visit, displayedConfirmation) {
             displayedConfirmation?.let { visit?.confirmDisplayed(it) }
         }
+        var waitingFollowupKey by remember(position) { mutableStateOf<String?>(null) }
         SideEffect {
+            val lateFollowup =
+                followupResult?.followup != null && waitingFollowupKey == followupResult.key
             if (readingReady) {
-                if (!atEnd) position.keepMessageWhenStatusMoves(timeline)
+                if (!atEnd || lateFollowup) {
+                    position.keepMessageWhenStatusMoves(timeline, keepOffset = lateFollowup)
+                }
                 if (visible && latestAtReadingEdge) {
                     hasSeenLatest = true
                     newReply = false
@@ -630,6 +635,7 @@ internal fun ConversationRoute(
                     newReply = true
                 }
             }
+            waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
         LaunchedEffect(model, thread?.id, position, readingReady, visible, density) {
@@ -781,12 +787,12 @@ internal fun ConversationRoute(
                         when (entry) {
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
-                                    entry,
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
                                     trackSize.padding(top = 20.dp),
-                                    onFollowup,
+                                    completedAtMillis = entry.completedAtMillis,
+                                    onFollowup = onFollowup,
                                 )
                             is ConversationActivityRow ->
                                 Column(
@@ -1054,12 +1060,17 @@ private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     return layoutInfo.visibleItemsInfo.any { it.index == index && it.key in TimelineFixedKeys }
 }
 
-private fun LazyListState.keepMessageWhenStatusMoves(timeline: List<ConversationTimelineRow>) {
+private fun LazyListState.keepMessageWhenStatusMoves(
+    timeline: List<ConversationTimelineRow>,
+    keepOffset: Boolean,
+) {
     if (isScrollInProgress || !firstVisibleRowIsStatus()) return
     val message = firstVisibleMessage() ?: return
     val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
-    // Compose would otherwise anchor to the status row while it moves to a different message.
-    if (newIndex > 0 && newIndex != message.index) requestScrollToItem(newIndex, -message.offset)
+    // Preserve the message edge when the status moves or grows because a suggestion arrives.
+    if (newIndex > 0 && (keepOffset || newIndex != message.index)) {
+        requestScrollToItem(newIndex, -message.offset)
+    }
 }
 
 private fun LazyListState.pastEnd(

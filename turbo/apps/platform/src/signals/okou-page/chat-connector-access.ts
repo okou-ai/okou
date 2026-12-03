@@ -1,16 +1,7 @@
 import { command, computed, state } from "ccstate";
-import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
-import type {
-  ConnectorAccountConnection,
-  ConnectorAccountTarget,
-} from "@okouai/api-contracts/contracts/connector-accounts";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { onRef, resetSignal } from "../utils.ts";
-import {
-  connectorAccountTargetKey,
-  createConnectorAccountListSignals,
-} from "./connector-accounts.ts";
+import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
+import { onRef } from "../utils.ts";
+import { createConnectorAccountListSignals } from "./connector-accounts.ts";
 import { createChatConnectorOverviewSignals } from "./chat-connector-overview.ts";
 import {
   createConnectorPermissionsSignals,
@@ -24,26 +15,6 @@ export interface ChatConnectorMenuTarget {
   readonly target: ConnectorAccountTarget;
   readonly label: string;
   readonly hasPermissions: boolean;
-}
-
-function accountAccessRequests(signal: AbortSignal) {
-  return {
-    connection: (
-      client: ApiClientFactory,
-      target: ConnectorAccountTarget,
-      connectionId: string,
-    ) => {
-      return accept(
-        client(connectorAccountsContract).connection({
-          params: { connectionId },
-          query: target,
-          fetchOptions: { signal },
-        }),
-        [200, 404],
-        signal,
-      );
-    },
-  };
 }
 
 function createAccountPanelSignals(
@@ -122,12 +93,8 @@ function createAccountPanelSignals(
   };
 }
 
-/** One composer's Chat preferences; opening the menu owns its account reads. */
-export function createChatConnectorAccessSignals(threadId?: string) {
-  const requests$ = state<ReturnType<typeof accountAccessRequests> | null>(
-    null,
-  );
-  const resetOwner$ = resetSignal();
+/** Opening the composer's connector menu owns its member account reads. */
+export function createChatConnectorAccessSignals() {
   const permissions$ = state<ConnectorPermissionsTarget | null>(null);
   const permissionSignals$ = computed((get) => {
     const entry = get(permissions$);
@@ -161,57 +128,17 @@ export function createChatConnectorAccessSignals(threadId?: string) {
     policySettings$,
     policies$,
   } = createAccountPanelSignals(list);
-  const cache = createChatConnectorOverviewSignals(threadId);
-  const active$ = computed(async (get) => {
-    const target = get(target$);
-    if (!target) {
-      return null;
-    }
-    return (
-      (await get(cache.entries$)).find((entry) => {
-        return (
-          connectorAccountTargetKey(entry.target) ===
-          connectorAccountTargetKey(target.target)
-        );
-      }) ?? null
-    );
-  });
+  const cache = createChatConnectorOverviewSignals();
   const open$ = command(({ set }, parentSignal: AbortSignal) => {
-    set(requests$, accountAccessRequests(set(resetOwner$, parentSignal)));
     set(cache.open$, parentSignal);
   });
   const close$ = command(({ set }) => {
-    set(resetOwner$);
-    set(requests$, null);
     set(closeTarget$);
   });
-  const current$ = computed(
-    async (get): Promise<ConnectorAccountConnection | null> => {
-      const requests = get(requests$);
-      const active = await get(active$);
-      if (!requests || !active?.currentConnectionId) {
-        return null;
-      }
-      const page = await get(list.accounts$);
-      const found = page.connections.find((account) => {
-        return account.id === active.currentConnectionId;
-      });
-      if (found) {
-        return found;
-      }
-      const result = await requests.connection(
-        get(apiClient$),
-        active.target,
-        active.currentConnectionId,
-      );
-      return result.status === 200 ? result.body : null;
-    },
-  );
   return {
     overview$: cache.entries$,
     accountManager: createChatConnectorAccountManagerSignals(),
     notifications$: cache.notifications$,
-    active$,
     list,
     open$,
     close$,
@@ -220,7 +147,6 @@ export function createChatConnectorAccessSignals(threadId?: string) {
     reload$: cache.reload$,
     targetRevision: cache.targetRevision,
     retry$: cache.retry$,
-    current$,
     openRowRef$,
     policySettings$,
     policies$,

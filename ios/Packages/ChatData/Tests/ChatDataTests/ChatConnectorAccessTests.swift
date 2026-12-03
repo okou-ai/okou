@@ -19,31 +19,9 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertNotNil(saved.expiresAt)
     try await service.setAccountPolicy(
       target: target, connectionID: FixtureData.accountID, policy: .deny)
-    let access = try await service.connectorAccess(
-      target: target, threadID: nil)
-    XCTAssertEqual(access.currentConnectionId, FixtureData.siblingID)
-  }
-
-  func testEligibilityChangesPreserveTheSavedChatAccount() async throws {
-    let fixture = makeFixture()
-    let service = ChatComposerAccess(client: fixture.http.client)
-    let target = ChatConnectorTarget.builtin("slack")
-    try await service.setAccountPolicy(
-      target: target, connectionID: FixtureData.siblingID, policy: .allowAlways)
-    fixture.state.withLock {
-      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
-    }
-    let other = try await service.connectorAccess(target: target, threadID: FixtureData.attemptID)
-    XCTAssertEqual(other.currentConnectionId, FixtureData.accountID)
-
-    try await service.setAccountPolicy(
-      target: target, connectionID: FixtureData.siblingID, policy: .deny)
-    let denied = try await service.connectorAccess(target: target, threadID: FixtureData.threadID)
-    XCTAssertEqual(denied.currentConnectionId, FixtureData.accountID)
-    try await service.setAccountPolicy(
-      target: target, connectionID: FixtureData.siblingID, policy: .allowAlways)
-    let restored = try await service.connectorAccess(target: target, threadID: FixtureData.threadID)
-    XCTAssertEqual(restored.currentConnectionId, FixtureData.siblingID)
+    let connectors = try await service.connectors()
+    let access = try XCTUnwrap(connectors.first?.access)
+    XCTAssertEqual(access.accounts.filter(\.enabled).map(\.id), [FixtureData.siblingID])
   }
 
   func testMemberPermissionsWorkWithAllAccountsOffAndSurvivePolicyChanges() async throws {
@@ -65,10 +43,8 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertEqual(
       saved.metadata.policy(for: "read", grants: saved.grants, at: .now), .allow)
     XCTAssertEqual(saved.grants.first { $0.permission == "write" }?.expiresAt, expiration)
-    let off = try await service.connectorAccess(
-      target: .builtin("slack"), threadID: FixtureData.threadID)
-    XCTAssertFalse(off.available)
-    XCTAssertNil(off.currentConnectionId)
+    let connectors = try await service.connectors()
+    XCTAssertFalse(try XCTUnwrap(connectors.first?.access).available)
     try await service.setAccountPolicy(
       target: .builtin("slack"), connectionID: FixtureData.siblingID, policy: .allowAlways)
     let afterPolicyChange = try await service.permissions(slug: "slack")
@@ -102,7 +78,7 @@ final class ChatConnectorAccessTests: XCTestCase {
     XCTAssertEqual(grants.first?["expiresIn"], "24h")
   }
 
-  func testMemberApprovalAllowsAcrossChatsAndSelectsOnlyTheRequestingChat() async throws {
+  func testMemberApprovalGrantsTheExactAccount() async throws {
     let fixture = makeFixture()
     let client = fixture.http.client
     let action = try XCTUnwrap(
@@ -113,15 +89,12 @@ final class ChatConnectorAccessTests: XCTestCase {
     let service = ChatConnectorService(client: client)
     let initial = try await service.status(action)
     let status = try XCTUnwrap(initial)
-    XCTAssertFalse(status.selected)
-    try await service.select(action, status: status)
+    XCTAssertFalse(status.memberAccessAllowed)
+    try await service.approve(action, status: status)
     let readback = try await service.status(action)
     let accepted = try XCTUnwrap(readback)
-    XCTAssertTrue(accepted.selected)
+    XCTAssertTrue(accepted.memberAccessAllowed)
     let settings = ChatComposerAccess(client: client)
-    let other = try await settings.connectorAccess(
-      target: .builtin("slack"), threadID: FixtureData.attemptID)
-    XCTAssertEqual(other.currentConnectionId, FixtureData.accountID)
     let policies = try await settings.accountPolicies(target: .builtin("slack"))
     let approved = try XCTUnwrap(policies.first { $0.connectionId == FixtureData.siblingID })
     XCTAssertTrue(approved.enabled)

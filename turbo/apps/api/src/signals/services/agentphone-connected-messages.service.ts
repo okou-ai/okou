@@ -1,7 +1,7 @@
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { command } from "ccstate";
 import { optionalEnv } from "../../lib/env";
-import { sendAgentPhoneMessage } from "../external/agentphone-client";
+import { sendAgentPhoneMessage$ } from "../external/agentphone-client";
 import { prepareAgentPhoneContactCard$ } from "./agentphone-contact-card.service";
 import {
   agentPhoneChannelForLinkedHandle,
@@ -62,7 +62,8 @@ export const sendAgentPhoneConnectedMessages$ = command(
     for (const [index, message] of agentPhoneConnectedMessages(
       channel,
     ).entries()) {
-      const sent = await sendAgentPhoneMessage(
+      const sent = await set(
+        sendAgentPhoneMessage$,
         {
           agentphoneAgentId: target.agentphoneAgentId,
           ...(channel === "whatsapp" ? { channel: "whatsapp" as const } : {}),

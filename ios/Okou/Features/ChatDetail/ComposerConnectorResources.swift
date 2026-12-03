@@ -62,14 +62,14 @@ final class ComposerConnectorResources {
       guard let self, !closed, try get(lifetime) else { throw CancellationError() }
       _ = try get(revision)
       let signal = options.signal
-      let task = Task { @MainActor [weak self, service, threadID] in
+      let task = Task { @MainActor [weak self, service] in
         guard let self else { throw CancellationError() }
         do {
           let value = try await read {
             if !includesRemote {
               return try await service.managedConnectorOverview()
             }
-            return try await service.connectors(threadID: threadID)
+            return try await service.connectors()
           }
           try Task.checkCancellation()
           try signal.checkCancellation()

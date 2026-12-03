@@ -4,7 +4,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
-import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
-import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.filterNotNull
@@ -99,21 +97,23 @@ internal fun ArtifactsRoute(
     val startupBackFocus =
         if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
         else null
+    val currentPreview = state.preview?.takeIf { it.id == selectedId }
+    val previewRecovery = startupRecovery.takeIf {
+        selectedId != null && currentPreview?.hasReadResult != true
+    }
     val startupPreviewLoading =
-        if (previewStartedDuringStartup) {
-            // Both preview bodies share the same initial feedback through model attachment.
-            val currentRead = state.preview?.takeIf { it.id == selectedId }?.readStartedAt
-            var firstRead by remember(model, selectedId) { mutableStateOf<TimeMark?>(null) }
-            if (firstRead == null && currentRead != null) {
-                SideEffect { firstRead = currentRead }
-            }
-            rememberPreparationSkeleton(preparing = true, preparationScope = selectedId).takeIf {
-                firstRead == null || firstRead == currentRead
+        if (
+            previewStartedDuringStartup &&
+                previewRecovery == null &&
+                currentPreview?.problem == null
+        ) {
+            key(selectedId) {
+                rememberContentPresentationSkeleton(
+                    currentPreview?.readStartedAt,
+                    preparing = model == null,
+                )
             }
         } else null
-    val previewRecovery = startupRecovery.takeIf {
-        selectedId != null && state.preview?.takeIf { it.id == selectedId }?.hasReadResult != true
-    }
     val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
     fun catalogQuery(filter: ArtifactFilter, previousKeyword: String) =

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.116.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.10...guest-agent-v0.116.11) (2026-12-03)
+
+## [0.116.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.9...guest-agent-v0.116.10) (2026-12-03)
+
+
+### Refactoring
+
+* **api:** simplify run event batch ownership ([#53151](https://github.com/okou-ai/okou/issues/53151)) ([e5c5213](https://github.com/okou-ai/okou/commit/e5c52133845944684b33022ba4485fd8fc5904c5))
+
+## [0.116.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.8...guest-agent-v0.116.9) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
 ## [0.116.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.7...guest-agent-v0.116.8) (2026-12-03)
 
 ## [0.116.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.6...guest-agent-v0.116.7) (2026-12-02)

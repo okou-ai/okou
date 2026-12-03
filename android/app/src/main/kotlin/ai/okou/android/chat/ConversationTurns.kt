@@ -32,9 +32,8 @@ internal data class ReplySummary(
 }
 
 internal data class ConversationCompletion(
-    val eventId: String,
     val anchorKey: String?,
-    val finishedAtMillis: Long?,
+    val completedAtMillis: Long?,
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
 ) : ConversationTimelineRow {
@@ -148,8 +147,7 @@ internal fun conversationTurns(
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {
-                    completion =
-                        ConversationCompletion(terminal.id, getOrNull(firstRowOfTurn)?.key, end)
+                    completion = ConversationCompletion(getOrNull(firstRowOfTurn)?.key, end)
                 }
                 latestTurn = false
             }

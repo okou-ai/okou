@@ -352,7 +352,6 @@ class ConversationTurnFeedbackTest {
     @Test
     fun textActionsExtendIntoTheGutterAndActivateOnRelease() {
         val prompt = "Review the checklist"
-        val completion = ConversationCompletion("completed", null, null)
         val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
         var toggles = 0
         var selected: String? = null
@@ -369,7 +368,7 @@ class ConversationTurnFeedbackTest {
                         }
                     }
                     item {
-                        ConversationCompletionRow(completion, followup) { selected = it }
+                        ConversationCompletionRow(followup) { selected = it }
                     }
                 }
             }
@@ -410,15 +409,58 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
+    fun completionWithoutASuggestionShowsOnlyTheFinishMark() {
+        compose.setContent {
+            OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
+        }
+        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+    }
+
+    @Test
+    fun finishRowCentersTheMarkAndCompletionTimeTogetherAtBothWidths() {
+        val compact = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                val density = Density(LocalDensity.current.density, if (compact.value) 2f else 1f)
+                CompositionLocalProvider(LocalDensity provides density) {
+                    ConversationCompletionRow(
+                        followup = null,
+                        modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
+                        completedAtMillis = 1_796_144_100_000L,
+                        onFollowup = null,
+                    )
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("conversation_finish_row")
+        val mark = compose.onNodeWithTag("conversation_finish_mark")
+        val timestamp = compose.onNodeWithTag("conversation_finish_time").assertHasNoClickAction()
+        for (isCompact in listOf(false, true)) {
+            compose.runOnIdle { compact.value = isCompact }
+            val rowBounds = row.getUnclippedBoundsInRoot()
+            val markBounds = mark.getUnclippedBoundsInRoot()
+            val timeBounds = timestamp.getUnclippedBoundsInRoot()
+            assertTrue(timeBounds.left > markBounds.right)
+            val rowCenter = (rowBounds.left + rowBounds.right) / 2
+            val groupCenter = (markBounds.left + timeBounds.right) / 2
+            assertEquals(rowCenter.value, groupCenter.value, 1f)
+            val markCenterY = (markBounds.top + markBounds.bottom) / 2
+            val timeCenterY = (timeBounds.top + timeBounds.bottom) / 2
+            assertEquals(markCenterY.value, timeCenterY.value, 1f)
+        }
+    }
+
+    @Test
     fun anEllipsizedSuggestionStillProvidesItsFullTextAndAction() {
         val prompt =
             "Summarize the release notes, include the deployment dates and flag follow-up tasks."
         val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
-        val completion = ConversationCompletion("completed", null, null)
         var selected: String? = null
         compose.setContent {
             OkouTheme {
-                ConversationCompletionRow(completion, followup, Modifier.width(160.dp)) {
+                ConversationCompletionRow(followup, Modifier.width(160.dp)) {
                     selected = it
                 }
             }

@@ -1,5 +1,48 @@
 # Changelog
 
+## [10.53.3](https://github.com/okou-ai/okou/compare/cli-v10.53.2...cli-v10.53.3) (2026-12-03)
+
+
+### Refactoring
+
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.160.1
+    * @okouai/core bumped to 8.905.1
+    * @okouai/pi-agent-runtime bumped to 1.52.149
+
+## [10.53.2](https://github.com/okou-ai/okou/compare/cli-v10.53.1...cli-v10.53.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* preserve agentphone send rate limits and partial receipts ([#53127](https://github.com/okou-ai/okou/issues/53127)) ([984d65d](https://github.com/okou-ai/okou/commit/984d65dbc8918c96094f7da61ca30d14e4fc7931))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.160.0
+    * @okouai/core bumped to 8.905.0
+    * @okouai/pi-agent-runtime bumped to 1.52.148
+
+## [10.53.1](https://github.com/okou-ai/okou/compare/cli-v10.53.0...cli-v10.53.1) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.159.0
+    * @okouai/core bumped to 8.904.0
+    * @okouai/pi-agent-runtime bumped to 1.52.147
+
 ## [10.53.0](https://github.com/okou-ai/okou/compare/cli-v10.52.2...cli-v10.53.0) (2026-12-02)
 
 

@@ -140,7 +140,6 @@ aligned to the leading icon and 4dp above the first row.
 | Template                 | Search by name and preview. Insert a reference chip into the draft and save template use for send.                                                                                                                                                           |
 | Chat                     | Search accessible chats by name. Insert a reference chip and open its info to reach the original chat or message. If invalid, explain `Source unavailable`.                                                                                                  |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry once the available set is only Auto and current choice is Auto. Retain the entry for a specific saved model so Auto remains selectable. |
-| Cloud Browser            | New chat shows the local default and permits an explicit choice. Existing chat changes immediately and saves in the background. Enabling Cloud Browser replaces another computer access mode. Failure uses the confirmed option and in-panel reason.         |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) with account availability and default policy.                                                                                                                                              |
 
 Capture the cursor on open. Insert after a selected range, otherwise at
@@ -162,15 +161,25 @@ restores cursor and configured keyboard.
 ### Per-chat settings
 
 For new chats use the member's model and advanced defaults. Carry explicit
-draft model and computer-access overrides at creation. Existing chat
-model, reasoning effort, fast mode and computer-access settings apply
-optimistically and save in order. Send can proceed while those saves
-are pending, using the server settings saved when the submission is
-processed. An already running task and delivered follow-ups keep its
-launch settings. Existing connector account writes hold Send in place
-with a reason until settled. Execution uses confirmed access and current
-authorization. Roll back only the failed/unknown change while retaining
-newer valid settings, draft, attachments, panel and focus.
+draft model overrides at creation. For computer access, member Settings
+exposes the [Cloud Browser default](settings.md#preference-defaults-and-scope)
+for new chats.
+
+In an existing chat, display changes to model, reasoning effort and fast
+mode immediately and save them in order in the background. Keep Send
+available during these saves when the message is otherwise ready. The
+server takes the model, reasoning effort and fast mode from the chat
+settings saved when it processes the Android submission. The next turn
+can use the previous setting even when the composer shows the new
+selection. For computer access chosen on another client, the server uses
+the chat setting saved when it prepares a new run. An already running task
+and its delivered follow-ups keep the task's launch settings.
+
+Existing connector account writes hold Send in place with a reason until
+settled. Execution uses confirmed access and current authorization. Keep
+unconfirmed model changes in the model panel's check flow. On rejection,
+roll back only the rejected change while retaining newer valid settings,
+draft, attachments, panel and focus.
 
 ## Slash workflow suggestions
 
@@ -465,6 +474,13 @@ and gesture context and return once.
 - Fail one of several uploads through retry exhaustion. Try original
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.
+- Hold a save for an existing chat's model, reasoning effort, or fast
+  mode. Verify the new selection appears immediately and Send remains
+  available. Compare submissions that start new runs before and after
+  the save reaches the server. Verify each uses the setting saved when
+  the server processes the submission. Check that an active task keeps
+  its launch settings. For a computer-access change made on another
+  client, compare new runs prepared before and after that change is saved.
 - Hold a send receipt, deliver queue state first, and then release
   receipt and history. Verify one bubble and scoped count. Withdraw
   or skip and fail it with the panel open and closed. Confirm no

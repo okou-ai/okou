@@ -6,6 +6,14 @@ import type { RuntimeApiRouteBinding } from "./routes";
 // Installed Android builds retain these contracts after current bindings retire.
 const retiredConnectorBindings = [
   {
+    name: "connectorOverview",
+    route: chatConnectorAccessContract.overview,
+  },
+  {
+    name: "chatConnectorAccess",
+    route: chatConnectorAccessContract.getThread,
+  },
+  {
     name: "chatConnectorOverride",
     route: chatConnectorAccessContract.setThreadOverride,
   },

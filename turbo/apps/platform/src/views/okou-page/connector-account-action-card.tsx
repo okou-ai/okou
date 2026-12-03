@@ -79,7 +79,7 @@ function ConnectorAccountActionCardError() {
       <AlertCircle className="h-5 w-5 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
         {t(($) => {
-          return $.chat.connectorAccountSwitch.loadFailed;
+          return $.chat.connectorAccountApproval.loadFailed;
         })}
       </div>
     </div>
@@ -112,12 +112,12 @@ function UnavailableConnectorAccountActionCard() {
       <div className="min-w-0">
         <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
           {t(($) => {
-            return $.chat.connectorAccountSwitch.unavailableTitle;
+            return $.chat.connectorAccountApproval.unavailableTitle;
           })}
         </div>
         <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
           {t(($) => {
-            return $.chat.connectorAccountSwitch.unavailableDescription;
+            return $.chat.connectorAccountApproval.unavailableDescription;
           })}
         </div>
       </div>
@@ -136,21 +136,21 @@ function accountTargetLabel(
 
 function ConnectorAccountActionNotice({
   reconnectRequired,
-  switchFailed,
+  failed,
 }: {
   readonly reconnectRequired: boolean;
-  readonly switchFailed: boolean;
+  readonly failed: boolean;
 }) {
   const { t } = useTranslation();
   const accountStatus = [
-    switchFailed
+    failed
       ? t(($) => {
-          return $.chat.connectorAccountSwitch.actionFailed;
+          return $.chat.connectorAccountApproval.actionFailed;
         })
       : null,
     reconnectRequired
       ? t(($) => {
-          return $.chat.connectorAccountSwitch.reconnectRequired;
+          return $.chat.connectorAccountApproval.reconnectRequired;
         })
       : null,
   ]
@@ -160,7 +160,7 @@ function ConnectorAccountActionNotice({
     <div
       className={cn(
         "mt-1 truncate text-xs leading-4",
-        switchFailed ? "text-destructive" : "text-muted-foreground",
+        failed ? "text-destructive" : "text-muted-foreground",
       )}
     >
       {accountStatus}
@@ -179,18 +179,19 @@ function ReadyConnectorAccountActionCard({
   const pageSignal = useGet(pageSignal$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const connectorLoadable = useLastLoadable(signals.connector$);
-  const selected = status.selected;
-  const switching = operation.state === "loading";
-  const switchFailed = operation.state === "hasError";
+  const allowed = status.allowed;
+  const continued = useGet(signals.continued$);
+  const submitting = operation.state === "loading";
+  const failed = operation.state === "hasError";
   const accountLabel = connectorAccountEffectiveLabel(
     status.account,
     t(($) => {
-      return $.chat.connectorAccountSwitch.accountFallback;
+      return $.chat.connectorAccountApproval.accountFallback;
     }),
   );
   const identity = connectorAccountExternalIdentity(status.account);
   const customConnectorLabel = t(($) => {
-    return $.chat.connectorAccountSwitch.customConnector;
+    return $.chat.connectorAccountApproval.customConnector;
   });
   const target = accountTargetLabel(status.account, customConnectorLabel);
   const connector =
@@ -220,26 +221,30 @@ function ReadyConnectorAccountActionCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[0.9375rem] font-medium leading-5 text-foreground">
-            {selected ? (
+            {allowed || continued ? (
               <Check
                 size={15}
                 className="shrink-0 text-emerald-600 dark:text-emerald-400"
               />
             ) : null}
             <span className="truncate">
-              {selected
-                ? t(
-                    ($) => {
-                      return $.chat.connectorAccountSwitch.selected;
-                    },
-                    { account: accountLabel },
-                  )
-                : t(
-                    ($) => {
-                      return $.chat.connectorAccountSwitch.title;
-                    },
-                    { account: accountLabel },
-                  )}
+              {continued
+                ? t(($) => {
+                    return $.chat.connectorAccountApproval.continuationSent;
+                  })
+                : allowed
+                  ? t(
+                      ($) => {
+                        return $.chat.connectorAccountApproval.allowed;
+                      },
+                      { account: accountLabel },
+                    )
+                  : t(
+                      ($) => {
+                        return $.chat.connectorAccountApproval.title;
+                      },
+                      { account: accountLabel },
+                    )}
             </span>
           </div>
           <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
@@ -247,10 +252,10 @@ function ReadyConnectorAccountActionCard({
               .filter(Boolean)
               .join(" · ")}
           </div>
-          {!selected && (
+          {!allowed && !continued && (
             <p className="mt-1 text-xs leading-4 text-muted-foreground">
               {t(($) => {
-                return $.chat.connectorAccountSwitch.memberScope;
+                return $.chat.connectorAccountApproval.memberScope;
               })}
             </p>
           )}
@@ -258,27 +263,33 @@ function ReadyConnectorAccountActionCard({
             reconnectRequired={
               status.account.connectionStatus === "reconnect-required"
             }
-            switchFailed={switchFailed}
+            failed={failed}
           />
         </div>
       </div>
-      {selected && !switching && !switchFailed ? null : (
+      {continued ? null : (
         <Button
           size="sm"
           className="w-full shrink-0 @[640px]:w-auto"
-          disabled={switching || switchFailed}
+          disabled={submitting}
           onClick={() => {
-            detach(confirm(pageSignal), Reason.DomCallback);
+            detach(confirm(!allowed, pageSignal), Reason.DomCallback);
           }}
         >
-          {switching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-          {switching
+          {submitting ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : null}
+          {submitting
             ? t(($) => {
-                return $.chat.connectorAccountSwitch.switching;
+                return $.chat.connectorAccountApproval.continuing;
               })
-            : t(($) => {
-                return $.chat.connectorAccountSwitch.allowForHour;
-              })}
+            : allowed
+              ? t(($) => {
+                  return $.chat.connectorAccountApproval.continue;
+                })
+              : t(($) => {
+                  return $.chat.connectorAccountApproval.allowForHour;
+                })}
         </Button>
       )}
     </div>

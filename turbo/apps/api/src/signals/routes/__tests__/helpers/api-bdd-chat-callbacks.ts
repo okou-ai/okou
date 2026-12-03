@@ -19,7 +19,7 @@ import {
   vertexTextRequest,
   vertexTextResponse,
 } from "./google-text";
-import type { AgentEvent } from "../../../../lib/event-consumer/verify";
+import type { AgentEvent } from "../../../../lib/run-events";
 
 const CHAT_CALLBACK_URL = "http://localhost:3000/api/internal/callbacks/chat";
 type VertexCompletionBody = ReturnType<typeof vertexTextRequest>;
