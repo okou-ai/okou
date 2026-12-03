@@ -91,7 +91,11 @@ async function openAddMenu(container: ParentNode = document.body) {
 
 /** Drive is selectable as soon as Add opens; its preparation never disables it. */
 async function findPickerItem(menu: HTMLElement) {
-  const item = await findFastControl("menuitem", "Add from Google Drive", menu);
+  const item = await findFastControl(
+    "menuitem",
+    "Upload from Google Drive",
+    menu,
+  );
   expect(item).not.toHaveAttribute("aria-disabled", "true");
   return item;
 }
@@ -150,7 +154,7 @@ test("the default-off add menu keeps local attachments without offering Google D
     findFastControl("menuitem", "Attach", menu),
   ).resolves.toBeInTheDocument();
   expect(
-    queryFastControl("menuitem", "Add from Google Drive", menu),
+    queryFastControl("menuitem", "Upload from Google Drive", menu),
   ).not.toBeInTheDocument();
 });
 
@@ -276,7 +280,7 @@ test("keyboard selection opens Picker directly and preserves the Add trigger", a
   await findPickerItem(menu);
   await userEvent.keyboard("{Home}{ArrowDown}");
   await expect(
-    findFastControl("menuitem", "Add from Google Drive", menu),
+    findFastControl("menuitem", "Upload from Google Drive", menu),
   ).resolves.toHaveFocus();
   await userEvent.keyboard("{Enter}");
   const picker = await findPicker();
