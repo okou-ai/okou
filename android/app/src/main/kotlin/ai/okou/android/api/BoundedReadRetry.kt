@@ -43,6 +43,25 @@ internal suspend fun <E : Throwable> retryBoundedRead(
     }
 }
 
+/** Reads a value with the shared retry budget, including a successful nullable value. */
+internal suspend fun <T> readWithBoundedRetry(
+    canRead: () -> Boolean,
+    read: suspend () -> T,
+): T {
+    var completed: Result<T>? = null
+    val failure =
+        retryBoundedRead(canRead) {
+            try {
+                completed = Result.success(read())
+                null
+            } catch (error: ApiFailure) {
+                error
+            }
+        }
+    if (failure != null) throw failure
+    return (completed ?: throw CancellationException("Read owner retired")).getOrThrow()
+}
+
 /** Timing after the operation owner has decided that another attempt is eligible. */
 internal fun boundedRetryDelayMillis(retries: Int, failure: Throwable? = null): Long? =
     boundedRetryDelayMillis(retries, retryAfterSeconds = failure?.retryAfterSeconds())
