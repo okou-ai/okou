@@ -1,4 +1,8 @@
-import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
+import {
+  initClient,
+  validateResponse,
+} from "@okouai/api-contracts/contracts/trpc-contract";
+import { readAgentPhoneRateLimit } from "./agentphone-rate-limit";
 import {
   integrationsAgentPhoneContract,
   type AgentPhoneGroupHistoryQuery,
@@ -9,6 +13,7 @@ import {
   integrationsPhoneMessageContract,
   integrationsPhoneUploadCompleteContract,
   integrationsPhoneUploadInitContract,
+  PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER,
   type PhoneUploadCompleteBody,
   type PhoneUploadCompleteResponse,
   type PhoneUploadInitBody,
@@ -67,8 +72,11 @@ export async function sendPhoneMessage(
     return result.body;
   }
 
-  if (result.status === 429 && result.body.delivery === "unknown") {
-    throw new PhoneSendDeliveryError(result.body, result.status);
+  if (result.status === 429) {
+    throw new PhoneSendDeliveryError(
+      readAgentPhoneRateLimit(result.body),
+      result.status,
+    );
   }
   handleError(result, "Failed to send phone message");
 }
@@ -82,8 +90,11 @@ export async function sendAgentPhoneGroupMessage(
   if (result.status === 200) {
     return result.body;
   }
-  if (result.status === 429 && result.body.delivery === "unknown") {
-    throw new PhoneSendDeliveryError(result.body, result.status);
+  if (result.status === 429) {
+    throw new PhoneSendDeliveryError(
+      readAgentPhoneRateLimit(result.body),
+      result.status,
+    );
   }
   handleError(result, "Failed to send iMessage group message");
 }
@@ -144,7 +155,10 @@ export async function completePhoneFileUpload(
   const config = await getClientConfig();
   const client = initClient(integrationsPhoneUploadCompleteContract, {
     ...config,
-    validateResponse: true,
+    baseHeaders: {
+      ...config.baseHeaders,
+      [PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER]: "429",
+    },
   });
 
   const request = body.groupId
@@ -155,7 +169,17 @@ export async function completePhoneFileUpload(
     : client.complete({ body, headers: {} });
   let result: Awaited<typeof request>;
   try {
-    result = await request;
+    const response = await request;
+    // Handle a gateway 429 before validating the API-specific response shape.
+    result =
+      response.status === 429
+        ? response
+        : validateResponse({
+            appRoute: body.groupId
+              ? integrationsPhoneUploadCompleteContract.completeGroup
+              : integrationsPhoneUploadCompleteContract.complete,
+            response,
+          });
   } catch {
     throw unknownPhoneUploadOutcome();
   }
@@ -164,15 +188,21 @@ export async function completePhoneFileUpload(
     return result.body;
   }
 
+  if (result.status === 429) {
+    throw new PhoneSendDeliveryError(
+      readAgentPhoneRateLimit(result.body),
+      result.status,
+    );
+  }
   if (
-    (result.status === 400 || result.status === 429 || result.status === 502) &&
+    (result.status === 400 || result.status === 502) &&
     result.body.delivery
   ) {
     throw new PhoneSendDeliveryError(result.body, result.status);
   }
   // A gateway can return statuses outside the API contract before we get a receipt.
   const httpStatus: number = result.status;
-  if (httpStatus === 408 || httpStatus === 429 || httpStatus >= 500) {
+  if (httpStatus === 408 || httpStatus >= 500) {
     throw unknownPhoneUploadOutcome(httpStatus);
   }
   handleError(result, "Failed to complete phone file upload");

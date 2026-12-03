@@ -1,3 +1,4 @@
+import { readAgentPhoneRateLimit } from "./agentphone-rate-limit";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   integrationsWhatsappContract,
@@ -34,26 +35,34 @@ export async function sendWhatsappFile(
     if (response.status === 200) {
       return response.body;
     }
+    if (response.status === 429) {
+      const parsed =
+        integrationsWhatsappContract.sendUploadedFile.responses[429].safeParse(
+          response.body,
+        );
+      const outcome = parsed.success
+        ? parsed.data
+        : readAgentPhoneRateLimit(response.body);
+      throw new WhatsappFileSendError(
+        outcome.error.message,
+        outcome.error.code,
+        response.status,
+        parsed.success ? parsed.data.file : file,
+        outcome.delivery,
+        outcome.error.retryAfterSeconds,
+      );
+    }
     const details =
-      response.status === 400 ||
-      response.status === 429 ||
-      response.status === 502
-        ? response.body
-        : null;
+      response.status === 400 || response.status === 502 ? response.body : null;
     throw new WhatsappFileSendError(
       response.body.error.message,
       response.body.error.code,
       response.status,
       details?.file ?? file,
       details?.delivery ??
-        (response.status === 429 ||
-        (response.status >= 500 &&
-          response.body.error.code !== "NOT_CONFIGURED")
+        (response.status >= 500 && response.body.error.code !== "NOT_CONFIGURED"
           ? "unknown"
           : "failed"),
-      response.status === 429
-        ? response.body.error.retryAfterSeconds
-        : undefined,
     );
   } catch (error) {
     if (error instanceof TypeError || error instanceof SyntaxError) {

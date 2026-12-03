@@ -1,10 +1,9 @@
-import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { integrationsWhatsappContract as contract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -460,64 +459,38 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     expect(other.sends).toHaveLength(0);
   });
 
-  it.each(["valid", "invalid"] as const)(
-    "keeps the file on 429 and logs only safe correlation fields (%s request ID)",
-    async (correlation) => {
-      const setup = await configure();
-      await connect(setup);
-      const { file } = await uploadedWhatsappFile(setup);
-      onTestFinished(context.mocks.console.capture());
-      const privateDetail = "private-provider-detail";
-      const requestId = correlation === "valid" ? randomUUID() : privateDetail;
-      let attempts = 0;
-      server.use(
-        http.post(`${providerUrl}/v1/messages`, () => {
-          attempts += 1;
-          return new HttpResponse(privateDetail, {
-            status: 429,
-            headers: { "Retry-After": "25" },
-          });
-        }),
-      );
-      const response = await accept(
-        client().sendUploadedFile({
-          headers: headers(setup.actor),
-          extraHeaders: { [CLIENT_REQUEST_ID_HEADER]: requestId },
-          body: { fileId: file.id },
-        }),
-        [429],
-      );
-      expect(response.headers.get("Retry-After")).toBe("25");
-      expect(response.body).toMatchObject({
-        delivery: "unknown",
-        file: { id: file.id, url: file.url },
-        error: { code: "AGENTPHONE_RATE_LIMITED", retryAfterSeconds: 25 },
-      });
-      expect(response.body.error.message).not.toMatch(
-        /file type|service window/iu,
-      );
-      expect(attempts).toBe(1);
-      const failures = context.mocks.console.error.mock.calls.filter(
-        ([message]) => {
-          return (
-            message === "[ERROR][api:agentphone] AgentPhone send message failed"
-          );
-        },
-      );
-      expect(failures).toStrictEqual([
-        [
-          "[ERROR][api:agentphone] AgentPhone send message failed",
-          {
-            status: 429,
-            reason: "rate_limited",
-            channel: "whatsapp",
-            route: "/api/integrations/whatsapp/files",
-            ...(correlation === "valid" && { x_client_request_id: requestId }),
-          },
-        ],
-      ]);
-    },
-  );
+  it("keeps the uploaded file and exposes the wait when delivery is rate limited", async () => {
+    const setup = await configure();
+    await connect(setup);
+    const { file } = await uploadedWhatsappFile(setup);
+    let attempts = 0;
+    server.use(
+      http.post(`${providerUrl}/v1/messages`, () => {
+        attempts += 1;
+        return new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "25" },
+        });
+      }),
+    );
+    const response = await accept(
+      client().sendUploadedFile({
+        headers: headers(setup.actor),
+        body: { fileId: file.id },
+      }),
+      [429],
+    );
+    expect(response.headers.get("Retry-After")).toBe("25");
+    expect(response.body).toMatchObject({
+      delivery: "unknown",
+      file: { id: file.id, url: file.url },
+      error: { code: "AGENTPHONE_RATE_LIMITED", retryAfterSeconds: 25 },
+    });
+    expect(response.body.error.message).not.toMatch(
+      /file type|service window/iu,
+    );
+    expect(attempts).toBe(1);
+  });
 
   it.each(["rejected", "unknown", "server-error"])(
     "preserves the uploaded artifact when file delivery is %s without retrying",

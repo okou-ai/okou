@@ -15,7 +15,12 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { safeJsonParse, settle, settleIncludingAbort } from "../utils";
+import {
+  safeJsonParse,
+  settle,
+  settleIncludingAbort,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
 
 const log = logger("api:agentphone");
 
@@ -141,14 +146,13 @@ async function rejectAgentPhoneMessage(
   const retryAfterSeconds = limited
     ? sendRetryAfterSeconds(response)
     : undefined;
-  const text = await settleIncludingAbort(response.text());
-  // A lost error body does not invalidate a received HTTP 429.
-  if (!text.ok && !limited) {
-    throw text.error;
+  // A 429 is conclusive as soon as its headers arrive. Its body can stall.
+  if (limited && response.body) {
+    startUntrackedBestEffortCleanup(response.body.cancel());
   }
   const error = makeAgentPhoneApiError(
     response.status,
-    text.ok ? text.value : "",
+    limited ? "" : await response.text(),
     retryAfterSeconds,
   );
   if (
@@ -216,8 +220,8 @@ interface AgentPhoneSendOptions {
 
 async function postAgentPhoneMessage(
   opts: AgentPhoneSendOptions,
-  signal: AbortSignal | undefined,
   context: RequestLogContext | undefined,
+  signal?: AbortSignal,
 ): Promise<AgentPhoneSentMessage> {
   const fromNumber =
     opts.channel === "whatsapp"
@@ -290,7 +294,7 @@ async function postAgentPhoneMessage(
 
 export const sendAgentPhoneMessage$ = command(
   ({ get }, opts: AgentPhoneSendOptions, signal?: AbortSignal) => {
-    return postAgentPhoneMessage(opts, signal, get(requestLogContext$));
+    return postAgentPhoneMessage(opts, get(requestLogContext$), signal);
   },
 );
 

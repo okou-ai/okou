@@ -197,3 +197,30 @@ it.each([
     });
   },
 );
+
+it("reports an unconfirmed transport rate limit when a gateway returns plain text", async () => {
+  let attempts = 0;
+  server.use(
+    http.post("http://localhost:3000/api/integrations/whatsapp/message", () => {
+      attempts += 1;
+      return HttpResponse.text("Too many requests", { status: 429 });
+    }),
+  );
+  await expect(
+    whatsappCommand.parseAsync([
+      "node",
+      "cli",
+      "message",
+      "send",
+      "-t",
+      "hello",
+      "--json",
+    ]),
+  ).rejects.toThrow("process.exit");
+  expect(attempts).toBe(1);
+  expect(JSON.parse(output.mock.calls.flat().join("\n"))).toMatchObject({
+    messages: [],
+    delivery: "unknown",
+    error: { code: "RATE_LIMITED", status: 429 },
+  });
+});

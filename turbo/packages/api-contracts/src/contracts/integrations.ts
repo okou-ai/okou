@@ -1238,6 +1238,9 @@ export const integrationsPhoneUploadInitContract = c.router({
  * Sends an uploaded file URL to the caller's own linked phone handle through
  * AgentPhone. Requires `phone:write` capability (via OKOU_TOKEN).
  */
+export const PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER =
+  "X-Okou-Phone-Upload-Rate-Limit-Status";
+
 const phoneUploadCompleteBodySchema = object({
   uploadId: string().check(uuid("Upload ID must be a UUID")),
   agentphoneAgentId: string().min(1, "Phone agent ID is required").optional(),

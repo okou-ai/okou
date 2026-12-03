@@ -11,7 +11,14 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
-import { integrationsPhoneMessageContract } from "@okouai/api-contracts/contracts/integrations";
+import {
+  integrationsPhoneMessageContract,
+  PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER,
+} from "@okouai/api-contracts/contracts/integrations";
+import {
+  CLIENT_TYPE_CLI,
+  CLIENT_TYPE_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -1200,6 +1207,24 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
         );
       },
     },
+    {
+      name: "rate limit before the body finishes",
+      status: 429,
+      reply: () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("{"));
+            onTestFinished(() => {
+              controller.error(new Error("End of provider fixture"));
+            });
+          },
+        });
+        return new HttpResponse(body, {
+          status: 429,
+          headers: { "Retry-After": "12" },
+        });
+      },
+    },
   ] as const)(
     "preserves a $name without retrying the group message or falling back to a DM",
     async ({ status, reply }) => {
@@ -1973,11 +1998,16 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     expect(init.body.contentType).toBe(file.expectedType);
     const { uploadId } = init.body;
     storage.addArtifactObject({ uploadId, filename: file.filename, size: 7 });
-    const complete = (caption: string, status: 200 | 400 | 429 | 502) => {
+    const complete = (
+      caption: string,
+      status: 200 | 400 | 429 | 502,
+      extraHeaders?: Record<string, string>,
+    ) => {
       return integrations.requestPhoneUploadComplete(
         actor,
         { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
         [status],
+        extraHeaders,
       );
     };
     return { actor, ap, complete };
@@ -2191,27 +2221,53 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     },
   );
 
-  it("retains the accepted voice memo when the caption is rate limited", async () => {
-    const { complete } = await preparePhoneUpload(
-      `voice-${randomUUID()}@example.com`,
-    );
-    const id = `apmsg_${randomUUID()}`;
-    const sends = observeProviderSends([
-      HttpResponse.json({ id }),
-      new HttpResponse(null, { status: 429, headers: { "Retry-After": "20" } }),
-    ]);
-    const response = await complete(voiceCaption, 429);
-    expect(response.body).toMatchObject({
-      delivery: "unknown",
-      acceptedMessages: [{ id }],
-      error: {
-        code: "AGENTPHONE_RATE_LIMITED",
-        retryAfterSeconds: 20,
-        message: expect.stringContaining(id),
+  it.each<{
+    caller: string;
+    status: 429 | 400;
+    headers?: Record<string, string>;
+  }>([
+    { caller: "API", status: 429 },
+    {
+      caller: "older CLI",
+      status: 400,
+      headers: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
+    },
+    {
+      caller: "updated CLI",
+      status: 429,
+      headers: {
+        [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI,
+        [PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER]: "429",
       },
-    });
-    expect(sends).toHaveLength(2);
-  });
+    },
+  ])(
+    "returns the accepted voice memo and caption rate limit to the $caller",
+    async ({ status, headers }) => {
+      const { complete } = await preparePhoneUpload(
+        `voice-${randomUUID()}@example.com`,
+      );
+      const id = `apmsg_${randomUUID()}`;
+      const sends = observeProviderSends([
+        HttpResponse.json({ id }),
+        new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "20" },
+        }),
+      ]);
+      const response = await complete(voiceCaption, status, headers);
+      expect(response.headers.get("Retry-After")).toBe("20");
+      expect(response.body).toMatchObject({
+        delivery: "unknown",
+        acceptedMessages: [{ id }],
+        error: {
+          code: "AGENTPHONE_RATE_LIMITED",
+          ...(status === 429 && { retryAfterSeconds: 20 }),
+          message: expect.stringContaining(id),
+        },
+      });
+      expect(sends).toHaveLength(2);
+    },
+  );
 
   it.each([
     {

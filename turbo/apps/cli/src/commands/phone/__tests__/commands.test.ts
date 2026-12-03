@@ -374,14 +374,21 @@ describe("okou phone commands", () => {
       const message =
         "Audio accepted (id: memo). The caption send has an unknown outcome. Do not resend the audio.";
       server.use(
-        http.post(UPLOAD_COMPLETE_URL, () => {
+        http.post(UPLOAD_COMPLETE_URL, ({ request }) => {
           return HttpResponse.json(
             {
               acceptedMessages: [{ id: "memo" }],
               delivery: "unknown",
               error: { code, message },
             },
-            { status },
+            {
+              status:
+                status === 429 &&
+                request.headers.get("X-Okou-Phone-Upload-Rate-Limit-Status") !==
+                  "429"
+                  ? 400
+                  : status,
+            },
           );
         }),
       );
@@ -430,9 +437,15 @@ describe("okou phone commands", () => {
         return new HttpResponse(null, { status: 504 });
       },
     },
+    {
+      name: "an unstructured rate limit",
+      response: () => {
+        return HttpResponse.text("Too many requests", { status: 429 });
+      },
+    },
   ])(
     "reports unknown delivery when the completion response is $name",
-    async ({ response }) => {
+    async ({ name, response }) => {
       const args = prepareCliVoiceMemo();
       let attempts = 0;
       server.use(
@@ -450,7 +463,10 @@ describe("okou phone commands", () => {
       ).toMatchObject({
         messages: [],
         delivery: "unknown",
-        error: { code: "PHONE_UPLOAD_OUTCOME_UNKNOWN" },
+        error:
+          name === "an unstructured rate limit"
+            ? { code: "RATE_LIMITED", status: 429 }
+            : { code: "PHONE_UPLOAD_OUTCOME_UNKNOWN" },
       });
     },
   );

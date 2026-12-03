@@ -1836,6 +1836,7 @@ export function createBddIntegrationApi(context: TestContext) {
       actor: ApiTestUser | null,
       body: PhoneUploadCompleteBody & { groupId?: string },
       statuses: readonly (200 | 400 | 401 | 403 | 404 | 429 | 502)[],
+      extraHeaders?: Record<string, string>,
     ) {
       const client = setupApp({
         context,
@@ -1846,9 +1847,10 @@ export function createBddIntegrationApi(context: TestContext) {
         body.groupId
           ? client.completeGroup({
               headers,
+              extraHeaders,
               body: { ...body, groupId: body.groupId },
             })
-          : client.complete({ headers, body }),
+          : client.complete({ headers, extraHeaders, body }),
         statuses,
       );
     },

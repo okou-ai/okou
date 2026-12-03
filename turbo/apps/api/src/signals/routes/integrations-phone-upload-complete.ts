@@ -1,3 +1,8 @@
+import {
+  CLIENT_TYPE_CLI,
+  CLIENT_TYPE_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
+import { request$ } from "../context/hono";
 import { agentPhoneRateLimitResponse$ } from "./agentphone-send-rate-limit";
 import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
 import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
@@ -10,6 +15,7 @@ import { command } from "ccstate";
 import { optionalEnv } from "../../lib/env";
 import {
   integrationsPhoneUploadCompleteContract,
+  PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER,
   type PhoneUploadCompleteBody,
   type PhoneUploadCompleteResponse,
 } from "@okouai/api-contracts/contracts/integrations";
@@ -231,10 +237,28 @@ const deliverUploadPart$ = command(
 );
 
 const uploadSendFailure$ = command(
-  ({ set }, error: unknown, audioId?: string) => {
+  ({ get, set }, error: unknown, audioId?: string) => {
     const acceptedMessages = audioId ? [{ id: audioId }] : [];
     const limited = set(agentPhoneRateLimitResponse$, error, acceptedMessages);
     if (limited) {
+      const request = get(request$);
+      // Older Phone upload CLIs only render receipts for 400/502. Remove after
+      // their sessions finish and old rollback/explicit CLI builds retire (#53087).
+      if (
+        request.header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_CLI &&
+        request.header(PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER) !== "429"
+      ) {
+        return {
+          status: 400 as const,
+          body: {
+            ...limited.body,
+            error: {
+              ...limited.body.error,
+              message: `AgentPhone returned HTTP 429. ${limited.body.error.message}`,
+            },
+          },
+        };
+      }
       return limited;
     }
     const rejected =

@@ -112,6 +112,7 @@ it.each([
         return HttpResponse.json(
           {
             file,
+            ...(status === 429 && { acceptedMessages: [] }),
             delivery: "unknown",
             error: {
               code,
@@ -180,13 +181,16 @@ it("retains the uploaded artifact when the connection disappears before delivery
   });
 });
 
-it.each(["lost", "server-error"])(
+it.each(["lost", "server-error", "rate-limited"])(
   "retains the uploaded artifact when the send response is %s",
   async (outcome) => {
     let attempts = 0;
     server.use(
       http.post("http://localhost:3000/api/integrations/whatsapp/files", () => {
         attempts += 1;
+        if (outcome === "rate-limited") {
+          return HttpResponse.text("Too many requests", { status: 429 });
+        }
         return outcome === "lost"
           ? HttpResponse.error()
           : HttpResponse.json(
@@ -210,6 +214,9 @@ it.each(["lost", "server-error"])(
     expect(attempts).toBe(1);
     expect(JSON.parse(output.mock.calls.flat().join("\n"))).toMatchObject({
       delivery: "unknown",
+      ...(outcome === "rate-limited" && {
+        error: { code: "RATE_LIMITED", status: 429 },
+      }),
       file: { id: file.id, url: file.url },
     });
   },
