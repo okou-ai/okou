@@ -77,9 +77,9 @@ class ConversationFollowupRouteTest {
         val conversation = compose.onNodeWithTag("conversation")
         try {
             openConversation {}
-            val mark = compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+            val finishGroup = compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
             val viewport = conversation.getUnclippedBoundsInRoot()
-            assertEquals(20f, (viewport.bottom - mark.getBoundsInRoot().bottom).value, 1f)
+            assertEquals(20f, (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value, 1f)
             compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
         } finally {
             response.countDown()

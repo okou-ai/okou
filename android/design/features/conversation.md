@@ -287,11 +287,13 @@ Ellipsize after two lines and expose the full suggestion to accessibility.
 Keep 8dp of space between the bottom of the last visible footer element and
 the end of the footer. Measure from the finish group when it stands alone
 and from the chip outline when a suggestion appears. Count the chip's lower
-touch-target inset toward that space. Use 12dp of transcript bottom padding
-when a completion footer is the last item. With the composer inset, this
-gives 24dp of visible clearance at the end of a long transcript. Verify the
-three visible gaps around the finish group and chip at default scale.
-Text leading may affect the visible edge of the
+touch-target inset toward that space. Keep transcript bottom padding fixed
+at 12dp so changes to the final row preserve the reading anchor. Use the
+transcript's end spacer to retain 16dp of total clearance when the last row
+is a different type and no feedback banner is visible. With the composer
+inset, the completion footer has 24dp of visible clearance at the end of a
+long transcript. Verify the three visible gaps around the finish group and
+chip at default scale. Text leading may affect the visible edge of the
 preceding reply at other font sizes.
 
 On tap, append the full suggestion to the draft on a new line when needed,
