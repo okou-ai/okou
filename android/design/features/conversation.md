@@ -72,9 +72,11 @@ no action to open the artifact.
 - Read a message containing only artifact references. Verify that the message
   and its titles are visible.
 - Read feedback with a quote and several artifact references. Verify that the
-  quote appears first and the original titles are selectable in note order.
+  quote appears first and the original titles appear in note order as selectable
+  plain text.
 - Check URL-like and Markdown-like titles in chat and feedback. Verify that they
-  appear literally, tapping them does not navigate, and no open action is offered.
+  appear literally, have no clickable target, and offer no action to open the
+  artifact.
 
 ## Reading and live history
 
