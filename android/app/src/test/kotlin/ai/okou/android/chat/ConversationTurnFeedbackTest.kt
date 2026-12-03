@@ -453,6 +453,7 @@ class ConversationTurnFeedbackTest {
 
         val footer = compose.onNodeWithTag(ConversationCompletionKey)
         val chip = compose.onNodeWithTag("conversation_followup")
+        val finish = compose.onNodeWithTag("conversation_finish_row")
         chip.assertTouchHeightIsEqualTo(48.dp, tolerance = 1.dp)
         val singleLineBounds = chip.getBoundsInRoot()
         assertEquals(32f, (singleLineBounds.bottom - singleLineBounds.top).value, 1f)
@@ -464,7 +465,9 @@ class ConversationTurnFeedbackTest {
                     fontScale.value = scale
                 }
                 val visibleChip = chip.getBoundsInRoot()
+                val finishBottom = finish.getUnclippedBoundsInRoot().bottom
                 val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+                assertEquals(16f, (visibleChip.top - finishBottom).value, 1f)
                 assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(

@@ -252,14 +252,15 @@ internal fun ConversationCompletionRow(
         val chip = measurables.getOrNull(1)?.measure(itemConstraints)
         val finishRowHeight = maxOf(finish.height, 24.dp.roundToPx())
         val finishTop = (finishRowHeight - finish.height + 1) / 2
-        val chipTop = finishRowHeight + 4.dp.roundToPx()
+        val finishBottom = finishTop + finish.height
+        // The native chip centers its outline inside the minimum touch target.
+        val touchInset = chip?.get(MinimumInteractiveTopAlignmentLine)?.coerceAtLeast(0) ?: 0
+        val chipTop = finishBottom + 16.dp.roundToPx() - touchInset
         val visibleBottomGap = 8.dp.roundToPx()
         val height =
             if (chip == null) {
-                finishTop + finish.height + visibleBottomGap
+                finishBottom + visibleBottomGap
             } else {
-                // The native chip centers its outline inside the minimum touch target.
-                val touchInset = chip[MinimumInteractiveTopAlignmentLine].coerceAtLeast(0)
                 chipTop + chip.height + (visibleBottomGap - touchInset).coerceAtLeast(0)
             }
         layout(finish.width, constraints.constrainHeight(height)) {

@@ -271,7 +271,8 @@ completion event has no time. Keep the work summary in its existing layout.
 
 Show up to one suggestion for the latest eligible normally completed reply.
 Request it once per eligible reply during a visit. Align the chip to the start
-of the footer, with its touch target 4dp below the finish row. It scrolls with
+of the footer. Place its outline 16dp below the visible finish group for
+both single-line and multiline labels. It scrolls with
 the transcript. Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
 style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
