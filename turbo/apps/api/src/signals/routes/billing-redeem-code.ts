@@ -206,6 +206,13 @@ const giftPageEnabled$ = computed(async (get) => {
   );
 });
 
+const usagePackGiftCodesEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.UsagePackGiftCodes,
+    await get(giftFeatureContext$),
+  );
+});
+
 const redeemCodePlan$ = orgPlanCapabilities(redeemCodeOrgId$);
 
 const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
@@ -252,7 +259,16 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
 
   const plan = await get(redeemCodePlan$);
   signal.throwIfAborted();
-  if (plan?.planKey !== "limited-free-1") {
+  const allowPlan = plan?.planKey === "limited-free-1";
+  const allowPacks =
+    plan?.status === "active" &&
+    (allowPlan ||
+      plan.planKey === "free" ||
+      plan.planKey === "pro" ||
+      plan.planKey === "team") &&
+    (await get(usagePackGiftCodesEnabled$));
+  signal.throwIfAborted();
+  if (!allowPlan && !allowPacks) {
     return { status: 200 as const, body: { redeemed: false } };
   }
 
@@ -291,7 +307,14 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
   }
   const m2mToken = tokenResult.value;
 
-  const url = new URL("/api/redeem-codes/consume", atomUrl);
+  // A separate provider route makes a paid workspace safe across provider rollbacks:
+  // an older provider cannot silently ignore a restriction and issue a plan.
+  const url = new URL(
+    allowPlan
+      ? "/api/redeem-codes/consume"
+      : "/api/redeem-codes/consume-usage-pack",
+    atomUrl,
+  );
 
   const result = await settle(
     accept(
@@ -303,13 +326,14 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
         },
         body: JSON.stringify({
           code: bodyResult.data.code,
+          ...(allowPlan && allowPacks ? { allowUsagePackOnly: true } : {}),
           email,
           org_id: auth.orgId,
           user_id: auth.userId,
         }),
         signal,
       }),
-      [200],
+      allowPlan ? [200] : [200, 204, 404],
     ),
     signal,
   );
@@ -325,6 +349,10 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
       );
     }
     return providerUnavailable("Redeem service unavailable");
+  }
+
+  if (!allowPlan && result.value.status !== 200) {
+    return { status: 200 as const, body: { redeemed: false } };
   }
 
   const body = await redemptionConfirmation(

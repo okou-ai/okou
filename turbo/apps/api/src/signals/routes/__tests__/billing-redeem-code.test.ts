@@ -126,6 +126,86 @@ describe("POST /api/billing/redeem-code", () => {
     },
   );
 
+  it.each(["pro", "team"] as const)(
+    "redeems only a member pack for a %s workspace in the pilot",
+    async (tier) => {
+      const app = await setupApp({
+        context,
+        routes: [...billingRedeemCodeRoutes, ...billingStatusRoutes],
+        isolatePg: true,
+      });
+      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      await postSubscriptionInvoicePaid(context.signal, {
+        ...fixture,
+        tier,
+        customerId: apiTestStripeCustomerId(fixture.orgId),
+        subscriptionId: `sub_${randomUUID()}`,
+        currentPeriodEnd: new Date(now() + 30 * 86400000),
+      });
+      const gift = {
+        planId: null,
+        creditAmount: 750,
+        subscriptionDurationDays: 7,
+      };
+      const requests: unknown[] = [];
+      server.use(
+        http.post(
+          `${ATOM_URL}/api/redeem-codes/consume-usage-pack`,
+          async ({ request }) => {
+            expect(request.headers.get("authorization")).toBe(
+              `Bearer ${ATOM_M2M_TOKEN}`,
+            );
+            const body: unknown = await request.json();
+            requests.push(body);
+            if (requests.length === 1)
+              return HttpResponse.json({
+                redemption: {
+                  ...gift,
+                  org_id: fixture.orgId,
+                  stripeInvoiceId: "in_private",
+                },
+              });
+            // A bundled code, followed by a provider without the restricted endpoint.
+            return new HttpResponse(null, {
+              status: requests.length === 2 ? 204 : 404,
+            });
+          },
+        ),
+      );
+      const client = app(billingRedeemCodeContract);
+      const headers = { authorization: "Bearer clerk-session" };
+      const redeem = async (code: string) => {
+        return (
+          await accept(
+            client.create({
+              headers,
+              body: { code, expectedOrgId: fixture.orgId },
+            }),
+            [200],
+          )
+        ).body;
+      };
+      expect(await redeem("PACK-GIFT")).toStrictEqual({ redeemed: true, gift });
+      expect(await redeem("TEAM-GIFT")).toStrictEqual({ redeemed: false });
+      expect(await redeem("ROLLED-BACK")).toStrictEqual({ redeemed: false });
+      expect(requests).toStrictEqual(
+        ["PACK-GIFT", "TEAM-GIFT", "ROLLED-BACK"].map((code) => {
+          return {
+            code,
+            org_id: fixture.orgId,
+            user_id: fixture.userId,
+            email: fixture.email,
+          };
+        }),
+      );
+      const status = await accept(
+        app(billingStatusContract).get({ headers }),
+        [200],
+      );
+      expect(status.body).toMatchObject({ tier, hasSubscription: true });
+    },
+  );
+
   it("redeems for a free workspace after onboarding is complete", async () => {
     const fixture = await setAdminSession();
     await createBddApi(context).completeOnboarding({
@@ -544,11 +624,20 @@ describe("POST /api/billing/redeem-code", () => {
   });
 
   it.each([
-    [{ subscriptionDurationDays: 7 }, { subscriptionDurationMonths: null }],
-    [{ subscriptionDurationMonths: 1 }, {}],
+    [
+      "pro",
+      { subscriptionDurationDays: 7 },
+      { subscriptionDurationMonths: null },
+    ],
+    ["team", { subscriptionDurationMonths: 1 }, {}],
+    [
+      null,
+      { subscriptionDurationDays: 7 },
+      { subscriptionDurationMonths: null },
+    ],
   ])(
     "returns only the intended workspace's public gift details (%j)",
-    async (duration, storedFields) => {
+    async (planId, duration, storedFields) => {
       const app = await setupApp({
         context,
         routes: billingRedeemCodeRoutes,
@@ -556,21 +645,27 @@ describe("POST /api/billing/redeem-code", () => {
       });
       const fixture = await setAdminSession(GIFT_PILOT_ORG);
       const gift = {
-        planId: "pro",
+        planId,
         creditAmount: 5000,
         ...duration,
       };
       server.use(
-        http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {
-          return HttpResponse.json({
-            redemption: {
-              ...gift,
-              ...storedFields,
-              org_id: fixture.orgId,
-              stripeInvoiceId: "in_private",
-            },
-          });
-        }),
+        http.post(
+          `${ATOM_URL}/api/redeem-codes/consume`,
+          async ({ request }) => {
+            expect(await request.json()).toMatchObject({
+              allowUsagePackOnly: true,
+            });
+            return HttpResponse.json({
+              redemption: {
+                ...gift,
+                ...storedFields,
+                org_id: fixture.orgId,
+                stripeInvoiceId: "in_private",
+              },
+            });
+          },
+        ),
       );
       const client = app(billingRedeemCodeContract);
       const response = await accept(
