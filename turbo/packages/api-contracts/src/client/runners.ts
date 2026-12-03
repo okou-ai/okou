@@ -2,7 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
-  runnersBuiltinFirewallsResolveContract as OriginalRunnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract as OriginalRunnersHeartbeatContract,
@@ -10,8 +10,8 @@ import type {
 } from "../contracts/runners";
 import type { ClientDescriptor } from "./types";
 
-export const runnersBuiltinFirewallsResolveContract: ClientDescriptor<
-  typeof OriginalRunnersBuiltinFirewallsResolveContract
+export const runnersBuiltinFirewallCatalogContract: ClientDescriptor<
+  typeof OriginalRunnersBuiltinFirewallCatalogContract
 > = {
   get: {
     method: "GET",

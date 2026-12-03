@@ -13,7 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { cronConnectorCatalogContract } from "@okouai/api-contracts/contracts/cron";
-import { runnersBuiltinFirewallsResolveContract } from "@okouai/api-contracts/contracts/runners";
+import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import {
   connectorCatalogArtifactSchema,
   CONNECTOR_CATALOG_ACTIVE_KEY,
@@ -99,7 +99,7 @@ describe("immutable connector catalog publication", () => {
       routes: [...cronConnectorCatalogRoutes, ...runnersRoutes],
       isolatePg: true,
     });
-    const getCatalog = app(runnersBuiltinFirewallsResolveContract).get;
+    const getCatalog = app(runnersBuiltinFirewallCatalogContract).get;
     const runnerHeaders = {
       authorization:
         "Bearer vm0_official_abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",

@@ -39,7 +39,7 @@ impl ApiDecodePath for ConnectorRuntimeSyncBatchResponse {
 
 impl ApiDecodePath for BuiltinFirewallCatalog {
     const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema =
-        &decode_paths::runners::builtin_firewalls::resolve::RESPONSE;
+        &decode_paths::runners::builtin_firewalls::RESPONSE;
 }
 
 pub(super) async fn decode_api_json<T: ApiDecodePath>(

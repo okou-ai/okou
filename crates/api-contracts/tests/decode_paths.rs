@@ -67,7 +67,7 @@ fn response_roots_keep_firewalls_location_specific() {
         DecodePathMapSegment::Unknown(_)
     ));
 
-    let catalog = decode_paths::runners::builtin_firewalls::resolve::RESPONSE.root();
+    let catalog = decode_paths::runners::builtin_firewalls::RESPONSE.root();
     let DecodePathMapSegment::Field(catalog_firewalls) = catalog.map_segment("firewalls") else {
         panic!("firewalls should be a fixed catalog field");
     };
