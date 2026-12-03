@@ -220,6 +220,7 @@ async fn initial_refresh_publishes_large_body_after_delayed_download() {
     .unwrap()
     .expect("refresh should publish the cache");
     let cache: BuiltinFirewallCatalogCache = serde_json::from_str(&content).unwrap();
+    drop(content);
     assert_eq!(
         cache.schema_version,
         BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION
