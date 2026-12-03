@@ -151,11 +151,11 @@ internal fun Modifier.restoreDirectoryFocus(
         return this
     }
     val rowOffset = request.rowOffset
-    if (rowOffset != null && revealRow != null) {
+    if (revealRow != null) {
         var scrolled by remember(request, revealRow) { mutableStateOf(false) }
         if (!scrolled) {
             LaunchedEffect(request, position, revealRow) {
-                if (focusKey == request.rowKey) {
+                if (rowOffset != null && focusKey == request.rowKey) {
                     position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
                 }
                 // A shorter window or a different search can leave the return target offscreen.
