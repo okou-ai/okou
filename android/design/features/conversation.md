@@ -56,23 +56,25 @@ content. Ordinary chat references remain inline.
 
 ## Read-only artifact references
 
-In received structured user messages and feedback notes, recognize an artifact
-reference only when it has exactly `type: "artifact"`, a catalog UUID in
-`artifactId`, and a nonempty string in `titleSnapshot`. Render the snapshot
-verbatim as selectable, static reference text using the existing supporting-text
-presentation. Do not interpret
-the title as Markdown, construct a catalog URL, fetch artifact details, or add a
-navigation target, menu, or composer picker. The snapshot is not access evidence.
-Keep malformed artifact parts and unfamiliar parts on the existing unsupported
-path, retaining their raw JSON in history.
+In received chat messages and feedback notes, show each artifact title verbatim
+as selectable plain text. Keep each reference in its original position in the
+message. In feedback, show the quote first and keep the note content in its
+original order.
 
-Acceptance: a message containing text, an artifact reference, and another
-reference retains their order and shows the full artifact title as literal text.
-An artifact-only input remains visible without an action. Feedback shows its
-quote followed by artifact titles in note order; other opaque note parts keep
-their current behavior. URL-looking titles remain static literal text. Invalid
-identifiers, empty or non-string titles, and extra fields retain their
-unsupported part and round-trip unchanged with the rest of the event.
+Keep a message visible when it contains only artifact references. Display titles
+that look like URLs or Markdown literally. References are non-clickable and have
+no action to open the artifact.
+
+### Artifact reference acceptance
+
+- Read a message with text, artifact references, and another reference. Verify
+  that the content stays in order and the full, original titles can be selected.
+- Read a message containing only artifact references. Verify that the message
+  and its titles are visible.
+- Read feedback with a quote and several artifact references. Verify that the
+  quote appears first and the original titles are selectable in note order.
+- Check URL-like and Markdown-like titles in chat and feedback. Verify that they
+  appear literally, tapping them does not navigate, and no open action is offered.
 
 ## Reading and live history
 
