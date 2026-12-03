@@ -95,11 +95,13 @@ final class ConversationCollectionContent<Content: View> {
     let prepared = prefetchedContent.removeValue(forKey: row.id)
     contentOrder.removeAll { $0 == row.id }
     if let prepared, matchesContent(prepared) {
+      PerfProbe.shared.configured(adopted: true)
       showContent(prepared, in: cell)
       if let height = prepared.observation.height {
         didObserveHeight(height, measurement)
       }
     } else {
+      PerfProbe.shared.configured(adopted: false)
       prepared?.view.removeFromSuperview()
       let observation = CellHeightObservation()
       observation.cell = cell

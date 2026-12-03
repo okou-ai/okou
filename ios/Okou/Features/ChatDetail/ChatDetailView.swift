@@ -146,6 +146,7 @@ struct ChatDetailView: View {
       }
     }
     .onAppear {
+      PerfProbe.shared.markOpen()
       scrolling.activate(reduceMotion: reduceMotion)
       conversation.setDetailVisible(true, owner: activityOwner)
     }
