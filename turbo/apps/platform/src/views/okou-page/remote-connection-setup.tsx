@@ -40,7 +40,11 @@ import {
   remoteDevicesEnabled$,
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteBackButton,
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 
 function ComputerUseChoice({ attaching }: { readonly attaching: boolean }) {
@@ -209,11 +213,7 @@ function ProtocolChoice({
         {attaching || setup.fromComputer || setup.sourceNetwork ? (
           <RemoteSetupNavigation />
         ) : (
-          <Button variant="quiet" className="mr-auto" onClick={leave}>
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </Button>
+          <RemoteCancelButton onClick={leave} />
         )}
       </RemoteDialogFooter>
     </>

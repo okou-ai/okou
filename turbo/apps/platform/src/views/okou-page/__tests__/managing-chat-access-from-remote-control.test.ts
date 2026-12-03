@@ -92,13 +92,13 @@ test("remote-control-guided-setup-124 A team-network shell and desktop share one
   expect(rows.ssh).toHaveTextContent(sshName);
   expect(rows.vnc).toHaveTextContent(vncName);
   await expect(
-    findFastControl("link", "Manage", rows.ssh),
+    findFastControl("link", sshName, rows.ssh),
   ).resolves.toHaveAttribute(
     "href",
     expect.stringContaining("remoteResource="),
   );
   await expect(
-    findFastControl("link", "Manage", rows.vnc),
+    findFastControl("link", vncName, rows.vnc),
   ).resolves.toHaveAttribute(
     "href",
     expect.stringContaining("remoteResource="),
@@ -144,7 +144,13 @@ test.each([
     expect(ssh).toBeChecked();
     expect(vnc.getAttribute("aria-checked")).toBe(String(protocol === "vnc"));
     expect(rows.defaults[protocol][0]?.defaultEnabled).toBeTruthy();
-    click(await findFastControl("link", "Manage", rows[protocol]));
+    click(
+      await findFastControl(
+        "link",
+        protocol === "ssh" ? sshName : vncName,
+        rows[protocol],
+      ),
+    );
     const permissions = await screen.findByText(
       "Server identity and chat permissions",
     );
@@ -161,7 +167,7 @@ test("remote-control-guided-setup-128 Chat-default failure leaves both remote co
   expect(alert).toHaveTextContent("Couldn't load remote access.");
   expect(within(rows.ssh).queryByRole("switch")).toBeNull();
   await expect(
-    findFastControl("link", "Manage", rows.ssh),
+    findFastControl("link", sshName, rows.ssh),
   ).resolves.toBeVisible();
   expect(rows.vnc).toBeVisible();
 });
@@ -175,6 +181,6 @@ test("remote-control-guided-setup-129 A missing desktop default disables only it
     "true",
   );
   await expect(
-    findFastControl("link", "Manage", rows.vnc),
+    findFastControl("link", vncName, rows.vnc),
   ).resolves.toBeVisible();
 });

@@ -1,30 +1,35 @@
-import { useGet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
-import { Button, LoadErrorRow } from "@okouai/ui";
+import { LoadErrorRow } from "@okouai/ui";
 import {
   openRemoteConnectionEditor$,
+  sshCloudflareConfigId,
   type RemoteConnectionEditor,
 } from "../../signals/remote-resource-detail.ts";
+import { RemoteEditButton } from "./remote-form-footer.tsx";
+import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function RemoteConnectionEditButton({
   resource,
-  disabled = false,
 }: {
   readonly resource: RemoteConnectionEditor;
-  readonly disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const [opening, open] = useLoadableSet(openRemoteConnectionEditor$);
   const signal = useGet(pageSignal$);
+  const configs = useLoadable(cloudflareAccessConfigs$);
+  const disabled =
+    resource.kind === "ssh" &&
+    sshCloudflareConfigId(resource.connection) !== null &&
+    (configs.state !== "hasData" || configs.data === null);
   return (
     <>
       {opening.state === "hasError" && (
         <LoadErrorRow
-          className="w-full"
+          className="order-first w-full"
           message={t(($) => {
             return resource.kind === "ssh"
               ? $.ssh.loadFailed
@@ -32,25 +37,16 @@ export function RemoteConnectionEditButton({
           })}
         />
       )}
-      <Button
-        size="sm"
-        variant="outline"
+      <RemoteEditButton
         aria-label={t(($) => {
           return $.remoteControlSetup.editConnection;
         })}
-        disabled={disabled || opening.state === "loading"}
-        aria-busy={opening.state === "loading"}
+        disabled={disabled}
+        pending={opening.state === "loading"}
         onClick={() => {
           detach(open(resource, signal), Reason.DomCallback);
         }}
-      >
-        {opening.state === "loading" && (
-          <Loader2 size={16} className="animate-spin" aria-hidden />
-        )}
-        {t(($) => {
-          return $.connectors.actions.edit;
-        })}
-      </Button>
+      />
     </>
   );
 }

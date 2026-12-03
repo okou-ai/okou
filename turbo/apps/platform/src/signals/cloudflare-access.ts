@@ -1,3 +1,4 @@
+import { restoreRemoteFormDraft$ } from "./remote-form-draft.ts";
 import {
   applyRemoteNetworkScope$,
   resetRemoteNetworkScope$,
@@ -209,8 +210,9 @@ const abandonCloudflareAccessSave$ = command(({ set }) => {
 });
 
 export const mountCloudflareAccessForm$ = onRef(
-  command(({ set }, form: HTMLFormElement, signal: AbortSignal) => {
+  command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     form.querySelector("input")?.focus();
+    set(restoreRemoteFormDraft$, form, get(dialog$));
     signal.addEventListener(
       "abort",
       () => {

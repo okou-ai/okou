@@ -539,8 +539,17 @@ export function mockCustomConnectorStory(
   );
 }
 
-export async function credentialMenuItem(name: string, action: string) {
-  const trigger = await findFastControl("button", "More options for " + name);
+export async function remoteMenuItem(
+  name: string,
+  action: string,
+  container?: HTMLElement,
+) {
+  const scope = container ?? screen.queryByRole("dialog") ?? document.body;
+  const trigger = await findFastControl(
+    "button",
+    "More options for " + name,
+    scope,
+  );
   await userEvent.setup({ delay: null }).click(trigger);
   return findFastControl("menuitem", action);
 }

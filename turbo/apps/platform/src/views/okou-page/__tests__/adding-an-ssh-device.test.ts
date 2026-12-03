@@ -342,7 +342,7 @@ test("an SSH connection added inside a device saves to that device and opens its
     ),
   );
   const actions = await screen.findByRole("menu");
-  expect(queryFastControl("menuitem", "Move", actions)).toBeNull();
+  expect(queryFastControl("menuitem", "Move to device…", actions)).toBeNull();
   const edit = await findFastControl("menuitem", "Edit connection", actions);
   await waitFor(() => {
     expect(edit).not.toHaveAttribute("aria-disabled", "true");

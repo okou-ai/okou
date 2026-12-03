@@ -1,3 +1,4 @@
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
@@ -46,7 +47,7 @@ test("vnc-settings-047 A saved connection is deleted only after confirming its d
     },
   );
   const details = await openDevice();
-  click(await findFastControl("button", "Delete connection", details));
+  click(await remoteMenuItem(subject, "Delete connection", details));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete connection",
   });
@@ -303,7 +304,7 @@ function pending(type: Source, alternate = false) {
   };
 }
 async function save(dialog: HTMLElement) {
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Add credential", dialog));
 }
 async function accepted(dialog: HTMLElement) {
   await save(dialog);

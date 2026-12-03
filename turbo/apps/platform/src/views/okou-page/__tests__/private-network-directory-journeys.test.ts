@@ -1,3 +1,4 @@
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -97,30 +98,27 @@ test("remote-control-guided-setup-023 The device section opens the empty directo
     screen.queryByRole("heading", { name: "Add remote connection" }),
   ).toBeNull();
 });
-test("remote-control-guided-setup-025 Only Manage opens personal Cloudflare settings and its enabled deletion action", async () => {
+test("remote-control-guided-setup-025 A network card opens personal Cloudflare settings and restores the directory on Back", async () => {
   const network = gateway();
   await visit({ cloudflare: [network] });
-  const label = await screen.findByText(network.name);
-  expect(label.closest('a,button,[role="button"]')).toBeNull();
-  click(label);
-  const manage = await findFastControl("link", "Manage " + network.name);
+  const manage = await findFastControl("link", network.name);
   const target = manage.getAttribute("href");
   expect(
     new URL(target!, location.origin).searchParams.get("remoteResource"),
   ).toBe("cloudflare:" + network.id);
   click(manage);
-  await findFastControl("button", "Edit settings");
+  await findFastControl("button", "Edit network");
   await expect(
-    findFastControl("button", "Delete Cloudflare Access"),
-  ).resolves.toBeEnabled();
+    remoteMenuItem(network.name, "Delete network"),
+  ).resolves.not.toHaveAttribute("aria-disabled", "true");
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
   expect(screen.getByText("Only me")).toBeVisible();
   expect(queryFastControl("button", "Add connection")).toBeNull();
   click(await findFastControl("button", "Back"));
-  const restored = await screen.findByText(network.name);
-  expect(restored.closest('a,button,[role="button"]')).toBeNull();
-  await expect(
-    findFastControl("link", "Manage " + network.name),
-  ).resolves.toHaveAttribute("href", target);
+  await expect(findFastControl("link", network.name)).resolves.toHaveAttribute(
+    "href",
+    target,
+  );
 });
 test("remote-control-guided-setup-108 A missing Tailscale edit link explains the failure and allows adding a network", async () => {
   await visit({}, "&network=tailscale&networkEdit=" + station().id);
@@ -273,8 +271,8 @@ test("network search preserves its query when following a linked host and return
     name: "Find private networks",
   });
   await fill(search, "tailscale");
-  expect(queryFastControl("link", "Manage Field access")).toBeNull();
-  const readOnly = await findFastControl("link", "View " + shared.name);
+  expect(queryFastControl("link", "Field access")).toBeNull();
+  const readOnly = await findFastControl("link", shared.name);
   expect(
     queryFastControl("button", "More options for " + shared.name),
   ).toBeNull();
@@ -287,12 +285,15 @@ test("network search preserves its query when following a linked host and return
     name: "Connection details",
   });
   await within(connection).findByText(host.displayName);
-  click(await findFastControl("button", "Close", connection));
+  click(await findFastControl("button", "Back", connection));
   const returned = await screen.findByRole("dialog", {
     name: "Private network settings",
   });
-  expect(queryFastControl("button", "Edit settings", returned)).toBeNull();
-  click(await findFastControl("button", "Close", returned));
+  expect(queryFastControl("button", "Edit network", returned)).toBeNull();
+  expect(
+    queryFastControl("button", "More options for " + shared.name, returned),
+  ).toBeNull();
+  click(await findFastControl("button", "Back", returned));
   await expect(
     screen.findByRole("textbox", { name: "Find private networks" }),
   ).resolves.toHaveValue("tailscale");
@@ -305,5 +306,5 @@ test("network search preserves its query when following a linked host and return
   ).resolves.toBeVisible();
   click(await findFastControl("button", "Clear search"));
   expect(restored).toHaveFocus();
-  await findFastControl("link", "Manage Field access");
+  await findFastControl("link", "Field access");
 });

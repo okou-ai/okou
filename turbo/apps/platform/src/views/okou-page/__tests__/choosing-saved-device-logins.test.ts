@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { credentialMenuItem } from "./connector-page-test-helpers.ts";
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import {
   queryFastControl,
   findFastControl,
@@ -162,7 +162,7 @@ test("A credential bound elsewhere during deletion is retained and its refreshed
     context,
     path: "/connectors?scope=remote-control&remoteView=credentials",
   });
-  click(await credentialMenuItem(credential.name, "Delete credential"));
+  click(await remoteMenuItem(credential.name, "Delete credential"));
   const confirmation = await dialog("Delete credential");
   await press("Delete credential", confirmation);
   await expect(
@@ -172,9 +172,6 @@ test("A credential bound elsewhere during deletion is retained and its refreshed
     findFastControl("button", "Delete credential", confirmation),
   ).resolves.toBeDisabled();
   await press("Cancel", confirmation);
-  const deletion = await credentialMenuItem(
-    credential.name,
-    "Delete credential",
-  );
+  const deletion = await remoteMenuItem(credential.name, "Delete credential");
   expect(deletion).toHaveAttribute("aria-disabled", "true");
 });

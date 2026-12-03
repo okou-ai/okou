@@ -1,4 +1,4 @@
-import { credentialMenuItem } from "./connector-page-test-helpers.ts";
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -90,7 +90,7 @@ test.each([
   async ({ protocol, account }) => {
     await start(base + "&remoteView=credentials&type=" + protocol);
     await screen.findByText(account.username);
-    click(await credentialMenuItem(account.name, "Edit credential"));
+    click(await remoteMenuItem(account.name, "Edit credential"));
     const dialog = await screen.findByRole("dialog");
     const controls = within(dialog);
     const toggle = await controls.findByRole("checkbox", {
@@ -130,28 +130,75 @@ test.each([
 test("remote-control-guided-setup-085 The saved-login bookmark still explains disabled deletion for in-use credentials", async () => {
   await start(base + "&remoteView=credentials");
   for (const record of [inventory().shell, inventory().screenLogin]) {
-    const deletion = await credentialMenuItem(record.name, "Delete credential");
+    const deletion = await remoteMenuItem(record.name, "Delete credential");
     expect(deletion).toHaveAttribute("aria-disabled", "true");
     await esc();
     click(await findFastControl("link", record.name));
     const details = await screen.findByRole("dialog", { name: record.name });
     await within(details).findByText(/This credential is still in use/);
+    const hostName = record.hosts[0]!.displayName;
+    click(await findFastControl("link", hostName, details));
+    const connection = await screen.findByRole("dialog", {
+      name: "Connection details",
+    });
+    await expect(
+      within(connection).findByText(hostName),
+    ).resolves.toBeVisible();
+    const back = await findFastControl("button", "Back", connection);
+    expect(back).toHaveAccessibleName("Back");
+    expect(back.querySelector("svg")).toBeNull();
     expect(
-      within(details).getByText(record.hosts[0]!.displayName),
-    ).toBeVisible();
-    await esc();
+      queryFastControl("button", "Delete connection", connection),
+    ).toBeNull();
+    click(back);
+    const returned = await screen.findByRole("dialog", { name: record.name });
+    await expect(
+      findFastControl("link", hostName, returned),
+    ).resolves.toBeVisible();
+    await press("Back", returned);
   }
   click(await screen.findByTestId("connectors-scope-remote-control"));
   await screen.findByText(ssh.displayName);
   expect(screen.getByText(vnc.displayName)).toBeVisible();
   expect(queryFastControl("button", "Edit credential")).toBeNull();
 });
+test("Back keeps a credential name within its detail and clears replacement secrets", async () => {
+  const { shell } = inventory();
+  await start(
+    base + "&remoteView=credentials&remoteCredential=ssh:" + shell.id,
+  );
+  const edit = async () => {
+    const details = await screen.findByRole("dialog", { name: shell.name });
+    await press("Edit credential", details);
+    const name = await screen.findByLabelText("Credential name");
+    return {
+      name,
+      editor: screen.getByRole("dialog", { name: "Edit credential" }),
+    };
+  };
+  const { name, editor } = await edit();
+  await fill(name, "Draft login");
+  const change = within(editor).getByRole("checkbox", {
+    name: "Change login details",
+  });
+  await userEvent.setup({ delay: null }).click(change);
+  await fill(within(editor).getByLabelText(/^Password$/), "fixture-only");
+  expect(name).toHaveValue("Draft login");
+  await press("Back", editor);
+  const reopened = await edit();
+  expect(reopened.name).toHaveValue("Draft login");
+  expect(within(reopened.editor).queryByLabelText(/^Password$/)).toBeNull();
+  await press("Back", reopened.editor);
+  await press("Back", await screen.findByRole("dialog", { name: shell.name }));
+  click(await findFastControl("link", shell.name));
+  expect((await edit()).name).toHaveValue(shell.name);
+});
 test("remote-control-guided-setup-033 Reopening network settings discards the revealed replacement secret", async () => {
   await start(
     "/connectors?scope=private-network&remoteResource=tailscale:" +
       inventory().network.id,
   );
-  await press("Edit settings");
+  await press("Edit network");
   const replace = await screen.findByRole("checkbox", {
     name: "Replace OAuth credentials",
   });
@@ -170,7 +217,7 @@ test("remote-control-guided-setup-033 Reopening network settings discards the re
   expect(secret).toHaveAttribute("type", "text");
   expect(secret).toHaveValue("local-secret");
   await press("Close");
-  await press("Edit settings");
+  await press("Edit network");
   const reopened = await screen.findByRole("checkbox", {
     name: "Replace OAuth credentials",
   });

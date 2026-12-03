@@ -1,3 +1,4 @@
+import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import {
   RemoteSetupCaption,
   RemoteSetupNavigation,
@@ -25,7 +26,7 @@ import {
 import { KerberosConnectionFields } from "./vnc-kerberos-fields.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
-  RemoteBackButton,
+  RemoteFormBackButton,
   RemoteDialogFooter,
   RemoteFormFooter,
 } from "./remote-form-footer.tsx";
@@ -651,7 +652,7 @@ function useVncFormSubmission(
       : dialog.kind === "delete" || dialog.kind === "delete-credential"
         ? title
         : t(($) => {
-            return $.vnc.save;
+            return inlineCreate ? $.remoteControlSetup.add : $.vnc.save;
           }),
     submit(form: HTMLFormElement) {
       if (saving || uncertain || conflict || blocked) {
@@ -704,6 +705,7 @@ function VncForm({
   const close = useSet(closeVncDialog$);
   const dismiss = onCancel ?? close;
   const mount = useSet(mountVncForm$);
+  const draftRoute = useGet(vncTransport$);
   const clearSaveMessage = useSet(clearVncSaveMessage$);
   const { title, description } = useVncPresentation(dialog, inline);
   const update = useSet(updateRemoteSetup$);
@@ -711,8 +713,9 @@ function VncForm({
     dialog.kind === "delete" || dialog.kind === "delete-credential";
   const back = inlineCreate ? (
     <RemoteSetupNavigation saving={saving} />
-  ) : inline && dialog.kind === "edit" ? (
-    <RemoteBackButton onClick={dismiss} disabled={saving} />
+  ) : inline &&
+    (dialog.kind === "edit" || dialog.kind === "edit-credential") ? (
+    <RemoteFormBackButton onClick={dismiss} disabled={saving} />
   ) : undefined;
   return (
     <RemoteEditorFrame
@@ -733,6 +736,8 @@ function VncForm({
       <form
         ref={mount}
         id="remote-vnc-edit-form"
+        data-draft-version={remoteFormVersion(dialog)}
+        data-draft-route={draftRoute}
         autoComplete="off"
         noValidate={inlineCreate}
         aria-busy={saving}

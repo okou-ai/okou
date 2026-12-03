@@ -1,3 +1,4 @@
+import { restoreRemoteFormDraft$ } from "./remote-form-draft.ts";
 import { resetRemoteLogin$ } from "./remote-login.ts";
 import { command, computed, state } from "ccstate";
 import type {
@@ -877,6 +878,10 @@ export const closeVncCredentialDialog$ = command(({ get, set }) => {
 export const mountVncForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     const mountedDialog = get(dialog$);
+    const host = set(restoreRemoteFormDraft$, form, mountedDialog);
+    if (host !== undefined) {
+      set(editVncDestinationHost$, host);
+    }
     const mountedSession = get(authenticatedSessionKey$);
     signal.addEventListener(
       "abort",

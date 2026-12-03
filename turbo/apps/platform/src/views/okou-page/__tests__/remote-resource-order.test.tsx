@@ -289,7 +289,7 @@ function tailnet(
 function managedNetworks(section: HTMLElement): string[] {
   return queryAllByRoleFast("link", section).flatMap((link) => {
     const label = link.getAttribute("aria-label") ?? "";
-    return label.startsWith("Manage ") ? [label.slice("Manage ".length)] : [];
+    return label ? [label] : [];
   });
 }
 
@@ -344,12 +344,10 @@ test("A tailscale network shows linked hosts in natural order", async () => {
   });
   await setupPage({ context, path: "/connectors?scope=private-network" });
   await waitFor(() => {
-    expect(
-      getConnectorAction("link", "Manage Home tailnet"),
-    ).toBeInTheDocument();
+    expect(getConnectorAction("link", "Home tailnet")).toBeInTheDocument();
   });
 
-  click(getConnectorAction("link", "Manage Home tailnet"));
+  click(getConnectorAction("link", "Home tailnet"));
 
   const usage = await screen.findByRole("heading", {
     name: "Connections using this network",

@@ -1,3 +1,4 @@
+import { restoreRemoteFormDraft$ } from "./remote-form-draft.ts";
 import { resetRemoteLogin$ } from "./remote-login.ts";
 import type {
   InitClientReturn,
@@ -64,6 +65,7 @@ const resetFormSave$ = resetSignal();
 export const mountSshForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     const mounted = get(dialog$);
+    set(restoreRemoteFormDraft$, form, mounted);
     signal.addEventListener("abort", () => {
       form.reset();
       if (get(dialog$)?.instanceId === mounted?.instanceId) {

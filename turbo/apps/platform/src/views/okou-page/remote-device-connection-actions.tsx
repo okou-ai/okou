@@ -1,7 +1,6 @@
 import type {
   RemoteDeviceDirectoryItem,
   RemoteDeviceConnection,
-  RemoteDeviceConnectionKind,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -13,11 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
-  IconButton,
+  DropdownMenuSeparator,
   Select,
   SelectContent,
   SelectItem,
@@ -26,9 +22,13 @@ import {
 } from "@okouai/ui";
 import { useGet, useSet, useLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ArrowRightLeft, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Pencil } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  RemoteActionsMenu,
+  RemoteDeleteMenuItem,
+} from "./remote-actions-menu.tsx";
 import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { now } from "../../lib/time.ts";
 import { durationUnitFormats$ } from "../../signals/locale-formatters.ts";
@@ -45,10 +45,10 @@ import {
   sshCloudflareConfigId,
   type RemoteConnectionEditor,
 } from "../../signals/remote-resource-detail.ts";
-import { sshConnections$ } from "../../signals/ssh.ts";
-import { vncConnections$ } from "../../signals/vnc.ts";
+import { openSshDialog$, sshConnections$ } from "../../signals/ssh.ts";
+import { openVncDialog$, vncConnections$ } from "../../signals/vnc.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
-import { onDomEventFn } from "../../signals/utils.ts";
+import { detach, Reason, onDomEventFn } from "../../signals/utils.ts";
 
 function DeviceConnectionMenuItems({
   children,
@@ -89,6 +89,9 @@ function DeviceConnectionMenuItems({
   return (
     <>
       <DropdownMenuItem
+        aria-label={t(($) => {
+          return $.remoteControlSetup.editConnection;
+        })}
         disabled={!!unavailable}
         onClick={() => {
           if (resource) {
@@ -98,24 +101,22 @@ function DeviceConnectionMenuItems({
       >
         <Pencil size={14} aria-hidden />
         {t(($) => {
-          return $.remoteControlSetup.editConnection;
+          return $.connectors.actions.edit;
         })}
       </DropdownMenuItem>
       {children}
-      <DropdownMenuItem
+      <DropdownMenuSeparator />
+      <RemoteDeleteMenuItem
         disabled={!!unavailable}
-        className="text-destructive focus:text-destructive"
+        label={t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
         onClick={() => {
           if (resource) {
             open(resource, "delete");
           }
         }}
-      >
-        <Trash2 size={14} aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.deleteConnection;
-        })}
-      </DropdownMenuItem>
+      />
     </>
   );
 }
@@ -235,38 +236,38 @@ function MoveConnectionForm({
   );
 }
 
-export function RemoteDeviceConnectionActions({
-  device,
-  connection,
-  destinations,
-  inMenu = false,
-}: ConnectionDeviceProps & {
-  readonly inMenu?: boolean;
+function ConnectionMenu({
+  name,
+  triggerId,
+  moveFrom,
+  children,
+}: {
+  readonly name: string;
+  readonly triggerId: string;
+  readonly moveFrom?: ConnectionDeviceProps;
+  readonly children?: (moveItem: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const [moving, move] = useLoadableSet(moveRemoteDeviceConnection$);
   const busy = moving.state === "loading";
-  const kind = connection.kind;
-  const editable = kind === "ssh" || kind === "vnc";
-  if (!destinations.length && !(inMenu && editable)) {
+  const canMove = moveFrom && moveFrom.destinations.length > 0;
+  if (!canMove && !children) {
     return null;
   }
-  const triggerId = `remote-connection-options-${connection.kind}-${connection.id}`;
-  const moveLabel = t(($) => {
-    return $.remoteDevices.move;
-  });
-  const moveItem =
-    destinations.length > 0 ? (
-      <DialogTrigger
-        nativeButton={false}
-        role="menuitem"
-        render={<DropdownMenuItem />}
-      >
-        <ArrowRightLeft size={14} aria-hidden />
-        {moveLabel}
-      </DialogTrigger>
-    ) : null;
+  const moveItem = canMove ? (
+    <DialogTrigger
+      nativeButton={false}
+      role="menuitem"
+      render={<DropdownMenuItem />}
+    >
+      <ArrowRightLeft size={14} aria-hidden />
+      {t(($) => {
+        return $.remoteDevices.moveToDevice;
+      })}
+      …
+    </DialogTrigger>
+  ) : null;
   return (
     <Dialog
       onOpenChange={(open, details) => {
@@ -275,101 +276,117 @@ export function RemoteDeviceConnectionActions({
         }
       }}
     >
-      {inMenu ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            id={triggerId}
-            render={
-              <IconButton
-                className="size-7"
-                aria-label={t(
-                  ($) => {
-                    return $.remoteDevices.moreOptions;
-                  },
-                  { name: connection.displayName },
-                )}
-              />
-            }
-          >
-            <MoreHorizontal size={16} aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {editable ? (
-              <DeviceConnectionMenuItems
-                connectionId={connection.id}
-                kind={kind}
-              >
-                {moveItem}
-              </DeviceConnectionMenuItems>
-            ) : (
-              moveItem
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : (
-        <DialogTrigger
-          render={
-            <Button
-              size="sm"
-              variant="outline"
-              className="self-end max-sm:px-2"
-            />
-          }
-        >
-          <ArrowRightLeft size={14} aria-hidden />
-          {moveLabel}
-        </DialogTrigger>
-      )}
-      <DialogContent
-        maxWidth="md"
-        scrollable={false}
-        contentClassName="flex flex-col"
-        finalFocus={
-          inMenu
-            ? () => {
-                return document.getElementById(triggerId);
-              }
-            : undefined
-        }
-      >
-        <MoveConnectionForm
-          device={device}
-          connection={connection}
-          destinations={destinations}
-          busy={busy}
-          failed={moving.state === "hasError"}
-          onMove={(target) => {
-            return move(connection, device.id, target, signal);
+      <RemoteActionsMenu name={name} id={triggerId}>
+        {children ? children(moveItem) : moveItem}
+      </RemoteActionsMenu>
+      {canMove && (
+        <DialogContent
+          maxWidth="md"
+          scrollable={false}
+          contentClassName="flex flex-col"
+          finalFocus={() => {
+            return document.getElementById(triggerId);
           }}
-        />
-      </DialogContent>
+        >
+          <MoveConnectionForm
+            {...moveFrom}
+            busy={busy}
+            failed={moving.state === "hasError"}
+            onMove={(target) => {
+              return move(
+                moveFrom.connection,
+                moveFrom.device.id,
+                target,
+                signal,
+              );
+            }}
+          />
+        </DialogContent>
+      )}
     </Dialog>
   );
 }
 
-export function RemoteResourceMove({
-  connectionId,
-  kind,
+export function RemoteDeviceConnectionActions(props: ConnectionDeviceProps) {
+  const { kind, id, displayName } = props.connection;
+  return (
+    <ConnectionMenu
+      name={displayName}
+      triggerId={`remote-connection-options-${kind}-${id}`}
+      moveFrom={props}
+    >
+      {kind === "ssh" || kind === "vnc"
+        ? (moveItem) => {
+            return (
+              <DeviceConnectionMenuItems connectionId={id} kind={kind}>
+                {moveItem}
+              </DeviceConnectionMenuItems>
+            );
+          }
+        : undefined}
+    </ConnectionMenu>
+  );
+}
+
+export function RemoteResourceConnectionMenu({
+  resource,
+  disabled = false,
 }: {
-  readonly connectionId: string;
-  readonly kind: RemoteDeviceConnectionKind;
+  readonly resource: RemoteConnectionEditor;
+  readonly disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const owner = devices?.find((device) => {
-    return device.connections.some((c) => {
-      return c.kind === kind && c.id === connectionId;
+  const ssh = useSet(openSshDialog$);
+  const vnc = useSet(openVncDialog$);
+  const signal = useGet(pageSignal$);
+  const { kind, connection } = resource;
+  const owner = devices?.find((d) => {
+    return d.connections.some((c) => {
+      return c.kind === kind && c.id === connection.id;
     });
   });
-  const connection = owner?.connections.find((c) => {
-    return c.kind === kind && c.id === connectionId;
+  const deviceConnection = owner?.connections.find((c) => {
+    return c.kind === kind && c.id === connection.id;
   });
-  return owner && connection && devices ? (
-    <RemoteDeviceConnectionActions
-      device={owner}
-      connection={connection}
-      destinations={devices.filter((d) => {
-        return d.id !== owner.id;
-      })}
-    />
-  ) : null;
+  return (
+    <ConnectionMenu
+      name={connection.displayName}
+      triggerId={`remote-resource-options-${kind}-${connection.id}`}
+      moveFrom={
+        owner && devices && deviceConnection
+          ? {
+              device: owner,
+              connection: deviceConnection,
+              destinations: devices.filter((d) => {
+                return d.id !== owner.id;
+              }),
+            }
+          : undefined
+      }
+    >
+      {(moveItem) => {
+        return (
+          <>
+            {moveItem}
+            {moveItem && <DropdownMenuSeparator />}
+            <RemoteDeleteMenuItem
+              label={t(($) => {
+                return $.remoteControlSetup.deleteConnection;
+              })}
+              disabled={disabled}
+              onClick={() => {
+                detach(
+                  resource.kind === "ssh"
+                    ? ssh("delete", resource.connection, signal)
+                    : vnc("delete", resource.connection, signal),
+                  Reason.DomCallback,
+                );
+              }}
+            />
+          </>
+        );
+      }}
+    </ConnectionMenu>
+  );
 }

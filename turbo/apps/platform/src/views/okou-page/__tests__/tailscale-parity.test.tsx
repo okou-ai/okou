@@ -8,7 +8,10 @@ import { expect, test } from "vitest";
 
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { getConnectorAction } from "./connector-page-test-helpers.ts";
+import {
+  remoteMenuItem,
+  getConnectorAction,
+} from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
@@ -43,12 +46,12 @@ async function openHomeTailnet(): Promise<void> {
     path: `/connectors?scope=private-network&remoteResource=tailscale:${remoteId("a", 1)}`,
   });
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit settings")).toBeEnabled();
+    expect(getConnectorAction("button", "Edit network")).toBeEnabled();
   });
 }
 
 async function editHomeTailnet(): Promise<void> {
-  click(getConnectorAction("button", "Edit settings"));
+  click(getConnectorAction("button", "Edit network"));
   await expect(
     screen.findByRole("heading", { name: "Edit Tailscale" }),
   ).resolves.toBeInTheDocument();
@@ -68,7 +71,8 @@ test("A common SSH notice refreshes network usage and restores deletion after un
   });
   await openHomeTailnet();
   expect(screen.getByText(NOT_USED)).toBeInTheDocument();
-  expect(getConnectorAction("button", "Delete Tailscale")).toBeEnabled();
+  const remove = await remoteMenuItem("Home tailnet", "Delete network");
+  expect(remove).not.toHaveAttribute("aria-disabled", "true");
 
   announceSshChange(inventory, [
     { id: remoteId("b", 1), displayName: "Private server" },
@@ -78,13 +82,13 @@ test("A common SSH notice refreshes network usage and restores deletion after un
     screen.findByText("Private server"),
   ).resolves.toBeInTheDocument();
   expect(screen.queryByText(NOT_USED)).not.toBeInTheDocument();
-  expect(getConnectorAction("button", "Delete Tailscale")).toBeDisabled();
+  expect(remove).toHaveAttribute("aria-disabled", "true");
 
   announceSshChange(inventory, []);
 
   await expect(screen.findByText(NOT_USED)).resolves.toBeInTheDocument();
   expect(screen.queryByText("Private server")).not.toBeInTheDocument();
-  expect(getConnectorAction("button", "Delete Tailscale")).toBeEnabled();
+  expect(remove).not.toHaveAttribute("aria-disabled", "true");
 });
 
 test("Saving unchanged normalized metadata returns to details even when writes are unavailable", async () => {
@@ -99,10 +103,10 @@ test("Saving unchanged normalized metadata returns to details even when writes a
   await fill(screen.getByLabelText("Network name"), "  Home tailnet  ");
   await fill(screen.getByLabelText("Allowed tags"), "tag:okou tag:build");
 
-  click(getConnectorAction("button", "Save network"));
+  click(getConnectorAction("button", "Save"));
 
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit settings")).toBeEnabled();
+    expect(getConnectorAction("button", "Edit network")).toBeEnabled();
   });
   expect(
     screen.getByRole("heading", { name: "Home tailnet", level: 2 }),
@@ -128,7 +132,7 @@ test("An intentional tag-order edit is saved against the current revision", asyn
   await editHomeTailnet();
   await fill(screen.getByLabelText("Allowed tags"), "tag:build tag:okou");
 
-  click(getConnectorAction("button", "Save network"));
+  click(getConnectorAction("button", "Save"));
 
   await expect(
     screen.findByText("tag:build, tag:okou"),

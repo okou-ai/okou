@@ -28,6 +28,7 @@ export function RemoteEditorFrame({
   entry,
   title,
   description,
+  actions,
   busy = false,
   onClose,
   children,
@@ -37,10 +38,12 @@ export function RemoteEditorFrame({
   readonly entry?: RemoteSetupEntry;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  readonly actions?: ReactNode;
   readonly busy?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
+  const titleActions = entry?.aside ?? actions;
   return (
     <DialogStep
       maxWidth={wide ? "2xl" : "lg"}
@@ -57,10 +60,12 @@ export function RemoteEditorFrame({
       }}
     >
       <DialogHeader className="shrink-0 pr-7">
-        {entry?.aside ? (
+        {titleActions ? (
           <div className="flex items-center justify-between gap-3">
-            <DialogTitle>{entry.title}</DialogTitle>
-            {entry.aside}
+            <DialogTitle className="min-w-0 break-words">
+              {entry?.title ?? title}
+            </DialogTitle>
+            {titleActions}
           </div>
         ) : (
           <DialogTitle>{entry?.title ?? title}</DialogTitle>
