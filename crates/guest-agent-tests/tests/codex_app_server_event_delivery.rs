@@ -10,7 +10,7 @@ use guest_contracts::diagnostics::{EventDeliveryResponseState, HttpAttemptFailur
 use std::time::Duration;
 
 const RUN_ID: &str = "codex-app-server-event-delivery-test";
-const TOTAL_EVENTS: usize = 4;
+const WEBHOOK_SEQUENCES: [u32; 2] = [0, 2];
 
 #[tokio::test]
 async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence()
@@ -35,7 +35,6 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     runtime.http = guest_agent::http::HttpClient::with_api_config(
@@ -61,7 +60,7 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
     let mut failed_sequences = None;
     let mut failed_attempts = 0usize;
     let mut failed_request_ids = Vec::new();
-    while logical_sequences.len() < TOTAL_EVENTS || failed_attempts < 3 {
+    while logical_sequences.len() < WEBHOOK_SEQUENCES.len() || failed_attempts < 3 {
         let request = server.next_request(Duration::from_secs(5)).await?;
         if logical_sequences.is_empty() && failed_attempts == 0 {
             common::wait_for_file_contains(
@@ -72,7 +71,7 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
             .await?;
         }
         let sequences = common::event_request_sequences(&request.request)?;
-        if sequences.contains(&1) {
+        if sequences.contains(&2) {
             if let Some(expected) = &failed_sequences {
                 assert_eq!(
                     &sequences, expected,
@@ -97,7 +96,7 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
         }
     }
 
-    let failed_sequences = failed_sequences.expect("sequence 1 should belong to a failed batch");
+    let failed_sequences = failed_sequences.expect("assistant output should be in a failed batch");
     let expected_watermark = logical_sequences
         .iter()
         .copied()
@@ -112,7 +111,7 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
     let delivery = cli_result
         .event_delivery
         .ok_or("failed delivery omitted structured diagnostic")?;
-    assert_eq!(delivery.total_events, TOTAL_EVENTS as u64);
+    assert_eq!(delivery.total_events, WEBHOOK_SEQUENCES.len() as u64);
     assert_eq!(delivery.failed_batches, 1);
     assert_eq!(delivery.last_acknowledged_sequence, expected_watermark);
     let failed_batch = delivery
@@ -137,8 +136,7 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
     }));
     assert_eq!(failed_attempts, 3);
     assert_eq!(
-        logical_sequences,
-        (0..TOTAL_EVENTS as u32).collect::<Vec<_>>(),
+        logical_sequences, WEBHOOK_SEQUENCES,
         "logical batches should cover the translated Codex events in FIFO order"
     );
 

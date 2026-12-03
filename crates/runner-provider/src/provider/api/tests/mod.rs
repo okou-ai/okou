@@ -257,6 +257,36 @@ async fn api_client_resolves_builtin_firewall_catalog() {
 }
 
 #[tokio::test]
+async fn api_client_rejects_trailing_builtin_firewall_catalog_data() {
+    let body = br#"{
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "catalogVersion": "test-catalog",
+        "firewalls": {
+            "example": {
+                "name": "example",
+                "apis": [{"base": "https://example.com", "auth": {"headers": {}}}]
+            }
+        }
+    } {"secret-trailing-data": true}"#;
+    let server =
+        RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response("200 OK", body))]).await;
+    let api = api_client_for_url(server.url());
+
+    let error = api.resolve_builtin_firewall_catalog().await.unwrap_err();
+    let ProviderError::Api(message) = error else {
+        panic!("expected ProviderError::Api, got {error:?}");
+    };
+    assert!(
+        message.starts_with(
+            "builtin firewall catalog resolve decode: failed at <root>: trailing characters; syntax error at line "
+        ),
+        "unexpected error: {message}"
+    );
+    assert!(!message.contains("secret-trailing-data"));
+    server.assert_finished().await;
+}
+
+#[tokio::test]
 async fn api_client_rejects_builtin_firewall_catalog_key_name_mismatch() {
     let server = MockServer::start_async().await;
     let mock = server

@@ -60,6 +60,7 @@ export const maybeEmitRunUsageEvent$ = command(
         userId: settled.userId,
         orgId: settled.orgId,
         threadId: settled.chatThreadId,
+        syncThroughSeqId: inserted.seqId,
       },
       signal,
     );

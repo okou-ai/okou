@@ -45,7 +45,7 @@ pub use cli_test_support::{
 
 use cli_test_support::json_fixture::read_json_lines;
 use nix::sys::resource::{Resource, getrlimit, rlim_t, setrlimit};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::future::Future;
 use std::io;
@@ -55,6 +55,32 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 
 pub type SystemLogOverrideGuard = system_log::SystemLogOverrideGuard;
+
+pub fn claude_text_event(text: impl Into<String>) -> Value {
+    let block = Value::Object(Map::from_iter([
+        ("type".into(), "text".into()),
+        ("text".into(), Value::String(text.into())),
+    ]));
+    let message = Value::Object(Map::from_iter([
+        ("role".into(), "assistant".into()),
+        ("content".into(), Value::Array(vec![block])),
+    ]));
+    Value::Object(Map::from_iter([
+        ("type".into(), "assistant".into()),
+        ("message".into(), message),
+    ]))
+}
+
+pub fn webhook_event_sequences(requests: &[RecordedRequest]) -> Result<Vec<u32>, String> {
+    let mut sequences = Vec::new();
+    for request in requests
+        .iter()
+        .filter(|request| request.path == "/api/webhooks/run/events")
+    {
+        sequences.extend(event_request_sequences(request)?);
+    }
+    Ok(sequences)
+}
 
 /// 128 + SIGTERM(15). Rust / glibc's default signal handler maps a
 /// SIGTERM-terminated process to this exit code.

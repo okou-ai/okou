@@ -552,7 +552,6 @@ fn is_info_level_job_failure(diagnostic: &FailureDiagnostic, error: &str) -> boo
                     && error == "Provider finish_reason: error"
             )
         }
-        FailureClass::ClaudeZeroTurnNoHistory => true,
         _ => false,
     }
 }

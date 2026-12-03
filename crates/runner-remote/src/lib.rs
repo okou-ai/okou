@@ -6,6 +6,7 @@ mod authority_request;
 mod authority_response;
 mod cloudflare;
 mod connector_accounts;
+pub mod debug_events;
 mod destination;
 mod diagnostics;
 pub mod guest_rpc;

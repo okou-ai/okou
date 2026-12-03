@@ -61,7 +61,7 @@ pub(crate) fn extract(
         |path, entry_type, size, header| {
             let mode = header
                 .mode()
-                .map_err(|error| DownloadError::new(format!("Invalid archive entry: {error}")))?;
+                .map_err(|error| archive::archive_error("Invalid archive entry", error))?;
             let path = path.to_str().ok_or_else(|| {
                 DownloadError::new("Invalid archive entry: Template path is not UTF-8")
             })?;

@@ -1,5 +1,5 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { mockMonotonicNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -178,6 +178,10 @@ test("browser-viewer-acquisition-008 reconnects the disconnected browser on its 
   expect(screen.getByLabelText("Address")).toHaveValue(address);
 });
 test("browser-viewer-acquisition-009 obtains a fresh input destination after permission returns", async () => {
+  let clock = 10_000;
+  mockNow(() => {
+    return clock;
+  }, context.signal);
   const { service, page, submit } = browserService("suspended");
   const threadId = page.viewer.browser.threadId;
   const snapshot = [
@@ -207,6 +211,7 @@ test("browser-viewer-acquisition-009 obtains a fresh input destination after per
   stream.setEvents([revoke]);
   context.mocks.ably.trigger("threadListChanged");
   await screen.findByText(denied);
+  clock += 1000;
   service.onStart = undefined;
   service.state = "renewed";
   stream.setEvents([revoke, renew]);

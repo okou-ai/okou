@@ -13,6 +13,7 @@ import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.RunControlPhase
+import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
 import android.content.Intent
 import android.os.Looper
@@ -952,7 +953,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
             messageText(pending.eventId, "Sending…").assertDoesNotExist()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             assertEquals(0, app.fixture.inputs.size)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithTag("chat_${pending.threadId}").assertDoesNotExist()
@@ -974,7 +974,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             }
             messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             val acceptedBody = messageText(pending.eventId, prompt).getUnclippedBoundsInRoot()
             assertEquals(sendingBody.left, acceptedBody.left)
             assertEquals(sendingBody.right, acceptedBody.right)
@@ -1053,7 +1052,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 compose.onAllNodesWithText(prompt).fetchSemanticsNodes().size == 1
             }
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             app.sendGate.countDown()
             create.countDown()
             awaitConversation { app.fixture.inputs.containsKey(pending.eventId) }
@@ -1165,33 +1163,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun rejectedFirstSendRestoresTheDraftAndLeavesNoChat() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        app.fixture.rejectSend = true
-        compose.onNodeWithText("New chat").performClick()
-        captureOwners()
-        awaitConversation { editor?.uiState?.value?.journal != null }
-        val prompt = "Keep my rejected first input"
-        val input = compose.onNodeWithTag("message_input")
-        input.performTextInput(prompt)
-        compose.onNodeWithContentDescription("Send").performClick()
-        awaitConversation {
-            app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
-        }
-        val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-        messageText(pending.eventId, prompt).assertIsDisplayed()
-        app.sendGate.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Couldn’t send. Your draft is kept."), 10_000)
-        input.assertTextContains(prompt)
-        messageText(pending.eventId, prompt).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Send").assertIsEnabled()
-        compose.onNodeWithText("Check delivery").assertDoesNotExist()
-        assertTrue(app.fixture.created.isEmpty())
-        assertTrue(app.fixture.inputs.isEmpty())
-    }
-
-    @Test
     fun firstInputKeepsItsEditorWhenTheChatRowAndHistoryArriveBeforeTheReceipt() {
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
@@ -1226,7 +1197,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("New conversation").performClick()
             compose.onNodeWithTag("message_input").assertTextContains("Keep this newer draft")
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
             app.sendGate.countDown()
             awaitConversation {
                 editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.receipt?.eventId ==
@@ -1266,19 +1236,22 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         compose.onNodeWithTag("message_input").assertTextContains("Original **message** 👋")
         val checkStarted = CountDownLatch(1)
         val checkResponse = CountDownLatch(1)
+        val historyResponse = CountDownLatch(1)
         app.fixture.beforeInputStatusReturn = {
             checkStarted.countDown()
             checkResponse.await()
         }
-        // Keep confirmed history from settling the input before the status check returns.
+        // Keep history unavailable across the transition from pending to confirmed.
+        app.fixture.chats.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+        }
         app.fixture.beforeHistoryReturn = { threadId ->
             if (
                 app.fixture.created.any { it["clientThreadId"]?.jsonPrimitive?.content == threadId }
             ) {
-                checkResponse.await()
+                historyResponse.await()
             }
         }
-        val event: String
         try {
             app.fixture.disconnectSend = true
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
@@ -1286,7 +1259,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 // Drain the actual native owner as journal/HTTP completions return to Main.
                 compose.onNodeWithTag("message_input").fetchSemanticsNode()
                 app.fixture.inputs.size == 1 ||
-                    editor?.uiState?.value?.failed?.isNotEmpty() == true ||
                     editor?.uiState?.value?.persistence ==
                         ai.okou.android.chat.ComposerPersistence.Failed
             }
@@ -1296,31 +1268,49 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 app.fixture.inputs.size,
             )
             app.contextGate.countDown()
-            event = app.fixture.inputs.keys.single()
+            val event = app.fixture.inputs.keys.single()
             messageText(event, "Original **message** 👋").assertIsDisplayed()
             compose.onNodeWithTag("message_input").performTextInput("Newer draft 你好")
             app.sendGate.countDown()
             awaitConversation { checkStarted.count == 0L }
             messageDelivery(event, "Sending…").assertIsDisplayed()
-            compose.onNodeWithText("Check delivery").assertDoesNotExist()
-            messageText(event, "Original **message** 👋").assertIsDisplayed()
+            compose
+                .onAllNodesWithText("Original **message** 👋", useUnmergedTree = true)
+                .assertCountEquals(1)
+            val pendingBody =
+                messageText(event, "Original **message** 👋").getUnclippedBoundsInRoot()
+
+            checkResponse.countDown()
+            val thread =
+                app.fixture.created.single().getValue("clientThreadId").jsonPrimitive.content
+            awaitConversation {
+                editor?.uiState?.value?.entry(ComposerTarget(thread))?.receipt?.disposition ==
+                    TextDisposition.Queued &&
+                    compose
+                        .onAllNodesWithText("New conversation")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+            }
+            val confirmedBody =
+                messageText(event, "Original **message** 👋")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            assertEquals(pendingBody.left, confirmedBody.left)
+            assertEquals(pendingBody.right, confirmedBody.right)
+            messageDelivery(event, "Sending…").assertDoesNotExist()
+            compose.onNodeWithTag("open_conversation_queue").assertIsDisplayed()
+            compose.onNodeWithTag("message_input").assertTextContains("Newer draft 你好")
+            compose.onNodeWithContentDescription("Send").assertIsEnabled()
+            assertEquals(1, app.fixture.inputs.size)
+            assertEquals(1, app.fixture.created.size)
+            assertEquals(
+                1,
+                app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" },
+            )
         } finally {
             checkResponse.countDown()
+            historyResponse.countDown()
         }
-        val thread = app.fixture.created.single().getValue("clientThreadId").jsonPrimitive.content
-        awaitConversation {
-            editor?.uiState?.value?.entry(ComposerTarget(thread))?.receipt?.eventId == event &&
-                compose.onAllNodesWithText("New conversation").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("message_input").assertTextContains("Newer draft 你好")
-        compose.onNodeWithContentDescription("Send").assertIsEnabled()
-        compose.onNodeWithText("Check delivery").assertDoesNotExist()
-        assertEquals(1, app.fixture.inputs.size)
-        assertEquals(1, app.fixture.created.size)
-        assertEquals(
-            1,
-            app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" },
-        )
     }
 
     @Test
@@ -1690,7 +1680,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             app.sendGate.countDown()
             awaitConversation {
                 editor?.uiState?.value?.entry(ComposerTarget(threadId))?.receipt?.disposition ==
-                    ai.okou.android.chat.TextDisposition.Consumed
+                    TextDisposition.Consumed
             }
             messageText(eventId, prompt).assertIsDisplayed()
             messageDelivery(eventId, "Sending…").assertDoesNotExist()

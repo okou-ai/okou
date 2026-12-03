@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.35.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.5...guest-contracts-v0.35.6) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-agent:** retire the standalone session history verifier ([#53025](https://github.com/okou-ai/okou/issues/53025)) ([9826210](https://github.com/okou-ai/okou/commit/98262108953f185b22e48c56df1302c0b91ac286))
+* **guest-contracts:** retire the claude zero-turn no-history failure class ([#53018](https://github.com/okou-ai/okou/issues/53018)) ([13f57b9](https://github.com/okou-ai/okou/commit/13f57b9ee5dc882c428bf0f4bc204069495e0e1b))
+
 ## [0.35.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.4...guest-contracts-v0.35.5) (2026-12-02)
 
 

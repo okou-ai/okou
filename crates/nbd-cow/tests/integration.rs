@@ -628,10 +628,15 @@ async fn snapshot_restore_round_trip() {
         );
     }
 
-    // Phase 2: create new device with same base + COW — data should persist
+    // Prepare the snapshot and then make any second bitmap load fail.
+    let layer = nbd_cow::cow::RestoredCowLayer::open(fixture.base(), &cow, fixture.size())
+        .expect("prepare restored COW layer");
+    fs::write(&bitmap, []).expect("replace the on-disk bitmap after preparation");
+
+    // Phase 2: connect a new device with the prepared layer.
     {
         let device = pool
-            .create_cow_device(fixture.base(), &cow, fixture.size())
+            .create_restored_cow_device(layer)
             .await
             .expect("restore create");
 

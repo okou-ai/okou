@@ -210,6 +210,7 @@ struct ChatEventRow: Decodable, Sendable {
 public struct SidebarFeatureSwitches: Codable, Sendable {
   public let effectiveSwitches: [String: Bool]
 
+  public var stacksChatImages: Bool { effectiveSwitches["iosChatImageStacks"] == true }
   public var canLinkSubscriptions: Bool { effectiveSwitches["subscriptionLinkingEntry"] == true }
   public var usesRemoteDevices: Bool { effectiveSwitches["remoteDevices"] == true }
 }

@@ -489,6 +489,7 @@ final class WorkspaceStore {
         target: .unassigned, commands: commands, graph: resources.store, didFail: { _ in }),
       viewer: MessageAttachmentStore(
         commands: commands, graph: resources.store, didFail: { [weak self] in self?.handle($0) }),
+      stacksImages: resources.featureSnapshot.current?.stacksChatImages == true,
       transition: transition)
     newChatSubmission = submission
     defer {

@@ -75,7 +75,8 @@ another attempt is safe.
 
 Standard reads recover through the existing automatic business triggers.
 Keep Back and the original navigation on terminal read failure. The manual
-retry cases are eligible [attachment uploads](../features/composer.md#attachments)
+retry cases are eligible [attachment uploads](../features/composer.md#attachments),
+[rejected sends in an existing chat](../features/composer.md#send-and-queue),
 and [update check/download](../features/app-updates.md#check-and-download-states).
 Forms reuse Save whenever the current edit can be submitted. Access and
 verification actions continue from their original feature controls.
@@ -254,6 +255,10 @@ Undo timer and the remaining time resumes after dismissal. An ordinary
 result can be omitted while an error or Undo is present. Other local
 status and refresh overlays can coexist. Leaving the originating pane's
 view dismisses its hint, while a visible pane in two-pane layout keeps it.
+A definitive [new-chat first-send rejection](../features/composer.md#first-send-confirmation)
+belongs to its originating detail pane through the transition from the pending
+transcript back to the editor. Announce each rejection once while that pane
+is visible.
 
 Use a Material 3 inverse Snackbar: `InverseSurface`, `InverseOnSurface`,
 `InversePrimary` action, 4dp corners and 6dp elevation. Inset at least

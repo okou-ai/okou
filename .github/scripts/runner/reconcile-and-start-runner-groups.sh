@@ -152,13 +152,23 @@ reconcile_service_on_host() {
   # shellcheck disable=SC2029
   ssh "$REMOTE" "sudo rm -f ${RUNNER_DIR}/status.json"
 
+  local axiom_env_flag=
+  if [[ -n "${AXIOM_TOKEN_SESSIONS:-}${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
+    axiom_env_flag=--env-from-stdin
+  fi
   # shellcheck disable=SC2029
-  ssh "$REMOTE" "sudo ${BIN_DIR}/runner service start \
+  {
+    if [[ -n "$axiom_env_flag" ]]; then
+      printf 'AXIOM_TOKEN_SESSIONS=%s\nAXIOM_TOKEN_TELEMETRY=%s\nAXIOM_DATASET_SUFFIX=dev\n' \
+        "${AXIOM_TOKEN_SESSIONS:-}" "${AXIOM_TOKEN_TELEMETRY:-}"
+    fi
+  } | ssh "$REMOTE" "sudo ${BIN_DIR}/runner service start \
     --name ${RUNNER_SERVICE_SUFFIX} \
     --config ${RUNNER_DIR}/runner.yaml \
     --env VERCEL_AUTOMATION_BYPASS_SECRET=${VERCEL_BYPASS} \
     --env USE_MOCK_CLAUDE=true \
-    --env USE_MOCK_CODEX=true"
+    --env USE_MOCK_CODEX=true \
+    $axiom_env_flag"
 
   if ! MC=$(read_host_capacity "$HOST" "$RUNNER_SERVICE_SUFFIX"); then
     return 1

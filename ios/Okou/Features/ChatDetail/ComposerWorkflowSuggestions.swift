@@ -14,9 +14,7 @@ final class ComposerWorkflowSuggestions {
   @ObservationIgnored private var range: NSRange?
   @ObservationIgnored private var dismissed: String?
   @ObservationIgnored private weak var rowsOwner: AnyObject?
-  @ObservationIgnored private var displayedResult: () -> ComposerWorkflowResources.Matches? = {
-    nil
-  }
+  private var displayedResult: ComposerWorkflowResources.Matches?
   @ObservationIgnored private var isCurrent: @MainActor () -> Bool = { false }
   @ObservationIgnored private var focusRequested: @MainActor () -> Void = {}
 
@@ -26,7 +24,7 @@ final class ComposerWorkflowSuggestions {
 
   var matches: [ComposerWorkflow] {
     guard query != nil, source?.isClosed == false, isCurrent(),
-      let result = displayedResult(), resources.owns(result)
+      let result = displayedResult, resources.owns(result)
     else { return [] }
     return result.values
   }
@@ -78,7 +76,7 @@ final class ComposerWorkflowSuggestions {
   /// Keyboard activation reads the same native table snapshot that a tap can activate.
   /// Request phases remain in the graph; this bridge neither observes nor copies them.
   func registerRows(
-    _ owner: AnyObject, result: @escaping () -> ComposerWorkflowResources.Matches?
+    _ owner: AnyObject, result: ComposerWorkflowResources.Matches
   ) {
     rowsOwner = owner
     displayedResult = result
@@ -87,7 +85,7 @@ final class ComposerWorkflowSuggestions {
   func unregisterRows(_ owner: AnyObject) {
     guard rowsOwner === owner else { return }
     rowsOwner = nil
-    displayedResult = { nil }
+    displayedResult = nil
   }
 
   func dismiss() {
@@ -104,7 +102,7 @@ final class ComposerWorkflowSuggestions {
   private func clear() {
     resources.dismiss()
     rowsOwner = nil
-    displayedResult = { nil }
+    displayedResult = nil
     view = nil
     range = nil
     query = nil

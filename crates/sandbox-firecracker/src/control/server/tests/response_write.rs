@@ -26,14 +26,13 @@ async fn mock_guest_responses(
     ));
     wait_for_socket_exists(&listener_path).await;
     let mut stream = UnixStream::connect(&listener_path).await.unwrap();
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut stream, &mut decoder).await;
+    mock_vsock_handshake(&mut stream, Default::default()).await;
     let stdout = vec![b'o'; OUTPUT_LEN];
     let stderr = vec![b'e'; OUTPUT_LEN];
     let mut frame = Vec::new();
 
     loop {
-        let message = read_vsock_message(&mut stream, &mut decoder).await;
+        let message = read_vsock_message(&mut stream).await;
         if message.msg_type != MSG_EXEC_START {
             continue;
         }

@@ -581,6 +581,7 @@
       "revoked": "Dein Bearbeitungszugriff hat sich geändert. Dein Entwurf ist noch hier.",
       "save": "Änderungen speichern",
       "saved": "Im Original gespeichert.",
+      "sourceReadFailed": "Der Originaltext konnte nicht geladen werden. Du kannst weiterhin Ersatzdateien auswählen.",
       "unavailable": "Dieses Artefakt kann derzeit nicht bearbeitet werden."
     },
     "favorites": {
@@ -1893,6 +1894,9 @@
       },
       "explore": "Entdecken",
       "exploreWhatsNew": "Entdecke, was neu ist",
+      "quickActions": {
+        "title": "Schnellaktionen"
+      },
       "research": {
         "description": "Traffic, Anzeigen, Produkte, Themen",
         "items": {
@@ -2339,6 +2343,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Alle einklappen",
+        "collapseEmail": "{{subject}} einklappen",
+        "discard": "Verwerfen",
+        "discarded": "Verworfen",
+        "discarding": "Wird verworfen…",
+        "discardTitle": "{{quantity}} Entwürfe verwerfen?",
+        "expandAll": "Alle ausklappen",
+        "expandEmail": "{{subject}} ausklappen",
+        "failed": "Fehlgeschlagen",
+        "review": "E-Mail-Stapel prüfen",
+        "selectEmail": "{{subject}} auswählen",
+        "selectReady": "Alle sendebereiten E-Mails auswählen",
+        "sendAllReady": "Alle {{quantity}} senden",
+        "sendSelected": "{{quantity}} ausgewählte senden",
+        "sendTitle": "{{quantity}} E-Mails senden?",
+        "summary": "{{quantity}} E-Mails · {{drafts}} Entwürfe · {{sent}} gesendet",
+        "unknown": "Ergebnis unbekannt",
+        "unknownDescription": "Prüfe vor einem erneuten Versuch den Status beim E-Mail-Anbieter. Diese E-Mail wird nicht automatisch erneut gesendet."
+      },
       "bcc": "BCC",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",

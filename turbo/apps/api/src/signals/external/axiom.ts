@@ -2,7 +2,6 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { computed, type Computed } from "ccstate";
 import { Axiom } from "@axiomhq/js";
 import { serializeError } from "@okouai/core/log-utils";
-import { delay } from "signal-timers";
 import { decodeHTML } from "entities";
 
 import { createAxiomFetch } from "../../lib/axiom-fetch";
@@ -26,7 +25,6 @@ const AXIOM_API_ORIGIN = "https://api.axiom.co";
 const AXIOM_INGEST_FAILURE_DETAIL_LIMIT = 3;
 const AXIOM_INGEST_FAILURE_ERROR_MAX_LENGTH = 512;
 const AXIOM_ERROR_BODY_MAX_BYTES = 4096;
-const AXIOM_TRACE_RETRY_DELAY_MS = 100;
 
 const L = logger("api:axiom");
 
@@ -115,8 +113,8 @@ export function ingestToAxiom(
   dataset: string,
   events: readonly Record<string, unknown>[],
 ): boolean {
-  // These are observability streams. Product datasets such as run-context and
-  // agent-run-events retain their direct Axiom ingestion and reader contracts.
+  // This routes observability streams. Product datasets such as run-context
+  // and agent-run-events have their own writers and readers.
   if (
     currentRequestRuntime()?.nativeTelemetry &&
     (dataset === getDatasetName("web-logs") ||
@@ -582,45 +580,6 @@ export async function ingestAxiomDirect(
   }
   await ingestAxiomRequest(request, signal);
   return { configured: true };
-}
-
-/** Replay only optional traces: delivery is ambiguous and readers deduplicate. */
-export async function ingestAxiomTrace(
-  dataset: string,
-  events: readonly Record<string, unknown>[],
-  signal: AbortSignal,
-): Promise<DirectAxiomIngestResult> {
-  signal.throwIfAborted();
-  const request = prepareAxiomIngest(dataset, events);
-  if (!request) {
-    return { configured: false };
-  }
-  for (let attempt = 1; ; attempt += 1) {
-    signal.throwIfAborted();
-    const result = await settleIncludingAbort(
-      ingestAxiomRequest(request, signal),
-    );
-    signal.throwIfAborted();
-    if (result.ok) {
-      return { configured: true };
-    }
-    const { error } = result;
-    const retryable =
-      error instanceof DirectAxiomIngestError &&
-      (error.reason === "transport_error" ||
-        (error.reason === "http_status" &&
-          error.status !== undefined &&
-          [429, 500, 502, 503, 504].includes(error.status)));
-    if (!retryable || attempt >= 2) {
-      throw error;
-    }
-    const waitMs = Math.max(
-      AXIOM_TRACE_RETRY_DELAY_MS +
-        Math.floor(Math.random() * (AXIOM_TRACE_RETRY_DELAY_MS + 1)),
-      error.retryAfterMs ?? 0,
-    );
-    await delay(waitMs, { signal });
-  }
 }
 
 interface FlushAxiomOptions {

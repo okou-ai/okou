@@ -25,6 +25,8 @@ const mocks = createRouteMocks(context);
 const ATOM_URL = "https://atom.example.test";
 const ATOM_MACHINE_SECRET_KEY = "msk_test_atom";
 const ATOM_M2M_TOKEN = "mt_test_atom";
+// Tests using the rollout's staff workspace need their own case-isolated database.
+const GIFT_PILOT_ORG = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 
 interface SessionFixture {
   readonly userId: string;
@@ -48,11 +50,13 @@ function expectValueFree(payload: string, values: readonly string[]): void {
   }
 }
 
-async function setAdminSession(): Promise<SessionFixture> {
+async function setAdminSession(
+  orgId = `org_${randomUUID()}`,
+): Promise<SessionFixture> {
   const userId = `user_${randomUUID()}`;
   const fixture = {
     userId,
-    orgId: `org_${randomUUID()}`,
+    orgId,
     email: `${userId}@example.test`,
   };
   await createBddApi(context).provisionWorkspace({
@@ -353,6 +357,12 @@ describe("POST /api/billing/redeem-code", () => {
       "This redeem code has already been used",
     ],
     [
+      "inactive",
+      { code: "code_inactive" },
+      409,
+      "This redeem code is no longer active",
+    ],
+    [
       "expired",
       { error_code: "code_expired" },
       410,
@@ -497,6 +507,117 @@ describe("POST /api/billing/redeem-code", () => {
         }),
         [ATOM_MACHINE_SECRET_KEY],
       );
+    },
+  );
+  it("rejects a different intended workspace before contacting Atom", async () => {
+    await setAdminSession();
+    const client = setupApp({ context, routes: billingRedeemCodeRoutes })(
+      billingRedeemCodeContract,
+    );
+    const response = await accept(
+      client.create({
+        body: { code: "PRO-GIFT", expectedOrgId: "org_other" },
+        headers: { authorization: "Bearer clerk-session" },
+      }),
+      [403],
+    );
+    expect(response.body.error.code).toBe("FORBIDDEN");
+    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
+  });
+
+  it("does not consume a gift for a workspace outside the gift-page pilot", async () => {
+    const fixture = await setAdminSession();
+    const client = setupApp({ context, routes: billingRedeemCodeRoutes })(
+      billingRedeemCodeContract,
+    );
+    const response = await accept(
+      client.create({
+        body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
+        headers: { authorization: "Bearer clerk-session" },
+      }),
+      [403],
+    );
+    expect(response.body.error.message).toBe(
+      "Gift redemption page unavailable for this workspace",
+    );
+    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ subscriptionDurationDays: 7 }, { subscriptionDurationMonths: null }],
+    [{ subscriptionDurationMonths: 1 }, {}],
+  ])(
+    "returns only the intended workspace's public gift details (%j)",
+    async (duration, storedFields) => {
+      const app = await setupApp({
+        context,
+        routes: billingRedeemCodeRoutes,
+        isolatePg: true,
+      });
+      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      const gift = {
+        planId: "pro",
+        creditAmount: 5000,
+        ...duration,
+      };
+      server.use(
+        http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {
+          return HttpResponse.json({
+            redemption: {
+              ...gift,
+              ...storedFields,
+              org_id: fixture.orgId,
+              stripeInvoiceId: "in_private",
+            },
+          });
+        }),
+      );
+      const client = app(billingRedeemCodeContract);
+      const response = await accept(
+        client.create({
+          body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
+          headers: { authorization: "Bearer clerk-session" },
+        }),
+        [200],
+      );
+      expect(response.body).toStrictEqual({ redeemed: true, gift });
+    },
+  );
+  it.each([
+    {
+      redemption: {
+        org_id: "org_other",
+        planId: "pro",
+        creditAmount: 5000,
+        subscriptionDurationMonths: 1,
+      },
+    },
+    { ok: true },
+  ])(
+    "never exposes another workspace’s grant or retries a completed redemption without a receipt",
+    async (atomBody) => {
+      const app = await setupApp({
+        context,
+        routes: billingRedeemCodeRoutes,
+        isolatePg: true,
+      });
+      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      let consumed = 0;
+      server.use(
+        http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {
+          consumed += 1;
+          return HttpResponse.json(atomBody);
+        }),
+      );
+      const response = await accept(
+        app(billingRedeemCodeContract).create({
+          body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
+          headers: { authorization: "Bearer clerk-session" },
+        }),
+        [200],
+      );
+      expect(response.body).toStrictEqual({ redeemed: true });
+      expect(consumed).toBe(1);
     },
   );
 });

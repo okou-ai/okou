@@ -596,6 +596,7 @@
       "revoked": "Il permesso di modifica è cambiato. La bozza è ancora qui.",
       "save": "Salva modifiche",
       "saved": "Modifiche salvate nell’originale.",
+      "sourceReadFailed": "Impossibile caricare il testo originale. Puoi comunque scegliere un file sostitutivo.",
       "unavailable": "La modifica di questo artefatto non è disponibile."
     },
     "favorites": {
@@ -1923,6 +1924,9 @@
       },
       "explore": "Esplora",
       "exploreWhatsNew": "Scopri le novità",
+      "quickActions": {
+        "title": "Azioni rapide"
+      },
       "research": {
         "description": "Traffico, annunci, prodotti, argomenti",
         "items": {
@@ -2375,6 +2379,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Comprimi tutto",
+        "collapseEmail": "Comprimi {{subject}}",
+        "discard": "Elimina",
+        "discarded": "Eliminata",
+        "discarding": "Eliminazione…",
+        "discardTitle": "Eliminare {{quantity}} bozze?",
+        "expandAll": "Espandi tutto",
+        "expandEmail": "Espandi {{subject}}",
+        "failed": "Non riuscito",
+        "review": "Controlla il gruppo di email",
+        "selectEmail": "Seleziona {{subject}}",
+        "selectReady": "Seleziona tutte le email pronte",
+        "sendAllReady": "Invia tutte ({{quantity}})",
+        "sendSelected": "Invia {{quantity}} selezionate",
+        "sendTitle": "Inviare {{quantity}} email?",
+        "summary": "{{quantity}} email · {{drafts}} bozze · {{sent}} inviate",
+        "unknown": "Esito sconosciuto",
+        "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",

@@ -580,6 +580,7 @@
       "revoked": "編集権限が変更されました。下書きはこのページに残っています。",
       "save": "変更を保存",
       "saved": "元のファイルに保存しました。",
+      "sourceReadFailed": "元のテキストを読み込めませんでした。置き換えるファイルは選択できます。",
       "unavailable": "この成果物は編集できません。"
     },
     "favorites": {
@@ -1887,6 +1888,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "新機能を見る",
+      "quickActions": {
+        "title": "クイックアクション"
+      },
       "research": {
         "description": "トラフィック、広告、製品、トピック",
         "items": {
@@ -2330,6 +2334,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "すべて折りたたむ",
+        "collapseEmail": "{{subject}} を折りたたむ",
+        "discard": "破棄",
+        "discarded": "破棄済み",
+        "discarding": "破棄中…",
+        "discardTitle": "下書き {{quantity}} 件を破棄しますか？",
+        "expandAll": "すべて展開",
+        "expandEmail": "{{subject}} を展開",
+        "failed": "失敗",
+        "review": "一括メールを確認",
+        "selectEmail": "{{subject}} を選択",
+        "selectReady": "送信可能なメールをすべて選択",
+        "sendAllReady": "全{{quantity}}件を送信",
+        "sendSelected": "選択した{{quantity}}件を送信",
+        "sendTitle": "メール {{quantity}} 件を送信しますか？",
+        "summary": "メール {{quantity}} 件 · 下書き {{drafts}} 件 · 送信済み {{sent}} 件",
+        "unknown": "結果不明",
+        "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
+      },
       "bcc": "BCC",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",

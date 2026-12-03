@@ -6,6 +6,11 @@ import { classifyMessageArtifact } from "@okouai/api-contracts/validators/messag
 import type { MessageArtifactDetail } from "@okouai/api-contracts/contracts/message-artifact";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
+import {
+  isFeatureEnabled,
+  isFeatureSwitchAvailable,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import {
@@ -32,6 +37,8 @@ import {
   googleDriveArtifactStatusLookup$,
 } from "./google-drive-artifact-sync.service";
 import { ownedGoogleDriveThreadContext$ } from "./artifact-google-drive-authorization.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import { inspectStoredPresentation$ } from "./presentation-inspection.service";
 
 interface Owner {
   readonly userId: string;
@@ -520,8 +527,31 @@ const fileMessageDetail$ = command(
         signal,
       ));
     const contentType = file.contentType || inferMimetype(file.filename);
+    const feature = FeatureSwitchKey.PresentationDeliveryActions;
+    const inspect =
+      file.filename.toLowerCase().endsWith(".pptx") &&
+      isFeatureSwitchAvailable(feature, owner) &&
+      isFeatureEnabled(
+        feature,
+        await set(
+          loadUserFeatureSwitchContext$,
+          owner.orgId,
+          owner.userId,
+          signal,
+        ),
+      );
+    const presentationInspection = inspect
+      ? await set(
+          inspectStoredPresentation$,
+          { storageKey: file.storageKey, sizeBytes: file.sizeBytes },
+          signal,
+        )
+      : undefined;
     return {
       url: stableUrl,
+      ...(presentationInspection !== undefined
+        ? { presentationInspection }
+        : {}),
       filename: file.filename,
       contentType,
       ...(file.sizeBytes !== null ? { size: file.sizeBytes } : {}),
@@ -676,7 +706,7 @@ export const ownedMessageArtifact$ = command(
   },
 );
 
-/** Provider status is independent of the cheap URL-to-preview read. */
+/** Provider status is independent of the URL-to-preview read. */
 export const messageArtifactDriveStatus$ = command(
   async (
     { get, set },

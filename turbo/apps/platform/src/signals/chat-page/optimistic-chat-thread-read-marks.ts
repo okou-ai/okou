@@ -15,9 +15,14 @@ export const optimisticReadMarks$ = computed((get) => {
 });
 
 export const recordOptimisticReadMark$ = command(
-  ({ get, set }, threadId: string) => {
-    const next = new Map(get(internalOptimisticReadMarks$));
-    next.set(threadId, now());
+  ({ get, set }, threadId: string, markedAt: number = now()) => {
+    const existing = get(internalOptimisticReadMarks$);
+    const previous = existing.get(threadId);
+    if (previous !== undefined && previous >= markedAt) {
+      return;
+    }
+    const next = new Map(existing);
+    next.set(threadId, markedAt);
     set(internalOptimisticReadMarks$, next);
   },
 );

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.31.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.10...runner-supervisor-v0.31.11) (2026-12-03)
+
+## [0.31.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.9...runner-supervisor-v0.31.10) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-contracts:** retire the claude zero-turn no-history failure class ([#53018](https://github.com/okou-ai/okou/issues/53018)) ([13f57b9](https://github.com/okou-ai/okou/commit/13f57b9ee5dc882c428bf0f4bc204069495e0e1b))
+* **runner:** reuse the committed home cache projection in heartbeats ([#53022](https://github.com/okou-ai/okou/issues/53022)) ([417008e](https://github.com/okou-ai/okou/commit/417008ee982dbf91c4ad94a7271b2c3182c0f238))
+
+## [0.31.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.8...runner-supervisor-v0.31.9) (2026-12-02)
+
+## [0.31.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.7...runner-supervisor-v0.31.8) (2026-12-02)
+
 ## [0.31.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.6...runner-supervisor-v0.31.7) (2026-12-02)
 
 ## [0.31.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.5...runner-supervisor-v0.31.6) (2026-12-02)

@@ -3,13 +3,18 @@ import ChatData
 import ChatDomain
 import Foundation
 
-/// Ordered transcript sources from the displayed work section that opened the preview.
-struct MessageArtifactGroup: Equatable, Sendable {
-  let id: String
-  let sources: [String]
+/// A transcript section resolves its resources on open. An image stack already names its pages.
+enum MessageArtifactGroup: Equatable, Sendable {
+  case transcript(id: String, sources: [String])
+  case imageStack
 
   /// Navigation carries the already ordered images in the active preview.
-  var resolved: Self { Self(id: id, sources: []) }
+  var resolved: Self {
+    switch self {
+    case .transcript(let id, _): .transcript(id: id, sources: [])
+    case .imageStack: .imageStack
+    }
+  }
 }
 
 /// One detail owns previews, resource metadata and cancellation. No signed URL survives this scope.

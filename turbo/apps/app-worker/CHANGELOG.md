@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.14.1](https://github.com/okou-ai/okou/compare/app-worker-v1.14.0...app-worker-v1.14.1) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+
+## [1.14.0](https://github.com/okou-ai/okou/compare/app-worker-v1.13.11...app-worker-v1.14.0) (2026-12-02)
+
+
+### Features
+
+* serve atom gifts with workspace-bound redemption ([#53012](https://github.com/okou-ai/okou/issues/53012)) ([c86bb13](https://github.com/okou-ai/okou/commit/c86bb13f08fc2792867ca1e8bc87ccd78a13b979))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+    * @okouai/core bumped to 8.902.0
+
+## [1.13.11](https://github.com/okou-ai/okou/compare/app-worker-v1.13.10...app-worker-v1.13.11) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+    * @okouai/core bumped to 8.901.0
+
 ## [1.13.10](https://github.com/okou-ai/okou/compare/app-worker-v1.13.9...app-worker-v1.13.10) (2026-12-02)
 
 

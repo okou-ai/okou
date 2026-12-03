@@ -11,7 +11,7 @@ import { clerk$ } from "./auth.ts";
 import { pathParams$ } from "./route.ts";
 import { updatePage$ } from "./react-router.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
-import { fetchResource } from "../lib/resource-fetch.ts";
+import { fetchResource, uploadResource } from "../lib/resource-fetch.ts";
 import { accept } from "../lib/accept.ts";
 import { ArtifactContentEditor } from "../views/shared-artifact-page/artifact-content-editor.tsx";
 
@@ -152,12 +152,20 @@ export function createArtifactContentEditor(
         if (!body) {
           throw new Error("Unknown artifact upload path");
         }
-        const result = await fetchResource(
+        const status = await uploadResource(
           upload.url,
-          { method: "PUT", body, headers: upload.headers },
+          body,
+          upload.headers,
+          {
+            file_id: content.artifactId,
+            file_size: body.size,
+            part_number: 1,
+            part_count: 1,
+            attempt: 1,
+          },
           signal,
         );
-        if (!result.ok) {
+        if (status < 200 || status >= 300) {
           throw new Error("Could not upload artifact revision");
         }
       }
@@ -220,9 +228,12 @@ const loadEditor$ = command(
     }
     const original = await fetchResource(item.url, {}, signal);
     signal.throwIfAborted();
-    return original.ok
-      ? createArtifactContentEditor(item, await original.text())
-      : replacement;
+    if (!original.ok) {
+      throw new Error("Could not read the original artifact text");
+    }
+    const text = await original.text();
+    signal.throwIfAborted();
+    return createArtifactContentEditor(item, text);
   },
 );
 export const setupArtifactContentEditor$ = command(

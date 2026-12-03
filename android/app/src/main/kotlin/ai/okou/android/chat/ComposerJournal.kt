@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import java.io.File
+import kotlin.time.Duration.Companion.days
 import kotlin.time.TimeMark
 import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
@@ -79,23 +80,17 @@ internal val TextDisposition.hasLeftQueue: Boolean
 @Serializable
 data class TextReceipt(val threadId: String, val eventId: String, val disposition: TextDisposition)
 
-enum class PendingDelivery {
-    Sending,
-    Checking,
-    Unconfirmed,
-}
-
 /** Local presentation of a frozen input while its history row is unavailable. */
 data class ComposerMessagePreview(
     val eventId: String,
     val threadId: String,
     val text: String,
     val disposition: TextDisposition? = null,
-    val pendingDelivery: PendingDelivery? = null,
+    val sending: Boolean = false,
     val sequence: Long? = null,
     val attachments: List<ChatAttachmentReference> = emptyList(),
     val attachmentFiles: Map<String, File> = emptyMap(),
-    internal val keepAcknowledgedBubble: Boolean = disposition == TextDisposition.Accepted,
+    internal val rejectedSend: PendingText? = null,
 )
 
 @Serializable
@@ -140,23 +135,13 @@ internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjec
         }
         .toMap()
 
-internal fun ComposerJournal.withoutOrdinaryPending(): ComposerJournal =
+internal fun ComposerJournal.withoutProcessPending(): ComposerJournal =
     copy(
         entries =
             entries
                 .mapValues { (key, entry) ->
                     val pending = entry.pending
                     when {
-                        pending?.firstInput != null ->
-                            entry.copy(
-                                pending =
-                                    pending.copy(
-                                        started = null,
-                                        draftModel = null,
-                                        attachmentReferences = emptyList(),
-                                        attachmentFiles = emptyMap(),
-                                    ),
-                            )
                         pending != null &&
                             !key.startsWith(SuggestionDraftPrefix) &&
                             pending.eventId != entry.recovery?.send?.clientEventId ->
@@ -178,7 +163,7 @@ internal fun ComposerJournal.restoreDraftsWithoutReplaying(): ComposerJournal {
                 pending.eventId to pending.send.prompt
             }
             .toMap()
-    return withoutOrdinaryPending().copy(retainedDrafts = retainedDrafts + recovered)
+    return withoutProcessPending().copy(retainedDrafts = retainedDrafts + recovered)
 }
 
 internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
@@ -249,8 +234,6 @@ data class ComposerState(
     val checking: Set<String> = emptySet(),
     val recovering: Map<RecoverySelection, RecoveryOperationPhase> = emptyMap(),
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
-    val failed: Set<String> = emptySet(),
-    val unobserved: Set<String> = emptySet(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
@@ -295,18 +278,35 @@ data class ComposerState(
         get() = journal?.entries?.values?.any { it.pending?.firstInput != null } == true
 
     internal fun messagesFor(threadId: String): List<ComposerMessagePreview> = buildList {
-        receiptMessages.values.filterTo(this) { it.threadId == threadId }
+        receiptMessages.values
+            .filter { it.threadId == threadId }
+            .forEach { preview ->
+                add(
+                    if (
+                        preview.rejectedSend != null &&
+                            !canRetryRejectedSend(threadId, preview.eventId)
+                    )
+                        preview.copy(rejectedSend = null)
+                    else preview,
+                )
+            }
         journal?.entries?.forEach { (key, entry) ->
             val pending = entry.pending?.takeIf { it.threadId == threadId } ?: return@forEach
-            val delivery =
-                when {
-                    pending.started != null && pending.firstInput == null -> PendingDelivery.Sending
-                    key in checking -> PendingDelivery.Checking
-                    key in busy -> PendingDelivery.Sending
-                    else -> PendingDelivery.Unconfirmed
-                }
-            add(pending.preview(pendingDelivery = delivery))
+            val preview = pending.preview(sending = key in busy)
+            val index = indexOfFirst { it.eventId == pending.eventId }
+            if (index < 0) add(preview) else set(index, preview)
         }
+    }
+
+    internal fun canRetryRejectedSend(threadId: String, eventId: String): Boolean {
+        val key = ComposerTarget(threadId).key
+        return journal != null &&
+            journal.entries[key]?.pending == null &&
+            (key !in busy || key in checking) &&
+            receiptMessages[eventId]
+                ?.rejectedSend
+                ?.takeIf { it.threadId == threadId }
+                ?.canReplayExistingSend() == true
     }
 
     internal fun pendingNewChat(threadId: String): ComposerTarget? =
@@ -348,9 +348,13 @@ data class ComposerState(
 internal val PendingText.displayText: String
     get() = send.prompt.takeUnless { send.hasTextContent == false }.orEmpty()
 
+// The retention sweep may remove the write's deduplication evidence at 30 days.
+internal fun PendingText.canReplayExistingSend(): Boolean =
+    started?.elapsedNow()?.let { it < 30.days } == true
+
 internal fun PendingText.preview(
     disposition: TextDisposition? = null,
-    pendingDelivery: PendingDelivery? = null,
+    sending: Boolean = false,
     sequence: Long? = null,
 ) =
     ComposerMessagePreview(
@@ -358,7 +362,7 @@ internal fun PendingText.preview(
         threadId,
         displayText,
         disposition,
-        pendingDelivery,
+        sending,
         sequence,
         attachmentReferences.ifEmpty {
             firstInput?.draft?.attachments?.mapNotNull { it.reference }
@@ -366,5 +370,5 @@ internal fun PendingText.preview(
                     .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                     .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
         },
-        attachmentFiles.takeIf { pendingDelivery != null }.orEmpty(),
+        attachmentFiles.takeIf { sending }.orEmpty(),
     )

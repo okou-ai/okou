@@ -186,6 +186,43 @@
         }
       }
     },
+    "%lld images": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "%lld Bilder" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "%lld imágenes" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "%lld images" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%lld इमेज" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "%lld gambar" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "%lld immagini" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%lld枚の画像" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이미지 %lld장" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "%lld imagens" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 张图片" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 張圖片" }
+        }
+      }
+    },
     "%lldd": {
       "localizations": {
         "de": {

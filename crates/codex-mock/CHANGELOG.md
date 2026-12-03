@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.131](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.130...codex-mock-v0.12.131) (2026-12-02)
+
+## [0.12.130](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.129...codex-mock-v0.12.130) (2026-12-02)
+
+
+### Performance Improvements
+
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+
 ## [0.12.129](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.128...codex-mock-v0.12.129) (2026-12-02)
 
 ## [0.12.128](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.127...codex-mock-v0.12.128) (2026-12-02)

@@ -596,6 +596,7 @@
       "revoked": "Le droit de modification a changé. Votre brouillon est conservé ici.",
       "save": "Enregistrer les modifications",
       "saved": "Modifications enregistrées dans l’original.",
+      "sourceReadFailed": "Le texte d’origine n’a pas pu être chargé. Vous pouvez toujours choisir un fichier de remplacement.",
       "unavailable": "La modification de cet artefact est indisponible."
     },
     "favorites": {
@@ -1923,6 +1924,9 @@
       },
       "explore": "Explorer",
       "exploreWhatsNew": "Découvrir les nouveautés",
+      "quickActions": {
+        "title": "Actions rapides"
+      },
       "research": {
         "description": "Trafic, publicités, produits, sujets",
         "items": {
@@ -2375,6 +2379,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Tout réduire",
+        "collapseEmail": "Réduire {{subject}}",
+        "discard": "Supprimer",
+        "discarded": "Supprimé",
+        "discarding": "Suppression…",
+        "discardTitle": "Supprimer {{quantity}} brouillons ?",
+        "expandAll": "Tout développer",
+        "expandEmail": "Développer {{subject}}",
+        "failed": "Échec",
+        "review": "Vérifier le lot d’e-mails",
+        "selectEmail": "Sélectionner {{subject}}",
+        "selectReady": "Sélectionner tous les e-mails prêts",
+        "sendAllReady": "Tout envoyer ({{quantity}})",
+        "sendSelected": "Envoyer la sélection ({{quantity}})",
+        "sendTitle": "Envoyer {{quantity}} e-mails ?",
+        "summary": "{{quantity}} e-mails · {{drafts}} brouillons · {{sent}} envoyés",
+        "unknown": "Résultat inconnu",
+        "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",

@@ -568,9 +568,6 @@ class NativeRealtimeTest {
                     state.persistence == ComposerPersistence.Durable &&
                     state.sync(target) == ComposerSync.Saved
             }
-            condition("Send confirmation leaves the native layout") {
-                !device.hasObject(label(app.getString(R.string.composer_unconfirmed)))
-            }
             clickStop()
             condition("Single interrupt reaches transport while the response is held") {
                 controlPosts.get() == 1 &&

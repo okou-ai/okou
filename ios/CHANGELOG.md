@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.85.0](https://github.com/okou-ai/okou/compare/ios-v0.84.1...ios-v0.85.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+## [0.84.1](https://github.com/okou-ai/okou/compare/ios-v0.84.0...ios-v0.84.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ios:** rest the for you caught-up panel on the ground ([#53037](https://github.com/okou-ai/okou/issues/53037)) ([c457b21](https://github.com/okou-ai/okou/commit/c457b214bd9bc1dd9b9ce8304bde149fe8829d5f))
+
+## [0.84.0](https://github.com/okou-ai/okou/compare/ios-v0.83.0...ios-v0.84.0) (2026-12-02)
+
+
+### Features
+
+* **ios:** stack consecutive chat images and swipe through attachments ([#52933](https://github.com/okou-ai/okou/issues/52933)) ([fe78bca](https://github.com/okou-ai/okou/commit/fe78bcab34ff360338e804b204b7192e1f133348))
+
 ## [0.83.0](https://github.com/okou-ai/okou/compare/ios-v0.82.0...ios-v0.83.0) (2026-12-02)
 
 

@@ -1,4 +1,6 @@
-use super::create::{CowFileConfig, create_slot, create_slot_with_copy_timeout};
+use super::create::{
+    CowFileConfig, create_slot, create_slot_with_copy_timeout, default_slot_spawner,
+};
 use super::state::CowPool;
 use super::*;
 use std::collections::VecDeque;
@@ -29,9 +31,23 @@ fn test_config(dir: &Path) -> CowPoolConfig {
 fn test_file_config(dir: &Path) -> CowFileConfig {
     CowFileConfig {
         workspaces_dir: dir.to_owned(),
+        base_image: dir.join("base.img"),
         base_size: 64 * 1024 * 1024,
         golden_cow: None,
     }
+}
+
+async fn create_file_slot(config: &CowFileConfig) -> Result<PrewarmedSlot, CowPoolError> {
+    create_slot(config).await.map(|(slot, _)| slot)
+}
+
+fn write_base_image(dir: &Path, size: u64) -> PathBuf {
+    let base_image = dir.join("base.img");
+    std::fs::File::create(&base_image)
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    base_image
 }
 
 fn write_bitmap_file(path: &Path, blocks: u64, word: u64) {
@@ -1248,10 +1264,11 @@ async fn create_slot_with_nonexistent_golden_cow_fails() {
     let tmp = tempfile::tempdir().unwrap();
     let config = CowFileConfig {
         workspaces_dir: tmp.path().to_owned(),
+        base_image: tmp.path().join("base.img"),
         base_size: 64 * 1024 * 1024,
         golden_cow: Some(PathBuf::from("/nonexistent/golden.img")),
     };
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
     assert!(matches!(err, CowPoolError::CowFileCreation(_)));
     assert!(
         err.to_string()
@@ -1274,12 +1291,14 @@ async fn create_slot_stalled_copy_times_out_and_removes_partial_workspace() {
     .unwrap();
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
+        base_image: tmp.path().join("base.img"),
         base_size: nbd_cow::BLOCK_SIZE as u64,
         golden_cow: Some(golden),
     };
 
     let err = create_slot_with_copy_timeout(&config, Duration::from_millis(50))
         .await
+        .map(|(slot, _)| slot)
         .unwrap_err();
 
     assert!(
@@ -1302,6 +1321,7 @@ async fn cleanup_completes_after_stalled_copy_timeout() {
     .unwrap();
     let file_config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
+        base_image: tmp.path().join("base.img"),
         base_size: nbd_cow::BLOCK_SIZE as u64,
         golden_cow: Some(golden),
     };
@@ -1310,7 +1330,7 @@ async fn cleanup_completes_after_stalled_copy_timeout() {
         tokio::spawn(async move {
             create_slot_with_copy_timeout(&file_config, Duration::from_millis(50))
                 .await
-                .map(PreparedCowSlot::new_for_test)
+                .map(|(slot, _)| PreparedCowSlot::new_for_test(slot))
         })
     });
     let pool = test_pool_with_spawner(test_config(tmp.path()), 1, 1, 1, Duration::ZERO, spawner);
@@ -1340,10 +1360,11 @@ async fn create_slot_with_bad_golden_bitmap_removes_partial_workspace() {
 
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
+        base_image: tmp.path().join("base.img"),
         base_size: 64 * 1024 * 1024,
         golden_cow: Some(golden),
     };
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
     assert!(
         matches!(err, CowPoolError::CowFileCreation(_)),
         "expected CowFileCreation, got {err}"
@@ -1359,12 +1380,14 @@ async fn create_slot_with_golden_cow_without_bitmap_fails() {
     let golden = tmp.path().join("golden.img");
     std::fs::write(&golden, b"golden").unwrap();
 
+    let base_size = 64 * 1024 * 1024;
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
-        base_size: 64 * 1024 * 1024,
+        base_image: write_base_image(tmp.path(), base_size),
+        base_size,
         golden_cow: Some(golden),
     };
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
     assert!(
         matches!(err, CowPoolError::CowFileCreation(_)),
         "expected CowFileCreation, got {err}"
@@ -1382,15 +1405,17 @@ async fn create_slot_with_invalid_golden_bitmap_removes_partial_workspace() {
     std::fs::write(&golden, b"golden").unwrap();
     std::fs::write(&golden_bitmap, b"invalid").unwrap();
 
+    let base_size = nbd_cow::BLOCK_SIZE as u64;
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
-        base_size: nbd_cow::BLOCK_SIZE as u64,
+        base_image: write_base_image(tmp.path(), base_size),
+        base_size,
         golden_cow: Some(golden),
     };
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
     assert!(
-        matches!(err, CowPoolError::CowFileCreation(_)),
-        "expected CowFileCreation, got {err}"
+        matches!(err, CowPoolError::CowFileCreation(ref message) if message.contains("bitmap file too short for header")),
+        "expected malformed bitmap rejection, got {err}"
     );
     let entries: Vec<_> = std::fs::read_dir(&workspaces).unwrap().collect();
     assert_eq!(entries.len(), 0);
@@ -1405,15 +1430,17 @@ async fn create_slot_with_dirty_bitmap_beyond_golden_cow_removes_partial_workspa
     std::fs::write(&golden, b"").unwrap();
     write_bitmap_file(&golden_bitmap, 1, 1);
 
+    let base_size = nbd_cow::BLOCK_SIZE as u64;
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
-        base_size: nbd_cow::BLOCK_SIZE as u64,
+        base_image: write_base_image(tmp.path(), base_size),
+        base_size,
         golden_cow: Some(golden),
     };
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
     assert!(
-        matches!(err, CowPoolError::CowFileCreation(_)),
-        "expected CowFileCreation, got {err}"
+        matches!(err, CowPoolError::CowFileCreation(ref message) if message.contains("dirty bitmap references COW data")),
+        "expected COW coverage rejection, got {err}"
     );
     let entries: Vec<_> = std::fs::read_dir(&workspaces).unwrap().collect();
     assert_eq!(entries.len(), 0);
@@ -1429,12 +1456,14 @@ async fn create_slot_with_non_utf8_golden_cow_copies_bitmap() {
     std::fs::write(&golden, b"golden").unwrap();
     write_bitmap_file(&golden_bitmap, 1, 0);
 
+    let base_size = nbd_cow::BLOCK_SIZE as u64;
     let config = CowFileConfig {
         workspaces_dir: workspaces,
-        base_size: nbd_cow::BLOCK_SIZE as u64,
+        base_image: write_base_image(tmp.path(), base_size),
+        base_size,
         golden_cow: Some(golden),
     };
-    let slot = create_slot(&config).await.unwrap();
+    let slot = create_file_slot(&config).await.unwrap();
     let cow_bitmap = nbd_cow::cow::bitmap_path_for(&slot.cow_file());
     assert_eq!(
         std::fs::read(cow_bitmap).unwrap(),
@@ -1453,12 +1482,14 @@ async fn create_slot_with_read_only_golden_cow_makes_workspace_cow_writable() {
     write_bitmap_file(&golden_bitmap, 1, 0);
     std::fs::set_permissions(&golden, std::fs::Permissions::from_mode(0o444)).unwrap();
 
+    let base_size = nbd_cow::BLOCK_SIZE as u64;
     let config = CowFileConfig {
         workspaces_dir: workspaces,
-        base_size: nbd_cow::BLOCK_SIZE as u64,
+        base_image: write_base_image(tmp.path(), base_size),
+        base_size,
         golden_cow: Some(golden),
     };
-    let slot = create_slot(&config).await.unwrap();
+    let slot = create_file_slot(&config).await.unwrap();
     let cow_file = slot.cow_file();
 
     assert_eq!(
@@ -1474,14 +1505,39 @@ async fn create_slot_with_read_only_golden_cow_makes_workspace_cow_writable() {
 }
 
 #[tokio::test]
+async fn restored_slot_removes_workspace_when_device_creation_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let golden = tmp.path().join("golden.img");
+    std::fs::write(&golden, vec![1; nbd_cow::BLOCK_SIZE]).unwrap();
+    write_bitmap_file(&nbd_cow::cow::bitmap_path_for(&golden), 1, 1);
+
+    let base_size = nbd_cow::BLOCK_SIZE as u64;
+    let workspaces_dir = tmp.path().join("workspaces");
+    let config = CowPoolConfig {
+        workspaces_dir: workspaces_dir.clone(),
+        base_image: write_base_image(tmp.path(), base_size),
+        base_size,
+        golden_cow: Some(golden),
+        ..test_config(tmp.path())
+    };
+    config.device_pool.cleanup().await;
+
+    let error = default_slot_spawner()(config).await.unwrap().unwrap_err();
+
+    assert!(matches!(error, CowPoolError::CowDeviceCreation(_)));
+    assert!(std::fs::read_dir(workspaces_dir).unwrap().next().is_none());
+}
+
+#[tokio::test]
 async fn create_slot_fresh_mode_creates_cow_file() {
     let tmp = tempfile::tempdir().unwrap();
     let config = test_file_config(tmp.path());
-    let slot = create_slot(&config).await.unwrap();
+    let slot = create_file_slot(&config).await.unwrap();
     let cow_file = slot.cow_file();
     assert!(cow_file.exists());
     let meta = std::fs::metadata(&cow_file).unwrap();
     assert_eq!(meta.len(), 64 * 1024 * 1024);
+    assert!(!nbd_cow::cow::bitmap_path_for(&cow_file).exists());
     destroy_slot_sync(slot);
 }
 
@@ -1491,11 +1547,12 @@ async fn create_slot_fresh_mode_rejects_empty_base_size() {
     let workspaces = tmp.path().join("workspaces");
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
+        base_image: tmp.path().join("base.img"),
         base_size: 0,
         golden_cow: None,
     };
 
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
 
     assert!(
         err.to_string().contains("base image size is empty"),
@@ -1511,11 +1568,12 @@ async fn create_slot_fresh_mode_rejects_unaligned_base_size() {
     let workspaces = tmp.path().join("workspaces");
     let config = CowFileConfig {
         workspaces_dir: workspaces.clone(),
+        base_image: tmp.path().join("base.img"),
         base_size: nbd_cow::BLOCK_SIZE as u64 + 1,
         golden_cow: None,
     };
 
-    let err = create_slot(&config).await.unwrap_err();
+    let err = create_file_slot(&config).await.unwrap_err();
 
     assert!(
         err.to_string().contains("not a multiple"),
@@ -1529,7 +1587,7 @@ async fn create_slot_fresh_mode_rejects_unaligned_base_size() {
 async fn destroy_slot_sync_removes_workspace() {
     let tmp = tempfile::tempdir().unwrap();
     let config = test_file_config(tmp.path());
-    let slot = create_slot(&config).await.unwrap();
+    let slot = create_file_slot(&config).await.unwrap();
     let ws = slot.workspace().to_owned();
     assert!(ws.exists());
     destroy_slot_sync(slot);

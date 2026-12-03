@@ -1,5 +1,47 @@
 # Changelog
 
+## [8.903.0](https://github.com/okou-ai/okou/compare/core-v8.902.0...core-v8.903.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+## [8.902.0](https://github.com/okou-ai/okou/compare/core-v8.901.0...core-v8.902.0) (2026-12-02)
+
+
+### Features
+
+* enable slash actions for staff orgs ([#53034](https://github.com/okou-ai/okou/issues/53034)) ([1af2aed](https://github.com/okou-ai/okou/commit/1af2aed66880ff900e61485f207dd58cbaf27f1c))
+* serve atom gifts with workspace-bound redemption ([#53012](https://github.com/okou-ai/okou/issues/53012)) ([c86bb13](https://github.com/okou-ai/okou/commit/c86bb13f08fc2792867ca1e8bc87ccd78a13b979))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+
+## [8.901.0](https://github.com/okou-ai/okou/compare/core-v8.900.0...core-v8.901.0) (2026-12-02)
+
+
+### Features
+
+* **ios:** stack consecutive chat images and swipe through attachments ([#52933](https://github.com/okou-ai/okou/issues/52933)) ([fe78bca](https://github.com/okou-ai/okou/commit/fe78bcab34ff360338e804b204b7192e1f133348))
+* **platform:** add quick actions composer shell behind a feature switch ([#52932](https://github.com/okou-ai/okou/issues/52932)) ([039c35e](https://github.com/okou-ai/okou/commit/039c35e25637fa759525fd7e0c8a00b1d872b69f))
+
+
+### Bug Fixes
+
+* **app:** stabilize response feedback and enable staff rollout ([#52913](https://github.com/okou-ai/okou/issues/52913)) ([beafb28](https://github.com/okou-ai/okou/commit/beafb28a7f82e071bcf6b068daaf9b0d3e5b78a9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+
 ## [8.900.0](https://github.com/okou-ai/okou/compare/core-v8.899.1...core-v8.900.0) (2026-12-02)
 
 

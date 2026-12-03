@@ -22,6 +22,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { now } from "../../../lib/time";
+import { mockEnv } from "../../../lib/env";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -1440,6 +1441,11 @@ test.each(["hosted-site", "presentation-html"] as const)(
         body: { visibility: "public" },
       }),
       [404],
+    );
+    mockEnv("R2_HOSTED_SITES_BUCKET_NAME", undefined);
+    await accept(
+      api().getEditableContent({ extraHeaders: headers, params }),
+      [500],
     );
   },
 );

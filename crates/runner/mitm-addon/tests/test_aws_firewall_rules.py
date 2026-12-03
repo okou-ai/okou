@@ -130,11 +130,12 @@ def test_uri_alias_compares_applicable_conditional_routes(
 def test_uri_alias_reuses_query_selectors_without_losing_denied_routes(
     indexed: bool, version: str
 ) -> None:
+    read_rule = "GET /files/a?versionId=* AWS sigv4=s3"
     with patch.object(matching, "parse_qsl", wraps=matching.parse_qsl) as selector_parse:
         result = _match(
             base="https://s3.example.com",
             permissions=[
-                firewall_permission("read", "GET /files/a?versionId=* AWS sigv4=s3"),
+                firewall_permission("read", read_rule),
                 firewall_permission(
                     "restricted", "GET /files/%61?versionId=restricted AWS sigv4=s3"
                 ),
@@ -148,7 +149,9 @@ def test_uri_alias_reuses_query_selectors_without_losing_denied_routes(
         )
     assert selector_parse.call_count == 1
     if version == "readable":
-        _assert_allowed(result, "read")
+        assert isinstance(result, matching.FirewallAllow)
+        assert result.permission == "read"
+        assert result.rule == read_rule
     else:
         assert isinstance(result, matching.FirewallBlock)
         assert result.reason == "unsafe_path"

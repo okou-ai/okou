@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.5](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.4...runner-rpc-client-v0.5.5) (2026-12-02)
+
+
+### Performance Improvements
+
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+
 ## [0.5.4](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.3...runner-rpc-client-v0.5.4) (2026-11-24)
 
 

@@ -185,6 +185,59 @@ describe("/api/feature-switches", () => {
     expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
+  it("enables batch mail only for its owner and honors that owner's opt-out", async () => {
+    const api = client();
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    const orgId = `org_${randomUUID()}`;
+    const ownerId = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
+    const key = FeatureSwitchKey.MailBatchSend;
+
+    clerk.session(ownerId, orgId, "org:member");
+    const initial = await accept(api.get({ headers }), [200]);
+    expect(initial.body.effectiveSwitches).toMatchObject({ [key]: true });
+    const disabled = await accept(
+      api.update({ headers, body: { switches: { [key]: false } } }),
+      [200],
+    );
+    expect(disabled.body.effectiveSwitches).toMatchObject({ [key]: false });
+    const enabled = await accept(
+      api.update({ headers, body: { switches: { [key]: true } } }),
+      [200],
+    );
+    expect(enabled.body.effectiveSwitches).toMatchObject({ [key]: true });
+    const persisted = await accept(api.get({ headers }), [200]);
+    expect(persisted.body.effectiveSwitches).toMatchObject({ [key]: true });
+  });
+
+  it.each(["staff", "customer"] as const)(
+    "rejects a %s peer's direct batch-mail opt-in without storing any overrides",
+    async (audience) => {
+      const api = client();
+      const clerk = createRouteMocks(context).clerk;
+      const headers = { authorization: "Bearer clerk-session" };
+      const orgId =
+        audience === "staff"
+          ? createUniqueStaffOrgIdFixture()
+          : `org_${randomUUID()}`;
+      const key = FeatureSwitchKey.MailBatchSend;
+      clerk.session(`user_${randomUUID()}`, orgId, "org:admin");
+      const initial = await accept(api.get({ headers }), [200]);
+      expect(initial.body.effectiveSwitches).toMatchObject({ [key]: false });
+      await accept(
+        api.update({
+          headers,
+          body: { switches: { [key]: true, [FeatureSwitchKey.Dummy]: false } },
+        }),
+        [403],
+      );
+      const current = await accept(api.get({ headers }), [200]);
+      expect(current.body.switches).not.toHaveProperty(key);
+      expect(current.body.switches).not.toHaveProperty(FeatureSwitchKey.Dummy);
+      expect(current.body.effectiveSwitches).toMatchObject({ [key]: false });
+    },
+  );
+
   it("keeps three-point timing overrides scoped to one user and workspace", async () => {
     const api = client();
     const clerk = createRouteMocks(context).clerk;

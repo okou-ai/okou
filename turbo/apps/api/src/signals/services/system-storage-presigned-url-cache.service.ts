@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/presigned-urls";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { command } from "ccstate";
-import { and, eq, gt, inArray, like, lte, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createHash } from "node:crypto";
 import { object, string } from "zod";
@@ -33,21 +33,20 @@ type StoragePresignedUrlCacheScope =
   | "private_artifact_preview"
   | "content_bundle";
 
-export const SYSTEM_STORAGE_PRESIGNED_URL_PRUNE_LIMIT = 100;
+export const STORAGE_PRESIGNED_URL_PRUNE_LIMIT = 2500;
 
 const READ_ONLY_STORAGE_PRESIGNED_URL_CACHE_POLICY = "readonly-storage-url-v1";
-export const READ_ONLY_STORAGE_PRESIGNED_URL_PRUNE_LIMIT = 256;
 const PRESENTATION_TEMPLATE_PREVIEW_PRESIGNED_URL_CACHE_POLICY =
   "presentation-template-preview-url-v1";
-export const PRESENTATION_TEMPLATE_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT = 512;
 const PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_CACHE_POLICY =
   "private-artifact-preview-url-v1";
-export const PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT = 512;
-export const CONTENT_BUNDLE_URL_PRUNE_LIMIT = 512;
 // Leave enough time for Runner launch and archive downloads after cache selection.
 export const STORAGE_MANIFEST_PRESIGNED_URL_MIN_REMAINING_MS =
   4 * 60 * 60 * 1000;
-const deletedCacheRowSchema = object({ cacheKey: string() });
+const deletedCacheRowSchema = object({
+  cacheKey: string(),
+  scope: string(),
+});
 
 type StoragePresignedUrlCacheStatus = "hit" | "miss";
 
@@ -223,22 +222,6 @@ function privateArtifactPreviewRequest(
 
 function expirationFromIssuedAt(issuedAt: Date, ttlSeconds: number): Date {
   return new Date(issuedAt.getTime() + ttlSeconds * 1000);
-}
-
-function escapedObjectKeyPrefix(value: string): string {
-  return `${value
-    .replaceAll("\\", String.raw`\\`)
-    .replaceAll("%", String.raw`\%`)
-    .replaceAll("_", String.raw`\_`)}%`;
-}
-
-function objectKeyPrefixCondition(objectKeyPrefix: string | undefined) {
-  return objectKeyPrefix === undefined
-    ? undefined
-    : sql`${like(
-        systemStoragePresignedUrlCache.objectKey,
-        escapedObjectKeyPrefix(objectKeyPrefix),
-      )} escape '\\'`;
 }
 
 interface StoragePresignedUrlSigningRequest {
@@ -744,72 +727,56 @@ export const pruneStoragePresignedUrls$ = command(
   async (
     { set },
     input: {
-      readonly scope:
-        | StoragePresignedUrlCacheScope
-        | "workflow_skill_storage"
-        | "hosted_site_preview"
-        | "content_bundle";
       readonly limit: number;
-      readonly objectKeyPrefix?: string;
     },
     signal: AbortSignal,
-  ) => {
-    const args = {
-      ...input,
-      objectKeyPrefix: input.objectKeyPrefix,
-      issuedAt: nowDate(),
-    };
-    const pruned = await (async (signal?: AbortSignal) => {
-      const issuedAtTimestamp = timestampWithoutTimeZone(args.issuedAt);
-      const db = set(writeDb$);
-      const pruneQuery = sql`
+  ): Promise<ReadonlyMap<string, number>> => {
+    const issuedAtTimestamp = timestampWithoutTimeZone(nowDate());
+    const db = set(writeDb$);
+    const pruneQuery = sql`
       WITH candidates AS (
-      SELECT ${systemStoragePresignedUrlCache.cacheKey} AS "cacheKey"
-      FROM ${systemStoragePresignedUrlCache}
-      WHERE ${and(
-        eq(systemStoragePresignedUrlCache.scope, args.scope),
-        lte(
+        SELECT ${systemStoragePresignedUrlCache.cacheKey} AS "cacheKey"
+        FROM ${systemStoragePresignedUrlCache}
+        WHERE ${lte(
           systemStoragePresignedUrlCache.expiresAt,
           sql`${issuedAtTimestamp}::timestamp`,
-        ),
-        objectKeyPrefixCondition(args.objectKeyPrefix),
-      )}
-      ORDER BY
-        ${systemStoragePresignedUrlCache.expiresAt},
-        ${systemStoragePresignedUrlCache.cacheKey}
-      LIMIT ${args.limit}
-    ),
-    locked AS (
-      SELECT ${systemStoragePresignedUrlCache.cacheKey} AS "cacheKey"
-      FROM ${systemStoragePresignedUrlCache}
-      INNER JOIN candidates
-        ON ${eq(
-          systemStoragePresignedUrlCache.cacheKey,
-          sql`candidates."cacheKey"`,
         )}
-      WHERE ${and(
-        eq(systemStoragePresignedUrlCache.scope, args.scope),
-        lte(
+        ORDER BY
+          ${systemStoragePresignedUrlCache.expiresAt},
+          ${systemStoragePresignedUrlCache.cacheKey}
+        LIMIT ${input.limit}
+      ),
+      locked AS (
+        SELECT ${systemStoragePresignedUrlCache.cacheKey} AS "cacheKey"
+        FROM ${systemStoragePresignedUrlCache}
+        INNER JOIN candidates
+          ON ${eq(
+            systemStoragePresignedUrlCache.cacheKey,
+            sql`candidates."cacheKey"`,
+          )}
+        WHERE ${lte(
           systemStoragePresignedUrlCache.expiresAt,
           sql`${issuedAtTimestamp}::timestamp`,
-        ),
-        objectKeyPrefixCondition(args.objectKeyPrefix),
-      )}
-      ORDER BY ${systemStoragePresignedUrlCache.cacheKey}
-      FOR UPDATE OF ${systemStoragePresignedUrlCache}
-    )
-    DELETE FROM ${systemStoragePresignedUrlCache}
-    USING locked
-    WHERE ${eq(systemStoragePresignedUrlCache.cacheKey, sql`locked."cacheKey"`)}
-      RETURNING ${systemStoragePresignedUrlCache.cacheKey} AS "cacheKey"
+        )}
+        ORDER BY ${systemStoragePresignedUrlCache.cacheKey}
+        FOR UPDATE OF ${systemStoragePresignedUrlCache}
+      )
+      DELETE FROM ${systemStoragePresignedUrlCache}
+      USING locked
+      WHERE ${eq(systemStoragePresignedUrlCache.cacheKey, sql`locked."cacheKey"`)}
+      RETURNING
+        ${systemStoragePresignedUrlCache.cacheKey} AS "cacheKey",
+        ${systemStoragePresignedUrlCache.scope} AS "scope"
     `;
-      const rowSchema = deletedCacheRowSchema;
-      const deletedRows = await (async () => {
-        return parseRawRows(rowSchema, await db.execute(pruneQuery));
-      })();
-      signal?.throwIfAborted();
-      return deletedRows.length;
-    })(signal);
-    return { pruned };
+    const deletedRows = parseRawRows(
+      deletedCacheRowSchema,
+      await db.execute(pruneQuery),
+    );
+    signal.throwIfAborted();
+    const prunedByScope = new Map<string, number>();
+    for (const row of deletedRows) {
+      prunedByScope.set(row.scope, (prunedByScope.get(row.scope) ?? 0) + 1);
+    }
+    return prunedByScope;
   },
 );

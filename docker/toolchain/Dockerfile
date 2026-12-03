@@ -26,7 +26,7 @@ RUN node --version
 
 # Install global npm packages for CI/CD
 # Note: vercel and neonctl are installed in jobs that need them
-RUN npm install -g pnpm@10.15.0 lefthook@1.12.3
+RUN npm install -g pnpm@10.33.4 lefthook@1.12.3
 
 # Stage 2: Toolchain with Rust for cross-compilation
 FROM toolchain AS toolchain-rust

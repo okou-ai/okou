@@ -68,21 +68,16 @@ async fn claude_code_drains_healthy_backlog_in_bounded_fifo_batches()
     let tmp = tempfile::tempdir()?;
     let mut server = common::ControlledHttpServer::start_without_recording().await?;
     // Hold more than 16 MiB, but less than 32 MiB, behind the first HTTP response.
-    let event = JsonFieldTemplate::new(
-        &json!({
-            "type": "assistant",
-            "marker": "large-0",
-            "content": "x".repeat(LARGE_EVENT_BYTES),
-        }),
-        "marker",
-    )?;
+    let mut event = common::claude_text_event("x".repeat(LARGE_EVENT_BYTES));
+    event["marker"] = json!("large-0");
+    let event = JsonFieldTemplate::new(&event, "marker")?;
     let input_path = tmp.path().join("mock-output.jsonl");
     {
         let mut events = BufWriter::new(std::fs::File::create(&input_path)?);
         for index in 0..SMALL_EVENT_COUNT {
             serde_json::to_writer(
                 &mut events,
-                &json!({ "type": "assistant", "index": index, "content": "small" }),
+                &common::claude_text_event(format!("Small output {index}")),
             )?;
             events.write_all(b"\n")?;
         }
@@ -92,7 +87,7 @@ async fn claude_code_drains_healthy_backlog_in_bounded_fifo_batches()
         }
         serde_json::to_writer(
             &mut events,
-            &json!({ "type": "result", "marker": "batching-sentinel" }),
+            &json!({ "type": "result", "result": "batching-sentinel" }),
         )?;
         events.flush()?;
     }
@@ -109,7 +104,6 @@ async fn claude_code_drains_healthy_backlog_in_bounded_fifo_batches()
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
     let run_id = runtime.config.run_id.clone();

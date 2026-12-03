@@ -11,6 +11,91 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.164.1](https://github.com/okou-ai/okou/compare/api-v2.164.0...api-v2.164.1) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 2.79.4
+
+## [2.164.0](https://github.com/okou-ai/okou/compare/api-v2.163.0...api-v2.164.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+
+### Performance Improvements
+
+* **api,db:** backfill last_terminal_at and read unread indicators from chat_threads ([#53049](https://github.com/okou-ai/okou/issues/53049)) ([cec0451](https://github.com/okou-ai/okou/commit/cec0451eae12b9f11405b712fa9ea4948ea7e464))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+    * @okouai/db bumped to 2.79.3
+    * @okouai/pi-agent-runtime bumped to 1.52.146
+
+## [2.163.0](https://github.com/okou-ai/okou/compare/api-v2.162.1...api-v2.163.0) (2026-12-02)
+
+
+### Features
+
+* serve atom gifts with workspace-bound redemption ([#53012](https://github.com/okou-ai/okou/issues/53012)) ([c86bb13](https://github.com/okou-ai/okou/commit/c86bb13f08fc2792867ca1e8bc87ccd78a13b979))
+
+
+### Performance Improvements
+
+* **api,app,db:** optimize chat indicators queries and realtime triggers ([#52982](https://github.com/okou-ai/okou/issues/52982)) ([62952ff](https://github.com/okou-ai/okou/commit/62952ff0b6fd60ccc8fa081ab63942d12c52f5c9))
+* **api:** prune presigned url cache hourly with a single indexed query ([#52964](https://github.com/okou-ai/okou/issues/52964)) ([e391a66](https://github.com/okou-ai/okou/commit/e391a66016240ab08e8d99163c7823feec81d098))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+    * @okouai/core bumped to 8.902.0
+    * @okouai/db bumped to 2.79.2
+    * @okouai/pi-agent-runtime bumped to 1.52.145
+
+## [2.162.1](https://github.com/okou-ai/okou/compare/api-v2.162.0...api-v2.162.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **api:** put thread id last in browser action urls ([#53030](https://github.com/okou-ai/okou/issues/53030)) ([f70ed1a](https://github.com/okou-ai/okou/commit/f70ed1a7fa7c45962e5f83a575f5025e8a0e82ed))
+* **api:** skip unfunded workflow loops before enqueue ([#52959](https://github.com/okou-ai/okou/issues/52959)) ([56d9432](https://github.com/okou-ai/okou/commit/56d9432a95cbac56e601a9f1ef374c0d0db13346))
+* **app:** stabilize response feedback and enable staff rollout ([#52913](https://github.com/okou-ai/okou/issues/52913)) ([beafb28](https://github.com/okou-ai/okou/commit/beafb28a7f82e071bcf6b068daaf9b0d3e5b78a9))
+* **chat:** filter presentation actions by pptx content ([#52988](https://github.com/okou-ai/okou/issues/52988)) ([254a966](https://github.com/okou-ai/okou/commit/254a966f634801f4a96955b6a7cad6b5e79c758d))
+
+
+### Refactoring
+
+* **api:** remove retired workflow storage cache pruning ([#52945](https://github.com/okou-ai/okou/issues/52945)) ([1f2f79b](https://github.com/okou-ai/okou/commit/1f2f79b0c2cc2884a95eb5dfb8cce6aeacf4c635))
+* **db:** omit legacy chat eligibility from connector runtime queries ([#52940](https://github.com/okou-ai/okou/issues/52940)) ([d189526](https://github.com/okou-ai/okou/commit/d18952606b0d07685744293192d3628025ff5d55))
+
+
+### Performance Improvements
+
+* **api:** index event workflow automations and optimize github webhooks ([#52942](https://github.com/okou-ai/okou/issues/52942)) ([dcabf0a](https://github.com/okou-ai/okou/commit/dcabf0a4af18b8a233cc03c4e691425bb8b16464))
+* **chat:** coalesce in-flight chat event syncs and honor syncThroughSeqId ([#53029](https://github.com/okou-ai/okou/issues/53029)) ([e0534f5](https://github.com/okou-ai/okou/commit/e0534f501b587f65b9074100242e0a4975d5a1d3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+    * @okouai/core bumped to 8.901.0
+    * @okouai/db bumped to 2.79.1
+    * @okouai/pi-agent-runtime bumped to 1.52.144
+
 ## [2.162.0](https://github.com/okou-ai/okou/compare/api-v2.161.2...api-v2.162.0) (2026-12-02)
 
 

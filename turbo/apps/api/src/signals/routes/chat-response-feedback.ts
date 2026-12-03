@@ -15,7 +15,7 @@ import {
   removeChatResponseFeedback$,
   upsertChatResponseFeedback$,
 } from "../services/chat-response-feedback.service";
-import { captureChatResponseFeedback$ } from "../services/chat-response-feedback-telemetry";
+import { captureChatResponseDownvote$ } from "../services/chat-response-feedback-telemetry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 
 const featureContext$ = createUserFeatureSwitchContext(
@@ -76,19 +76,21 @@ const upsert$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (feedback === null) {
     return notFound("Run not found");
   }
-  waitUntil(
-    set(
-      captureChatResponseFeedback$,
-      {
-        userId: auth.userId,
-        orgId: auth.orgId,
-        threadId: params.threadId,
-        runId: params.runId,
-        feedback,
-      },
-      signal,
-    ),
-  );
+  if (feedback.rating === "down") {
+    waitUntil(
+      set(
+        captureChatResponseDownvote$,
+        {
+          userId: auth.userId,
+          orgId: auth.orgId,
+          threadId: params.threadId,
+          runId: params.runId,
+          comment: feedback.comment,
+        },
+        signal,
+      ),
+    );
+  }
   return { status: 200 as const, body: feedback };
 });
 
@@ -114,19 +116,6 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!removed) {
     return notFound("Run not found");
   }
-  waitUntil(
-    set(
-      captureChatResponseFeedback$,
-      {
-        userId: auth.userId,
-        orgId: auth.orgId,
-        threadId: params.threadId,
-        runId: params.runId,
-        feedback: null,
-      },
-      signal,
-    ),
-  );
   return { status: 204 as const, body: undefined };
 });
 

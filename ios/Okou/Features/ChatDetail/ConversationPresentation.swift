@@ -453,7 +453,7 @@ final class ConversationPresentation {
     while end < items.count, !items[end].beginsWorkSection, items[end].role == items[index].role {
       end += 1
     }
-    return MessageArtifactGroup(
+    return .transcript(
       id: items[start].id, sources: items[start..<end].compactMap(\.message).map(\.text))
   }
 

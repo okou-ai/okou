@@ -398,6 +398,41 @@ def test_default_update_cli_reports_fetch_failure_without_replacing_output(
     assert output.read_text(encoding="utf-8") == original
 
 
+def test_default_update_cli_rejects_partial_content_without_replacing_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "x_tlds.py"
+    original = update_x_tlds.render_module("1", ("com", "org")).encode("utf-8")
+    output.write_bytes(original)
+    monkeypatch.setattr(sys, "argv", [str(_UPDATE_SCRIPT)])
+    monkeypatch.setattr(update_x_tlds, "OUTPUT_PATH", output)
+
+    body = _source_text("1", ("COM",)).encode("utf-8")
+    total_length = len(body) + len(b"ORG\n")
+    server = ThreadedHttpTestServer[str](
+        request_factory=lambda _method, path, _headers, _body: path,
+        default_status=500,
+        thread_name="x-tld-partial-content-test-server",
+    )
+    server.queue_response(
+        206,
+        body=body,
+        headers=(("Content-Range", f"bytes 0-{len(body) - 1}/{total_length}"),),
+    )
+
+    with server.run():
+        monkeypatch.setattr(
+            update_x_tlds,
+            "SOURCE_URL",
+            f"{server.api_url}{update_x_tlds.SOURCE_PATH}",
+        )
+        exit_code = update_x_tlds.main()
+
+    assert exit_code == 1
+    assert "HTTP 206" in capsys.readouterr().err
+    assert output.read_bytes() == original
+
+
 def test_update_cli_reports_malformed_source_without_replacing_output(
     tmp_path, monkeypatch, capsys
 ):

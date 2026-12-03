@@ -10,6 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::timeout;
 
+use crate::guest_control_test_support::mock_vsock_handshake;
 use crate::park_coordinator::ParkCoordinator;
 
 struct Fixture {
@@ -43,34 +44,7 @@ impl Fixture {
         ))
         .await
         .unwrap();
-        peer.write_all(
-            &guest_control_proto::encode(guest_control_proto::MSG_READY, 0, &[]).unwrap(),
-        )
-        .await
-        .unwrap();
-        let handshake = async {
-            let mut decoder = guest_control_proto::Decoder::new();
-            let mut buffer = [0; 1024];
-            loop {
-                let n = peer.read(&mut buffer).await.unwrap();
-                assert_ne!(n, 0);
-                for message in decoder.decode(buffer.get(..n).unwrap()).unwrap() {
-                    if message.msg_type == guest_control_proto::MSG_PING {
-                        peer.write_all(
-                            &guest_control_proto::encode(
-                                guest_control_proto::MSG_PONG,
-                                message.seq,
-                                &[],
-                            )
-                            .unwrap(),
-                        )
-                        .await
-                        .unwrap();
-                        return;
-                    }
-                }
-            }
-        };
+        let handshake = mock_vsock_handshake(&mut peer, Default::default());
         let (host, ()) = tokio::join!(connection, handshake);
         let host = Arc::new(host.unwrap());
         let guest = Arc::new(tokio::sync::Mutex::new(Some(Arc::clone(&host))));

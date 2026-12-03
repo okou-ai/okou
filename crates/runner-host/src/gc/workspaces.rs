@@ -15,6 +15,8 @@ use super::lock_file::{ExistingLockProbe, probe_existing_lock, remove_unused_loc
 use crate::byte_size::human_bytes;
 use crate::error::{HostError, HostResult};
 use crate::paths::{HomePaths, base_dir_lock_name};
+use crate::process::ProcessDiscovery;
+
 type RemoveDirAllFuture<'a> =
     Pin<Box<dyn Future<Output = (Flock<File>, std::io::Result<()>)> + 'a>>;
 type RemoveDirAllFn = for<'a> fn(&'a Path, Flock<File>) -> RemoveDirAllFuture<'a>;
@@ -261,6 +263,24 @@ pub async fn gc_workspace_orphans(
     policy: WorkspaceGcPolicy,
     dry_run: bool,
 ) -> HostResult<WorkspaceGcReport> {
+    gc_workspace_orphans_with_process_discovery(
+        home,
+        policy,
+        dry_run,
+        crate::process::discover_all_with_status,
+    )
+    .await
+}
+
+async fn gc_workspace_orphans_with_process_discovery<F>(
+    home: &HomePaths,
+    policy: WorkspaceGcPolicy,
+    dry_run: bool,
+    discover_processes: impl FnOnce() -> F,
+) -> HostResult<WorkspaceGcReport>
+where
+    F: Future<Output = ProcessDiscovery>,
+{
     // The initial free-lock observation, later ownership snapshots, fixed age
     // boundary, and final held lease form one safety invariant. Keep this
     // ordering: a runner holding a base-dir lock here must be excluded for the
@@ -285,7 +305,7 @@ pub async fn gc_workspace_orphans(
     // Discover active workspaces after initial candidate selection. This
     // protects orphaned Firecrackers whose parent runner already died but
     // whose sandbox is still running.
-    let discovered = crate::process::discover_all_with_status().await;
+    let discovered = discover_processes().await;
     if !discovered.proc_scan_complete {
         warn!(
             "workspace gc: process discovery scan is incomplete; skipping workspace orphan cleanup"
@@ -319,7 +339,6 @@ pub async fn gc_workspace_orphans(
         candidates,
         &discovered.firecrackers,
         &live_runner_base_dirs,
-        false,
         pass,
     )
     .await
@@ -329,14 +348,12 @@ async fn gc_workspace_orphans_with_candidates(
     candidates: Vec<DeadRunnerBaseDirLockCandidate>,
     firecrackers: &[crate::process::FirecrackerProcessInfo],
     live_runner_base_dirs: &HashSet<PathBuf>,
-    process_discovery_uncertain: bool,
     pass: WorkspaceGcPass,
 ) -> HostResult<WorkspaceGcReport> {
     gc_workspace_orphans_with_candidates_and_remove(
         candidates,
         firecrackers,
         live_runner_base_dirs,
-        process_discovery_uncertain,
         pass,
         real_remove_dir_all,
     )
@@ -347,15 +364,9 @@ async fn gc_workspace_orphans_with_candidates_and_remove(
     candidates: Vec<DeadRunnerBaseDirLockCandidate>,
     firecrackers: &[crate::process::FirecrackerProcessInfo],
     live_runner_base_dirs: &HashSet<PathBuf>,
-    process_discovery_uncertain: bool,
     pass: WorkspaceGcPass,
     remove_dir_all: RemoveDirAllFn,
 ) -> HostResult<WorkspaceGcReport> {
-    if process_discovery_uncertain {
-        warn!("workspace gc: process discovery is incomplete; skipping workspace orphan cleanup");
-        return Ok(WorkspaceGcReport::default());
-    }
-
     let active = active_workspace_paths(firecrackers);
     let mut summary = WorkspaceGcReport::default();
 

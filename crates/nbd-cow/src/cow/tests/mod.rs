@@ -704,6 +704,20 @@ fn create_without_bitmap_starts_fresh() {
 }
 
 #[test]
+fn restore_requires_a_bitmap() {
+    let base = create_base_image(&vec![0xaa; crate::BLOCK_SIZE]);
+    let dir = tempfile::tempdir().unwrap();
+    let cow_path = dir.path().join("cow.img");
+    std::fs::write(&cow_path, []).unwrap();
+
+    let result = RestoredCowLayer::open(base.path(), &cow_path, crate::BLOCK_SIZE as u64);
+    assert!(
+        matches!(result, Err(NbdCowError::Io(e)) if e.kind() == io::ErrorKind::NotFound),
+        "expected a missing snapshot bitmap to fail restore"
+    );
+}
+
+#[test]
 fn create_with_broken_bitmap_symlink_errors() {
     let base = create_base_image(&vec![0xAA; 4096]);
     let tmp = tempfile::tempdir().unwrap();

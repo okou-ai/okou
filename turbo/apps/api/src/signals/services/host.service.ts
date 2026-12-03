@@ -358,7 +358,7 @@ type HostedR2ConfigResult =
   | { readonly status: "ok"; readonly config: HostedR2Config }
   | { readonly status: "config_error"; readonly message: string };
 
-function hostedR2Config(): HostedR2ConfigResult {
+export function hostedR2Config(): HostedR2ConfigResult {
   const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
   if (!bucket) {
     return {

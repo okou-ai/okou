@@ -20,9 +20,9 @@
 #
 # Optional Variables:
 #   - sentry_dsn: Forwarded to the systemd unit as SENTRY_DSN
-#   - axiom_token_telemetry / axiom_dataset_suffix:
-#       Forwarded to the systemd unit as AXIOM_TOKEN_TELEMETRY /
-#       AXIOM_DATASET_SUFFIX. Both must be set for Axiom telemetry to activate.
+#
+# Set AXIOM_TOKEN_SESSIONS and AXIOM_TOKEN_TELEMETRY in the controller environment
+# to configure Axiom debug events and Runner logs, respectively.
 
 - name: Promote Okou Runner
   hosts: all
@@ -47,19 +47,7 @@
     - name: Install target runner and wait for readiness
       block:
         - name: Install and start runner service
-          command: >
-            {{ bin_dir }}/runner service install
-            --name {{ runner_release }}
-            --config {{ runner_dir }}/runner.yaml
-            {% if sentry_dsn is defined and sentry_dsn %}
-            --env SENTRY_DSN={{ sentry_dsn }}
-            {% endif %}
-            {% if axiom_token_telemetry is defined and axiom_token_telemetry %}
-            --env AXIOM_TOKEN_TELEMETRY={{ axiom_token_telemetry }}
-            {% endif %}
-            {% if axiom_dataset_suffix is defined and axiom_dataset_suffix %}
-            --env AXIOM_DATASET_SUFFIX={{ axiom_dataset_suffix }}
-            {% endif %}
+          include_tasks: ../tasks/install-production-runner-service.yml
 
         # ========================================
         # Phase 4: Readiness + health check

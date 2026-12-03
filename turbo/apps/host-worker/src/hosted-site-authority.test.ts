@@ -1440,11 +1440,16 @@ function assetAuthority() {
   };
 }
 
-it("admits one document and 100 distinct private assets with one delivery check, then revalidates stored bytes", async () => {
+it("admits one document and 100 distinct private assets with one check and bounds browser freshness by its grant", async () => {
   const authority = assetAuthority();
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  onTestFinished(() => {
+    clock.mockRestore();
+  });
   const files = Array.from({ length: 100 }, (_, index) => {
     return {
-      path: `/assets/data-${index}.json`,
+      path: `/assets/data-${index.toString(16).padStart(8, "0")}.json`,
       contentType: "application/json",
       body: JSON.stringify(index),
     };
@@ -1460,6 +1465,7 @@ it("admits one document and 100 distinct private assets with one delivery check,
   expect(document.headers.get("Cache-Control")).toBe("private, no-store");
   expect(document.headers.getSetCookie()[0]).toContain("Max-Age=3600");
   const cookies = browserCookies(document);
+  clock.mockReturnValue(start + 600_001);
   const responses = await Promise.all(
     files.map(({ path }) => {
       return fetchWorker(browserRequest(path, cookies), env);
@@ -1483,9 +1489,12 @@ it("admits one document and 100 distinct private assets with one delivery check,
     }),
   ).toHaveLength(1);
   const first = responses[0]!;
-  expect(first.headers.get("Cache-Control")).toBe("private, no-cache");
+  expect(first.headers.get("Cache-Control")).toBe(
+    "private, max-age=2999, must-revalidate",
+  );
   expect(first.headers.getSetCookie()).toEqual([]);
   const file = files[0]!;
+  clock.mockReturnValue(start + 2_700_001);
   const fresh = await fetchWorker(
     browserRequest(file.path, cookies, {
       "If-None-Match": `W/${first.headers.get("ETag")}`,
@@ -1493,6 +1502,12 @@ it("admits one document and 100 distinct private assets with one delivery check,
     env,
   );
   expect(fresh.status).toBe(304);
+  expect(fresh.headers.get("Cache-Control")).toBe(
+    "private, max-age=899, must-revalidate",
+  );
+  expect(fresh.headers.get("Date")).toBe(
+    new Date(start + 2_700_001).toUTCString(),
+  );
   expect(await fresh.text()).toBe("");
   expect(authority.count()).toBe(1);
   expect(
@@ -1501,6 +1516,39 @@ it("admits one document and 100 distinct private assets with one delivery check,
     }),
   ).toHaveLength(1);
 });
+
+it.each([
+  { path: "/favicon.svg", encoding: undefined },
+  { path: "/style-12345678.css", encoding: "identity" },
+])(
+  "revalidates fixed paths and legacy publication bytes at $path",
+  async ({ path, encoding }) => {
+    assetAuthority();
+    const env = {
+      ...environment(true, undefined, "okou", true, undefined, encoding, {
+        files: [
+          {
+            path: "/favicon.svg",
+            contentType: "image/svg+xml",
+            body: "<svg/>",
+          },
+        ],
+      }),
+      HOSTED_SITE_ASSET_GRANT_KEY: fixtureGrantKey,
+    };
+    const first = await fetchWorker(browserRequest(path), env);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("Cache-Control")).toBe("private, no-cache");
+    const conditional = await fetchWorker(
+      browserRequest(path, browserCookies(first), {
+        "If-None-Match": first.headers.get("ETag")!,
+      }),
+      env,
+    );
+    expect(conditional.status).toBe(304);
+    expect(conditional.headers.get("Cache-Control")).toBe("private, no-cache");
+  },
+);
 
 it("checks all documents and downloads live, and rejects a stored asset at the original one-hour expiry", async () => {
   const authority = assetAuthority();
@@ -1528,6 +1576,9 @@ it("checks all documents and downloads live, and rejects a stored asset at the o
   clock.mockReturnValue(start + 3_599_999);
   const lastRead = await fetchWorker(browserRequest(asset, cookies), env);
   expect(lastRead.status).toBe(200);
+  expect(lastRead.headers.get("Cache-Control")).toBe(
+    "private, max-age=0, must-revalidate",
+  );
   expect(lastRead.headers.getSetCookie()).toEqual([]);
   for (const path of [
     "/",
@@ -1626,6 +1677,9 @@ it("renews simultaneous ordinary asset reads through one in-flight check per ses
     }),
   ).toBe(true);
   expect(authority.count()).toBe(2);
+  expect(responses[0]!.headers.get("Cache-Control")).toBe(
+    "private, max-age=3600, must-revalidate",
+  );
   const next = await fetchWorker(
     browserRequest("/style-12345678.css", browserCookies(responses[0]!)),
     env,

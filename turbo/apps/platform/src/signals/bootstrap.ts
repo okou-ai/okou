@@ -85,6 +85,7 @@ import { setupDesktopShellAuthorizationPage$ } from "./desktop-shell-authorizati
 import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-authorization-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
+import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { THREAD_MAIL_SEARCH_PARAMS } from "./chat-page/thread-mail-location.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
@@ -271,6 +272,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.browser,
     setup: setupAuthPageWrapper(setupBrowserSessionPage$),
+  },
+  {
+    path: ROUTES.mailDraftBatch,
+    setup: setupAuthPageWrapper(setupMailDraftBatchPage$),
   },
   {
     path: ROUTES.mailDraft,

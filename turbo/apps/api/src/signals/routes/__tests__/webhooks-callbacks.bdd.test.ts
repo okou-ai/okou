@@ -21,7 +21,6 @@ import { Header } from "tar";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { oomEvidenceSchema } from "@okouai/api-contracts/contracts/oom-evidence";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -124,17 +123,8 @@ function collectorEvidence(stage: "initial" | "sample" | "cleanup" | "tasks") {
   return oomEvidenceSchema.parse(fixture[stage]);
 }
 
-async function createEventWebhookRun(
-  prompt: string,
-  options?: { readonly debug?: boolean },
-) {
+async function createEventWebhookRun(prompt: string) {
   const owned = await publicChatActor(context);
-  if (options?.debug) {
-    owned.ownsFeatureSwitches();
-    await createBillingMediaApi(context).updateFeatureSwitches(owned.actor, {
-      [FeatureSwitchKey.OkouDebug]: true,
-    });
-  }
   const run = await owned.sendChatRun(owned.actor, {
     prompt,
   });
@@ -144,7 +134,6 @@ async function createEventWebhookRun(
     runId: run.runId,
     headers: execution.sandboxHeaders,
     run: owned.run,
-    ownsFeatureSwitches: owned.ownsFeatureSwitches,
   };
 }
 
@@ -1208,151 +1197,40 @@ describe("WHCB-03: email inbound webhook boundaries", () => {
   });
 });
 
-describe("WHCB-04: internal callback and event-consumer boundaries", () => {
-  it("exports raw events for a debug-enabled owner while the trace stays best effort", async () => {
-    const owned = await publicChatActor(context);
-    owned.ownsFeatureSwitches();
-    const { actor } = owned;
-    await createBillingMediaApi(context).updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.OkouDebug]: true,
-    });
-    const run = await owned.sendChatRun(actor, {
-      prompt: "emit events to Axiom",
-    });
-    const { sandboxHeaders: headers } = await owned.runExecution(run.runId);
-    await owned.run(async () => {
-      const body = {
-        runId: run.runId,
-        events: [
-          { type: "assistant", sequenceNumber: 1, message: { content: [] } },
-          { type: "tool_result", sequenceNumber: 2, result: "ok" },
-        ],
-      };
-      let ingestRequests = 0;
-      const ingestedEvents: unknown[] = [];
+describe("WHCB-05: sandbox agent webhook boundaries", () => {
+  it("attempts required telemetry ingest once when Axiom returns HTTP 503", async () => {
+    const { runId, headers, run } = await createEventWebhookRun(
+      "required telemetry HTTP 503",
+    );
+    await run(async () => {
+      let attempts = 0;
       server.use(
         http.post(
-          "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-          async ({ request }) => {
-            ingestRequests += 1;
-            ingestedEvents.push(await request.json());
-            return HttpResponse.json(
-              successfulAxiomIngestStatus(body.events.length),
-            );
-          },
-        ),
-      );
-
-      const ingested = await api.requestAgentEvents(body, headers, [200]);
-      expect(ingested.body).toStrictEqual({
-        received: 2,
-        firstSequence: 1,
-        lastSequence: 2,
-      });
-      await flushWaitUntilForTest();
-      expect(ingestRequests).toBe(1);
-      expect(ingestedEvents).toStrictEqual([
-        body.events.map((event) => {
-          return {
-            runId: run.runId,
-            userId: actor.userId,
-            sequenceNumber: event.sequenceNumber,
-            eventType: event.type,
-            eventData: event,
-          };
-        }),
-      ]);
-      mockOptionalEnv("AXIOM_TOKEN_SESSIONS", undefined);
-      const unconfigured = await api.requestAgentEvents(body, headers, [200]);
-      expect(unconfigured.body).toStrictEqual({
-        received: 2,
-        firstSequence: 1,
-        lastSequence: 2,
-      });
-      await flushWaitUntilForTest();
-      expect(ingestRequests).toBe(1);
-
-      mockOptionalEnv("AXIOM_TOKEN_SESSIONS", "xaat-test-sessions");
-      let failedRequestCount = 0;
-      server.use(
-        http.post(
-          "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
+          "https://api.axiom.co/v1/datasets/sandbox-telemetry-network/ingest",
           () => {
-            failedRequestCount += 1;
-            return HttpResponse.text("unavailable", { status: 503 });
+            attempts += 1;
+            return new HttpResponse(null, { status: 503 });
           },
         ),
       );
-      const unavailable = await api.requestAgentEvents(body, headers, [200]);
-      expect(unavailable.body).toStrictEqual({
-        received: 2,
-        firstSequence: 1,
-        lastSequence: 2,
-      });
-      await flushWaitUntilForTest();
-      expect(failedRequestCount).toBe(2);
-    });
-  });
-
-  it("acknowledges the event batch while optional Axiom ingestion is pending", async () => {
-    const {
-      runId,
-      headers,
-      run: own,
-      ownsFeatureSwitches,
-    } = await createEventWebhookRun("best-effort Axiom background ingestion", {
-      debug: true,
-    });
-    ownsFeatureSwitches();
-    await own(async () => {
-      const submittedPayloadValue = `private-pending-value-${randomUUID()}`;
-      const axiomToken = `xaat-pending-${randomUUID()}`;
-      mockOptionalEnv("AXIOM_TOKEN_SESSIONS", axiomToken);
-      const ingestStarted = createDeferredPromise<void>(context.signal);
-      const releaseIngest = createDeferredPromise<void>(context.signal);
-      onTestFinished(() => {
-        if (!releaseIngest.settled()) {
-          releaseIngest.resolve(undefined);
-        }
-      });
-      server.use(
-        http.post(
-          "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-          async () => {
-            ingestStarted.resolve(undefined);
-            await releaseIngest.promise;
-            return HttpResponse.json(successfulAxiomIngestStatus(1));
-          },
-        ),
-      );
-      const response = await api.requestAgentEvents(
+      const failed = await api.requestAgentTelemetry(
         {
           runId,
-          events: [
+          networkLogs: [
             {
-              type: "result",
-              sequenceNumber: 0,
-              result: submittedPayloadValue,
+              timestamp: new Date(now()).toISOString(),
+              host: "required-ingest.example.test",
             },
           ],
         },
         headers,
-        [200],
+        [500],
       );
-      expect(response.body).toStrictEqual({
-        received: 1,
-        firstSequence: 0,
-        lastSequence: 0,
-      });
-      await ingestStarted.promise;
-
-      releaseIngest.resolve(undefined);
-      await flushWaitUntilForTest();
+      expect(failed.status).toBe(500);
+      expect(attempts).toBe(1);
     });
   });
-});
 
-describe("WHCB-05: sandbox agent webhook boundaries", () => {
   it("returns 500 without API error capture when telemetry transport fails", async () => {
     const {
       runId,

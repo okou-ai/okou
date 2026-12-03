@@ -43,19 +43,19 @@ fn prompt_metadata_classifies_safe_shapes_without_content() {
 #[test]
 fn failure_diagnostic_uses_camel_case_fields_and_snake_case_values() {
     let diagnostic = FailureDiagnostic::new(
-        FailureClass::ClaudeZeroTurnNoHistory,
+        FailureClass::CliNonzero,
         AgentFramework::ClaudeCode,
         PromptMetadata::from_prompt("/help"),
     )
-    .with_cli_exit_code(0)
+    .with_cli_exit_code(1)
     .with_claude_num_turns(Some(0))
     .with_session_history_status(SessionHistoryStatus::Missing);
 
     let json = serde_json::to_value(&diagnostic).unwrap();
     assert!(json.get("schemaVersion").is_none());
-    assert_eq!(json["failureClass"], "claude_zero_turn_no_history");
+    assert_eq!(json["failureClass"], "cli_nonzero");
     assert_eq!(json["framework"], "claude_code");
-    assert_eq!(json["cliExitCode"], 0);
+    assert_eq!(json["cliExitCode"], 1);
     assert_eq!(json["claudeNumTurns"], 0);
     assert_eq!(json["failureDetailSource"], serde_json::Value::Null);
     assert_eq!(json["failureReason"], serde_json::Value::Null);

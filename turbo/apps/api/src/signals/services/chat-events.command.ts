@@ -23,6 +23,7 @@ import {
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
 import {
+  pgInt8ToSafeIntegerSchema,
   pgTimestampWithoutTimezoneToDateSchema,
   parseRawRows,
 } from "../../lib/db-raw-rows";
@@ -324,11 +325,22 @@ type AppendEventResult =
   | {
       readonly ok: true;
       readonly createdAt: Date;
+      readonly syncThroughSeqId?: number;
     }
   | {
       readonly ok: false;
       readonly message: string;
     };
+function appendEventSuccess(row: {
+  readonly createdAt: Date;
+  readonly seqId: number;
+}): AppendEventResult {
+  return {
+    ok: true,
+    createdAt: row.createdAt,
+    syncThroughSeqId: row.seqId,
+  };
+}
 type ClientEventIdResolution =
   | {
       readonly kind: "available";
@@ -1704,6 +1716,7 @@ function normalSendInputPlan(args: NormalSendArgs, input: NormalSendInput) {
 
 const normalSendPublicationRowSchema = object({
   id: uuid().nullable(),
+  seqId: pgInt8ToSafeIntegerSchema.nullable(),
   createdAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   claimId: uuid().nullable(),
   claimExpiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
@@ -2277,7 +2290,7 @@ const appendNormalSendInput$ = command(
     if (row.id === null) {
       return null;
     }
-    if (row.createdAt === null) {
+    if (row.createdAt === null || row.seqId === null) {
       throw new Error("Normal chat input publication is incomplete");
     }
     const enqueueCommit = { eventId: row.id, committedAt: now() };
@@ -2304,6 +2317,7 @@ const appendNormalSendInput$ = command(
     }
     return {
       createdAt: row.createdAt,
+      syncThroughSeqId: row.seqId,
       enqueueCommit,
       publishedLease,
       marketingRewardEventId: args.getStartedWorkflowId
@@ -2354,6 +2368,7 @@ const publishEnqueuedNormalSend$ = command(
       readonly args: NormalSendArgs;
       readonly thread: SendThread;
       readonly touchedAt: Date;
+      readonly syncThroughSeqId?: number;
       readonly enqueueCommit?: ChatInputEnqueueCommit;
       readonly publishedLease?: PublishedChatThreadLease;
       readonly context: AgentRunContextSignals;
@@ -2365,6 +2380,7 @@ const publishEnqueuedNormalSend$ = command(
       args,
       thread,
       touchedAt,
+      syncThroughSeqId,
       enqueueCommit,
       publishedLease,
       context,
@@ -2411,6 +2427,7 @@ const publishEnqueuedNormalSend$ = command(
         userId: args.userId,
         orgId: args.orgId,
         threadId: thread.threadId,
+        ...(syncThroughSeqId !== undefined ? { syncThroughSeqId } : {}),
       },
       signal,
     );
@@ -3112,7 +3129,8 @@ const publishPreparedNormalSend$ = command(
     if (committed === null) {
       return null;
     }
-    const { createdAt, enqueueCommit, publishedLease } = committed;
+    const { createdAt, syncThroughSeqId, enqueueCommit, publishedLease } =
+      committed;
     args.enqueueTiming?.committed(enqueueCommit.committedAt);
     // Schedule before observing abort; touch, realtime and the running-run
     // notice follow this pick's outcome.
@@ -3123,6 +3141,7 @@ const publishPreparedNormalSend$ = command(
           args,
           thread,
           touchedAt: createdAt,
+          syncThroughSeqId,
           ...(enqueueCommit ? { enqueueCommit } : {}),
           ...(publishedLease ? { publishedLease } : {}),
           context,
@@ -3507,10 +3526,10 @@ export const appendRecallChatEvent$ = command(
     );
     signal.throwIfAborted();
     if (inserted) {
-      return { ok: true, createdAt: inserted.createdAt };
+      return appendEventSuccess(inserted);
     }
     const [resolved] = await db
-      .select({ createdAt: chatEvents.createdAt })
+      .select({ createdAt: chatEvents.createdAt, seqId: chatEvents.seqId })
       .from(chatEvents)
       .where(
         and(
@@ -3527,7 +3546,7 @@ export const appendRecallChatEvent$ = command(
       // A concurrent claim or rejection won the revoke edge.
       return recallRejected;
     }
-    return { ok: true, createdAt: resolved.createdAt };
+    return appendEventSuccess(resolved);
   },
 );
 type NormalReplacementTarget = zInfer<typeof chatEventReplacementTargetSchema>;
@@ -3634,6 +3653,7 @@ export const appendInterruptUserMessage$ = command(
         eventType: chatEvents.eventType,
         content: canonicalChatEventContent(),
         createdAt: chatEvents.createdAt,
+        seqId: chatEvents.seqId,
       })
       .from(chatEvents)
       .where(
@@ -3650,7 +3670,7 @@ export const appendInterruptUserMessage$ = command(
         existingInterrupter.eventType === "control.interrupt" &&
         existingInterrupter.content === null
       ) {
-        return { ok: true, createdAt: existingInterrupter.createdAt };
+        return appendEventSuccess(existingInterrupter);
       }
       return {
         ok: false,
@@ -3694,10 +3714,10 @@ export const appendInterruptUserMessage$ = command(
       )[0] ?? null;
     signal.throwIfAborted();
     if (inserted) {
-      return { ok: true, createdAt: inserted.createdAt };
+      return appendEventSuccess(inserted);
     }
     const [resolved] = await db
-      .select({ createdAt: chatEvents.createdAt })
+      .select({ createdAt: chatEvents.createdAt, seqId: chatEvents.seqId })
       .from(chatEvents)
       .where(
         and(
@@ -3712,7 +3732,7 @@ export const appendInterruptUserMessage$ = command(
     if (!resolved) {
       return { ok: false, message: "Failed to insert interrupt user message" };
     }
-    return { ok: true, createdAt: resolved.createdAt };
+    return appendEventSuccess(resolved);
   },
 );
 
@@ -3792,6 +3812,9 @@ export const recallChatEvent$ = command(
         userId,
         orgId,
         threadId: body.threadId,
+        ...(result.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: result.syncThroughSeqId }
+          : {}),
       },
       signal,
     );
@@ -3856,6 +3879,9 @@ const handleInterruptSend$ = command(
         userId: args.userId,
         orgId: args.orgId,
         threadId: args.body.threadId,
+        ...(result.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: result.syncThroughSeqId }
+          : {}),
       },
       signal,
     );

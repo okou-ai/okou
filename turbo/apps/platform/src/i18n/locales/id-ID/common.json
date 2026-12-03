@@ -580,6 +580,7 @@
       "revoked": "Akses edit berubah. Draf Anda masih ada di sini.",
       "save": "Simpan perubahan",
       "saved": "Perubahan tersimpan pada versi asli.",
+      "sourceReadFailed": "Teks asli tidak dapat dimuat. Anda tetap dapat memilih berkas pengganti.",
       "unavailable": "Artefak ini tidak dapat diedit."
     },
     "favorites": {
@@ -1887,6 +1888,9 @@
       },
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
+      "quickActions": {
+        "title": "Tindakan cepat"
+      },
       "research": {
         "description": "Trafik, iklan, produk, topik",
         "items": {
@@ -2330,6 +2334,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Ciutkan semua",
+        "collapseEmail": "Ciutkan {{subject}}",
+        "discard": "Buang",
+        "discarded": "Dibuang",
+        "discarding": "Membuang…",
+        "discardTitle": "Buang {{quantity}} draf?",
+        "expandAll": "Perluas semua",
+        "expandEmail": "Perluas {{subject}}",
+        "failed": "Gagal",
+        "review": "Tinjau kumpulan email",
+        "selectEmail": "Pilih {{subject}}",
+        "selectReady": "Pilih semua email siap kirim",
+        "sendAllReady": "Kirim semua {{quantity}}",
+        "sendSelected": "Kirim {{quantity}} yang dipilih",
+        "sendTitle": "Kirim {{quantity}} email?",
+        "summary": "{{quantity}} email · {{drafts}} draf · {{sent}} terkirim",
+        "unknown": "Hasil tidak diketahui",
+        "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Tutup detail email",

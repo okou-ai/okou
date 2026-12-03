@@ -35,6 +35,13 @@ class CompiledPathPattern(NamedTuple):
     segments: tuple[ParsedSegment, ...]
 
 
+class ValidatedRulePath(NamedTuple):
+    """Original rule path text paired with segments validated for the rule grammar."""
+
+    source: str
+    segments: tuple[ParsedSegment, ...]
+
+
 def _is_invalid_greedy_param(
     pattern_index: int,
     last_pattern_index: int,
@@ -336,6 +343,13 @@ def _compiled_rule_path_is_valid(pattern: CompiledPathPattern) -> bool:
         if segment.greedy and (segment.prefix or segment.suffix):
             return False
     return True
+
+
+def compile_validated_rule_path(path: str) -> ValidatedRulePath | None:
+    compiled = compile_path_pattern(path)
+    if compiled is None or not _compiled_rule_path_is_valid(compiled):
+        return None
+    return ValidatedRulePath(path, compiled.segments)
 
 
 def _match_compiled_path_traversal(

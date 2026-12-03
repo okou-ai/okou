@@ -12,7 +12,7 @@ pub(super) const TEST_SUBMIT_RENDEZVOUS_TIMEOUT: Duration = Duration::from_secs(
 const TEST_SUBMIT_QUEUE_POLL_INTERVAL: Duration = Duration::from_millis(1);
 
 pub(super) fn submit_queue_entry(group_dir: &Path, job_id: RunId) -> SubmitQueueEntry {
-    SubmitQueueEntry::for_job(group_dir, crate::profile::DEFAULT_PROFILE, job_id).unwrap()
+    SubmitQueueEntry::for_job(group_dir, crate::profile::DEFAULT_PROFILE, job_id, true).unwrap()
 }
 
 pub(super) fn write_queue_job_file(group_dir: &Path, profile: &str, job_id: RunId) -> PathBuf {

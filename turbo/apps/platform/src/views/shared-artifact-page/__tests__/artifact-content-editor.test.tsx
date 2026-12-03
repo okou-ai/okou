@@ -1,6 +1,7 @@
 import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -13,6 +14,20 @@ const updated = "00000000-0000-4000-8000-000000000033";
 const source = "https://content.example.test/source";
 const upload = "https://storage.example.test/upload";
 
+function original(kind: "file" | "site") {
+  return {
+    artifactId,
+    title: "Shared original",
+    revision: initial,
+    kind,
+    filename: kind === "site" ? "index.html" : "brief.md",
+    contentType: kind === "site" ? "text/html" : "text/markdown",
+    size: 5,
+    url: source,
+    viewUrl: "https://example.test/shared",
+  };
+}
+
 test.each(["file", "site"] as const)(
   "opens an anonymous %s editor, saves and retains a conflicting second draft",
   async (kind) => {
@@ -22,17 +37,7 @@ test.each(["file", "site"] as const)(
     context.mocks.api(
       artifactAccessContract.getEditableContent,
       ({ respond }) => {
-        return respond(200, {
-          artifactId,
-          title: "Shared original",
-          revision: initial,
-          kind,
-          filename: kind === "site" ? "index.html" : "brief.md",
-          contentType: kind === "site" ? "text/html" : "text/markdown",
-          size: 5,
-          url: source,
-          viewUrl: "https://example.test/shared",
-        });
+        return respond(200, original(kind));
       },
     );
     context.mocks.http.get(source, () => {
@@ -95,3 +100,63 @@ test.each(["file", "site"] as const)(
     expect(revisions).toStrictEqual([initial, updated]);
   },
 );
+
+test("reports an unreadable source and retries a failed upload with the selected replacement", async () => {
+  const replacement = new File(["New draft"], "brief.md", {
+    type: "text/markdown",
+  });
+  context.mocks.api(
+    artifactAccessContract.getEditableContent,
+    ({ respond }) => {
+      return respond(200, original("file"));
+    },
+  );
+  context.mocks.http.get(source, () => {
+    return new HttpResponse(null, { status: 403 });
+  });
+  context.mocks.api(
+    artifactAccessContract.prepareContentEdit,
+    ({ respond }) => {
+      return respond(200, {
+        editId: updated,
+        uploads: [
+          { path: "/", url: upload, headers: { "if-none-match": "*" } },
+        ],
+      });
+    },
+  );
+  let available = false;
+  context.mocks.http.put(upload, async ({ request }) => {
+    expect(request.headers.get("if-none-match")).toBe("*");
+    await expect(request.text()).resolves.toBe("New draft");
+    return new HttpResponse(null, { status: available ? 200 : 503 });
+  });
+  context.mocks.api(artifactAccessContract.commitContentEdit, ({ respond }) => {
+    expect(available).toBeTruthy();
+    return respond(200, { revision: updated });
+  });
+  await setupPage({
+    context,
+    path: `/artifacts/${artifactId}/edit`,
+    auth: null,
+    host: "app.okou.ai",
+  });
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "Could not load the original text",
+  );
+  const input = screen.getByLabelText<HTMLInputElement>("Replacement file");
+  await userEvent.upload(input, replacement);
+  click(getButtonByName("Save changes"));
+  await waitFor(() => {
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your draft is still here",
+    );
+    expect(getButtonByName("Save changes")).toBeEnabled();
+  });
+  expect(input.files?.item(0)).toBe(replacement);
+  available = true;
+  click(getButtonByName("Save changes"));
+  await expect(screen.findByRole("status")).resolves.toHaveTextContent(
+    "Saved to the original.",
+  );
+});

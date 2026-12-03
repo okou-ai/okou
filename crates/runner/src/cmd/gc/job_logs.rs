@@ -1,4 +1,6 @@
+use std::io;
 use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use tracing::{info, warn};
@@ -16,16 +18,17 @@ const JOB_LOG_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Delete stale log files (older than [`JOB_LOG_MAX_AGE`]).
 ///
 /// Covers log names matched by [`LogPaths::is_gc_eligible_log`], including
-/// per-job logs and runner instance logs.
+/// per-job logs and runner instance logs. Skips directories in both modes.
 /// Returns the successfully removed or predicted files and their freed bytes.
 pub(super) async fn gc_job_logs(home: &HomePaths, dry_run: bool) -> RunnerResult<GcReport> {
-    gc_job_logs_with_clock(home, dry_run, SystemTime::now).await
+    gc_job_logs_with_clock_and_remove(home, dry_run, SystemTime::now, tokio::fs::remove_file).await
 }
 
-async fn gc_job_logs_with_clock(
+async fn gc_job_logs_with_clock_and_remove(
     home: &HomePaths,
     dry_run: bool,
     clock: impl FnOnce() -> SystemTime,
+    remove_file: impl AsyncFn(PathBuf) -> io::Result<()>,
 ) -> RunnerResult<GcReport> {
     let logs_dir = home.logs_dir();
     let Some(mut entries) = read_dir_or_missing(&logs_dir).await? else {
@@ -47,6 +50,9 @@ async fn gc_job_logs_with_clock(
         let Ok(meta) = entry.metadata().await else {
             continue;
         };
+        if meta.is_dir() {
+            continue;
+        }
 
         let age = meta
             .modified()
@@ -65,9 +71,9 @@ async fn gc_job_logs_with_clock(
                 human_bytes(size)
             );
         } else {
-            match tokio::fs::remove_file(entry.path()).await {
+            match remove_file(entry.path()).await {
                 Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => {
                     warn!("cannot remove {}: {e}", entry.path().display());
                     continue;

@@ -6,6 +6,9 @@ use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::api::test_support::{MOCK_REQUEST_READ_TIMEOUT, MockFirecrackerApi, MockResponse};
+use crate::guest_control_test_support::{
+    GuestFrameTimeouts, mock_vsock_handshake, read_vsock_message_with_timeouts,
+};
 use crate::sandbox::build_fresh_boot_firecracker_config;
 use crate::snapshot::SnapshotError;
 
@@ -296,27 +299,15 @@ async fn wait_for_snapshot_listener(api: &mut MockFirecrackerApi, listener: &Pat
     .expect("snapshot workflow should start the instance and bind its listener");
 }
 
+const FRAME_TIMEOUTS: GuestFrameTimeouts = GuestFrameTimeouts {
+    header: Some(MOCK_REQUEST_READ_TIMEOUT),
+    body: Some(MOCK_REQUEST_READ_TIMEOUT),
+};
+
 async fn read_guest_frame(stream: &mut tokio::net::UnixStream) -> guest_control_proto::RawMessage {
-    use tokio::io::AsyncReadExt;
-    let mut header = [0_u8; guest_control_proto::HEADER_SIZE];
-    tokio::time::timeout(MOCK_REQUEST_READ_TIMEOUT, stream.read_exact(&mut header))
+    read_vsock_message_with_timeouts(stream, FRAME_TIMEOUTS)
         .await
-        .unwrap()
-        .unwrap();
-    let len = u32::from_be_bytes(header) as usize;
-    assert!(
-        (guest_control_proto::MIN_BODY_SIZE..=guest_control_proto::MAX_MESSAGE_SIZE).contains(&len)
-    );
-    let mut body = vec![0; len];
-    tokio::time::timeout(MOCK_REQUEST_READ_TIMEOUT, stream.read_exact(&mut body))
-        .await
-        .unwrap()
-        .unwrap();
-    guest_control_proto::RawMessage {
-        msg_type: body[0],
-        seq: u32::from_be_bytes(body[1..5].try_into().unwrap()),
-        payload: body[5..].to_vec(),
-    }
+        .expect("read Snapshot Guest Control frame")
 }
 
 async fn respond_guest_frame(
@@ -342,10 +333,7 @@ async fn snapshot_mount_and_detach_terminal_results_are_barriers_before_pause() 
         let (workflow, listener) = spawn_snapshot_runtime(&api, dir.path());
         wait_for_snapshot_listener(&mut api, &listener).await;
         let mut peer = tokio::net::UnixStream::connect(&listener).await.unwrap();
-        respond_guest_frame(&mut peer, guest_control_proto::MSG_READY, 0, &[]).await;
-        let ping = read_guest_frame(&mut peer).await;
-        assert_eq!(ping.msg_type, guest_control_proto::MSG_PING);
-        respond_guest_frame(&mut peer, guest_control_proto::MSG_PONG, ping.seq, &[]).await;
+        mock_vsock_handshake(&mut peer, FRAME_TIMEOUTS).await;
         let mount = read_guest_frame(&mut peer).await;
         assert_eq!(mount.msg_type, guest_control_proto::MSG_HOME_DRIVE_MOUNT);
         guest_control_proto::decode_home_drive_mount_request(&mount.payload).unwrap();

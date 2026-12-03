@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.33.36](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.35...runner-remote-v0.33.36) (2026-12-03)
+
+## [0.33.35](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.34...runner-remote-v0.33.35) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner-remote:** race alternate tailscale tcp addresses on stalls ([#53021](https://github.com/okou-ai/okou/issues/53021)) ([405791d](https://github.com/okou-ai/okou/commit/405791d2ab9a6cc73bfb9c20315917871d409686))
+* **rust:** report unreached vnc operations in native startup failures ([#53014](https://github.com/okou-ai/okou/issues/53014)) ([79b7cae](https://github.com/okou-ai/okou/commit/79b7caee294e5da1bcd0b8ad38a815f5dddab952))
+
+## [0.33.34](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.33...runner-remote-v0.33.34) (2026-12-02)
+
+
+### Performance Improvements
+
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+
+## [0.33.33](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.32...runner-remote-v0.33.33) (2026-12-02)
+
 ## [0.33.32](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.31...runner-remote-v0.33.32) (2026-12-02)
 
 ## [0.33.31](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.30...runner-remote-v0.33.31) (2026-12-02)

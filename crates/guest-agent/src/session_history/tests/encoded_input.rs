@@ -144,16 +144,13 @@ fn source_digest_accepts_concatenated_and_empty_frames_with_normal_overhead() {
     append_skippable_frame(&mut writer, 16);
     let source = codex_source(&sessions_dir, thread);
 
-    let digest = digest_session_history_from_source_bounded(&source, 2).unwrap();
-    let retained = resolve_session_history_from_source(&source)
+    let digest = resolve_session_history_from_source(&source)
         .unwrap()
         .digest_retained_home(2)
         .unwrap();
 
     assert_eq!(digest.size_bytes, 2);
     assert_eq!(digest.sha256_hex, hex::encode(Sha256::digest(b"ab")));
-    assert_eq!(retained.sha256_hex, digest.sha256_hex);
-    assert_eq!(retained.size_bytes, digest.size_bytes);
 }
 
 #[test]

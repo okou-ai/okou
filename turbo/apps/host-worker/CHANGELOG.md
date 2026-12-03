@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.10.79](https://github.com/okou-ai/okou/compare/host-worker-v1.10.78...host-worker-v1.10.79) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+    * @okouai/ui bumped to 1.23.9
+
+## [1.10.78](https://github.com/okou-ai/okou/compare/host-worker-v1.10.77...host-worker-v1.10.78) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+    * @okouai/core bumped to 8.902.0
+    * @okouai/ui bumped to 1.23.8
+
+## [1.10.77](https://github.com/okou-ai/okou/compare/host-worker-v1.10.76...host-worker-v1.10.77) (2026-12-02)
+
+
+### Performance Improvements
+
+* **host:** cache immutable browser assets until their grant expires ([#53035](https://github.com/okou-ai/okou/issues/53035)) ([513363a](https://github.com/okou-ai/okou/commit/513363ae23bcd43106f661a8d7734b29340c7023))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+    * @okouai/core bumped to 8.901.0
+    * @okouai/ui bumped to 1.23.7
+
 ## [1.10.76](https://github.com/okou-ai/okou/compare/host-worker-v1.10.75...host-worker-v1.10.76) (2026-12-02)
 
 

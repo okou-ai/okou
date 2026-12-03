@@ -6,7 +6,11 @@ import XCTest
 
 @MainActor
 final class ImagePreviewSwipeTests: XCTestCase, WKNavigationDelegate {
-  private let pageLoaded = XCTestExpectation(description: "The local image document loaded")
+  private let pageStarted = XCTestExpectation(description: "The local image navigation started")
+  private let pageFinished = XCTestExpectation(description: "The local image navigation finished")
+  private var navigation: WKNavigation?
+  private var provisionalStart: ContinuousClock.Instant?
+  private var pageResult: Result<ContinuousClock.Instant, Error>?
 
   func testIntentionalDragOrFlickClosesInEitherVerticalDirection() {
     for sign: CGFloat in [-1, 1] {
@@ -42,10 +46,31 @@ final class ImagePreviewSwipeTests: XCTestCase, WKNavigationDelegate {
     let prepared = await AttachmentFileImporter.shared.imageDocument(source)
     let document = try XCTUnwrap(prepared)
     defer { withExtendedLifetime(document) {} }
-    let webView = MessageImageWebView(document: document)
+    let webView = MessageImageWebView()
+    let host = UIViewController()
+    host.view = webView
+    let window = try await mountNativeHost(host)
+    defer { unmount(window) }
     webView.navigationDelegate = self
-    defer { webView.stopLoading() }
-    await fulfillment(of: [pageLoaded], timeout: 10)
+    defer {
+      webView.navigationDelegate = nil
+      webView.stopLoading()
+    }
+    let requested = ContinuousClock.now
+    navigation = try XCTUnwrap(webView.load(document))
+    // The renderer reports provisional navigation after its process is available.
+    let startup = await XCTWaiter.fulfillment(of: [pageStarted], timeout: executionTimeAllowance)
+    _ = try XCTUnwrap(
+      startup == .completed ? true : nil, "Local image navigation did not start: \(startup)")
+    let result = await XCTWaiter.fulfillment(of: [pageFinished], timeout: 10)
+    let loaded = try XCTUnwrap(
+      result == .completed ? pageResult : nil,
+      "Local image navigation did not finish: \(result); isLoading=\(webView.isLoading)")
+    let finished = try loaded.get()
+    let started = try XCTUnwrap(provisionalStart)
+    print(
+      "Local image navigation started after \(requested.duration(to: started)); "
+        + "document loaded in \(started.duration(to: finished))")
     let decoded = try await webView.callAsyncJavaScript(
       "const image = document.images[0]; await image.decode(); return image.currentSrc;",
       arguments: [:], in: nil, contentWorld: .defaultClient)
@@ -53,7 +78,39 @@ final class ImagePreviewSwipeTests: XCTestCase, WKNavigationDelegate {
     XCTAssertEqual(try Data(contentsOf: url), bytes)
   }
 
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    guard let navigation, navigation === self.navigation, provisionalStart == nil, pageResult == nil
+    else { return }
+    provisionalStart = .now
+    pageStarted.fulfill()
+  }
+
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    pageLoaded.fulfill()
+    guard navigation === self.navigation else { return }
+    finish(.success(.now))
+  }
+
+  func webView(
+    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    guard navigation === self.navigation else { return }
+    finish(.failure(error))
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    guard navigation === self.navigation else { return }
+    finish(.failure(error))
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    finish(.failure(WKError(.webContentProcessTerminated)))
+  }
+
+  private func finish(_ result: Result<ContinuousClock.Instant, Error>) {
+    guard navigation != nil, pageResult == nil else { return }
+    pageResult = result
+    if provisionalStart == nil { pageStarted.fulfill() }
+    pageFinished.fulfill()
   }
 }

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::cow::RestoredCowLayer;
 use crate::error::{self, Result};
 use crate::pool;
 
@@ -120,11 +121,20 @@ impl pool::DevicePoolHandle {
     ) -> Result<PooledNbdCowDevice> {
         let (device, lease) =
             NbdCowDevice::create_inner(base_image, cow_file, size, self, None).await?;
-        Ok(PooledNbdCowDevice {
-            device,
-            lease: LeaseGuard::new(lease, self.clone()),
-            pool: self.clone(),
-        })
+        Ok(PooledNbdCowDevice::new(device, lease, self))
+    }
+
+    /// Connect a pooled NBD device using an already validated snapshot layer.
+    ///
+    /// This uses the supplied bitmap and COW descriptor directly. The returned
+    /// device has the same ownership and finalization rules as
+    /// [`Self::create_cow_device`].
+    pub async fn create_restored_cow_device(
+        &self,
+        layer: RestoredCowLayer,
+    ) -> Result<PooledNbdCowDevice> {
+        let (device, lease) = NbdCowDevice::create_restored_inner(layer, self).await?;
+        Ok(PooledNbdCowDevice::new(device, lease, self))
     }
 
     /// Create a pooled NBD COW device and report aggregate creation stages.
@@ -142,11 +152,7 @@ impl pool::DevicePoolHandle {
     ) -> Result<PooledNbdCowDevice> {
         let (device, lease) =
             NbdCowDevice::create_inner(base_image, cow_file, size, self, Some(observer)).await?;
-        Ok(PooledNbdCowDevice {
-            device,
-            lease: LeaseGuard::new(lease, self.clone()),
-            pool: self.clone(),
-        })
+        Ok(PooledNbdCowDevice::new(device, lease, self))
     }
 }
 
@@ -215,6 +221,14 @@ impl Drop for LeaseGuard {
 }
 
 impl PooledNbdCowDevice {
+    fn new(device: NbdCowDevice, lease: pool::DeviceLease, pool: &pool::DevicePoolHandle) -> Self {
+        Self {
+            device,
+            lease: LeaseGuard::new(lease, pool.clone()),
+            pool: pool.clone(),
+        }
+    }
+
     /// NBD device index (N in `/dev/nbdN`), for diagnostics only.
     pub fn device_index(&self) -> u32 {
         self.device.device_index()

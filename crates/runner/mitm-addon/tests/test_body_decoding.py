@@ -9,12 +9,12 @@ import pytest
 import zstandard
 
 from body_decoding import (
-    can_stream_decode_usage,
     create_stream_decode_session,
     decode_request_body_for_network_log_capture,
     decode_response_body_for_network_log_capture,
     decompress_body,
     decompress_json_usage_body,
+    stream_decode_skip_reason,
 )
 from body_limits import (
     DEFAULT_BODY_DECODE_LIMIT,
@@ -51,7 +51,7 @@ def _assert_zlib_input_is_bounded(stats) -> None:
 class TestStreamDecodeSession:
     """Direct tests for the bounded streaming decoder session lifecycle."""
 
-    def test_supported_encodings_across_small_chunks(self, headers):
+    def test_supported_encodings_across_small_chunks(self):
         plaintext = b'{"model":"claude-sonnet-4-6","usage":{"input_tokens":42}}'
         compressed_by_encoding = {
             "gzip": gzip.compress(plaintext),
@@ -61,9 +61,7 @@ class TestStreamDecodeSession:
 
         for encoding, compressed in compressed_by_encoding.items():
             chunks: list[bytes] = []
-            session = create_stream_decode_session(
-                headers(("Content-Encoding", encoding)), chunks.append
-            )
+            session = create_stream_decode_session(encoding, chunks.append)
             assert session is not None
             for idx in range(0, len(compressed), 3):
                 session.feed(compressed[idx : idx + 3])
@@ -71,13 +69,11 @@ class TestStreamDecodeSession:
             assert session.finish_error() is None
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_zlib_session_reports_truncated_trailer(self, headers, encoding):
+    def test_zlib_session_reports_truncated_trailer(self, encoding):
         plaintext = b'{"model":"claude-sonnet-4-6","usage":{"input_tokens":42}}'
         compressed = gzip.compress(plaintext) if encoding == "gzip" else zlib.compress(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed[:-1])
@@ -85,11 +81,11 @@ class TestStreamDecodeSession:
         assert b"".join(chunks) == plaintext
         assert session.finish_error() == "incomplete compressed body"
 
-    def test_brotli_session_reports_truncated_stream(self, headers):
+    def test_brotli_session_reports_truncated_stream(self):
         plaintext = b'{"model":"claude-sonnet-4-6","usage":{"input_tokens":42}}'
         compressed = brotli.compress(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "br")), chunks.append)
+        session = create_stream_decode_session("br", chunks.append)
         assert session is not None
 
         session.feed(compressed[:-1])
@@ -97,16 +93,14 @@ class TestStreamDecodeSession:
         assert session.finish_error() == "incomplete compressed body"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_zlib_session_reports_corrupt_member_after_decoded_payload(self, headers, encoding):
+    def test_zlib_session_reports_corrupt_member_after_decoded_payload(self, encoding):
         plaintext = b'{"model":"claude-sonnet-4-6","usage":{"input_tokens":42}}'
         trailing_member = bytearray(compress_one_shot_body(encoding, b""))
         checksum_offset = -8 if encoding == "gzip" else -1
         trailing_member[checksum_offset] ^= 0xFF
         compressed = compress_one_shot_body(encoding, plaintext) + bytes(trailing_member)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -115,16 +109,14 @@ class TestStreamDecodeSession:
         assert session.finish_error() == "invalid compressed body"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_concatenated_zlib_members_same_callback(self, headers, encoding):
+    def test_concatenated_zlib_members_same_callback(self, encoding):
         plaintext = b'{"model":"claude-sonnet-4-6","usage":{"input_tokens":42}}'
         if encoding == "gzip":
             compressed = gzip.compress(b"") + gzip.compress(plaintext)
         else:
             compressed = zlib.compress(b"") + zlib.compress(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -133,13 +125,11 @@ class TestStreamDecodeSession:
         assert session.finish_error() is None
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_many_empty_zlib_members_use_bounded_input(self, headers, monkeypatch, encoding):
+    def test_many_empty_zlib_members_use_bounded_input(self, monkeypatch, encoding):
         compressed = _many_empty_zlib_members(encoding)
         stats = track_zlib_decompressor(monkeypatch)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -149,7 +139,7 @@ class TestStreamDecodeSession:
         _assert_zlib_input_is_bounded(stats)
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_concatenated_zlib_members_across_callbacks(self, headers, encoding):
+    def test_concatenated_zlib_members_across_callbacks(self, encoding):
         plaintext = b'{"model":"claude-sonnet-4-6","usage":{"input_tokens":42}}'
         if encoding == "gzip":
             empty_member = gzip.compress(b"")
@@ -158,9 +148,7 @@ class TestStreamDecodeSession:
             empty_member = zlib.compress(b"")
             payload_member = zlib.compress(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(empty_member)
@@ -169,14 +157,11 @@ class TestStreamDecodeSession:
         assert b"".join(chunks) == plaintext
         assert session.finish_error() is None
 
-    @pytest.mark.parametrize("encoding", [None, "identity"], ids=["missing", "identity"])
-    def test_identity_stream_feeds_bounded_chunks(self, headers, encoding):
+    @pytest.mark.parametrize("encoding", ["", "identity"], ids=["missing", "identity"])
+    def test_identity_stream_feeds_bounded_chunks(self, encoding):
         chunks: list[bytes] = []
-        response_headers = (
-            headers() if encoding is None else headers(("Content-Encoding", encoding))
-        )
         session = create_stream_decode_session(
-            response_headers,
+            encoding,
             chunks.append,
             max_decoded_chunk=8,
         )
@@ -185,13 +170,10 @@ class TestStreamDecodeSession:
         assert chunks == [b"abcdefgh", b"ijklmnop", b"qrstuvwx", b"y"]
         assert session.finish_error() is None
 
-    @pytest.mark.parametrize("encoding", [None, "identity"], ids=["missing", "identity"])
-    def test_identity_stream_stops_between_bounded_chunks(self, headers, encoding):
+    @pytest.mark.parametrize("encoding", ["", "identity"], ids=["missing", "identity"])
+    def test_identity_stream_stops_between_bounded_chunks(self, encoding):
         chunks: list[bytes] = []
         continuation_checks = 0
-        response_headers = (
-            headers() if encoding is None else headers(("Content-Encoding", encoding))
-        )
 
         def should_continue() -> bool:
             nonlocal continuation_checks
@@ -199,7 +181,7 @@ class TestStreamDecodeSession:
             return False
 
         session = create_stream_decode_session(
-            response_headers,
+            encoding,
             chunks.append,
             max_decoded_chunk=8,
             should_continue=should_continue,
@@ -211,13 +193,10 @@ class TestStreamDecodeSession:
         assert continuation_checks == 1
         assert session.finish_error() is None
 
-    @pytest.mark.parametrize("encoding", [None, "identity"], ids=["missing", "identity"])
-    def test_identity_stream_forwards_empty_chunks(self, headers, encoding):
+    @pytest.mark.parametrize("encoding", ["", "identity"], ids=["missing", "identity"])
+    def test_identity_stream_forwards_empty_chunks(self, encoding):
         chunks: list[bytes] = []
-        response_headers = (
-            headers() if encoding is None else headers(("Content-Encoding", encoding))
-        )
-        session = create_stream_decode_session(response_headers, chunks.append)
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
         session.feed(b"")
         assert chunks == [b""]
@@ -225,19 +204,19 @@ class TestStreamDecodeSession:
 
     @pytest.mark.parametrize("encoding", ["identity", "gzip", "br"])
     @pytest.mark.parametrize("max_decoded_chunk", [0, -1])
-    def test_non_positive_max_decoded_chunk_is_rejected(self, headers, encoding, max_decoded_chunk):
+    def test_non_positive_max_decoded_chunk_is_rejected(self, encoding, max_decoded_chunk):
         chunks: list[bytes] = []
 
         with pytest.raises(ValueError, match=r"^max_decoded_chunk must be positive$"):
             create_stream_decode_session(
-                headers(("Content-Encoding", encoding)),
+                encoding,
                 chunks.append,
                 max_decoded_chunk=max_decoded_chunk,
             )
 
         assert chunks == []
 
-    def test_identity_document_parser_termination_stops_callbacks(self, headers):
+    def test_identity_document_parser_termination_stops_callbacks(self):
         extractor = JsonSelectiveExtractor(max_work_units=1)
         decoded_callbacks = 0
 
@@ -247,7 +226,7 @@ class TestStreamDecodeSession:
             extractor.feed(chunk)
 
         session = create_stream_decode_session(
-            headers(),
+            "",
             feed,
             should_continue=extractor.accepts_more_input,
         )
@@ -261,10 +240,10 @@ class TestStreamDecodeSession:
         assert extractor.finish().error == "work limit exceeded"
         assert session.finish_error() is None
 
-    def test_gzip_high_ratio_output_is_chunked(self, headers):
+    def test_gzip_high_ratio_output_is_chunked(self):
         plaintext = b"A" * (STREAM_DECODE_CHUNK_LIMIT * 3 + 123)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "gzip")), chunks.append)
+        session = create_stream_decode_session("gzip", chunks.append)
         assert session is not None
 
         session.feed(gzip.compress(plaintext))
@@ -274,10 +253,10 @@ class TestStreamDecodeSession:
         assert max(len(chunk) for chunk in chunks) <= STREAM_DECODE_CHUNK_LIMIT
         assert session.finish_error() is None
 
-    def test_brotli_high_ratio_output_is_chunked(self, headers):
+    def test_brotli_high_ratio_output_is_chunked(self):
         plaintext = b"A" * (STREAM_DECODE_CHUNK_LIMIT * 3 + 123)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "br")), chunks.append)
+        session = create_stream_decode_session("br", chunks.append)
         assert session is not None
 
         session.feed(brotli.compress(plaintext))
@@ -287,12 +266,12 @@ class TestStreamDecodeSession:
         assert max(len(chunk) for chunk in chunks) <= STREAM_DECODE_CHUNK_LIMIT
         assert session.finish_error() is None
 
-    def test_brotli_high_ratio_output_stops_at_expansion_budget(self, headers):
+    def test_brotli_high_ratio_output_stops_at_expansion_budget(self):
         plaintext = b"A" * (8 * 1024 * 1024)
         compressed = brotli.compress(plaintext)
         assert len(compressed) * STREAM_DECODE_MAX_EXPANSION_RATIO < STREAM_DECODE_EXPANSION_GRACE
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "br")), chunks.append)
+        session = create_stream_decode_session("br", chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -302,7 +281,7 @@ class TestStreamDecodeSession:
         assert session.finish_error() == "decoded body limit exceeded"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_document_parser_termination_stops_zlib_traversal(self, headers, monkeypatch, encoding):
+    def test_document_parser_termination_stops_zlib_traversal(self, monkeypatch, encoding):
         dense_array = repeat_bytes(b"", b"0,", 40_000, b"0")
         random_tail = hashlib.shake_256(b"issue-25212-regression").hexdigest(128 * 1024).encode()
         plaintext = repeat_bytes(
@@ -326,7 +305,7 @@ class TestStreamDecodeSession:
 
         stats = track_zlib_decompressor(monkeypatch)
         session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)),
+            encoding,
             feed,
             should_continue=extractor.accepts_more_input,
         )
@@ -348,16 +327,14 @@ class TestStreamDecodeSession:
         assert session.finish_error() is None
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_zlib_expansion_budget_allows_exact_grace_and_empty_member(self, headers, encoding):
+    def test_zlib_expansion_budget_allows_exact_grace_and_empty_member(self, encoding):
         plaintext = b"A" * STREAM_DECODE_EXPANSION_GRACE
         compressed = compress_one_shot_body(encoding, plaintext) + compress_one_shot_body(
             encoding, b""
         )
         assert len(compressed) * STREAM_DECODE_MAX_EXPANSION_RATIO < len(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -366,7 +343,7 @@ class TestStreamDecodeSession:
         assert session.finish_error() is None
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_zlib_high_ratio_output_stops_at_expansion_budget(self, headers, encoding):
+    def test_zlib_high_ratio_output_stops_at_expansion_budget(self, encoding):
         plaintext_size = 8 * 1024 * 1024
         compression_block = hashlib.shake_256(b"vm0-streaming-zlib-ratio-budget").digest(5 * 1024)
         plaintext = (compression_block * (plaintext_size // len(compression_block) + 1))[
@@ -377,9 +354,7 @@ class TestStreamDecodeSession:
         expected_decoded_bytes = len(compressed) * STREAM_DECODE_MAX_EXPANSION_RATIO
         assert STREAM_DECODE_EXPANSION_GRACE < expected_decoded_bytes < len(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -398,15 +373,13 @@ class TestStreamDecodeSession:
         assert session.finish_error() == "decoded body limit exceeded"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_zlib_expansion_budget_is_shared_across_callbacks(self, headers, encoding):
+    def test_zlib_expansion_budget_is_shared_across_callbacks(self, encoding):
         plaintext = b"A" * (8 * 1024 * 1024)
         compressed = compress_one_shot_body(encoding, plaintext)
         assert len(compressed) * STREAM_DECODE_MAX_EXPANSION_RATIO < STREAM_DECODE_EXPANSION_GRACE
         split_at = len(compressed) // 3
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed[:split_at])
@@ -418,7 +391,7 @@ class TestStreamDecodeSession:
         assert session.finish_error() == "decoded body limit exceeded"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_concatenated_zlib_members_share_expansion_budget(self, headers, encoding):
+    def test_concatenated_zlib_members_share_expansion_budget(self, encoding):
         first_plaintext = b"A" * (3 * 1024 * 1024)
         second_plaintext = b"B" * (3 * 1024 * 1024)
         first_member = compress_one_shot_body(encoding, first_plaintext)
@@ -428,9 +401,7 @@ class TestStreamDecodeSession:
             < STREAM_DECODE_EXPANSION_GRACE
         )
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(first_member)
@@ -443,16 +414,14 @@ class TestStreamDecodeSession:
         assert session.finish_error() == "decoded body limit exceeded"
 
     @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-    def test_zlib_low_ratio_output_can_exceed_expansion_grace(self, headers, encoding):
+    def test_zlib_low_ratio_output_can_exceed_expansion_grace(self, encoding):
         plaintext = hashlib.shake_256(b"vm0-streaming-zlib-low-ratio").digest(
             STREAM_DECODE_EXPANSION_GRACE + STREAM_DECODE_CHUNK_LIMIT
         )
         compressed = compress_one_shot_body(encoding, plaintext)
         assert len(compressed) * STREAM_DECODE_MAX_EXPANSION_RATIO > len(plaintext)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", encoding)), chunks.append
-        )
+        session = create_stream_decode_session(encoding, chunks.append)
         assert session is not None
 
         session.feed(compressed)
@@ -460,9 +429,9 @@ class TestStreamDecodeSession:
         assert b"".join(chunks) == plaintext
         assert session.finish_error() is None
 
-    def test_gzip_error_short_circuits(self, headers):
+    def test_gzip_error_short_circuits(self):
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "gzip")), chunks.append)
+        session = create_stream_decode_session("gzip", chunks.append)
         assert session is not None
         session.feed(b"not gzip at all")
         session.feed(b"more garbage")
@@ -470,10 +439,10 @@ class TestStreamDecodeSession:
         assert chunks == []
         assert session.finish_error() == "invalid compressed body"
 
-    def test_brotli_error_short_circuits(self, headers, monkeypatch):
+    def test_brotli_error_short_circuits(self, monkeypatch):
         stats = track_brotli_decompressor(monkeypatch)
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "br")), chunks.append)
+        session = create_stream_decode_session("br", chunks.append)
         assert session is not None
 
         session.feed(b"not brotli at all")
@@ -484,44 +453,40 @@ class TestStreamDecodeSession:
         assert stats["calls"] == calls_after_error
         assert session.finish_error() == "invalid compressed body"
 
-    def test_brotli_can_stream_decode_usage_is_true(self, headers):
-        assert can_stream_decode_usage(headers(("Content-Encoding", "br"))) is True
+    def test_brotli_has_no_stream_decode_skip_reason(self):
+        assert stream_decode_skip_reason("br") is None
 
-    def test_zstd_unsafe_encoding_does_not_feed(self, headers):
+    def test_zstd_unsafe_encoding_does_not_feed(self):
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "zstd")), chunks.append)
+        session = create_stream_decode_session("zstd", chunks.append)
         assert session is None
         assert chunks == []
 
-    def test_zstd_can_stream_decode_usage_is_false(self, headers):
-        assert can_stream_decode_usage(headers(("Content-Encoding", "zstd"))) is False
+    def test_zstd_has_specific_stream_decode_skip_reason(self):
+        assert stream_decode_skip_reason("zstd") == "zstd streaming output cannot be hard-bounded"
 
-    def test_repeated_error_input_does_not_raise(self, headers):
+    def test_repeated_error_input_does_not_raise(self):
         chunks: list[bytes] = []
-        session = create_stream_decode_session(headers(("Content-Encoding", "gzip")), chunks.append)
+        session = create_stream_decode_session("gzip", chunks.append)
         assert session is not None
         session.feed(b"garbage")
         session.feed(b"more garbage")
         assert chunks == []
         assert session.finish_error() == "invalid compressed body"
 
-    def test_unsupported_encoding_does_not_feed(self, headers):
+    def test_unsupported_encoding_does_not_feed(self):
         chunks: list[bytes] = []
-        session = create_stream_decode_session(
-            headers(("Content-Encoding", "compress")), chunks.append
-        )
+        session = create_stream_decode_session("compress", chunks.append)
         assert session is None
         assert chunks == []
 
-    def test_short_circuit_skips_decomp_fn_after_failure(self, headers, mitm_ctx, monkeypatch):
+    def test_short_circuit_skips_decomp_fn_after_failure(self, mitm_ctx, monkeypatch):
         # zlib's C decompressor type has read-only methods, so the shared
         # transparent factory proxy records delegations.
         stats = track_zlib_decompressor(monkeypatch)
         chunks: list[bytes] = []
         with mitm_ctx():
-            session = create_stream_decode_session(
-                headers(("Content-Encoding", "gzip")), chunks.append
-            )
+            session = create_stream_decode_session("gzip", chunks.append)
             assert session is not None
             session.feed(b"not gzip")
             session.feed(b"more garbage")

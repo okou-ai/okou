@@ -10,8 +10,10 @@ import { detach, Reason } from "../../signals/utils.ts";
 
 function EditorForm({
   session,
+  sourceReadFailed,
 }: {
   readonly session: ArtifactContentEditorSession;
+  readonly sourceReadFailed: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -61,6 +63,13 @@ function EditorForm({
           })}
         </a>
       </header>
+      {sourceReadFailed && !files.length && feedback !== "saved" && (
+        <p role="alert" className="text-sm">
+          {t(($) => {
+            return $.artifacts.editor.sourceReadFailed;
+          })}
+        </p>
+      )}
       {text !== null && !files.length && (
         <textarea
           className="min-h-80 w-full flex-1 resize-y rounded-lg border bg-background p-4 font-mono text-sm"
@@ -137,7 +146,10 @@ export function ArtifactContentEditor({
   }
   const session = result.state === "hasData" ? result.data : replacement;
   return session ? (
-    <EditorForm session={session} />
+    <EditorForm
+      session={session}
+      sourceReadFailed={result.state === "hasError"}
+    />
   ) : (
     <main className="mx-auto max-w-xl px-5 py-12">
       <h1 className="text-xl font-semibold">

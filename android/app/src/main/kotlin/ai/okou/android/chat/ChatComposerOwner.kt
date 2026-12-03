@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.AttachmentStorageRejection
 import ai.okou.android.api.MaxChatAttachmentBytes
@@ -30,10 +32,10 @@ import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelOptions
 import android.net.Uri
+import androidx.annotation.StringRes
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -74,6 +76,31 @@ internal class ChatComposerOwner(
         val workflowCatalog: ComposerWorkflowCatalog? = null,
     ) {
         var retired = false
+
+        data class FirstSendFeedback(
+            val targetKey: String? = null,
+            val failures: List<FeedbackReceipt<Int>> = emptyList(),
+        )
+
+        private val mutableFirstSendFeedback = MutableStateFlow(FirstSendFeedback())
+        val firstSendFeedback = mutableFirstSendFeedback.asStateFlow()
+
+        fun showFirstSendFeedbackFor(targetKey: String?) {
+            if (mutableFirstSendFeedback.value.targetKey != targetKey)
+                mutableFirstSendFeedback.value = FirstSendFeedback(targetKey)
+        }
+
+        fun publishFirstSendFailure(targetKey: String, @StringRes message: Int) {
+            val feedback = mutableFirstSendFeedback.value
+            if (feedback.targetKey == targetKey)
+                mutableFirstSendFeedback.value =
+                    feedback.copy(failures = feedback.failures + FeedbackReceipt(message))
+        }
+
+        fun dismissFirstSendFailure(receipt: FeedbackReceipt<Int>) {
+            val feedback = mutableFirstSendFeedback.value
+            mutableFirstSendFeedback.value = feedback.copy(failures = feedback.failures - receipt)
+        }
 
         val service
             get() = checkNotNull(remoteService)
@@ -177,6 +204,19 @@ internal class ChatComposerOwner(
         return true
     }
 
+    fun discardFirstInput(sessionId: String) {
+        if (identity.sessionId != sessionId) return
+        val (key, entry) =
+            mutable.value.journal?.entries?.entries?.firstOrNull {
+                it.value.pending?.firstInput != null
+            } ?: return
+        put(key, entry.copy(pending = null))
+        operations[key]?.let { op ->
+            finish(op)
+            op.job?.cancel()
+        }
+    }
+
     private fun current(op: Operation) = operations[op.key] === op && op.connection.current()
 
     private suspend fun requireCurrent(op: Operation) {
@@ -193,7 +233,7 @@ internal class ChatComposerOwner(
             if (journal.format < 2 && journal.entries.values.any { it.recovery != null })
                 journal.copy(format = 2)
             else journal
-        val pending = store.persist(identity, value.withoutOrdinaryPending())
+        val pending = store.persist(identity, value.withoutProcessPending())
         mutable.value =
             mutable.value.copy(
                 journal = value,
@@ -250,15 +290,24 @@ internal class ChatComposerOwner(
                 val saved = store.load(identity)
                 if (connections.none { it.current() }) return@launch
                 val restored = saved.journal.withServerDrafts().restoreDraftsWithoutReplaying()
+                val firstInputs = store.takeFirstInputs(identity)
+                val journal =
+                    restored.copy(
+                        entries =
+                            restored.entries +
+                                firstInputs.mapValues { (key, input) ->
+                                    (restored.entries[key] ?: ComposerEntry()).copy(pending = input)
+                                },
+                    )
                 mutable.value =
                     mutable.value.copy(
-                        journal = restored,
+                        journal = journal,
                         persistence =
                             if (saved.durable) ComposerPersistence.Durable
                             else ComposerPersistence.Failed,
                     )
                 if (restored != saved.journal && saved.journal != ComposerJournal())
-                    replace(restored)
+                    replace(journal)
                 val accepted = restored.acceptedNewChats()
                 connections
                     .filter { it.current() }
@@ -266,7 +315,7 @@ internal class ChatComposerOwner(
                 store.pruneAttachmentCache(
                     identity,
                     (restored.drafts.values +
-                            restored.entries.values.mapNotNull { it.pending?.firstInput?.draft })
+                            firstInputs.values.mapNotNull { it.firstInput?.draft })
                         .flatMap { draft -> draft.attachments.map { it.key } }
                         .toSet(),
                 )
@@ -1163,14 +1212,11 @@ internal class ChatComposerOwner(
         val state = mutable.value
         if (state.journal == null) return
         val entry = state.entry(target)
-        if (!state.firstInputPending && entry.createdThreadId == null) {
+        if (!state.firstInputPending && entry.createdThreadId == null)
             put(
                 target.key,
                 entry.copy(sendDestination = destination, destinationUnavailable = false),
             )
-            val updated = mutable.value
-            mutable.value = updated.copy(failed = updated.failed - target.key)
-        }
     }
 
     fun acknowledgeProjectChildren(connection: Connection, ids: Set<String>) {
@@ -1220,8 +1266,6 @@ internal class ChatComposerOwner(
                     recovering =
                         recovery?.let { mutable.value.recovering + it } ?: mutable.value.recovering,
                     recoveryFailures = mutable.value.recoveryFailures - key,
-                    failed = mutable.value.failed - key,
-                    unobserved = mutable.value.unobserved - key,
                 )
         }
     }
@@ -1397,14 +1441,18 @@ internal class ChatComposerOwner(
     fun retry(connection: Connection, target: ComposerTarget) {
         val state = mutable.value
         val pending = state.entry(target).pending ?: return
-        if (pending.started != null) return
-        if (pending.firstInput?.confirmationOnly == true) {
-            observe(connection, target.key)
-            return
-        }
-        if (pending.firstInput != null && state.persistence == ComposerPersistence.Failed)
-            put(target.key, state.entry(target))
+        if (pending.started != null || pending.firstInput != null) return
         begin(connection, target.key)?.let(::dispatch)
+    }
+
+    fun retryRejectedSend(connection: Connection, threadId: String, eventId: String) {
+        val state = mutable.value
+        if (!state.canRetryRejectedSend(threadId, eventId)) return
+        val pending = checkNotNull(state.receiptMessages[eventId]?.rejectedSend)
+        val target = ComposerTarget(threadId)
+        val op = begin(connection, target.key) ?: return
+        put(target.key, state.entry(target).copy(pending = pending, receipt = null))
+        dispatch(op)
     }
 
     private suspend fun durableRecovery(op: Operation, attempt: ComposerRecovery) {
@@ -1623,8 +1671,7 @@ internal class ChatComposerOwner(
         mutable.value.journal?.entries?.forEach { (key, entry) ->
             if (key in operations) return@forEach
             val pending = entry.pending ?: return@forEach
-            if (pending.firstInput?.confirmationOnly == true) observe(connection, key)
-            else if (pending.started != null || pending.firstInput != null)
+            if (pending.started != null || pending.firstInput != null)
                 begin(connection, key)?.let(::dispatch)
         }
     }
@@ -1649,7 +1696,7 @@ internal class ChatComposerOwner(
         val entry = checkNotNull(journal.entries[key])
         check(entry.pending?.eventId == pending.eventId)
         val next = entry.copy(pending = pending)
-        if (pending.started == null || pending.firstInput != null) put(key, next)
+        if (pending.started == null && pending.firstInput == null) put(key, next)
         else {
             mutable.value =
                 state.copy(journal = journal.copy(entries = journal.entries + (key to next)))
@@ -1679,36 +1726,31 @@ internal class ChatComposerOwner(
             requireCurrent(op)
             val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
             val replay = pending.stage == TextStage.Sending
-            val sending = if (replay) pending else stage(op, pending, TextStage.Sending)
-            val firstInput = checkNotNull(sending.firstInput)
+            var sending = if (replay) pending else stage(op, pending, TextStage.Sending)
             op.inputMayHaveBeenSent = replay
             var retryAfterSeconds: Long? = null
             try {
-                val saved = store.load(identity)
-                requireCurrent(op)
-                val record = saved.journal.entries[op.key]?.pending
-                if (
-                    !saved.durable ||
-                        record?.firstInput != firstInput ||
-                        record.stage != TextStage.Sending
-                )
-                    throw IOException("Exact first input is not durable")
                 if (replay) {
+                    sending = restrictFirstInputReplay(op, sending)
                     val observed =
                         readInput(op, sending.threadId, sending.eventId, firstInput = true)
                     observed?.disposition?.let {
                         settle(op, sending, it, sequence = observed.sequence)
                         return
                     }
-                    if (!firstInput.canReplayAt(store.wallMillis())) {
-                        keepFirstInputUnconfirmed(op, sending)
-                        return
-                    }
+                    // The safe replay window can close while the read is in flight.
+                    sending = restrictFirstInputReplay(op, sending)
                 }
-                op.inputMayHaveBeenSent = true
-                val receipt =
+                val firstInput = checkNotNull(sending.firstInput)
+                if (!firstInput.confirmationOnly) {
+                    op.inputMayHaveBeenSent = true
                     try {
-                        op.connection.service.sendFirstInput(firstInput.request)
+                        val receipt = op.connection.service.sendFirstInput(firstInput.request)
+                        requireCurrent(op)
+                        if (receipt.threadId != sending.threadId)
+                            throw ApiFailure.IncompatibleResponse()
+                        settle(op, sending, TextDisposition.Accepted)
+                        return
                     } catch (error: ApiFailure.Http) {
                         requireCurrent(op)
                         // The server can reject an expired identity before it looks up acceptance.
@@ -1718,35 +1760,30 @@ internal class ChatComposerOwner(
                                 (error.code == "CONFLICT" || error.code == null)
                         ) {
                             keepFirstInputUnconfirmed(op, sending)
-                            return
-                        }
-                        if (
+                            retryAfterSeconds = error.retryAfterSeconds()
+                        } else if (
                             error.status in 400..499 &&
                                 error.status !in setOf(401, 408, 425, 429) &&
                                 error.code != "PROJECT_ORDER_CHANGED"
                         ) {
                             rejectFirstInput(op, sending, error)
                             return
-                        }
-                        throw error
+                        } else throw error
                     }
-                requireCurrent(op)
-                if (receipt.threadId != sending.threadId) throw ApiFailure.IncompatibleResponse()
-                settle(op, sending, TextDisposition.Accepted)
-                return
+                }
             } catch (error: ApiFailure) {
                 requireCurrent(op)
-                val expired = replay && !firstInput.canReplayAt(store.wallMillis())
-                if (expired) keepFirstInputUnconfirmed(op, sending)
                 if (
                     error is ApiFailure.Unauthenticated ||
                         error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status == 401
+                        error is ApiFailure.Http && error.status in setOf(401, 403)
                 ) {
-                    report(op.connection, error)
+                    // A read denial leaves earlier delivery unknown.
+                    val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
+                    put(op.key, entry.copy(pending = null))
+                    op.connection.onFailure(error)
                     return
                 }
-                if (expired) return
                 retryAfterSeconds = error.retryAfterSeconds()
             }
             delay(continuousRetryDelayMillis(failures, retryAfterSeconds))
@@ -1754,9 +1791,18 @@ internal class ChatComposerOwner(
         }
     }
 
-    private fun keepFirstInputUnconfirmed(op: Operation, pending: PendingText) {
+    private fun restrictFirstInputReplay(op: Operation, pending: PendingText): PendingText {
         val firstInput = checkNotNull(pending.firstInput)
-        updatePending(op.key, pending.copy(firstInput = firstInput.copy(confirmationOnly = true)))
+        return if (firstInput.confirmationOnly || firstInput.canReplayAt(store.wallMillis()))
+            pending
+        else keepFirstInputUnconfirmed(op, pending)
+    }
+
+    private fun keepFirstInputUnconfirmed(op: Operation, pending: PendingText): PendingText {
+        val firstInput = checkNotNull(pending.firstInput)
+        return pending.copy(firstInput = firstInput.copy(confirmationOnly = true)).also {
+            updatePending(op.key, it)
+        }
     }
 
     private fun rejectFirstInput(op: Operation, pending: PendingText, error: ApiFailure.Http) {
@@ -1800,7 +1846,11 @@ internal class ChatComposerOwner(
         )
         synchronize(op.connection, ServerDraftTarget())
         if (unavailable) op.connection.chatList?.invalidateProjectMetadata()
-        fail(op, error)
+        op.connection.publishFirstSendFailure(
+            op.key,
+            if (unavailable) R.string.composer_project_target_unavailable
+            else R.string.composer_first_send_rejected,
+        )
     }
 
     private suspend fun deliverAutomatically(op: Operation) {
@@ -1811,6 +1861,7 @@ internal class ChatComposerOwner(
             requireCurrent(op)
             val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
             var retryAfterSeconds: Long? = null
+            var posting = false
             try {
                 if (pending.stage == TextStage.Sending) {
                     val observed =
@@ -1825,9 +1876,7 @@ internal class ChatComposerOwner(
                         return
                     }
                 }
-                // The event retention sweep may remove the write's deduplication evidence at 30
-                // days.
-                if (checkNotNull(pending.started).elapsedNow() < 30.days) {
+                if (pending.canReplayExistingSend()) {
                     var sending = pending
                     val create = pending.create
                     if (
@@ -1842,6 +1891,7 @@ internal class ChatComposerOwner(
                         sending = stage(op, sending, TextStage.Created)
                     }
                     sending = stage(op, sending, TextStage.Sending)
+                    posting = true
                     val receipt = op.connection.service.sendInput(sending.send)
                     requireCurrent(op)
                     if (receipt.threadId != sending.threadId)
@@ -1888,7 +1938,14 @@ internal class ChatComposerOwner(
                         )
                         deleteSentAttachmentFiles(latest)
                         fail(op, error)
-                    } else settle(op, latest, TextDisposition.Rejected)
+                    } else {
+                        settle(
+                            op,
+                            latest,
+                            TextDisposition.Rejected,
+                            retainRejectedSend = posting && !latest.createsChat,
+                        )
+                    }
                     return
                 }
                 retryAfterSeconds = error.retryAfterSeconds()
@@ -2015,7 +2072,7 @@ internal class ChatComposerOwner(
 
     private fun observe(connection: Connection, key: String) {
         val entry = mutable.value.journal?.entries?.get(key) ?: return
-        if (entry.pending?.started != null) return
+        if (entry.pending?.let { it.started != null || it.firstInput != null } == true) return
         if (entry.pending == null && entry.receipt?.disposition == TextDisposition.Rejected) return
         val thread = entry.pending?.threadId ?: entry.receipt?.threadId ?: return
         val event = entry.pending?.eventId ?: entry.receipt?.eventId ?: return
@@ -2023,7 +2080,7 @@ internal class ChatComposerOwner(
         op.job =
             connection.scope.launch {
                 try {
-                    val observed = readInput(op, thread, event, entry.pending?.firstInput != null)
+                    val observed = readInput(op, thread, event, firstInput = false)
                     val latest = mutable.value.journal?.entries?.get(op.key) ?: return@launch
                     if (latest.pending?.eventId == event) {
                         if (observed?.disposition != null)
@@ -2033,9 +2090,6 @@ internal class ChatComposerOwner(
                                 observed.disposition,
                                 sequence = observed.sequence,
                             )
-                        else
-                            mutable.value =
-                                mutable.value.copy(unobserved = mutable.value.unobserved + op.key)
                     } else if (latest.receipt?.eventId == event && observed?.disposition != null) {
                         val messages = mutable.value.receiptMessages
                         val preview = messages[event]
@@ -2069,6 +2123,7 @@ internal class ChatComposerOwner(
         disposition: TextDisposition,
         transcript: HistoryTranscript? = null,
         sequence: Long? = null,
+        retainRejectedSend: Boolean = false,
     ) {
         if (!current(op)) return
         val journal = mutable.value.journal ?: return
@@ -2161,7 +2216,15 @@ internal class ChatComposerOwner(
                 if (canonical?.hasSettledInput(pending.eventId) == true) receiptMessages
                 else
                     receiptMessages +
-                        (pending.eventId to pending.preview(disposition, sequence = sequence)),
+                        (pending.eventId to
+                            pending
+                                .preview(disposition, sequence = sequence)
+                                .copy(
+                                    rejectedSend =
+                                        pending
+                                            .takeIf { retainRejectedSend }
+                                            ?.copy(attachmentFiles = emptyMap()),
+                                )),
         )
         deleteSentAttachmentFiles(pending)
         if (pending.createsChat) {
@@ -2266,10 +2329,9 @@ internal class ChatComposerOwner(
             report(op.connection, error)
             val state = mutable.value
             val recovery = op.recovery?.first
-            mutable.value =
-                if (recovery != null && state.journal?.entries?.get(op.key)?.pending == null)
+            if (recovery != null && state.journal?.entries?.get(op.key)?.pending == null)
+                mutable.value =
                     state.copy(recoveryFailures = state.recoveryFailures + (op.key to recovery))
-                else state.copy(failed = state.failed + op.key)
         }
     }
 

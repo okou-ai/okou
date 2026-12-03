@@ -596,6 +596,7 @@
       "revoked": "A permissão de edição mudou. Seu rascunho continua aqui.",
       "save": "Salvar alterações",
       "saved": "Alterações salvas no original.",
+      "sourceReadFailed": "Não foi possível carregar o texto original. Você ainda pode selecionar um arquivo para substituí-lo.",
       "unavailable": "A edição deste artefato está indisponível."
     },
     "favorites": {
@@ -1923,6 +1924,9 @@
       },
       "explore": "Explorar",
       "exploreWhatsNew": "Veja as novidades",
+      "quickActions": {
+        "title": "Ações rápidas"
+      },
       "research": {
         "description": "Tráfego, anúncios, produtos, temas",
         "items": {
@@ -2375,6 +2379,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Recolher tudo",
+        "collapseEmail": "Recolher {{subject}}",
+        "discard": "Descartar",
+        "discarded": "Descartado",
+        "discarding": "Descartando…",
+        "discardTitle": "Descartar {{quantity}} rascunhos?",
+        "expandAll": "Expandir tudo",
+        "expandEmail": "Expandir {{subject}}",
+        "failed": "Falhou",
+        "review": "Revisar lote de e-mails",
+        "selectEmail": "Selecionar {{subject}}",
+        "selectReady": "Selecionar todos os e-mails prontos",
+        "sendAllReady": "Enviar todos os {{quantity}}",
+        "sendSelected": "Enviar {{quantity}} selecionados",
+        "sendTitle": "Enviar {{quantity}} e-mails?",
+        "summary": "{{quantity}} e-mails · {{drafts}} rascunhos · {{sent}} enviados",
+        "unknown": "Resultado desconhecido",
+        "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
+      },
       "bcc": "cco",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",

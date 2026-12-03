@@ -580,6 +580,7 @@
       "revoked": "編輯權限已變更，草稿仍保留在此頁。",
       "save": "儲存變更",
       "saved": "已儲存至原件。",
+      "sourceReadFailed": "無法載入原文，仍可選擇替換檔案。",
       "unavailable": "目前無法編輯這份成果。"
     },
     "favorites": {
@@ -1887,6 +1888,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "看看有什麼新功能",
+      "quickActions": {
+        "title": "快捷操作"
+      },
       "research": {
         "description": "流量、廣告、產品、話題",
         "items": {
@@ -2330,6 +2334,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "全部收合",
+        "collapseEmail": "收合 {{subject}}",
+        "discard": "捨棄",
+        "discarded": "已捨棄",
+        "discarding": "正在捨棄…",
+        "discardTitle": "捨棄 {{quantity}} 封草稿？",
+        "expandAll": "全部展開",
+        "expandEmail": "展開 {{subject}}",
+        "failed": "失敗",
+        "review": "檢視批次郵件",
+        "selectEmail": "選取 {{subject}}",
+        "selectReady": "選取所有可傳送郵件",
+        "sendAllReady": "傳送全部 {{quantity}} 封郵件",
+        "sendSelected": "傳送所選 {{quantity}} 封郵件",
+        "sendTitle": "傳送 {{quantity}} 封郵件？",
+        "summary": "{{quantity}} 封郵件 · {{drafts}} 封草稿 · {{sent}} 封已傳送",
+        "unknown": "結果未知",
+        "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
+      },
       "bcc": "密送",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",

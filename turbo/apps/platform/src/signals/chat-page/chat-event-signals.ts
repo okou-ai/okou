@@ -21,7 +21,10 @@ import {
   optimisticChatThreadCreateUnsettled,
   touchOptimisticChatThreadSort$,
 } from "./chat-thread-event-sourcing.ts";
-import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
+import {
+  registerActiveChatEventSignals$,
+  type SyncChatEventsOptions,
+} from "./chat-event-signal-registry.ts";
 import { withSelectedModelAnnotation } from "./model-selection-request.ts";
 
 export interface ChatRunSource {
@@ -267,7 +270,10 @@ function createChatEventSetup({
 }: {
   readonly threadId: string;
   readonly initializeIndexedDbEvents$: Command<Promise<void>, [AbortSignal]>;
-  readonly syncRemoteEvents$: Command<Promise<void>, [AbortSignal]>;
+  readonly syncRemoteEvents$: Command<
+    Promise<void>,
+    [SyncChatEventsOptions | undefined, AbortSignal]
+  >;
 }): {
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
@@ -288,7 +294,7 @@ function createChatEventSetup({
       if (get(optimisticCreateUnsettled$)) {
         return;
       }
-      await set(syncRemoteEvents$, signal);
+      await set(syncRemoteEvents$, undefined, signal);
     },
   );
 
@@ -298,6 +304,7 @@ function createChatEventSetup({
 export interface ChatEventSignals extends ChatEventProjectionSignals {
   readonly threadId: string;
   readonly chatEvents$: Computed<ChatEvent[]>;
+  readonly newResponseRunIds$: Computed<ReadonlySet<string>>;
   readonly lastUsageEventIdByRunId$: Computed<ReadonlyMap<string, string>>;
   readonly hasOptimisticUserMessage$: Computed<boolean>;
   readonly serverRunState$: Computed<RunIndicatorState>;
@@ -323,6 +330,7 @@ export function createChatEventSignals(threadId: string): ChatEventSignals {
   return {
     threadId,
     chatEvents$: events.chatEvents$,
+    newResponseRunIds$: events.newResponseRunIds$,
     lastUsageEventIdByRunId$: events.lastUsageEventIdByRunId$,
     ...createChatEventProjectionSignals(events.chatEvents$),
     hasOptimisticUserMessage$: events.hasOptimisticUserMessage$,

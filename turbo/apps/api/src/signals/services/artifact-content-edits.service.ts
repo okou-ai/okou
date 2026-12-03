@@ -14,7 +14,6 @@ import { files } from "@okouai/db/schema/file";
 import type { PrepareArtifactEdit } from "@okouai/api-contracts/contracts/artifact-access";
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
-import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -34,6 +33,7 @@ import {
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import {
   completeHostedSiteDeployment$,
+  hostedR2Config,
   prepareHostedSiteDeployment$,
 } from "./host.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
@@ -240,17 +240,20 @@ export const getEditableArtifactContent$ = command(
     if (target.kind === "site") {
       const viewUrl = target.a.aliasUrl ?? target.site.url;
       const entry = target.site.manifest.files["/index.html"];
-      const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
-      const url =
-        entry && bucket
-          ? await get(
-              generateHostedSitesPresignedGetUrl(
-                bucket,
-                target.site.prefix + entry.path,
-                true,
-              ),
-            )
-          : viewUrl;
+      if (!entry) {
+        return unavailable();
+      }
+      const storage = hostedR2Config();
+      if (storage.status === "config_error") {
+        throw new Error(storage.message);
+      }
+      const url = await get(
+        generateHostedSitesPresignedGetUrl(
+          storage.config.bucket,
+          target.site.prefix + entry.path,
+          true,
+        ),
+      );
       signal.throwIfAborted();
       return {
         status: 200 as const,
@@ -258,8 +261,8 @@ export const getEditableArtifactContent$ = command(
           ...common,
           kind: "site" as const,
           filename: "index.html",
-          contentType: entry?.contentType ?? "text/html",
-          size: entry?.size,
+          contentType: entry.contentType,
+          size: entry.size,
           url,
           viewUrl,
         },
