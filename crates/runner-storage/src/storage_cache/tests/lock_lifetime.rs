@@ -2,7 +2,7 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use runner_host::lock::{self, ExistingTryLock, TryLock};
 use runner_host::test_fixtures::blocking_worker::{BlockingWorkerRelease, occupy_blocking_worker};
@@ -105,6 +105,11 @@ fn cached_read_finishes_after_one_blocking_dispatch() {
     let targets = collect_targets(plan.cache_candidates());
     write_cached_archive(&home, "storage", "v1", b"published archive");
     write_storage_lock(&home, "storage", "v1");
+    let cache_dir = std::fs::File::open(home.storage_cache_dir("storage", "v1")).unwrap();
+    let old_mtime = SystemTime::UNIX_EPOCH;
+    cache_dir
+        .set_times(std::fs::FileTimes::new().set_modified(old_mtime))
+        .unwrap();
     let lock_path = home.storage_lock("storage", "v1");
     let runtime = runtime();
     let mut metrics = CacheProcessMetrics::default();
@@ -118,6 +123,11 @@ fn cached_read_finishes_after_one_blocking_dispatch() {
     drop(first_gate);
     drain_blocking(&runtime, first_worker);
 
+    assert_eq!(
+        cache_dir.metadata().unwrap().modified().unwrap(),
+        old_mtime,
+        "the blocking read refreshed an unobserved hit"
+    );
     assert!(matches!(
         lock::try_acquire_existing_or_missing_blocking(&lock_path).unwrap(),
         ExistingTryLock::Busy
@@ -133,6 +143,10 @@ fn cached_read_finishes_after_one_blocking_dispatch() {
     assert_eq!(
         result.stage_write.unwrap().bytes.as_ref(),
         b"published archive"
+    );
+    assert!(
+        cache_dir.metadata().unwrap().modified().unwrap() > old_mtime,
+        "the observed hit did not refresh cache age"
     );
     drop(acquire(&lock_path));
     drop(gate);
