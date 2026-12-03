@@ -295,7 +295,7 @@ test("artifact-download-type-001 the catalog site downloads as HTML even when it
     }),
   );
 });
-test("artifact-download-type-005 the preview download classifies the resolved workbook by its MIME type", async () => {
+test("artifact-download-type-005 clicking an unpreviewable link downloads directly and classifies the resolved workbook by its MIME type", async () => {
   const file = attachment(
     "forecast.bin",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -314,19 +314,17 @@ test("artifact-download-type-005 the preview download classifies the resolved wo
     ],
   });
   click(await findAction("link", "forecast.bin"));
-  const panel = await screen.findByTestId("artifact-sidebar");
   const nativeFile = expect.objectContaining({ url: file.url, blob: null });
-  click(await findAction("button", "Download artifact", panel));
-  click(await findNamedMenuItem("Download"));
   await waitFor(() => {
     return expect(browser.downloads[0]).toStrictEqual(nativeFile);
   });
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   expect(sink.events).toContainEqual(
     expect.objectContaining({
       name: "artifact_action_clicked",
       properties: {
         action: "download",
-        surface: "page",
+        surface: "attachment_chip",
         artifact_type: "spreadsheet",
       },
     }),

@@ -418,6 +418,8 @@ function ArtifactCardView({
     );
   };
   const display = useLastResolved(signals.descriptor$) ?? signals;
+  const previewSupported =
+    useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
   const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
   const previewImagePending = previewImageLoadable.state === "loading";
   const previewImageUrl =
@@ -483,6 +485,7 @@ function ArtifactCardView({
         ...(previewImageUrl ? { previewImageUrl } : {}),
       }}
       onPreviewFile={openPreview}
+      previewSupported={previewSupported}
       previewImageLoad={signals.previewImageLoad}
       text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
     />

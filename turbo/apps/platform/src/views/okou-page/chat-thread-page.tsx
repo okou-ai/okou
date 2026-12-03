@@ -6571,6 +6571,7 @@ function MessageAttachment({
       url={a.url}
       contentType={a.contentType}
       preview={a.signals}
+      previewSupported={a.signals.previewSupported}
       shareAvailable={false}
     />
   );
@@ -7033,6 +7034,7 @@ function UserMessageFileReference({
         contentType={part.contentType}
         filename={part.filenameSnapshot}
         preview={signals}
+        previewSupported={signals.previewSupported}
         shareAvailable={false}
         url={signals.url}
       />
@@ -8317,6 +8319,9 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
+  const previewSupported =
+    useLastResolved(card.signals.previewSupported$) ??
+    card.signals.previewSupported;
   const name = relatedArtifactDisplayName(card);
   const host = relatedArtifactHost(card.signals.url);
   const kind = artifactFallbackSubtitle(
@@ -8328,12 +8333,21 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
       type="button"
       variant="quiet"
       className="group/artifact h-auto w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left font-normal"
-      aria-label={t(
-        ($) => {
-          return $.chat.attachments.previewFile;
-        },
-        { filename: name },
-      )}
+      aria-label={
+        previewSupported
+          ? t(
+              ($) => {
+                return $.chat.attachments.previewFile;
+              },
+              { filename: name },
+            )
+          : t(
+              ($) => {
+                return $.artifacts.attachments.download;
+              },
+              { filename: name },
+            )
+      }
       data-chat-run-related-artifact-url={card.signals.url}
       onClick={() => {
         detach(openArtifact(card, pageSignal), Reason.DomCallback);

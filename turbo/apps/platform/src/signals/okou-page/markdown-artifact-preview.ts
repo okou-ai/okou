@@ -1,4 +1,7 @@
 import { command } from "ccstate";
+import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
+import { captureArtifactAction } from "../../lib/posthog.ts";
+import { downloadAttachment$ } from "../attachment-download.ts";
 import { isTextPreviewKind } from "../text-preview.ts";
 
 import type { MarkdownCardRef } from "../chat-page/markdown-card-ref.ts";
@@ -25,8 +28,25 @@ export const openMarkdownArtifact$ = command(
     // A reference may omit its extension. The detail discriminant selects the reader.
     const display =
       signals.kind === "file" ? await get(signals.descriptor$) : signals;
+    const previewSupported =
+      signals.kind === "file"
+        ? await get(signals.previewSupported$)
+        : signals.previewSupported;
     current.throwIfAborted();
     const { kind, filename, contentType } = display;
+    if (!previewSupported) {
+      captureArtifactAction({
+        action: "download",
+        surface: "attachment_chip",
+        artifact_type: artifactDownloadType({
+          filename,
+          contentType,
+          previewKind: kind,
+        }),
+      });
+      await set(downloadAttachment$, { filename, url }, signal);
+      return;
+    }
     const input = {
       threadId,
       filename,

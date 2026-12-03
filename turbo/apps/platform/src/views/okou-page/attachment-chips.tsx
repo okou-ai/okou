@@ -1,7 +1,6 @@
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { ZipArtifactPreview } from "./zip-artifact-preview.tsx";
-import { isZipArtifact } from "../../lib/zip-artifact.ts";
 import type { ZipArtifactPreviewScope } from "../../signals/zip-artifact-preview.ts";
 import {
   ArtifactPreviewCloseButton,
@@ -1616,12 +1615,14 @@ export function FileAttachmentChip({
   contentType,
   filename,
   preview,
+  previewSupported,
   shareAvailable,
   url,
 }: {
   contentType?: string;
   filename: string;
   preview?: AttachmentPreviewSignals;
+  previewSupported?: boolean;
   shareAvailable?: boolean;
   url: string;
   threadId?: string;
@@ -1630,8 +1631,7 @@ export function FileAttachmentChip({
   const downloadAttachment = useSet(downloadAttachment$);
   const openFileLightbox = useSet(openFileLightbox$);
   const pageSignal = useGet(pageSignal$);
-  const canPreview =
-    isOfficeFilePreview(filename) || isZipArtifact(filename, contentType);
+  const canPreview = previewSupported ?? isOfficeFilePreview(filename);
   return (
     <button
       type="button"
