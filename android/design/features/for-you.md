@@ -99,9 +99,10 @@ full destination. Align the chip's visible start with the input frame's
 start. A separate trailing Close icon button aligns its target with the
 frame's end and collapses the editor. Reserve the Close target's width
 when sizing the chip so they stay clear of each other as the overlay
-follows IME insets. In compact height keep the body scrollable
-and the input above the IME. When an inline retry is needed, place it
-above the destination and Close row so it stays visible and reachable.
+follows IME insets. Use the [low-space layout](#low-space-above-the-keyboard)
+when the keyboard leaves too little room for the editor. When an inline
+retry is needed, place it above the destination and Close row so it stays
+visible and reachable.
 
 Show the specified chat while editing when it is accessible. With no
 specified source, show `New chat` from the start and send there. Before the
@@ -117,6 +118,36 @@ requires the user to select a destination again.
 Include the card's context and current attachments. Collapsing preserves
 the card draft. Confirmation clears that draft and advances the feed in
 place. Failure keeps the card, input and applicable actions.
+
+### Low space above the keyboard
+
+Use this layout only while the direction editor is open in the visible
+For You pane, the IME is visible, and less than 144dp would remain below
+the normal For You app bar. Subtract the top and bottom safe drawing
+insets from the pre-IME window height, then subtract the normal app bar
+height at the current text size. The bottom inset includes the IME.
+Measure against the normal app bar height throughout this layout.
+Restore the app bar when the remaining height reaches 144dp, the IME
+hides, or the editor closes.
+
+- Hide the For You app bar to give the editor more room. Respect the
+  system safe area and keep Inbox visible in two panes. The card body
+  scrolls within the space left by the editor.
+- Keep the read-only `Send to` chip 6dp above the frame and reserve 48dp
+  at the frame end for `Close editor`. Reduce the Close row from 48dp
+  to a 32dp minimum. Grow it so the row plus the existing 4dp composer top
+  inset can fit the greater of the default `InputChip` height and the
+  scaled `labelLarge` line height, plus the 6dp gap.
+- Set the extra bottom inset and the frame's top and bottom padding to 0dp.
+  Use 2dp above and below the input text. Keep the shared frame width,
+  side insets and base style. The
+  [pre-IME height rule](composer.md#short-windows-and-keyboard) still
+  determines single-line editing.
+- Show the shared attachment-count button in the input actions when the
+  draft contains attachments. Open the attachment sheet from that button.
+  If opening the sheet dismisses the IME, keep the sheet open through the
+  layout change. In a regular-height window with sufficient space, return
+  to the inline strip when the sheet closes.
 
 ## Feedback
 
@@ -180,10 +211,11 @@ or the whole card when the card itself becomes inaccessible.
 - Compare first open with cache, no-cache skeleton, empty, and terminal
   failure. Retain Back and exercise the business-triggered recovery.
 - Compare the direction frame's horizontal bounds and base style with new
-  and existing chat at the same window and pane widths on a phone and in
-  two panes. Repeat in compact height and with the IME open. Check that the
-  body keeps its own margins and that the chip and Close align with the
-  frame and stay clear of each other for a long destination name.
+  and existing chat at the same pre-IME window size and pane width on a
+  phone and in two panes. Repeat in both height modes as the IME opens and
+  closes. Check that the frame edges stay fixed when the For You exception
+  starts or ends. Verify the body keeps its own margins and the chip and
+  Close align with the frame and stay clear of each other for a long name.
 - Compose with an accessible source and without one. Verify the selected
   read-only chip in light and dark, the single-line name at large text sizes,
   and the full destination in the input's accessible name. In a short window
@@ -194,6 +226,18 @@ or the whole card when the card itself becomes inaccessible.
   confirmation. With a temporary failure to check the source, verify the
   draft and attachments remain, feedback appears, and the direction stays
   unsent.
+- In a regular-height window, leave 144dp below the normal app bar with
+  the IME visible, then reduce that space below 144dp. Verify the app bar
+  disappears only below the threshold. Type and send an eligible direction
+  with the IME open. On another draft, use `Close editor` with the IME open,
+  verify the app bar returns, and reopen the editor to check draft retention.
+  Exercise low space in a short window and in two panes. Check that Inbox
+  stays visible in two panes and the chip clears the system safe area at
+  large text sizes.
+- With attachments in a regular-height window, reduce space with the IME
+  visible. Verify the count button replaces the inline strip and opens
+  the attachment sheet. Dismiss the IME and close the sheet. Verify the
+  app bar and inline strip return with the original text and attachments.
 - Open Feedback and verify the native list row against the panel surface.
   Try paging while the panel or editor is active. Fail and resubmit from
   the original row. Repeat credit acknowledgement failure and recovery
