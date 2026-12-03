@@ -48,34 +48,42 @@ describe("isFeatureEnabled", () => {
       }),
     ).toBe(false);
   });
-  it("limits batch mail and its overrides to Bingjie's account across workspaces", () => {
+  it("enables batch mail for staff workspaces and the original pilot account", () => {
     const key = FeatureSwitchKey.MailBatchSend;
-    for (const orgId of ["org_3ANttyrbWYJk6JKRSTRLEsbsDLe", "external-org"]) {
-      const owner = {
+    for (const identity of [
+      {
+        userId: "staff-member",
+        orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+      },
+      {
         userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-        orgId,
-      };
-      expect(isFeatureSwitchAvailable(key, owner)).toBe(true);
-      expect(isFeatureEnabled(key, owner)).toBe(true);
-      expect(getAllFeatureStates(owner)[key]).toBe(true);
-      const optedOut = { ...owner, overrides: { [key]: false } };
+        orgId: "external-org",
+      },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+      const optedOut = { ...identity, overrides: { [key]: false } };
       expect(isFeatureEnabled(key, optedOut)).toBe(false);
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-
-      const peer = {
+    }
+  });
+  it("rejects batch-mail overrides outside the rollout audience", () => {
+    const key = FeatureSwitchKey.MailBatchSend;
+    for (const identity of [
+      {},
+      {
         userId: "another-user",
         email: "bingjie@okou.ai",
-        orgId,
-        overrides: { [key]: true },
-      };
-      expect(isFeatureSwitchAvailable(key, peer)).toBe(false);
-      expect(isFeatureEnabled(key, peer)).toBe(false);
-      expect(getAllFeatureStates(peer)[key]).toBe(false);
+        orgId: "external-org",
+      },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(false);
+      expect(isFeatureEnabled(key, identity)).toBe(false);
+      const optedIn = { ...identity, overrides: { [key]: true } };
+      expect(isFeatureEnabled(key, optedIn)).toBe(false);
+      expect(getAllFeatureStates(optedIn)[key]).toBe(false);
     }
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(getAllFeatureStates({ overrides: { [key]: true } })[key]).toBe(
-      false,
-    );
   });
   it.each([
     FeatureSwitchKey.RemoteDevices,

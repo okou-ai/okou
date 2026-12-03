@@ -180,19 +180,12 @@ describe("CHAT-02: model-first routing", () => {
     await cancelAndCompleteChatRun(actor, run.runId);
   });
 
-  it("hands multiple drafts over as one review card when batch mail is enabled", async () => {
+  it("hands staff members multiple drafts in one review card by default", async () => {
     const owner = await publicChatActor(context, {
       actor: bdd.user({
-        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
         orgId: createUniqueStaffOrgIdFixture(),
       }),
     });
-    owner.ownsFeatureSwitches();
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...owner.actor, orgId: requireOrgId(owner.actor) },
-      { [FeatureSwitchKey.MailBatchSend]: true },
-    );
     const run = await owner.sendChatRun(owner.actor, {
       prompt: "Draft separate follow-up emails for my three partners",
       model: owner.model,
