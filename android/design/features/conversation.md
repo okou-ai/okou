@@ -141,7 +141,7 @@ actually becomes visible, mark it read locally and submit in the
 background. Use a boundary at the latest actually displayed reply.
 Apply the same rule on initial open, jump to latest, and following live
 content. Preserve unread state while viewing skeleton, an old message,
-stale cache, a hidden latest reply, or background content.
+stale cache, only suggestions below a hidden reply, or background content.
 
 Project the read marker, Unread inclusion and Project count immediately
 for the covered boundary. Preserve a later incoming reply that is still
@@ -267,43 +267,27 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-The finish mark and any timestamp appear as soon as the turn normally
-completes, including while a suggestion is pending or when it is
-unavailable. Remove the footer on the next in-progress send, queued
-message or new turn. Stop, failure and confirmation use their own feedback.
+Render zero or one suggestion from the nullable `followup` result,
+beginning 4dp below the finish row. Use the full-width inline text action with
+14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
+Use the inbox draft icon (`edit_note`) for talk, `inventory_2` for
+generation, `account_tree` for workflows and `mail` for email.
+Align the icon to the first line.
+Show up to two lines and expose the full suggestion to accessibility.
 
-Use zero or one `followup` for the latest eligible normally completed
-reply. Present it as the [composer follow-up chip](composer.md#reply-follow-up).
-A newer message makes the old suggestion ineligible. A pending, empty or
-failed result leaves the slot empty.
+On tap insert the full suggestion into the draft, append on a new
+line if needed, or select the same complete line if already there.
+Preserve attachments and references, focus input, and wait for send.
+The mark appears as soon as the turn normally completes. Add a late
+suggestion beneath the same mark, preserving the reading anchor, input
+focus, draft and expansion. Keep the finish mark and any timestamp while
+waiting, when there is no suggestion, or when generation fails. Remove
+the footer on the next in-progress send, queued message or new turn.
+Stop, failure and confirmation use their own feedback.
 
-Use the [process-memory cache by reply event](../shared/state-and-feedback.md#data-patterns).
-Cache successful, usable suggestions within the current account, workspace,
-chat and the completed turn's `userEventId`. On reentry reuse the cached
-suggestion immediately when that event is still the latest eligible one,
-even after ten minutes. Clear the affected suggestion on access loss or
-process exit. Retry an empty or failed result on the next eligible visit.
-
-Fade the chip in and out with the Material 3 theme's fast effects motion.
-Use the same progress for opacity and for the transcript's extra bottom
-clearance, from zero to the measured chip height and spacing. Reverse from
-the current progress if eligibility changes during the fade. Apply the final
-state directly when the system disables animations. Follow the moving end
-frame by frame while already there. Keep the same message and viewport
-offset while reading older content. A drag takes over scrolling immediately.
-
-Keep the composer fixed and float the chip above it as the keyboard moves.
-Place the reading jump and conversation Snackbar above the chip's lane.
-Reserve the measured clearance once and keep the end of the latest reply,
-its actions and finish row clear at the bottom. In constrained space where
-the latest reply stays offscreen, retain the reading jump and unread state.
-
-Verify a late suggestion at the bottom of a long transcript frame by frame,
-including the first and last frames, and while anchored in older content.
-Verify a drag during the fade, a reversal, and disabled animations. Verify
-no suggestion and a failed request, same-event reentry more than ten minutes
-later without an additional request, a new eligible turn, and isolation
-across chats, accounts and workspaces and after access loss.
+Verify the inbox draft icon on a finished reply with a text suggestion.
+Verify a finished reply with no suggestion, with a failed suggestion request,
+and with a delayed suggestion while reading or editing.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow
@@ -311,13 +295,14 @@ widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 
-Use for summary expansion and artifact source conversation.
-At rest use transparent surface and `OnSurfaceVariant`
+Use for summary expansion, follow-up suggestions and artifact source
+conversation. At rest use transparent surface and `OnSurfaceVariant`
 text and icon. Use a 12dp clip for native ripple and hover, and a 2dp
 focus outline inset 3dp. Use 48 × 48dp minimum touch, 8dp horizontal
 and 4dp vertical padding. Extend its outline 8dp towards start to align
 the content with surrounding text. Use a 16dp icon and 8dp text gap.
-Fit the content including the extension. Check text 4.5:1 and icon and focus 3:1.
+Summary and source fit their content while suggestions fill the column
+including the extension. Check text 4.5:1 and icon and focus 3:1.
 
 ## Failed replies and recovery
 

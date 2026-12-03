@@ -93,9 +93,6 @@ class ConversationHistoryModel(
     private var detailJob: Job? = null
     private var visit: ConversationReadSession? = null
     private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
-    // This owner's authorization scopes each chat's last usable result to the account and
-    // workspace.
-    private val followups = mutableMapOf<String, ConversationFollowupResult>()
 
     private data class ConfirmedTimeline(
         val history: CachedHistory,
@@ -204,7 +201,7 @@ class ConversationHistoryModel(
                 threadId,
                 service,
                 scope,
-                { current(generation) && mutable.value.phase != HistoryPhase.Missing },
+                { current(generation) },
                 { mutable.value.confirmation },
                 ::reportAuthorization,
                 onRead,
@@ -212,7 +209,6 @@ class ConversationHistoryModel(
                 markRead,
                 { projectRead(threadId, it) },
                 readQueues,
-                followups,
             )
             .also {
                 visit = it
@@ -453,8 +449,6 @@ class ConversationHistoryModel(
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
         readQueues[threadId]?.stop()
-        visit?.clearFollowup()
-        followups.remove(threadId)
         confirmed = null
         recent.remove(threadId)
         dirty.remove(threadId)
@@ -492,7 +486,6 @@ class ConversationHistoryModel(
 
     internal fun forgetWarmedHistory(threadId: String) {
         if (retired || !authorized() || mutable.value.thread?.id == threadId) return
-        followups.remove(threadId)
         recent.remove(threadId)
         dirty.remove(threadId)
     }
@@ -576,7 +569,6 @@ class ConversationHistoryModel(
             queue.discardNext()
         }
         readQueues.clear()
-        followups.clear()
         confirmed = null
         recent.clear()
         dirty.clear()
