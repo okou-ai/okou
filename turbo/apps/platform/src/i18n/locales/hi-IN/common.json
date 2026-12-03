@@ -1653,7 +1653,8 @@
       "googleDrivePicker": {
         "accountChoice": "इस अपलोड के लिए खाता",
         "action": "Google Drive से अपलोड करें",
-        "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।"
+        "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
+        "switchAccount": "खाता बदलें"
       },
       "imageUnavailable": "[छवि अनुपलब्ध: {{filename}}]",
       "loadingFile": "{{filename}} लोड हो रहा है",

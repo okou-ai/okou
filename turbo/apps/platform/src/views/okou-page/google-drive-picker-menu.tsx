@@ -110,23 +110,25 @@ export function useGoogleDrivePickerMenuItem(
       return $.chat.attachments.googleDrivePicker.action;
     }),
   };
-  if (choice) {
-    return {
-      ...row,
-      useMainMenuOnNarrowScreen: true,
-      submenu: <DriveAccountMenu choice={choice} signals={signals} />,
-    };
-  }
-  return {
-    ...row,
-    onSelect: () => {
-      if (
-        preparation.state === "hasError" ||
-        (preparation.state === "hasData" && !preparation.data)
-      ) {
-        detach(prepare(pageSignal), Reason.DomCallback);
-      }
-      detach(choose(undefined, pageSignal), Reason.DomCallback);
-    },
+  const onSelect = () => {
+    if (
+      preparation.state === "hasError" ||
+      (preparation.state === "hasData" && !preparation.data)
+    ) {
+      detach(prepare(pageSignal), Reason.DomCallback);
+    }
+    detach(choose(undefined, pageSignal), Reason.DomCallback);
   };
+  return choice
+    ? {
+        ...row,
+        submenu: <DriveAccountMenu choice={choice} signals={signals} />,
+        split: {
+          label: t(($) => {
+            return $.chat.attachments.googleDrivePicker.switchAccount;
+          }),
+          onSelect,
+        },
+      }
+    : { ...row, onSelect };
 }

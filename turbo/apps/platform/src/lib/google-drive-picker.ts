@@ -61,7 +61,7 @@ export function splitDriveReferenceDraftText(text: string) {
   const content: { type: string; text?: string; attrs?: DriveReference }[] = [];
   let offset = 0;
   for (const match of text.matchAll(
-    /\[((?:\\.|[^\[\]\\])+)\]\(<(https:\/\/(?:drive|docs)\.google\.com\/[^<>\s]+)> "drive:([\w./+-]*)"\)/giu,
+    /\[((?:\\.|[^[\]\\])+)\]\(<(https:\/\/(?:drive|docs)\.google\.com\/[^<>\s]+)> "drive:([\w./+-]*)"\)/giu,
   )) {
     const [token, label, url, mimeType] = match;
     const start = match.index;
@@ -168,6 +168,7 @@ export async function pickGoogleDriveFiles(
   accessToken: string,
   locale: SupportedLocale,
   signal: AbortSignal,
+  onOpened: () => void,
 ): Promise<readonly DriveReference[] | null> {
   signal.throwIfAborted();
   const selected = createDeferredPromise<readonly DriveReference[] | null>(
@@ -238,5 +239,6 @@ export async function pickGoogleDriveFiles(
     })
     .build();
   picker.setVisible(true);
+  onOpened();
   return await selected.promise;
 }

@@ -1649,7 +1649,8 @@
       "googleDrivePicker": {
         "accountChoice": "今回のアップロードに使うアカウント",
         "action": "Google Drive からアップロード",
-        "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。"
+        "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
+        "switchAccount": "アカウントを切り替える"
       },
       "imageUnavailable": "[画像は利用できません: {{filename}}]",
       "loadingFile": "{{filename}} をロードしています",

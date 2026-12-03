@@ -13,7 +13,6 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  useMediaQuery,
 } from "@okouai/ui";
 
 interface ComposerAddMenuRow {
@@ -36,7 +35,10 @@ export type ComposerAddMenuItem = ComposerAddMenuRow &
     | {
         /** The submenu's own menu items, rendered flat like the rows here. */
         readonly submenu: ReactNode;
-        readonly useMainMenuOnNarrowScreen?: true;
+        readonly split?: {
+          readonly label: string;
+          readonly onSelect: () => void;
+        };
       }
   );
 
@@ -93,17 +95,41 @@ function ComposerAddSubmenu({
   );
 }
 
+function ComposerSplitMenuItem({
+  item,
+  onSwitch,
+}: {
+  readonly item: AddMenuSubmenuItem & {
+    readonly split: NonNullable<AddMenuSubmenuItem["split"]>;
+  };
+  readonly onSwitch: () => void;
+}) {
+  return (
+    <div role="presentation" className="grid grid-cols-[minmax(0,1fr)_auto]">
+      <DropdownMenuItem onClick={item.split.onSelect}>
+        <item.Icon
+          className="shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <span className="min-w-0">{item.label}</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem closeOnClick={false} onClick={onSwitch}>
+        {item.split.label}
+        <ChevronRight className="text-muted-foreground" aria-hidden="true" />
+      </DropdownMenuItem>
+    </div>
+  );
+}
+
 function ComposerAddMenuItems({
   groups,
   setRestoreFocus,
   submenuId,
-  narrow,
   setSubmenuOpen,
 }: {
   readonly groups: readonly ComposerAddMenuGroup[];
   readonly setRestoreFocus: (restore: boolean) => void;
   readonly submenuId: string | null;
-  readonly narrow: boolean;
   readonly setSubmenuOpen: (id: string, open: boolean) => void;
 }) {
   return (
@@ -120,21 +146,15 @@ function ComposerAddMenuItems({
           ...separator,
           ...group.map((item) => {
             if ("submenu" in item) {
-              if (narrow && item.useMainMenuOnNarrowScreen) {
+              if (item.split) {
                 return (
-                  <DropdownMenuItem
+                  <ComposerSplitMenuItem
                     key={item.id}
-                    closeOnClick={false}
-                    onClick={() => {
+                    item={{ ...item, split: item.split }}
+                    onSwitch={() => {
                       setSubmenuOpen(item.id, true);
                     }}
-                  >
-                    <ComposerAddMenuRowLabel item={item} />
-                    <ChevronRight
-                      className="ml-auto text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </DropdownMenuItem>
+                  />
                 );
               }
               return (
@@ -190,12 +210,10 @@ export function ComposerAddMenu({
   const submenuId = useGet(signals.submenu$);
   const setOpen = useSet(signals.setOpen$);
   const setSubmenuOpen = useSet(signals.setSubmenuOpen$);
-  const narrow = useMediaQuery("(max-width: 575px)");
-  const responsiveSubmenu = groups.flat().find((item) => {
-    return "submenu" in item && item.useMainMenuOnNarrowScreen;
+  const splitSubmenu = groups.flat().find((item) => {
+    return "submenu" in item && item.split !== undefined;
   });
-  const activePane =
-    narrow && responsiveSubmenu?.id === submenuId ? responsiveSubmenu : null;
+  const activePane = splitSubmenu?.id === submenuId ? splitSubmenu : null;
   const restoreFocus = useSet(signals.restoreFocus$);
   const setRestoreFocus = useSet(signals.setRestoreFocus$);
   const label = t(($) => {
@@ -236,8 +254,8 @@ export function ComposerAddMenu({
         className={
           activePane
             ? "w-64"
-            : responsiveSubmenu
-              ? "w-max min-w-56 max-w-72"
+            : splitSubmenu
+              ? "w-max min-w-56 max-w-[min(24rem,var(--available-width))]"
               : "w-56"
         }
         finalFocus={restoreFocus}
@@ -267,7 +285,6 @@ export function ComposerAddMenu({
             groups={groups}
             setRestoreFocus={setRestoreFocus}
             submenuId={submenuId}
-            narrow={narrow}
             setSubmenuOpen={setSubmenuOpen}
           />
         )}

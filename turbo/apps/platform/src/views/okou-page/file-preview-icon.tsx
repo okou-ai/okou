@@ -191,7 +191,8 @@ function getTextDocumentPreviewIconMeta(
   if (
     TEXT_FILE_RE.test(lower) ||
     type.startsWith("text/") ||
-    type.includes("xml") ||
+    type.endsWith("/xml") ||
+    type.endsWith("+xml") ||
     type.includes("yaml")
   ) {
     return { label: ext || "TXT", bandClassName: "bg-[#64748B]" };

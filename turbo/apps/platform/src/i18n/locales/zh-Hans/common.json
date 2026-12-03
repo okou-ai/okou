@@ -1649,7 +1649,8 @@
       "googleDrivePicker": {
         "accountChoice": "本次上传使用的账号",
         "action": "从 Google Drive 上传",
-        "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。"
+        "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。",
+        "switchAccount": "切换账号"
       },
       "imageUnavailable": "[图片不可用：{{filename}}]",
       "loadingFile": "正在加载 {{filename}}",
