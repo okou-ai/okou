@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.83.5](https://github.com/okou-ai/okou/compare/android-v0.83.4...android-v0.83.5) (2026-12-03)
+
+
+### Refactoring
+
+* **android:** share restored preview loading timing ([#53138](https://github.com/okou-ai/okou/issues/53138)) ([d732311](https://github.com/okou-ai/okou/commit/d732311e49fc5be1411549149cb5a3a3a3e82787))
+
 ## [0.83.4](https://github.com/okou-ai/okou/compare/android-v0.83.3...android-v0.83.4) (2026-12-03)
 
 

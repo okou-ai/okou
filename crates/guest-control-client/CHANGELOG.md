@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.9](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.8...guest-control-client-v0.24.9) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** share file result stderr validation ([#53148](https://github.com/okou-ai/okou/issues/53148)) ([40a93bc](https://github.com/okou-ai/okou/commit/40a93bc46ad88b01139a6eb3f126d52602467891))
+
 ## [0.24.8](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.7...guest-control-client-v0.24.8) (2026-12-03)
 
 
