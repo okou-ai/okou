@@ -85,11 +85,11 @@ the default pressed and focus treatment, and keep a 48dp minimum target.
 Ellipsize long names and announce the full destination and role.
 Position it as an overlay that follows the input and IME.
 
-| Destination      | Label and selector                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------- |
-| Outside Project  | `Send to Outside Projects` with chevron. This is the Home default.                             |
-| Existing Project | `Send to`, folder icon and Project name. This is the default when started inside that Project. |
-| Pending Project  | `Send to`, folder-add icon and chosen name. Keep it in the draft until first send.             |
+| Destination      | Label and selector                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Outside Project  | `Send to Outside Projects` with chevron. This is the Home default.                                                                         |
+| Existing Project | `Send to`, folder icon and Project name. This is the default when started inside that Project.                                             |
+| Pending Project  | `Send to`, Material Symbols Outlined `create_new_folder` (folder with a plus), and the chosen name. Keep it in the draft until first send. |
 
 Open the [shared selection panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 titled `Send to`. Show `Outside Projects`, then available Projects in list
@@ -412,6 +412,9 @@ and gesture context and return once.
   retain draft, cursor, upload and reading position. At 200% text in
   short landscape, exercise full-screen review with both actions reachable.
 - Open outside Project, existing Project, and pending-name destinations.
+  Verify no icon outside Projects, a plain folder for an existing Project,
+  and a folder with a plus for a pending name, including while the first
+  send is pending and after a first-send rejection.
   Check one-line clipped label, focus, IME and no content displacement,
   including the post-send fade. Lose the first-send receipt and verify
   automatic retries retain the original input and destination. Accept a
