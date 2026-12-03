@@ -61,11 +61,6 @@ function ComposerMentionSuggestionItem({
       <span className="min-w-0 flex-1 truncate text-sm text-popover-foreground">
         {suggestion.title}
       </span>
-      {suggestion.kind === "artifact" && suggestion.sourceChatThread?.title ? (
-        <span className="max-w-1/2 truncate text-xs text-muted-foreground">
-          {suggestion.sourceChatThread.title}
-        </span>
-      ) : null}
     </button>
   );
 }

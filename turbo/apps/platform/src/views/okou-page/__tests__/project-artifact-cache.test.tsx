@@ -313,7 +313,6 @@ test("typing searches beyond the first lightweight page when the Project directo
 
   await fill(editor, "@Zephyr");
   panel = await findArtifactMenu(beyondFirstPage.title);
-  expect(within(panel).getByText(sibling.title!)).toBeInTheDocument();
   expect(within(panel).queryByText("Catalog item 001")).toBeNull();
   expect(requests).toStrictEqual([
     { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
@@ -362,7 +361,6 @@ test("an unchanged keyword query searches beyond page one when a catalog notice 
   // No editor action follows the notice: the open query must reconcile itself.
   const panel = await findArtifactMenu(beyondFirstPage.title);
   expect(editor).toHaveTextContent("@plan");
-  expect(within(panel).getByText(sibling.title!)).toBeInTheDocument();
   expect(within(panel).queryByText(originalPlan.title)).toBeNull();
   expect(requests).toStrictEqual([
     { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
@@ -410,10 +408,7 @@ test("reopening a mention retries a failed directory once and reuses the recover
 
   catalogAvailable = true;
   await fill(editor, "@");
-  let panel = await findArtifactMenu(recoveredPlan.title);
-  expect(
-    within(panel).getByText(recoveredPlan.title).closest("button"),
-  ).toHaveTextContent(sibling.title!);
+  await findArtifactMenu(recoveredPlan.title);
   expect(requests).toStrictEqual([
     { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
     { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
@@ -421,9 +416,6 @@ test("reopening a mention retries a failed directory once and reuses the recover
 
   await dismissMentions("Recovered draft");
   await fill(editor, "@plan");
-  panel = await findArtifactMenu(recoveredPlan.title);
-  expect(
-    within(panel).getByText(recoveredPlan.title).closest("button"),
-  ).toHaveTextContent(sibling.title!);
+  await findArtifactMenu(recoveredPlan.title);
   expect(requests).toHaveLength(2);
 });

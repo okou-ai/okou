@@ -23,7 +23,7 @@ import { project } from "./project-editor-fixtures.ts";
 
 const context = testContext();
 
-test("the existing mention menu disambiguates artifacts and keyboard selection preserves IME and the catalog identity", async () => {
+test("the existing mention menu shows artifact titles and keyboard selection preserves IME and the catalog identity", async () => {
   const collection = project("Launch"),
     chat = {
       ...continuityThread(949, 2, "Writing desk"),
@@ -96,16 +96,14 @@ test("the existing mention menu disambiguates artifacts and keyboard selection p
     user = userEvent.setup({ delay: null });
   await fill(editor, "Review @quarterly");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await within(panel).findByText("Finance review");
-  expect(within(panel).getByText("Sales review")).toBeInTheDocument();
+  await within(panel).findAllByText("Quarterly chart");
   expect(within(panel).getByText("Artifacts")).toBeInTheDocument();
   const choices = queryAllByRoleFast("button", panel);
-  expect(choices).toHaveLength(2);
-  const salesRow = within(panel).getByText("Sales review").closest("button");
-  if (!salesRow) {
-    throw new Error("The source Chat must identify an artifact choice");
-  }
-  const salesIndex = choices.indexOf(salesRow);
+  expect(
+    choices.map((choice) => {
+      return choice.textContent?.trim();
+    }),
+  ).toStrictEqual(["Quarterly chart", "Quarterly chart"]);
   fireEvent.compositionStart(editor);
   fireEvent.keyDown(editor, {
     key: "Enter",
@@ -115,7 +113,7 @@ test("the existing mention menu disambiguates artifacts and keyboard selection p
   expect(editor).toHaveTextContent("Review @quarterly");
   expect(sent.settled()).toBeFalsy();
   fireEvent.compositionEnd(editor);
-  await user.keyboard("{ArrowDown}".repeat(salesIndex) + "{Tab}");
+  await user.keyboard("{ArrowDown}{Tab}");
   await waitFor(() => {
     expect(editor.querySelector("[data-artifact-mention]")).toHaveAttribute(
       "data-artifact-mention",
