@@ -81,16 +81,6 @@ describe("runner builtin firewall resolver", () => {
       }),
       [304],
     );
-    const selected = await accept(
-      client().resolve({
-        headers,
-        body: { names: ["github"] },
-      }),
-      [200],
-    );
-    expect(Object.keys(selected.body.firewalls)).toStrictEqual(["github"]);
-    expect(selected.body.catalogDigest).toBe(full.body.catalogDigest);
-
     // An API deploy can change the projection without changing the DB pointer.
     mockEnv("GIT_COMMIT_SHA", "b".repeat(40));
     const deployed = await accept(
@@ -105,16 +95,8 @@ describe("runner builtin firewall resolver", () => {
 
   it("publishes source-specific placeholders for authenticated MCP firewalls", async () => {
     const response = await accept(
-      client().resolve({
+      client().get({
         headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: {
-          names: [
-            "automatic-mcp-oauth",
-            "automatic-mcp-query",
-            "manual-mcp",
-            "public-mcp",
-          ],
-        },
       }),
       [200],
     );
@@ -138,57 +120,12 @@ describe("runner builtin firewall resolver", () => {
       [401],
     );
     expect(get.body.error.code).toBe("UNAUTHORIZED");
-
-    const resolve = await accept(
-      client().resolve({
-        headers: {},
-        body: { names: ["github"] },
-      }),
-      [401],
-    );
-
-    expect(resolve.body.error.code).toBe("UNAUTHORIZED");
-  });
-
-  it("rejects unknown builtin firewall names and preserves subsequent valid resolution", async () => {
-    const response = await accept(
-      client().resolve({
-        headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: { names: ["github", "not-a-builtin-firewall"] },
-      }),
-      [400],
-    );
-
-    expect(response.body.error.message).toBe(
-      "Unknown builtin firewall: not-a-builtin-firewall",
-    );
-
-    const resolved = await accept(
-      client().resolve({
-        headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: { names: ["github"] },
-      }),
-      [200],
-    );
-    expect(resolved.body).toStrictEqual({
-      catalogDigest: EXPECTED_RUNNER_FIREWALL_CATALOG.catalogDigest,
-      catalogVersion: EXPECTED_RUNNER_FIREWALL_CATALOG.catalogVersion,
-      firewalls: { github: EXPECTED_RUNNER_FIREWALL_CATALOG.firewalls.github },
-    });
   });
 
   it("resolves connector and model-provider builtin firewalls", async () => {
     const response = await accept(
-      client().resolve({
+      client().get({
         headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: {
-          names: [
-            "github",
-            "gitlab",
-            "gitlab",
-            "model-provider:claude-code-oauth-token",
-          ],
-        },
       }),
       [200],
     );
@@ -200,11 +137,6 @@ describe("runner builtin firewall resolver", () => {
     expect(body.catalogVersion).toBe(
       EXPECTED_RUNNER_FIREWALL_CATALOG.catalogVersion,
     );
-    expect(Object.keys(body.firewalls).sort()).toStrictEqual([
-      "github",
-      "gitlab",
-      "model-provider:claude-code-oauth-token",
-    ]);
     expect(body.firewalls.github?.name).toBe("github");
     expect(body.firewalls.github).not.toHaveProperty("placeholders");
     expect(body.firewalls.gitlab?.placeholders).toStrictEqual({
@@ -231,9 +163,8 @@ describe("runner builtin firewall resolver", () => {
   it("publishes the Codex OAuth backend API firewall to Runner", async () => {
     const name = "model-provider:codex-oauth-token";
     const response = await accept(
-      client().resolve({
+      client().get({
         headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: { names: [name] },
       }),
       [200],
     );
@@ -266,9 +197,8 @@ describe("runner builtin firewall resolver", () => {
     const responses = await Promise.all(
       Array.from({ length: 3 }, () => {
         return accept(
-          client().resolve({
+          client().get({
             headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-            body: {},
           }),
           [200],
         );
@@ -287,56 +217,6 @@ describe("runner builtin firewall resolver", () => {
         ...EXPECTED_RUNNER_FIREWALL_CATALOG.names,
       ]);
     }
-  });
-
-  it("isolates concurrent full and selected firewall responses with one catalog identity", async () => {
-    const providerName = "model-provider:codex-oauth-token";
-    const requests = [
-      { body: {}, firewalls: EXPECTED_RUNNER_FIREWALL_CATALOG.firewalls },
-      {
-        body: { names: ["github", "github", providerName] },
-        firewalls: {
-          github: EXPECTED_RUNNER_FIREWALL_CATALOG.firewalls.github,
-          [providerName]:
-            EXPECTED_RUNNER_FIREWALL_CATALOG.firewalls[providerName],
-        },
-      },
-      {
-        body: { names: [providerName] },
-        firewalls: {
-          [providerName]:
-            EXPECTED_RUNNER_FIREWALL_CATALOG.firewalls[providerName],
-        },
-      },
-    ];
-    await Promise.all(
-      requests.map(async ({ body, firewalls }) => {
-        const response = await accept(
-          client().resolve({
-            headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-            body,
-          }),
-          [200],
-        );
-        expect(response.body).toStrictEqual({
-          catalogDigest: EXPECTED_RUNNER_FIREWALL_CATALOG.catalogDigest,
-          catalogVersion: EXPECTED_RUNNER_FIREWALL_CATALOG.catalogVersion,
-          firewalls,
-        });
-      }),
-    );
-    const subsequent = await accept(
-      client().resolve({
-        headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: {},
-      }),
-      [200],
-    );
-    expect(subsequent.body).toStrictEqual({
-      catalogDigest: EXPECTED_RUNNER_FIREWALL_CATALOG.catalogDigest,
-      catalogVersion: EXPECTED_RUNNER_FIREWALL_CATALOG.catalogVersion,
-      firewalls: EXPECTED_RUNNER_FIREWALL_CATALOG.firewalls,
-    });
   });
 
   it("keeps the complete serialized builtin firewall catalog within the Runner byte budget", async () => {
@@ -364,11 +244,10 @@ describe("runner builtin firewall resolver", () => {
     );
   });
 
-  it("resolves the full generated builtin firewall catalog when names are omitted", async () => {
+  it("resolves the full generated builtin firewall catalog via GET", async () => {
     const response = await accept(
-      client().resolve({
+      client().get({
         headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
-        body: {},
       }),
       [200],
     );
@@ -381,9 +260,8 @@ describe("runner builtin firewall resolver", () => {
       EXPECTED_RUNNER_FIREWALL_CATALOG.catalogVersion,
     );
     expect(
-      runnersBuiltinFirewallsResolveContract.resolve.responses[200].safeParse(
-        body,
-      ).success,
+      runnersBuiltinFirewallsResolveContract.get.responses[200].safeParse(body)
+        .success,
     ).toBeTruthy();
     expect(Object.keys(body.firewalls).sort(compareStrings)).toStrictEqual([
       ...EXPECTED_RUNNER_FIREWALL_CATALOG.names,

@@ -147,7 +147,11 @@ case "${1:-}" in
     elif [ "${3:-}" = "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API" ]; then
       [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR" ]; then
-      [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_VALID:-1}" = "1" ]
+      case "${4:-}" in
+        origin/main) exit 0 ;;
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
+        *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
+      esac
     elif [ "${3:-}" = "$MOCK_RUN_EVENTS_FLOOR" ]; then
       case "${4:-}" in
         origin/main) exit 0 ;;
@@ -1264,10 +1268,18 @@ fi
 
 : >"${tmp_dir}/boundaries.log"
 assert_failure "predates Runner firewall catalog GET" \
-  run_resolver "${tmp_dir}/runner-firewall-catalog-get.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_VALID=0
+  run_resolver "${tmp_dir}/runner-firewall-catalog-get.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID=0
 [ ! -s "${tmp_dir}/runner-firewall-catalog-get.output" ] || fail "pre-GET API must not publish rollback outputs"
 if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
   fail "pre-GET API must fail before deployment or host access"
+fi
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" \
+  run_resolver "${tmp_dir}/runner-firewall-catalog-get-runner.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
+[ ! -s "${tmp_dir}/runner-firewall-catalog-get-runner.output" ] || fail "pre-GET Runner must not publish rollback outputs"
+if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
+  fail "pre-GET Runner must fail before Runner artifact or host access"
 fi
 
 for component in API RUNNER; do

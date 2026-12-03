@@ -225,10 +225,6 @@ const heartbeatInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const connectorRuntimeSyncBody$ = bodyResultOf(
   runnersConnectorRuntimeSyncContract.sync,
 );
-const builtinFirewallsResolveBody$ = bodyResultOf(
-  runnersBuiltinFirewallsResolveContract.resolve,
-);
-
 interface RunNetworkPolicyScope {
   readonly runId: string;
   readonly userId: string;
@@ -419,54 +415,12 @@ const builtinFirewallsGet$ = command(
 
     const catalog = await get(connectorRunnerFirewallCatalog$);
     signal.throwIfAborted();
-    const firewalls = await catalog.load(undefined);
-    signal.throwIfAborted();
     return {
       status: 200 as const,
       body: {
         catalogDigest: catalog.catalogDigest,
         catalogVersion: catalog.catalogVersion,
-        firewalls,
-      },
-    };
-  },
-);
-
-const builtinFirewallsResolveInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = await set(runnerAuth$, get(authorization$), signal);
-    signal.throwIfAborted();
-    if (!auth) {
-      return unauthorizedAuthenticationRequired;
-    }
-
-    const body = await get(builtinFirewallsResolveBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-
-    const catalog = await get(connectorRunnerFirewallCatalog$);
-    signal.throwIfAborted();
-    const names =
-      body.data.names === undefined ? undefined : [...new Set(body.data.names)];
-    const missingNames = (names ?? []).filter((name) => {
-      return !catalog.has(name);
-    });
-    if (missingNames.length > 0) {
-      return badRequestMessage(
-        `Unknown builtin firewall: ${missingNames.join(", ")}`,
-      );
-    }
-    const firewalls = await catalog.load(names);
-    signal.throwIfAborted();
-
-    return {
-      status: 200 as const,
-      body: {
-        catalogDigest: catalog.catalogDigest,
-        catalogVersion: catalog.catalogVersion,
-        firewalls,
+        firewalls: catalog.firewalls,
       },
     };
   },
@@ -598,10 +552,6 @@ export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnersBuiltinFirewallsResolveContract.get,
     handler: builtinFirewallsGet$,
-  },
-  {
-    route: runnersBuiltinFirewallsResolveContract.resolve,
-    handler: builtinFirewallsResolveInner$,
   },
   {
     route: runnerRealtimeTokenContract.create,

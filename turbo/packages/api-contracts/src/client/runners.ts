@@ -23,16 +23,6 @@ export const runnersBuiltinFirewallsResolveContract: ClientDescriptor<
       500: true,
     },
   },
-  resolve: {
-    method: "POST",
-    path: "/api/runners/builtin-firewalls/resolve",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      500: true,
-    },
-  },
 };
 
 export const runnersCancellationContract: ClientDescriptor<

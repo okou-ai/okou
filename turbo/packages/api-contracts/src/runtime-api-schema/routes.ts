@@ -66,11 +66,6 @@ const runtimeServiceRouteBindings = [
     route: runnersBuiltinFirewallsResolveContract.get,
   },
   {
-    id: "runners.builtinFirewalls.resolve",
-    owner: "runner",
-    route: runnersBuiltinFirewallsResolveContract.resolve,
-  },
-  {
     id: "runners.connectorRuntime.sync",
     owner: "runner",
     route: runnersConnectorRuntimeSyncContract.sync,

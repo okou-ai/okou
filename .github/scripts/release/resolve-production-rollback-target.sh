@@ -1485,6 +1485,9 @@ runner_tag_commit=$(git rev-list -n 1 "$runner_tag" || true)
 if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
 fi
+if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
+fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')
 if [[ ! "$runner_direct_debug_axiom_commit" =~ ^[0-9a-f]{40}$ ]]; then
