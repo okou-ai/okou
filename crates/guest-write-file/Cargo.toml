@@ -1,6 +1,6 @@
 [package]
 name = "guest-write-file"
-version = "0.1.353"
+version = "0.1.354"
 edition.workspace = true
 description = "Write guest files from stdin without shell startup overhead"
 
