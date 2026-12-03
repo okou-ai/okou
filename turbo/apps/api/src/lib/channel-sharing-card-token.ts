@@ -1,28 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import {
-  discriminatedUnion,
-  literal,
-  number,
-  object,
-  string,
-  type ZodType,
-} from "zod";
+import { literal, number, object, string, type ZodType } from "zod";
 import { safeJsonParse } from "../signals/utils";
 import { env } from "./env";
 import { now } from "./time";
 
-const envelope = discriminatedUnion("version", [
-  object({
-    version: literal(1),
-    environment: string(),
-    issuedAt: number().int(),
-  }),
-  object({
-    version: literal(2),
-    environment: string(),
-    accessRevision: string().min(1),
-  }),
-]);
+const envelope = object({
+  version: literal(1),
+  environment: string(),
+  issuedAt: number().int(),
+});
 
 /** Keep the shipped wire format. The callback checks live access for every action. */
 export function channelSharingCardTokens<State extends object>(
@@ -66,7 +52,7 @@ export function channelSharingCardTokens<State extends object>(
         !state.success ||
         !metadata.success ||
         metadata.data.environment !== env("ENV") ||
-        (metadata.data.version === 1 && metadata.data.issuedAt > now())
+        metadata.data.issuedAt > now()
       ) {
         return null;
       }

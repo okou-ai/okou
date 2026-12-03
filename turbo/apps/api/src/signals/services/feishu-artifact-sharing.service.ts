@@ -7,7 +7,7 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 import { feishuOrgEvents } from "@okouai/db/schema/feishu-org-event";
 import {
   alreadySharedNotice,
-  withCurrentSharingPolicy,
+  sharingResultAfterRetry,
   type ChannelSharingResult,
   type ChannelSharingQuota,
 } from "./artifact-channel-policy";
@@ -628,6 +628,15 @@ const applyCurrentFeishuSharing$ = command(
   },
 );
 
-export const applyFeishuArtifactSharing$ = withCurrentSharingPolicy(
-  applyCurrentFeishuSharing$,
+export const applyFeishuArtifactSharing$ = command(
+  async ({ set }, input: FeishuSharingInput, signal: AbortSignal) => {
+    const quota: ChannelSharingQuota = new Map();
+    const result = await set(applyCurrentFeishuSharing$, input, quota, signal);
+    if (result !== "conflict") {
+      return result;
+    }
+    return sharingResultAfterRetry(
+      await set(applyCurrentFeishuSharing$, input, quota, signal),
+    );
+  },
 );

@@ -1,4 +1,3 @@
-import { command, type Command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
@@ -49,32 +48,14 @@ export function alreadySharedNotice(
   }
 }
 
-/** Re-evaluate the same click once if a simultaneous edit won the conditional write. */
-export function withCurrentSharingPolicy<Input>(
-  apply$: Command<
-    Promise<ChannelSharingResult | "conflict">,
-    [Input, ChannelSharingQuota, AbortSignal]
-  >,
-) {
-  return command(
-    async (
-      { set },
-      input: Input,
-      signal: AbortSignal,
-    ): Promise<ChannelSharingResult> => {
-      const quota: ChannelSharingQuota = new Map();
-      const result = await set(apply$, input, quota, signal);
-      if (result !== "conflict") {
-        return result;
+export function sharingResultAfterRetry(
+  result: ChannelSharingResult | "conflict",
+): ChannelSharingResult {
+  return result === "conflict"
+    ? {
+        text: "Sharing settings changed again while this action was being applied. Share the link again to retry.",
+        outboxIds: [],
+        refresh: false,
       }
-      const current = await set(apply$, input, quota, signal);
-      return current === "conflict"
-        ? {
-            text: "Sharing settings changed again while this action was being applied. Share the link again to retry.",
-            outboxIds: [],
-            refresh: false,
-          }
-        : current;
-    },
-  );
+    : result;
 }

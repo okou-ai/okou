@@ -19,7 +19,7 @@ import {
 } from "../../lib/slack-artifact-sharing";
 import {
   alreadySharedNotice,
-  withCurrentSharingPolicy,
+  sharingResultAfterRetry,
   type ChannelSharingResult,
   type ChannelSharingQuota,
 } from "./artifact-channel-policy";
@@ -629,6 +629,19 @@ const applyCurrentSlackSharing$ = command(
   },
 );
 
-export const applySlackArtifactChannelSharing$ = withCurrentSharingPolicy(
-  applyCurrentSlackSharing$,
+export const applySlackArtifactChannelSharing$ = command(
+  async (
+    { set },
+    input: SlackArtifactShareInteraction,
+    signal: AbortSignal,
+  ) => {
+    const quota: ChannelSharingQuota = new Map();
+    const result = await set(applyCurrentSlackSharing$, input, quota, signal);
+    if (result !== "conflict") {
+      return result;
+    }
+    return sharingResultAfterRetry(
+      await set(applyCurrentSlackSharing$, input, quota, signal),
+    );
+  },
 );
