@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.withSign
 
 private val swipeRevealLimit = 112.dp
 private val swipeActionInset = 12.dp
@@ -74,6 +75,15 @@ private data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = fals
 
 private fun Offset.reachesSwipeThreshold(threshold: Float): Boolean =
     abs(x) >= maxOf(threshold, SwipeHorizontalRatio * abs(y))
+
+private fun resistedSwipeOffset(drag: Float, threshold: Float, limit: Float): Float {
+    val distance = abs(drag)
+    if (distance <= threshold) return drag
+    val remainingReveal = limit - threshold
+    // Over twice the remaining reveal, the slope falls from 1 to 0.
+    val progress = ((distance - threshold) / (2f * remainingReveal)).coerceAtMost(1f)
+    return (threshold + remainingReveal * progress * (2f - progress)).withSign(drag)
+}
 
 @Composable
 internal fun ChatRowSwipe(
@@ -108,12 +118,18 @@ internal fun ChatRowSwipe(
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
                 val threshold = 72.dp.toPx()
                 val limit = swipeRevealLimit.toPx()
-                val minimum = if (archiveAction == null) 0f else -limit
-                val maximum = if (readAction == null) 0f else limit
+                fun actionOnSide(fromStart: Boolean): ChatRowAction? =
+                    if (fromStart) readAction else archiveAction
+
                 fun updateReveal(delta: Offset) {
-                    val offset = (delta.x * directionSign).coerceIn(minimum, maximum)
+                    val logicalX = delta.x * directionSign
                     val next =
-                        SwipeReveal(offset, offset != 0f && delta.reachesSwipeThreshold(threshold))
+                        if (actionOnSide(logicalX > 0f) == null) SwipeReveal()
+                        else
+                            SwipeReveal(
+                                resistedSwipeOffset(logicalX, threshold, limit),
+                                delta.reachesSwipeThreshold(threshold),
+                            )
                     if (next.ready && (!reveal.ready || reveal.fromStart != next.fromStart)) {
                         hapticFeedback.performHapticFeedback(
                             HapticFeedbackType.GestureThresholdActivate,
@@ -135,26 +151,24 @@ internal fun ChatRowSwipe(
                         awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
                             if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
                             val delta = change.position - down.position
-                            val logical = delta.x * directionSign
-                            val available =
-                                if (logical > 0) readAction != null else archiveAction != null
+                            val available = actionOnSide(delta.x * directionSign > 0f) != null
                             if (available && abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
                                 change.consume()
                             }
                         } ?: return@awaitEachGesture
                     try {
-                        updateReveal(start.position - down.position)
+                        var lastDrag = start.position - down.position
+                        updateReveal(lastDrag)
                         while (true) {
                             val change = awaitDragOrCancellation(down.id) ?: break
                             if (change.id != down.id) break
                             val delta = change.position - down.position
                             if (change.changedToUpIgnoreConsumed()) {
-                                val fromStart = delta.x * directionSign > 0f
-                                val releasedAction = if (fromStart) readAction else archiveAction
+                                val releasedAction = actionOnSide(delta.x * directionSign > 0f)
+                                val sameSide = delta.x * lastDrag.x > 0f
                                 if (
                                     releasedAction != null &&
-                                        reveal.offset != 0f &&
-                                        fromStart == reveal.fromStart &&
+                                        sameSide &&
                                         delta.reachesSwipeThreshold(threshold)
                                 ) {
                                     reveal = SwipeReveal()
@@ -162,7 +176,8 @@ internal fun ChatRowSwipe(
                                 }
                                 break
                             }
-                            updateReveal(delta)
+                            lastDrag = delta
+                            updateReveal(lastDrag)
                             change.consume()
                         }
                     } finally {
