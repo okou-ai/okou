@@ -166,7 +166,7 @@ describe("POST /api/billing/redeem-code", () => {
                 },
               });
             }
-            // A bundled code, followed by a provider without the restricted endpoint.
+            // Atom returns 204 for a bundled code. A missing service route returns 404.
             return new HttpResponse(null, {
               status: requests.length === 2 ? 204 : 404,
             });
@@ -175,29 +175,25 @@ describe("POST /api/billing/redeem-code", () => {
       );
       const client = app(billingRedeemCodeContract);
       const headers = { authorization: "Bearer clerk-session" };
-      const redeem = async (code: string) => {
-        return (
-          await accept(
-            client.create({
-              headers,
-              body: { code, expectedOrgId: fixture.orgId },
-            }),
-            [200],
-          )
-        ).body;
+      const redeem = (code: string) => {
+        return client.create({
+          headers,
+          body: { code, expectedOrgId: fixture.orgId },
+        });
       };
-      await expect(redeem("PACK-GIFT")).resolves.toStrictEqual({
-        redeemed: true,
-        gift,
-      });
-      await expect(redeem("TEAM-GIFT")).resolves.toStrictEqual({
-        redeemed: false,
-      });
-      await expect(redeem("ROLLED-BACK")).resolves.toStrictEqual({
-        redeemed: false,
+      const pack = await accept(redeem("PACK-GIFT"), [200]);
+      expect(pack.body).toStrictEqual({ redeemed: true, gift });
+      const bundle = await accept(redeem("TEAM-GIFT"), [200]);
+      expect(bundle.body).toStrictEqual({ redeemed: false });
+      const unavailable = await accept(redeem("PACK-GIFT"), [503]);
+      expect(unavailable.body).toStrictEqual({
+        error: {
+          code: "PROVIDER_UNAVAILABLE",
+          message: "Redeem service unavailable",
+        },
       });
       expect(requests).toStrictEqual(
-        ["PACK-GIFT", "TEAM-GIFT", "ROLLED-BACK"].map((code) => {
+        ["PACK-GIFT", "TEAM-GIFT", "PACK-GIFT"].map((code) => {
           return {
             code,
             org_id: fixture.orgId,

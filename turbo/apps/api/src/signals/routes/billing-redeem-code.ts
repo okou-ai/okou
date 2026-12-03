@@ -272,8 +272,6 @@ const consumeEligibleCode$ = command(
     }
     const m2mToken = tokenResult.value;
 
-    // An older provider has no pack-only route. Its 404 preserves the original
-    // paid-workspace no-op during a staggered deployment or rollback.
     const url = new URL(
       allowPlan
         ? "/api/redeem-codes/consume"
@@ -300,7 +298,7 @@ const consumeEligibleCode$ = command(
           }),
           signal,
         }),
-        allowPlan ? [200] : [200, 204, 404],
+        allowPlan ? [200] : [200, 204],
       ),
       signal,
     );
@@ -308,8 +306,9 @@ const consumeEligibleCode$ = command(
     if (!result.ok) {
       if (
         result.error instanceof HttpStatusError &&
-        result.error.status >= 400 &&
-        result.error.status < 500
+        (allowPlan
+          ? result.error.status >= 400 && result.error.status < 500
+          : [400, 409].includes(result.error.status))
       ) {
         return badRequestMessage(
           await atomRedeemErrorMessage(result.error.response, signal),
@@ -318,7 +317,7 @@ const consumeEligibleCode$ = command(
       return providerUnavailable("Redeem service unavailable");
     }
 
-    if (!allowPlan && result.value.status !== 200) {
+    if (result.value.status === 204) {
       return { status: 200 as const, body: { redeemed: false } };
     }
 
