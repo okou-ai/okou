@@ -5,43 +5,46 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.requestFocus
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -50,9 +53,6 @@ import androidx.compose.ui.unit.dp
 private val CardTop = HorizontalAlignmentLine(::minOf)
 private val DestinationExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
 private val DestinationGap = 6.dp
-private val DestinationTouchHeight = 48.dp
-private val DestinationVerticalPadding = 3.dp
-private val DestinationIconSize = 16.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)
     layout(card.width, card.height, mapOf(CardTop to 0)) { card.placeRelative(0, 0) }
@@ -68,16 +68,11 @@ internal data class ComposerDestination(
 
 @Composable
 internal fun composerDestinationHeadroom(interactive: Boolean = false): Dp {
-    val typography = MaterialTheme.typography
-    return with(LocalDensity.current) {
-        val label =
-            maxOf(
-                typography.bodyLarge.lineHeight.toDp(),
-                typography.labelLarge.lineHeight.toDp(),
-                DestinationIconSize,
-            ) + DestinationVerticalPadding * 2
-        (if (interactive) maxOf(label, DestinationTouchHeight) else label) + DestinationGap
-    }
+    val lineHeight =
+        with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
+    val touchHeight =
+        if (interactive) LocalViewConfiguration.current.minimumTouchTargetSize.height else 0.dp
+    return maxOf(InputChipDefaults.Height, lineHeight, touchHeight) + DestinationGap
 }
 
 @Composable
@@ -103,7 +98,7 @@ internal fun ComposerDestinationOverlay(
         content = {
             composer(if (label != null) CardAnchor else Modifier)
             if (label != null) {
-                DestinationLabel(
+                DestinationChip(
                     label,
                     destination != null,
                     Modifier.graphicsLayer {
@@ -132,66 +127,72 @@ internal fun ComposerDestinationOverlay(
 }
 
 @Composable
-private fun DestinationLabel(
+private fun DestinationChip(
     destination: ComposerDestination,
     visible: Boolean,
     modifier: Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val action = destination.onSelect
-    val sendTo = stringResource(R.string.composer_send_to)
-    val contentAlpha = if (destination.selectionEnabled) 1f else 0.38f
-    fun Color.contentColor() = copy(alpha = alpha * contentAlpha)
-    Row(
-        modifier
-            .testTag("composer_destination")
-            .then(
-                if (action == null) Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                else
-                    Modifier.heightIn(min = DestinationTouchHeight)
-                        .clip(shape)
-                        .clickable(
-                            enabled = visible && destination.selectionEnabled,
-                            role = Role.Button,
-                            onClick = action,
-                        )
-                        .semantics { contentDescription = "$sendTo ${destination.name}" },
-            )
-            .background(colors.surfaceContainerLow, shape)
-            .padding(horizontal = 8.dp, vertical = DestinationVerticalPadding),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            sendTo,
-            color = colors.onSurfaceVariant.contentColor(),
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        destination.icon?.let {
-            Icon(
-                painterResource(it),
-                contentDescription = null,
-                modifier = Modifier.size(DestinationIconSize),
-                tint = colors.onSurfaceVariant.contentColor(),
-            )
+    val select = destination.onSelect
+    val picker = select.takeIf { visible }
+    val enabled = picker != null && destination.selectionEnabled
+    val label = "${stringResource(R.string.composer_send_to)} ${destination.name}"
+    val accessibility =
+        if (picker != null) {
+            val focusRequester = remember { FocusRequester() }
+            var chipFocused by remember { mutableStateOf(false) }
+            // InputChip exposes a checked state. This action opens a picker for the named value.
+            Modifier.focusRequester(focusRequester)
+                .onFocusChanged { chipFocused = it.isFocused }
+                .clearAndSetSemantics {
+                    role = Role.Button
+                    contentDescription = label
+                    if (enabled) {
+                        focused = chipFocused
+                        requestFocus { focusRequester.requestFocus(FocusDirection.Enter) }
+                        onClick {
+                            picker()
+                            true
+                        }
+                    } else disabled()
+                }
+        } else {
+            // The editor already announces the read-only destination. The exiting chip is
+            // decorative too.
+            Modifier.clearAndSetSemantics { hideFromAccessibility() }
         }
-        Text(
-            destination.name,
-            Modifier.weight(1f, fill = false),
-            color = colors.onSurface.contentColor(),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (action != null)
-            Icon(
-                painterResource(R.drawable.ic_expand_more),
-                contentDescription = null,
-                modifier = Modifier.size(DestinationIconSize),
-                tint = colors.onSurfaceVariant.contentColor(),
+    val defaults = InputChipDefaults.inputChipColors()
+    val colors =
+        if (picker != null || !destination.selectionEnabled) defaults
+        else
+            defaults.copy(
+                disabledSelectedContainerColor = defaults.selectedContainerColor,
+                disabledLabelColor = defaults.selectedLabelColor,
+                disabledLeadingIconColor = defaults.selectedLeadingIconColor,
+                disabledTrailingIconColor = defaults.selectedTrailingIconColor,
             )
+    // Anchor the visible container. Compose still expands the hit area for an enabled chip.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        InputChip(
+            selected = true,
+            onClick = { if (enabled) picker() },
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            modifier = modifier.testTag("composer_destination").then(accessibility),
+            enabled = enabled,
+            leadingIcon = destination.icon?.let { icon -> { DestinationIcon(icon) } },
+            trailingIcon =
+                if (select != null) {
+                    { DestinationIcon(R.drawable.ic_expand_more) }
+                } else null,
+            colors = colors,
+        )
     }
+}
+
+@Composable
+private fun DestinationIcon(@DrawableRes icon: Int) {
+    Icon(
+        painterResource(icon),
+        contentDescription = null,
+        Modifier.size(InputChipDefaults.IconSize),
+    )
 }
