@@ -3,21 +3,51 @@ import { test, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
-import { click } from "../../../__tests__/page-helper.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  ATTACHMENT_THREAD_ID,
   artifactFile,
   findNamedMenuItem,
+  mockAttachmentChat,
 } from "./chat-attachment-test-helpers.ts";
 import {
   assistantRow,
   attachment,
-  conversation,
   serveReference,
 } from "./attachment-preview-boundaries.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
+const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+
+function workspaceAuth(orgId: string) {
+  return {
+    user: { id: "hover-card-tester", fullName: "Test member" },
+    organization: {
+      activeOrg: { id: orgId, name: "Test workspace" },
+      memberships: [{ id: orgId }],
+    },
+  };
+}
+
+async function hoverCardConversation(
+  options: NonNullable<Parameters<typeof mockAttachmentChat>[1]>,
+  config?: {
+    readonly orgId?: string;
+    readonly featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>;
+  },
+) {
+  mockAttachmentChat(context, options);
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    host: "app.okou.ai",
+    auth: workspaceAuth(config?.orgId ?? staffOrgId),
+    featureSwitches: config?.featureSwitches,
+  });
+}
 
 test("artifact-link-hover-card-001 hovering an image link opens an upward card with thumbnail and unified actions", async () => {
   const user = userEvent.setup();
@@ -25,7 +55,7 @@ test("artifact-link-hover-card-001 hovering an image link opens an upward card w
   const browser = context.mocks.browser.blobDownload();
   const image = attachment("architecture-diagram.png", "image/png");
   serveReference(context, image);
-  await conversation(context, {
+  await hoverCardConversation({
     chatEvents: [assistantRow("[Architecture diagram](" + image.path + ")")],
     artifacts: [
       artifactFile(image.filename, {
@@ -104,7 +134,7 @@ test("artifact-link-hover-card-002 hovering another link keeps the open sidebar 
     return respond(200, { shares: [] });
   });
   serveReference(context, first);
-  await conversation(context, {
+  await hoverCardConversation({
     chatEvents: [
       assistantRow(
         [
@@ -155,7 +185,7 @@ test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, c
   const browser = context.mocks.browser.blobDownload();
   const bundle = attachment("release-bundle.zip", "application/zip");
   serveReference(context, bundle);
-  await conversation(context, {
+  await hoverCardConversation({
     chatEvents: [assistantRow("[Release bundle](" + bundle.path + ")")],
     artifacts: [
       artifactFile(bundle.filename, {
@@ -181,3 +211,59 @@ test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, c
   });
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 });
+
+test.each([
+  {
+    workspace: "staff with the switch disabled",
+    orgId: staffOrgId,
+    featureSwitches: { [FeatureSwitchKey.ArtifactLinkHoverCard]: false },
+  },
+  {
+    workspace: "non-staff by default",
+    orgId: "org_customer",
+    featureSwitches: undefined,
+  },
+  {
+    workspace: "non-staff with an override",
+    orgId: "org_customer",
+    featureSwitches: { [FeatureSwitchKey.ArtifactLinkHoverCard]: true },
+  },
+])(
+  "artifact-link-hover-card-004 preserves plain link behavior for $workspace",
+  async ({ orgId, featureSwitches }) => {
+    const user = userEvent.setup();
+    const image = attachment("architecture-diagram.png", "image/png");
+    serveReference(context, image);
+    await hoverCardConversation(
+      {
+        chatEvents: [
+          assistantRow("[Architecture diagram](" + image.path + ")"),
+        ],
+        artifacts: [
+          artifactFile(image.filename, {
+            id: image.id,
+            url: image.path,
+            contentType: image.contentType,
+          }),
+        ],
+      },
+      { orgId, featureSwitches },
+    );
+
+    const link = await findAction("link", "Architecture diagram");
+    expect(link).not.toHaveAttribute("data-slot", "hover-card-trigger");
+
+    await user.hover(link);
+    expect(screen.queryByTestId("artifact-link-hover-card")).toBeNull();
+    expect(
+      document.querySelector('[data-slot="hover-card-content"]'),
+    ).toBeNull();
+
+    click(link);
+    const sidebar = await screen.findByTestId("artifact-sidebar");
+    await waitFor(() => {
+      expect(sidebar.querySelector("img")).toHaveAttribute("src", image.url);
+    });
+    expect(screen.queryByTestId("artifact-link-hover-card")).toBeNull();
+  },
+);

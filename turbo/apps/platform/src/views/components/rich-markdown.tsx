@@ -24,11 +24,13 @@ import type {
   ComponentPropsWithoutRef,
   ComponentPropsWithRef,
   CSSProperties,
+  ReactElement,
   ReactNode,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { useTranslation } from "react-i18next";
 import { iso } from "zod";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
 
@@ -45,6 +47,7 @@ import {
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
@@ -283,6 +286,31 @@ function ArtifactLinkIcon({
   );
 }
 
+function ArtifactMediaLink({
+  card,
+  hoverCardKey,
+  link,
+}: {
+  readonly card: Extract<MarkdownCardRef, { kind: "artifact" }>;
+  readonly hoverCardKey: string;
+  readonly link: ReactElement;
+}) {
+  const hoverCardEnabled =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ArtifactLinkHoverCard
+    ] === true;
+  if (!hoverCardEnabled) {
+    return link;
+  }
+  return (
+    <ArtifactLinkHoverCard
+      card={card}
+      hoverCardKey={hoverCardKey}
+      trigger={link}
+    />
+  );
+}
+
 function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
@@ -324,11 +352,7 @@ function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
     const offset = rest.node?.position?.start?.offset;
     const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
     return (
-      <ArtifactLinkHoverCard
-        card={card}
-        hoverCardKey={hoverCardKey}
-        trigger={link}
-      />
+      <ArtifactMediaLink card={card} hoverCardKey={hoverCardKey} link={link} />
     );
   }
   return link;
