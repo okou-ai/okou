@@ -1,7 +1,9 @@
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { test, expect } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
 import { click, startPage, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
   findAction,
   getIntegrationCard,
@@ -10,6 +12,41 @@ import {
 } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
+
+test("integrations-teams-010 a connected card retains its status during a focus refresh and applies the result", async () => {
+  mockTeams(context, {
+    isInstalled: true,
+    isConnected: true,
+    tenantName: "Harbor",
+  });
+  await setupIntegrationsPage(context);
+  const card = getIntegrationCard("Microsoft Teams");
+  expect(card).toHaveTextContent("Connected (Harbor)");
+  const requested = createDeferredPromise<void>(context.signal);
+  const release = createDeferredPromise<void>(context.signal);
+  context.mocks.api(teamsConnectContract.getStatus, async ({ respond }) => {
+    requested.resolve();
+    await release.promise;
+    return respond(200, {
+      isInstalled: true,
+      isConnected: false,
+      isAdmin: true,
+      linkedAccounts: [],
+      pendingInstallation: false,
+      installUrl: null,
+      connectUrl: "/api/teams/oauth/connect?flow=connect",
+    });
+  });
+  window.dispatchEvent(new Event("focus"));
+  await requested.promise;
+  expect(card).toHaveTextContent("Connected (Harbor)");
+  release.resolve();
+  await waitFor(() => {
+    expect(screen.getByTestId("teams-connect-button")).toBeEnabled();
+  });
+  expect(card).not.toHaveTextContent("Connected (Harbor)");
+  expect(location.pathname).toBe("/works");
+});
 
 test("integrations-teams-004 the pending organization install opens its install flow and stays on Works", async () => {
   const browser = context.mocks.browser.open();
