@@ -229,7 +229,7 @@ internal class ChatRowMutationOwner(
     }
 
     private suspend fun write(edit: ChatRowEdit) {
-        val (threadId, eventId, action, value) = edit
+        (val threadId, val eventId, val action, val value) = edit
         when (action) {
             ChatRowAction.Mute,
             ChatRowAction.Unmute ->
