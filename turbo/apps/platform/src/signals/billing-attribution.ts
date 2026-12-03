@@ -18,6 +18,7 @@ const entryPointSchema = enum_([
   "hosted_site_domain",
   "model_selection",
   "presentation_slide_count",
+  "presentation_prompt_limit",
   "voice_quota",
   "workflow_webhook",
   "member_invitation",

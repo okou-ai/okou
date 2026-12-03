@@ -713,7 +713,10 @@ export const startUsagePackCheckout$ = command(
       args.tier,
     );
     const currentUrl = new URL(window.location.href);
-    if (attribution.entry_point === "presentation_slide_count") {
+    if (
+      attribution.entry_point === "presentation_slide_count" ||
+      attribution.entry_point === "presentation_prompt_limit"
+    ) {
       // Return to the composer instead of reopening the plans.
       currentUrl.searchParams.delete("settings");
       currentUrl.searchParams.delete("billingView");

@@ -377,7 +377,11 @@ function renderMarkdownActionCard(
       return <DesktopShellAuthorizationCard signals={card.signals} />;
     }
     case "plan-upgrade": {
-      return <PlanUpgradeCard signals={card.signals} />;
+      return card.signals.presentationRunId ? (
+        <></>
+      ) : (
+        <PlanUpgradeCard signals={card.signals} />
+      );
     }
     case "mail-draft-batch": {
       return <MailDraftBatchCard signals={card.signals} />;

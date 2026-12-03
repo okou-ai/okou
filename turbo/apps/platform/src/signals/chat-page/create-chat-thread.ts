@@ -241,6 +241,7 @@ import { createPermissionCardSignalsRegistry } from "./permission-card-signals.t
 import { createPermissionBatchCardSignalsRegistry } from "./permission-batch-signals.ts";
 import { createSubscriptionResetCardSignalsRegistry } from "./subscription-reset-block.ts";
 import { createPlanUpgradeCardSignalsRegistry } from "./plan-upgrade-block.ts";
+import { createPresentationPaywallNotification } from "./presentation-paywall-notification.ts";
 import { serverUnreadAt$ } from "./sidebar-unread-threads.ts";
 import {
   createThreadActivitySummarySignals,
@@ -2387,8 +2388,10 @@ function createChatEventPresentationLifecycle({
   syncVisibleEventTrees$,
   enableSidebarEntryAnimations$,
   initialEventsReady$,
+  setupPresentationPaywallNotification$,
 }: {
   readonly chatEvents: ChatEventSignals;
+  readonly setupPresentationPaywallNotification$: Command<void, [AbortSignal]>;
   readonly eventChangeHandler: ChatEventChangeHandler;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
@@ -2405,6 +2408,7 @@ function createChatEventPresentationLifecycle({
         eventChangeHandler,
         signal,
       );
+      set(setupPresentationPaywallNotification$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       set(enableSidebarEntryAnimations$);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
@@ -2558,6 +2562,13 @@ function createChatThreadMessagePipeline({
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     enableSidebarEntryAnimations$: effects.sidebar.enableEntryAnimations$,
     initialEventsReady$,
+    setupPresentationPaywallNotification$:
+      createPresentationPaywallNotification(
+        threadId,
+        chatEvents.chatEvents$,
+        projections.latestRunId$,
+        initialEventsReady$,
+      ),
   });
   // Recovery belongs to the latest run even while its rows are outside the window.
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({

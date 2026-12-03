@@ -125,7 +125,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.PresentationSlideCountPaywall]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Prompt free workspaces to upgrade when they choose a long presentation slide range.",
+      "Require an upgrade for free workspaces to generate presentations longer than 12 slides.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,

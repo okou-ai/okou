@@ -1,5 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
 import { i18n } from "../../i18n/index.ts";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
@@ -25,8 +26,6 @@ export const PRESENTATION_SLIDE_COUNTS = [
 
 export type PresentationSlideCount = (typeof PRESENTATION_SLIDE_COUNTS)[number];
 
-const MAX_FREE_PRESENTATION_SLIDE_COUNT = 13;
-
 export const presentationSlideCountPaywallLocked$ = computed(async (get) => {
   const switches = await get(featureSwitches$);
   return (
@@ -40,7 +39,7 @@ export function presentationSlideCountRequiresPaidPlan(
 ): boolean {
   return (
     slideCount !== "auto" &&
-    Number(slideCount.split("-").at(-1)) > MAX_FREE_PRESENTATION_SLIDE_COUNT
+    Number(slideCount.split("-").at(-1)) > FREE_PRESENTATION_SLIDE_LIMIT
   );
 }
 

@@ -287,10 +287,14 @@ export function createPromptAndPackageSignals(
     threadContext,
     actor,
   );
+  const plan$ = computed((get) => {
+    return get(bootstrap.plan$);
+  });
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
     cloudBrowserEnabled$,
     disabledPaidTools$,
+    plan$,
   );
   const suggestionsPrompt$ = createSuggestionsPrompt(
     bootstrap,
