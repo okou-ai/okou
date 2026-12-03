@@ -45,7 +45,12 @@ final class MessageTableBodyTests: XCTestCase {
       table.rows[1][2].runs.first?.inlinePresentationIntent?.contains(.code), true)
     XCTAssertEqual(
       table.rows[2][1].runs.first?.link?.absoluteString, "https://example.com/a")
-    XCTAssertEqual(table.longestWords, ["Lumpur", "Aisyah", "$640,000"])
+    XCTAssertEqual(
+      table.words,
+      [
+        ["City", "Tokyo", "Kuala", "Lumpur"], ["Owner", "Aiko", "Aisyah"],
+        ["Revenue", "$1,200", "$640,000"]
+      ])
     XCTAssertTrue(plan.hasStableHeight)
     XCTAssertTrue(plan.hasIndependentUnits)
     XCTAssertEqual(units[1].sizeKey, .table(table))
