@@ -14,13 +14,13 @@ import {
   DialogContent,
   DialogStep,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
   Skeleton,
@@ -87,6 +87,11 @@ import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.t
 import { DirectoryAddButton } from "./connector-directory-controls.tsx";
 import { RemoteDeviceConnectionActions } from "./remote-device-connection-actions.tsx";
 import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
+import {
+  RemoteBackButton,
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { Link } from "../router/link.tsx";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
@@ -273,6 +278,7 @@ export function CreateRemoteDeviceDialog() {
   const [saving, save] = useLoadableSet(createRemoteDevice$);
   return (
     <DialogStep
+      scrollable={false}
       onOpenChange={(open, details) => {
         if (!open && saving.state === "loading") {
           details.cancel();
@@ -302,41 +308,37 @@ export function CreateRemoteDeviceDialog() {
           await save(signal);
         })}
       >
-        <RemoteDeviceNameField
-          name={draft?.name ?? ""}
-          onChange={setName}
-          readOnly={saving.state === "loading"}
-        />
-        {saving.state === "hasError" && (
-          <p role="alert" className="text-sm text-destructive">
-            {t(($) => {
-              return $.remoteDevices.saveFailed;
-            })}
-          </p>
-        )}
-        <DialogFooter className="mt-auto">
-          <Button
-            type="button"
-            variant="outline"
+        <DialogBody className="grid content-start gap-4">
+          <RemoteDeviceNameField
+            name={draft?.name ?? ""}
+            onChange={setName}
+            readOnly={saving.state === "loading"}
+          />
+          {saving.state === "hasError" && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(($) => {
+                return $.remoteDevices.saveFailed;
+              })}
+            </p>
+          )}
+        </DialogBody>
+        <RemoteDialogFooter>
+          <RemoteCancelButton
             onClick={() => {
-              setOpen(false);
+              return setOpen(false);
             }}
             disabled={saving.state === "loading"}
-          >
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </Button>
+          />
           <Button
             type="submit"
             disabled={!draft?.name.trim()}
             pending={saving.state === "loading"}
           >
             {t(($) => {
-              return $.remoteDevices.create;
+              return $.remoteDevices.add;
             })}
           </Button>
-        </DialogFooter>
+        </RemoteDialogFooter>
       </form>
     </DialogStep>
   );
@@ -423,7 +425,6 @@ function RemoteDeviceConnectionRow({
         device={device}
         connection={connection}
         destinations={destinations}
-        inMenu
       />
     </li>
   );
@@ -431,8 +432,10 @@ function RemoteDeviceConnectionRow({
 
 function RenameRemoteDevice({
   device,
+  inDetails,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
+  readonly inDetails: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -503,20 +506,23 @@ function RenameRemoteDevice({
               })}
             </p>
           )}
-          <DialogFooter>
-            <DialogClose
-              render={<Button variant="outline" disabled={pending} />}
-            >
-              {t(($) => {
-                return $.remoteDevices.cancel;
-              })}
-            </DialogClose>
+          <RemoteDialogFooter>
+            {inDetails ? (
+              <RemoteBackButton
+                disabled={pending}
+                onClick={() => {
+                  return closeRename(true);
+                }}
+              />
+            ) : (
+              <DialogClose render={<RemoteCancelButton disabled={pending} />} />
+            )}
             <Button type="submit" disabled={!canSave} pending={pending}>
               {t(($) => {
                 return $.remoteDevices.save;
               })}
             </Button>
-          </DialogFooter>
+          </RemoteDialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -525,10 +531,10 @@ function RenameRemoteDevice({
 
 function DeviceOptions({
   device,
-  detailsLink,
+  inDetails = false,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly detailsLink?: URLSearchParams;
+  readonly inDetails?: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -554,7 +560,7 @@ function DeviceOptions({
           id={`device-options-${device.id}`}
           render={
             <IconButton
-              className="size-7"
+              className="size-8 shrink-0"
               aria-label={t(
                 ($) => {
                   return $.remoteDevices.moreOptions;
@@ -567,21 +573,6 @@ function DeviceOptions({
           <MoreHorizontal size={16} aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {detailsLink && (
-            <DropdownMenuItem
-              nativeButton={false}
-              render={
-                <Link
-                  pathname="/connectors"
-                  options={{ searchParams: detailsLink }}
-                />
-              }
-            >
-              {t(($) => {
-                return $.remoteNetworkScope.manage;
-              })}
-            </DropdownMenuItem>
-          )}
           <DropdownMenuItem
             onClick={() => {
               openRename(device.id);
@@ -592,6 +583,7 @@ function DeviceOptions({
               return $.remoteDevices.rename;
             })}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DialogTrigger
             nativeButton={false}
             role="menuitem"
@@ -600,7 +592,7 @@ function DeviceOptions({
             }
           >
             <Trash2 size={14} aria-hidden />
-            {label}
+            {label}…
           </DialogTrigger>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -628,12 +620,8 @@ function DeviceOptions({
             })}
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" disabled={pending} />}>
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </DialogClose>
+        <RemoteDialogFooter>
+          <DialogClose render={<RemoteCancelButton disabled={pending} />} />
           <Button
             variant="destructive"
             pending={pending}
@@ -643,9 +631,9 @@ function DeviceOptions({
           >
             {label}
           </Button>
-        </DialogFooter>
+        </RemoteDialogFooter>
       </DialogContent>
-      <RenameRemoteDevice device={device} />
+      <RenameRemoteDevice device={device} inDetails={inDetails} />
     </Dialog>
   );
 }
@@ -668,6 +656,7 @@ function RemoteDeviceDetails({
   return (
     <DialogStep
       maxWidth="xl"
+      scrollable={false}
       contentClassName="flex flex-col"
       onOpenChange={(open) => {
         if (!open) {
@@ -677,10 +666,10 @@ function RemoteDeviceDetails({
     >
       <DialogHeader className="pr-7">
         <div className="flex items-center justify-between gap-3">
-          <DialogTitle className="break-words">
+          <DialogTitle className="min-w-0 break-words">
             {device.displayName}
           </DialogTitle>
-          <DeviceOptions device={device} />
+          <DeviceOptions device={device} inDetails />
         </div>
       </DialogHeader>
       <DialogBody className="grid content-start gap-4">
@@ -740,6 +729,9 @@ function RemoteDeviceDetails({
           )}
         </section>
       </DialogBody>
+      <RemoteDialogFooter>
+        <RemoteBackButton onClick={close} />
+      </RemoteDialogFooter>
     </DialogStep>
   );
 }
@@ -825,14 +817,7 @@ function DeviceCard({
           · {summary}
         </span>
       }
-      actions={
-        selected ? null : (
-          <DeviceOptions
-            device={device}
-            detailsLink={deviceLink(device.id, search).searchParams}
-          />
-        )
-      }
+      actions={selected ? null : <DeviceOptions device={device} />}
     />
   );
 }
@@ -925,8 +910,20 @@ function PairedConnectionDetails({
   });
   return (
     <RemoteEditorFrame
+      formLayout
       title={connection?.displayName ?? connectionKindLabel(selected.kind)}
       description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
+      actions={
+        connection && (
+          <RemoteDeviceConnectionActions
+            device={device}
+            connection={connection}
+            destinations={devices.filter((item) => {
+              return item.id !== device.id;
+            })}
+          />
+        )
+      }
       onClose={close}
     >
       <DialogBody>
@@ -955,22 +952,9 @@ function PairedConnectionDetails({
           )
         )}
       </DialogBody>
-      <DialogFooter>
-        <Button variant="quiet" className="mr-auto" onClick={close}>
-          {t(($) => {
-            return $.remoteControlSetup.back;
-          })}
-        </Button>
-        {connection && (
-          <RemoteDeviceConnectionActions
-            device={device}
-            connection={connection}
-            destinations={devices.filter((item) => {
-              return item.id !== device.id;
-            })}
-          />
-        )}
-      </DialogFooter>
+      <RemoteDialogFooter>
+        <RemoteBackButton onClick={close} />
+      </RemoteDialogFooter>
     </RemoteEditorFrame>
   );
 }
@@ -982,7 +966,8 @@ export function SelectedRemoteDevice({
 }) {
   const { t } = useTranslation();
   const id = useGet(selectedRemoteDeviceId$);
-  const close = useSet(closeDeviceDetails$);
+  const closeDevice = useSet(closeDeviceDetails$);
+  const back = useSet(closeRemoteResource$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
@@ -1010,22 +995,28 @@ export function SelectedRemoteDevice({
   }
   return (
     <RemoteEditorFrame
+      formLayout
       title={t(($) => {
         return $.remoteDevices.title;
       })}
-      onClose={close}
+      onClose={connection ? back : closeDevice}
     >
-      {load.state === "loading" ? (
-        <Skeleton className="h-24 w-full" />
-      ) : load.state === "hasError" ? (
-        <RemoteDeviceLoadError />
-      ) : (
-        <p role="status">
-          {t(($) => {
-            return $.remoteDevices.unavailable;
-          })}
-        </p>
-      )}
+      <DialogBody>
+        {load.state === "loading" ? (
+          <Skeleton className="h-24 w-full" />
+        ) : load.state === "hasError" ? (
+          <RemoteDeviceLoadError />
+        ) : (
+          <p role="status">
+            {t(($) => {
+              return $.remoteDevices.unavailable;
+            })}
+          </p>
+        )}
+      </DialogBody>
+      <RemoteDialogFooter>
+        <RemoteBackButton onClick={connection ? back : closeDevice} />
+      </RemoteDialogFooter>
     </RemoteEditorFrame>
   );
 }

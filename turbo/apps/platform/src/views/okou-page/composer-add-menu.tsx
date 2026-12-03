@@ -1,8 +1,8 @@
-import type { ReactNode, RefCallback } from "react";
+import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Plus, type LucideIcon } from "lucide-react";
+import { ChevronRight, Plus, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -69,17 +69,78 @@ export type ComposerAddMenuGroup = readonly [
   ...ComposerAddMenuItem[],
 ];
 
+function ComposerAddSubmenu({
+  item,
+  signals,
+}: {
+  readonly item: Extract<ComposerAddMenuItem, { submenu: ReactNode }>;
+  readonly signals: ComposerSignals["addMenu"];
+}) {
+  const row = useGet(signals.splitMenuRow$);
+  const setRowRef = useSet(signals.splitMenuRowRef$);
+  const { split } = item;
+  const onSelect = split?.onSelect;
+  return (
+    <DropdownMenuSub>
+      <div
+        ref={split ? setRowRef : undefined}
+        role="presentation"
+        className={onSelect ? "grid grid-cols-[minmax(0,1fr)_auto]" : undefined}
+      >
+        {onSelect && (
+          <DropdownMenuItem disabled={item.disabled} onClick={onSelect}>
+            <ComposerAddMenuRowLabel item={item} />
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSubTrigger
+          disabled={item.disabled}
+          aria-label={onSelect ? split?.label : undefined}
+          openOnHover={split === undefined}
+        >
+          {!onSelect && <ComposerAddMenuRowLabel item={item} />}
+          <ChevronRight
+            className="ml-auto text-muted-foreground"
+            aria-hidden="true"
+          />
+        </DropdownMenuSubTrigger>
+      </div>
+      <DropdownMenuSubContent
+        anchor={split ? row : undefined}
+        aria-label={split?.label ?? item.label}
+        className="w-64 max-w-[var(--available-width)]"
+        collisionAvoidance={split ? { fallbackAxisSide: "start" } : undefined}
+        sideOffset={
+          split &&
+          (({ side }) => {
+            // A vertical fallback must clear the whole Add menu, not just this row.
+            const menu = row?.closest('[role="menu"]');
+            if (row && menu && (side === "top" || side === "bottom")) {
+              const rowBounds = row.getBoundingClientRect();
+              const menuBounds = menu.getBoundingClientRect();
+              const distance =
+                side === "top"
+                  ? rowBounds.top - menuBounds.top
+                  : menuBounds.bottom - rowBounds.bottom;
+              return distance + 4;
+            }
+            return 4;
+          })
+        }
+      >
+        {item.submenu}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
 function ComposerAddMenuItems({
   groups,
-  setRestoreFocus,
-  openAccountMenu,
-  focusAccountSwitch,
+  signals,
 }: {
   readonly groups: readonly ComposerAddMenuGroup[];
-  readonly setRestoreFocus: (restore: boolean) => void;
-  readonly openAccountMenu: (id: string) => void;
-  readonly focusAccountSwitch: RefCallback<HTMLElement>;
+  readonly signals: ComposerSignals["addMenu"];
 }) {
+  const setRestoreFocus = useSet(signals.setRestoreFocus$);
   return (
     <>
       {/* Flat on purpose: Base UI reads its items from the popup's own
@@ -94,55 +155,12 @@ function ComposerAddMenuItems({
           ...separator,
           ...group.map((item) => {
             if ("submenu" in item) {
-              const split = item.split;
-              if (split) {
-                const showAccounts = () => {
-                  openAccountMenu(item.id);
-                };
-                return (
-                  <div
-                    key={item.id}
-                    role="presentation"
-                    className="grid grid-cols-[minmax(0,1fr)_auto]"
-                  >
-                    <DropdownMenuItem
-                      disabled={item.disabled}
-                      closeOnClick={split.onSelect !== undefined}
-                      onClick={split.onSelect ?? showAccounts}
-                    >
-                      <ComposerAddMenuRowLabel item={item} />
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={item.disabled}
-                      closeOnClick={false}
-                      ref={focusAccountSwitch}
-                      aria-label={split.label}
-                      onClick={showAccounts}
-                    >
-                      <ChevronRight
-                        className="text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    </DropdownMenuItem>
-                  </div>
-                );
-              }
               return (
-                <DropdownMenuSub key={item.id}>
-                  <DropdownMenuSubTrigger>
-                    <ComposerAddMenuRowLabel item={item} />
-                    <ChevronRight
-                      className="ml-auto text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent
-                    aria-label={item.label}
-                    className="w-64"
-                  >
-                    {item.submenu}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                <ComposerAddSubmenu
+                  key={item.id}
+                  item={item}
+                  signals={signals}
+                />
               );
             }
             return (
@@ -182,15 +200,9 @@ export function ComposerAddMenu({
   readonly onOpen?: () => void;
 }) {
   const { t } = useTranslation();
-  const accountMenuId = useGet(signals.accountMenuId$);
-  const setAccountMenuId = useSet(signals.setAccountMenuId$);
-  const focusAccountBack = useSet(signals.focusAccountBack$);
-  const focusAccountSwitch = useSet(signals.focusAccountSwitch$);
-  const splitItem = groups.flat().find((item) => {
+  const hasSplitItem = groups.flat().some((item) => {
     return "submenu" in item && item.split !== undefined;
   });
-  const accountMenu =
-    splitItem && splitItem.id === accountMenuId ? splitItem : null;
   const restoreFocus = useSet(signals.restoreFocus$);
   const setRestoreFocus = useSet(signals.setRestoreFocus$);
   const label = t(($) => {
@@ -199,9 +211,6 @@ export function ComposerAddMenu({
   return (
     <DropdownMenu
       onOpenChange={(open) => {
-        if (!open) {
-          setAccountMenuId(null);
-        }
         if (open) {
           setRestoreFocus(true);
           onOpen?.();
@@ -228,42 +237,13 @@ export function ComposerAddMenu({
         sideOffset={8}
         aria-label={label}
         className={
-          accountMenu
-            ? "w-64"
-            : splitItem
-              ? "w-max min-w-56 max-w-[min(24rem,var(--available-width))]"
-              : "w-56"
+          hasSplitItem
+            ? "w-max min-w-56 max-w-[min(24rem,var(--available-width))]"
+            : "w-56"
         }
         finalFocus={restoreFocus}
       >
-        {accountMenu && "submenu" in accountMenu ? (
-          <>
-            <DropdownMenuItem
-              ref={focusAccountBack}
-              closeOnClick={false}
-              aria-label={t(($) => {
-                return $.chat.composer.slashActions.back;
-              })}
-              onClick={() => {
-                setAccountMenuId(null, true);
-              }}
-            >
-              <ChevronLeft
-                className="text-muted-foreground"
-                aria-hidden="true"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {accountMenu.submenu}
-          </>
-        ) : (
-          <ComposerAddMenuItems
-            groups={groups}
-            setRestoreFocus={setRestoreFocus}
-            openAccountMenu={setAccountMenuId}
-            focusAccountSwitch={focusAccountSwitch}
-          />
-        )}
+        <ComposerAddMenuItems groups={groups} signals={signals} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

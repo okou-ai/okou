@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
@@ -16,14 +17,19 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
+import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
-async function openTools() {
-  const research = { id: "org_default", name: "Research team" };
-  context.mocks.data.org({ ...research, role: "member" });
+async function openTools(role: "admin" | "member" = "member", paywall = false) {
+  const research = {
+    id: paywall ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_default",
+    name: "Research team",
+  };
+  context.mocks.data.org({ ...research, role });
   await setupPage({
     context,
     path: "/?settings=preference",
+    featureSwitches: { [FeatureSwitchKey.ImageModelPaywall]: paywall },
     auth: {
       user: { id: "test-user-123", fullName: "Mira Lane" },
       organization: { activeOrg: research, memberships: [{ id: research.id }] },
@@ -209,7 +215,7 @@ test("paid-tools-settings-008 closing Settings abandons discovery before exit an
 });
 
 test.each([
-  { id: "paid-tools-settings-015", saved: null, label: "GPT Image 2.5 Flare" },
+  { id: "paid-tools-settings-015", saved: null, label: "GPT Image 2" },
   {
     id: "paid-tools-settings-016",
     saved: "fal-ai/flux-2-pro",
@@ -225,6 +231,55 @@ test.each([
       return expect(picker).toHaveTextContent(label);
     });
     expect(picker).toBeEnabled();
+  },
+);
+test.each([
+  {
+    role: "admin",
+    dialogName: "Choose a plan",
+    tier: "limited-free-1",
+    planKey: "limited-free-1",
+  },
+  { role: "member", dialogName: "Upgrade to Pro", tier: "pro", planKey: null },
+] as const)(
+  "a $role without a paid entitlement can open the upgrade dialog without changing the image preference",
+  async ({ role, dialogName, tier, planKey }) => {
+    setBilling(context, () => {
+      return billing(tier, { planKey });
+    });
+    storedModel("gpt-image-2.5-sunburst");
+    const writes: unknown[] = [];
+    context.mocks.api(
+      userModelPreferenceContract.update,
+      ({ body, respond }) => {
+        writes.push(body);
+        return respond(500, {
+          error: { code: "SAVE_FAILED", message: "Unexpected write" },
+        });
+      },
+    );
+    const settings = await openTools(role, true);
+    const picker = await within(settings).findByRole("combobox", {
+      name: "Model",
+    });
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+      expect(picker).toHaveTextContent(/^GPT Image 2$/u);
+    });
+    click(picker);
+    await expect(
+      screen.findByRole("option", { name: /^GPT Image 2 \$\$\$$/u }),
+    ).resolves.not.toHaveTextContent("Pro");
+    await expect(
+      screen.findByRole("option", { name: /Nano Banana 2 Lite/u }),
+    ).resolves.not.toHaveTextContent("Pro");
+    const sunburst = await screen.findByRole("option", {
+      name: /GPT Image 2\.5 Sunburst/u,
+    });
+    click(within(sunburst).getByText("Pro"));
+
+    await screen.findByRole("dialog", { name: dialogName });
+    expect(writes).toStrictEqual([]);
   },
 );
 test("paid-tools-settings-017 enabling image generation restores the picker with the member’s Ideogram choice", async () => {
@@ -269,21 +324,21 @@ test("paid-tools-settings-020 disabling image generation discards an unsaved Ide
   await waitFor(() => {
     return expect(model).toBeDisabled();
   });
-  expect(model).toHaveTextContent("GPT Image 2.5 Flare");
+  expect(model).toHaveTextContent("GPT Image 2");
   expect(view.queryByText("Your image model was not saved.")).toBeNull();
 });
 test("paid-tools-settings-022 a model choice from another session replaces the default in the open picker", async () => {
   const view = within(await openTools());
   const model = await view.findByRole("combobox", { name: "Model" });
   await waitFor(() => {
-    return expect(model).toHaveTextContent("GPT Image 2.5 Flare");
+    return expect(model).toHaveTextContent("GPT Image 2");
   });
-  storedModel("gpt-image-2");
+  storedModel("gpt-image-2.5-flare");
   context.mocks.ably.trigger("userPreferenceChanged", {
     kinds: ["defaultImageModel"],
   });
   await waitFor(() => {
-    return expect(model).toHaveTextContent(/^GPT Image 2$/u);
+    return expect(model).toHaveTextContent(/^GPT Image 2\.5 Flare$/u);
   });
 });
 

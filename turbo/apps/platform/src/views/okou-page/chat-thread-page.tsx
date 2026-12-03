@@ -7857,11 +7857,13 @@ function PagedAssistantTimeline({
   thread,
   mainActions,
   workHistory = false,
+  artifactLinkHoverCard = false,
 }: {
   items: readonly PagedAssistantTimelineItem[];
   thread: ChatPanelSignals;
   mainActions?: ReactNode;
   workHistory?: boolean;
+  artifactLinkHoverCard?: boolean;
 }) {
   return items.map((item) => {
     if (item.kind === "model-change") {
@@ -7896,6 +7898,7 @@ function PagedAssistantTimeline({
                 items={item.historyItems}
                 thread={thread}
                 workHistory
+                artifactLinkHoverCard={artifactLinkHoverCard}
               />
             </div>
           )}
@@ -7909,7 +7912,11 @@ function PagedAssistantTimeline({
           data-chat-run-work-main
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
-          <PagedAssistantEventItem event={item.event} thread={thread} />
+          <PagedAssistantEventItem
+            event={item.event}
+            thread={thread}
+            artifactLinkHoverCard={artifactLinkHoverCard}
+          />
           {mainActions}
         </div>
       );
@@ -7920,6 +7927,7 @@ function PagedAssistantTimeline({
         event={item.event}
         thread={thread}
         workHistory={workHistory}
+        artifactLinkHoverCard={artifactLinkHoverCard}
       />
     );
   });
@@ -7932,6 +7940,7 @@ function PagedRunWorkAssistantContent({
   runWorkSection,
   statusRow,
   statusTailEvents,
+  artifactLinkHoverCard = false,
 }: Pick<
   PagedAssistantGroupProps,
   | "group"
@@ -7940,7 +7949,9 @@ function PagedRunWorkAssistantContent({
   | "runWorkSection"
   | "statusRow"
   | "statusTailEvents"
->) {
+> & {
+  artifactLinkHoverCard?: boolean;
+}) {
   const timelineItems = buildPagedAssistantTimeline({
     group: {
       ...group,
@@ -7981,6 +7992,7 @@ function PagedRunWorkAssistantContent({
         items={timelineItems}
         thread={thread}
         mainActions={mainActions}
+        artifactLinkHoverCard={artifactLinkHoverCard}
       />
       {(statusTailEvents?.length ?? 0) > 0 || statusRow !== undefined ? (
         <div
@@ -7994,6 +8006,7 @@ function PagedRunWorkAssistantContent({
                   key={event.id}
                   event={event}
                   thread={thread}
+                  artifactLinkHoverCard={artifactLinkHoverCard}
                 />
               );
             })
@@ -8022,6 +8035,8 @@ function PagedAssistantGroup({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
   const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
+  const artifactLinkHoverCard =
+    switches?.[FeatureSwitchKey.ArtifactLinkHoverCard] === true;
   const hasRenderableEvent = group.events.some((event) => {
     return isRenderableAssistantEvent(event);
   });
@@ -8092,6 +8107,7 @@ function PagedAssistantGroup({
               runWorkSection={runWorkSection}
               statusRow={statusRow}
               statusTailEvents={statusTailEvents}
+              artifactLinkHoverCard={artifactLinkHoverCard}
             />
           ) : (
             <PagedAssistantTimeline
@@ -8101,6 +8117,7 @@ function PagedAssistantGroup({
                 runWorkSection: undefined,
               })}
               thread={thread}
+              artifactLinkHoverCard={artifactLinkHoverCard}
             />
           )}
         </div>
@@ -8121,10 +8138,12 @@ function PagedAssistantEventItem({
   event,
   thread,
   workHistory = false,
+  artifactLinkHoverCard = false,
 }: {
   event: EnrichedChatEvent;
   thread: ChatPanelSignals;
   workHistory?: boolean;
+  artifactLinkHoverCard?: boolean;
 }) {
   const error = chatEventDisplayError(event);
   if (error) {
@@ -8172,6 +8191,7 @@ function PagedAssistantEventItem({
           }
           tree={event.tree}
           mediaPreview
+          artifactLinkHoverCard={artifactLinkHoverCard}
         />
       </ChatAssistantMessageBody>
     );

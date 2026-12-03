@@ -46,7 +46,7 @@ function invalidHost() {
 async function rejectedReview() {
   await review();
   invalidHost();
-  await press("Save");
+  await press("Add connection");
   await screen.findByText(rejected);
 }
 test("remote-control-guided-setup-056 An edited certificate name clears the first validation alert and a second rejection is visible", async () => {
@@ -55,7 +55,7 @@ test("remote-control-guided-setup-056 An edited certificate name clears the firs
   await waitFor(() => {
     return expect(screen.queryByText(rejected)).toBeNull();
   });
-  await press("Save");
+  await press("Add connection");
   await screen.findByText(rejected);
   expect(screen.queryByText("Connection added")).toBeNull();
 });
@@ -74,7 +74,7 @@ test("remote-control-guided-setup-058 An invalid-host alert clears on earlier st
   await press("Continue");
   await screen.findByText("Review and save");
   expect(screen.queryByText(rejected)).toBeNull();
-  await press("Save");
+  await press("Add connection");
   await screen.findByText(rejected);
   expect(screen.queryByText("Connection added")).toBeNull();
 });
@@ -90,7 +90,7 @@ test("remote-control-guided-setup-059 A rejection arriving after Back unlocks th
     });
   });
   try {
-    await press("Save");
+    await press("Add connection");
     await arrived.promise;
     await expect(button(/Saving/)).resolves.toBeDisabled();
     await press("Back");
@@ -118,7 +118,7 @@ test("remote-control-guided-setup-062 An uncertain service error stays attached 
       error: { code: "SERVER_ERROR", message: "Failed to commit desktop" },
     });
   });
-  await press("Save");
+  await press("Add connection");
   await screen.findByText("Save failed.");
   await press("Back");
   await screen.findByText("Enter device login information");
@@ -128,7 +128,7 @@ test("remote-control-guided-setup-062 An uncertain service error stays attached 
   await press("Continue");
   await screen.findByText("Review and save");
   await screen.findByText("Save failed.");
-  await expect(button("Save")).resolves.toBeDisabled();
+  await expect(button("Add connection")).resolves.toBeDisabled();
 });
 test("remote-control-guided-setup-065 Back retains an encrypted desktop draft and a new setup starts with blank fields", async () => {
   await review();
@@ -156,9 +156,9 @@ test("vnc-settings-051 A lost create response preserves and locks the reviewed p
   context.mocks.http.post("*/api/vnc/connections", () => {
     return HttpResponse.error();
   });
-  await press("Save");
+  await press("Add connection");
   await screen.findByText("Save failed.");
-  await expect(button("Save")).resolves.toBeDisabled();
+  await expect(button("Add connection")).resolves.toBeDisabled();
   await press("Back");
   await screen.findByText("Enter device login information");
   expect(field(/^Connection name/)).toHaveValue(name);

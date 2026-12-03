@@ -1,9 +1,13 @@
 import { Cloud, Network, ChevronRight } from "lucide-react";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Button, DialogBody, DialogFooter } from "@okouai/ui";
+import { Button, DialogBody } from "@okouai/ui";
 import {
   setRemoteNetworkPicker$,
   chooseRemoteNetworkProvider$,
@@ -83,6 +87,7 @@ export function NetworkProviderPicker() {
   );
   return (
     <RemoteEditorFrame
+      formLayout
       title={t(($) => {
         return $.remoteControlSetup.addNetworkInline;
       })}
@@ -95,19 +100,14 @@ export function NetworkProviderPicker() {
       }}
     >
       <DialogBody>{choices}</DialogBody>
-      <DialogFooter>
-        <Button
-          variant="outline"
+      <RemoteDialogFooter>
+        <RemoteCancelButton
           disabled={choosing.state === "loading"}
           onClick={() => {
-            setOpen(false);
+            return setOpen(false);
           }}
-        >
-          {t(($) => {
-            return $.remoteDevices.cancel;
-          })}
-        </Button>
-      </DialogFooter>
+        />
+      </RemoteDialogFooter>
     </RemoteEditorFrame>
   );
 }

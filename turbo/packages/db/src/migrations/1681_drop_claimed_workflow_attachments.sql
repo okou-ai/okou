@@ -1,0 +1,1 @@
+DROP TABLE "claimed_workflow_attachments" RESTRICT;

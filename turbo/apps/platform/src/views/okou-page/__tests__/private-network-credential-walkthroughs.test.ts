@@ -67,7 +67,7 @@ test("remote-control-guided-setup-111 The three Cloudflare steps and dashboard l
   expect(secret).toHaveValue("local-cf-secret");
   dialog = await reopen();
   await within(dialog).findByText("2 / 3");
-  await press("Previous", dialog);
+  await press("Back", dialog);
   await within(dialog).findByText("Create a Service Token");
   await press("Continue", dialog);
   await press("Continue", dialog);
@@ -85,7 +85,9 @@ test("remote-control-guided-setup-111 The three Cloudflare steps and dashboard l
   expect(secret).toHaveAttribute("type", "text");
   await press("Hide entered value", wrapper);
   expect(secret).toHaveAttribute("type", "password");
-  await expect(button("Save network")).resolves.toBeVisible();
+  await expect(
+    button("Add network", screen.getByRole("dialog")),
+  ).resolves.toBeVisible();
 });
 test("remote-control-guided-setup-112 The Tailscale guide copies the drafted tags and Write permission and preserves the network draft", async () => {
   await add("tailscale");
@@ -128,7 +130,9 @@ test("remote-control-guided-setup-112 The Tailscale guide copies the drafted tag
   expect(field("Network name")).toHaveValue("Design network");
   expect(field("Allowed tags")).toHaveValue(tags);
   expect(field("Client Secret")).toHaveValue("local-ts-secret");
-  await expect(button("Save network")).resolves.toBeVisible();
+  await expect(
+    button("Add network", screen.getByRole("dialog")),
+  ).resolves.toBeVisible();
 });
 test("remote-control-guided-setup-113 Entering existing credentials from either provider returns directly through the network directory", async () => {
   mockRemoteInventory(context);
@@ -164,7 +168,7 @@ test("remote-control-guided-setup-113 Entering existing credentials from either 
   await fill(field("Network name"), "Studio Access");
   await fill(field("Client ID"), "studio.access");
   await fill(field("Client Secret"), "local-access-secret");
-  await press("Save network");
+  await press("Add network", guide);
   await created.promise;
   await button("Add network");
   expect(screen.queryByRole("dialog")).toBeNull();

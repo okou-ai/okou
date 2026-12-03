@@ -800,6 +800,107 @@ if (args[0] === "stop") {
     );
   });
 
+  it("keeps the images that succeeded deliverable when another job fails", async () => {
+    const root = await makeTemporaryDirectory();
+    const manifestPath = join(root, "images.tsv");
+    const stateDirectory = join(root, "state");
+    await writeFile(
+      manifestPath,
+      "hero\tA blue circle\nextra\tA red square\n",
+      "utf8",
+    );
+    await mkdir(stateDirectory);
+    let submissions = 0;
+    server.use(
+      http.post(IMAGE_URL, async ({ request }) => {
+        submissions += 1;
+        const body = (await request.json()) as CapturedImageRequest;
+        if (body.prompt === "A red square") {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "FREE_IMAGE_RUN_LIMIT",
+                message: "Free plan limit reached: up to 4 images per run.",
+              },
+            },
+            { status: 402 },
+          );
+        }
+        return acceptImage(IMAGE_GENERATION_ID);
+      }),
+      http.get(IMAGE_STATUS_URL, () => {
+        return completedImage(IMAGE_GENERATION_ID, {
+          id: IMAGE_GENERATION_ID,
+          filename: "blue-circle.png",
+          contentType: "image/png",
+          size: 19,
+          url: "https://cdn.example/blue-circle.png",
+          embedUrl: "https://embed.example/blue-circle.png",
+          creditsCharged: 1,
+          model: "seedream4",
+          provider: "fal",
+          imageSize: "1024x1024",
+          quality: "low",
+          background: "opaque",
+          outputFormat: "png",
+          moderation: "auto",
+        });
+      }),
+    );
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image-batch",
+      "__run",
+      manifestPath,
+      stateDirectory,
+    ]);
+    expect(submissions).toBe(2);
+    expect(await readFile(join(stateDirectory, "done"), "utf8")).toBe("1\n");
+    expect(await readFile(join(stateDirectory, "results.tsv"), "utf8")).toBe(
+      "hero\thttps://embed.example/blue-circle.png\n",
+    );
+    expect(
+      JSON.parse(
+        await readFile(join(stateDirectory, "artifacts.json"), "utf8"),
+      ),
+    ).toMatchObject({
+      artifacts: [
+        { assetId: "hero", url: "https://cdn.example/blue-circle.png" },
+      ],
+      failures: [
+        {
+          assetId: "extra",
+          error: "Free plan limit reached: up to 4 images per run.",
+        },
+      ],
+    });
+
+    // `start` sends the worker's output to output.log; this case ran it inline.
+    await writeFile(
+      join(stateDirectory, "output.log"),
+      mockConsoleError.mock.calls.flat().join("\n"),
+    );
+    await writeFile(join(stateDirectory, "pid"), String(process.pid));
+    mockConsoleLog.mockClear();
+    mockConsoleError.mockClear();
+    await expect(
+      generateCommand.parseAsync([
+        "node",
+        "cli",
+        "image-batch",
+        "wait",
+        stateDirectory,
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
+      "hero\thttps://embed.example/blue-circle.png",
+    );
+    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+      "extra: Free plan limit reached: up to 4 images per run.",
+    );
+  });
+
   it.each([
     "request-timeout",
     "refresh-503",

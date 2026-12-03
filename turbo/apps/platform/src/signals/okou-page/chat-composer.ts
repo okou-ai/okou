@@ -215,28 +215,17 @@ function createPresentationTemplateThemeSignals() {
 
 export function createComposerUiSignals() {
   const internalAddMenuRestoreFocus$ = state(true);
-  const accountMenuId$ = state<string | null>(null);
-  const returnToAccountSwitch$ = state(false);
-  const setAccountMenuId$ = command(
-    ({ set }, id: string | null, restoreSwitch = false) => {
-      set(returnToAccountSwitch$, restoreSwitch);
-      set(accountMenuId$, id);
-    },
-  );
-  // Switching panels removes the focused item while the popup stays open.
-  const focusAccountBack$ = onRef<HTMLElement>(
-    command((_, element, signal) => {
-      signal.throwIfAborted();
-      element.focus();
-    }),
-  );
-  const focusAccountSwitch$ = onRef<HTMLElement>(
-    command(({ get, set }, element, signal) => {
-      signal.throwIfAborted();
-      if (get(returnToAccountSwitch$)) {
-        set(returnToAccountSwitch$, false);
-        element.focus();
-      }
+  const splitMenuRow$ = state<HTMLDivElement | null>(null);
+  const splitMenuRowRef$ = onRef<HTMLDivElement>(
+    command(({ set }, element, signal) => {
+      set(splitMenuRow$, element);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(splitMenuRow$, null);
+        },
+        { once: true },
+      );
     }),
   );
   const restoreFocus$ = command(({ get }) => {
@@ -252,10 +241,8 @@ export function createComposerUiSignals() {
     addMenu: {
       restoreFocus$,
       setRestoreFocus$,
-      accountMenuId$,
-      setAccountMenuId$,
-      focusAccountBack$,
-      focusAccountSwitch$,
+      splitMenuRow$,
+      splitMenuRowRef$,
     },
     template: {
       ...createTemplatePreviewSignals(presentation, document),

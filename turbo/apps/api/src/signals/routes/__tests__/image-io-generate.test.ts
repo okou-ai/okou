@@ -449,7 +449,7 @@ describe("POST /api/image-io/generate", () => {
 
       expect(preference.body.selectedImageModel).toBeNull();
       expect(imageRun.execution.appendSystemPrompt).toContain(
-        "Built-in image generation uses `gpt-image-2.5-flare`",
+        "Built-in image generation uses `gpt-image-2`",
       );
     },
   );

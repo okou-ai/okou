@@ -14,6 +14,55 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1223.1](https://github.com/okou-ai/okou/compare/app-v0.1223.0...app-v0.1223.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **app:** align usage rings across subscription accounts ([#53385](https://github.com/okou-ai/okou/issues/53385)) ([c110d5a](https://github.com/okou-ai/okou/commit/c110d5aeea342505dc7b02d1d5d58452a18c126e))
+
+
+### Performance Improvements
+
+* **app:** restore artifact tabs and defer favorite status ([#53315](https://github.com/okou-ai/okou/issues/53315)) ([3f60fcc](https://github.com/okou-ai/okou/commit/3f60fcc74ee8561bbf8d9d7cae1d6a6572568318))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/ui bumped to 1.24.4
+
+## [0.1223.0](https://github.com/okou-ai/okou/compare/app-v0.1222.1...app-v0.1223.0) (2026-12-03)
+
+
+### Features
+
+* record daily check-ins independently of reward delivery ([#52989](https://github.com/okou-ai/okou/issues/52989)) ([ffbbeca](https://github.com/okou-ai/okou/commit/ffbbeca2547db41401a49a5b3763408e9a28d9d6))
+
+
+### Bug Fixes
+
+* **app:** reuse saved google drive connections in picker ([#53252](https://github.com/okou-ai/okou/issues/53252)) ([07c7987](https://github.com/okou-ai/okou/commit/07c79873f0fbacf8c68e1d4eceaedd5a1ff05a4d))
+* **app:** simplify the presentation slide count menu ([#53329](https://github.com/okou-ai/okou/issues/53329)) ([b7f8145](https://github.com/okou-ai/okou/commit/b7f814531ce7c16ff6a8f9f27b8f60b34e187400))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.163.0
+    * @okouai/core bumped to 8.907.0
+    * @okouai/ui bumped to 1.24.3
+
+## [0.1222.1](https://github.com/okou-ai/okou/compare/app-v0.1222.0...app-v0.1222.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **app:** use the shared menu for artifact sharing roles ([#53320](https://github.com/okou-ai/okou/issues/53320)) ([a39be72](https://github.com/okou-ai/okou/commit/a39be721983363c67421df85cd2ba4887cefab58))
+
 ## [0.1222.0](https://github.com/okou-ai/okou/compare/app-v0.1221.0...app-v0.1222.0) (2026-12-03)
 
 

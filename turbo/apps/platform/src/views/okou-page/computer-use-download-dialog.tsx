@@ -1,6 +1,7 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
+import { RemoteBackButton } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, ArrowLeft, ArrowRight, Download } from "lucide-react";
+import { AlertTriangle, ArrowRight, Download } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -121,10 +122,12 @@ function SetupProgress({ currentStep }: { readonly currentStep: number }) {
 export function ComputerUseDownloadDialog({
   open,
   onOpenChange,
+  onBack,
   downloadUrl,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onBack?: () => void;
   downloadUrl: string;
 }) {
   return (
@@ -135,7 +138,7 @@ export function ComputerUseDownloadDialog({
         scrollable={false}
         contentClassName="flex flex-col gap-0 p-0"
       >
-        <ComputerUseGuideContent downloadUrl={downloadUrl} />
+        <ComputerUseGuideContent downloadUrl={downloadUrl} onBack={onBack} />
       </DialogContent>
     </Dialog>
   );
@@ -143,8 +146,10 @@ export function ComputerUseDownloadDialog({
 
 export function ComputerUseGuideContent({
   downloadUrl,
+  onBack,
 }: {
   readonly downloadUrl: string;
+  readonly onBack?: () => void;
 }) {
   const { t } = useTranslation();
   const productName = useGet(computerUseProductName$);
@@ -212,19 +217,14 @@ export function ComputerUseGuideContent({
         )}
       </DialogBody>
       <div className="flex shrink-0 items-center justify-end gap-3 border-t border-divider px-6 py-4">
-        {step !== "install" && (
-          <Button
-            variant="quiet"
-            className="mr-auto"
+        {step === "install" ? (
+          onBack && <RemoteBackButton onClick={onBack} />
+        ) : (
+          <RemoteBackButton
             onClick={() => {
               return setStep(step === "chat" ? "permissions" : "install");
             }}
-          >
-            <ArrowLeft size={16} aria-hidden />
-            {t(($) => {
-              return $.chat.computerUse.setupSteps.previous;
-            })}
-          </Button>
+          />
         )}
         {step === "chat" ? (
           <DialogClose render={<Button className="min-w-28" />}>

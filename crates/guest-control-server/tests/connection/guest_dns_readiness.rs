@@ -287,8 +287,13 @@ fn guest_dns_readiness_rejects_concurrent_request_and_cleans_active_process() {
 
     send_request(&mut host_stream, 306, 60_000, "first.invalid");
     let pid = process_guard.read_pid();
-    send_request(&mut host_stream, 307, 1_100, "second.invalid");
-    let error = read_error_response(&mut host_stream, 307);
+    send_control_payload(&mut host_stream, MSG_GUEST_DNS_READINESS, 307, b"bad");
+    assert_eq!(
+        read_error_response(&mut host_stream, 307),
+        "invalid payload: guest_dns_readiness timeout_ms truncated"
+    );
+    send_request(&mut host_stream, 308, 1_100, "second.invalid");
+    let error = read_error_response(&mut host_stream, 308);
     assert!(error.contains("already active"));
 
     drop(host_stream);
@@ -311,8 +316,18 @@ fn guest_dns_readiness_validates_request_and_obeys_quiesce_gate() {
     send_quiesce_operations(&mut host_stream, 309);
     let quiesced = read_message(&mut host_stream);
     assert_eq!(quiesced.msg_type, MSG_OPERATIONS_QUIESCED);
-    send_request(&mut host_stream, 310, 1_100, "quiesced.invalid");
-    let quiesce_error = read_error_response(&mut host_stream, 310);
+    send_control_payload(&mut host_stream, MSG_GUEST_DNS_READINESS, 0, b"bad");
+    assert_eq!(
+        read_error_response(&mut host_stream, 0),
+        "guest DNS readiness requires non-zero sequence"
+    );
+    send_control_payload(&mut host_stream, MSG_GUEST_DNS_READINESS, 310, b"bad");
+    assert_eq!(
+        read_error_response(&mut host_stream, 310),
+        "guest operations are quiescing"
+    );
+    send_request(&mut host_stream, 311, 1_100, "quiesced.invalid");
+    let quiesce_error = read_error_response(&mut host_stream, 311);
     assert!(quiesce_error.contains("operations are quiescing"));
     assert!(!Path::new(marker.as_str()).exists());
 

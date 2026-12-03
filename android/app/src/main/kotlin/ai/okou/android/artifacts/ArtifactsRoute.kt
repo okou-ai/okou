@@ -9,6 +9,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
+import ai.okou.android.state.ArtifactOpeningRow
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -157,25 +158,24 @@ internal fun ArtifactsRoute(
         if (current == null || searchArtifactId != null) {
             onClose()
         } else {
-            val openingVisit = gallery?.takeUnless { it.edge == ArtifactPreviewEdge.Denied }
-            val opening =
-                page.catalogOpening.takeUnless { gallery?.edge == ArtifactPreviewEdge.Denied }
-            (openingVisit?.query ?: opening?.query)?.let { openingQuery ->
-                page.filter = openingQuery.filter
-                if (input.committedSearchText()?.trim() != openingQuery.keyword) {
-                    input.replaceTextPreservingSelection(openingQuery.keyword)
+            val denied = gallery?.edge == ArtifactPreviewEdge.Denied
+            val openingQuery = (gallery?.query ?: page.catalogOpening?.query).takeUnless { denied }
+            openingQuery?.let {
+                page.filter = it.filter
+                if (input.committedSearchText()?.trim() != it.keyword) {
+                    input.replaceTextPreservingSelection(it.keyword)
                 }
-                model?.query(openingQuery, debounce = false)
+                model?.query(it, debounce = false)
             }
             returnFocus.returningFrom(
                 current,
                 inputMode.inputMode,
                 keyboardOnly = false,
-                previousIndex = page.selectedRowIndex,
-                rowOffset = openingVisit?.openingRowOffset ?: opening?.rowOffset,
+                previousIndex = page.openingRow?.index,
+                rowOffset = page.openingRow?.offset.takeUnless { denied },
             )
             page.selectedId = null
-            page.selectedRowIndex = null
+            page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
             model?.showArtifactVisit(null)
@@ -218,12 +218,11 @@ internal fun ArtifactsRoute(
                 onSelect = { item, visit ->
                     returnFocus.cancel()
                     val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.id }
-                    page.selectedRowIndex = row?.index
+                    page.openingRow = row?.let { ArtifactOpeningRow(it.index, it.offset) }
                     page.catalogOpening =
                         ArtifactCatalogOpening(
                             visibleQuery,
                             item.kind == ArtifactKind.Image,
-                            row?.offset,
                         )
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()

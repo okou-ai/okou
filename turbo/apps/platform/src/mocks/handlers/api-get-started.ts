@@ -11,6 +11,9 @@ const unavailable = Object.freeze({
 });
 
 export const apiGetStartedHandlers = [
+  mockApi(getStartedContract.dailyCheckin, ({ respond }) =>
+    respond(403, unavailable),
+  ),
   mockApi(getStartedContract.status, ({ respond }) => {
     return respond(403, unavailable);
   }),

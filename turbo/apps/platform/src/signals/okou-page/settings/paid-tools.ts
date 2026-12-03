@@ -148,6 +148,7 @@ function createImageModelSignals(
     draft$: computed((get) => {
       return get(draft$);
     }),
+    upgradeDialogOpen$: state(false),
     discardDraft$,
     update$,
   };

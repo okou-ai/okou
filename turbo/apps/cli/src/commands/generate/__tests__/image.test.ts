@@ -715,7 +715,7 @@ describe("okou generate image command", () => {
       stdout.indexOf("## Requested Parameters"),
     );
     expect(stdout).toContain(
-      "Image model if direct image generation is used: the user's Settings › Built-in tools image model (default gpt-image-2.5-flare)",
+      "Image model if direct image generation is used: the user's Settings › Built-in tools image model (default gpt-image-2)",
     );
     expect(stdout).toContain(
       "Requested size: model default (1024x1024, or auto with --image-url)",
@@ -1553,7 +1553,7 @@ describe("okou generate image command", () => {
     expect(helpOutput).toContain("gpt-image-2.5-sunburst");
     expect(normalizedHelpOutput).toContain("xhigh and max");
     expect(normalizedHelpOutput).toContain(
-      "The image model is not a command option. Built-in generation uses the image model selected in Settings › Built-in tools, or gpt-image-2.5-flare when none is selected.",
+      "The image model is not a command option. Built-in generation uses the image model selected in Settings › Built-in tools, or gpt-image-2 when none is selected.",
     );
     expect(normalizedHelpOutput).toContain(
       "(default: 1024x1024, or auto with --image-url)",

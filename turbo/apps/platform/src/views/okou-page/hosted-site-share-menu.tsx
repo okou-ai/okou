@@ -793,7 +793,7 @@ function HostedSiteShareActions({
   loadFailed,
 }: {
   readonly session: HostedSiteShareSession;
-  readonly surface: "dialog" | "sidebar";
+  readonly surface: "dialog" | "sidebar" | "hover-card";
   readonly link: string | null;
   readonly address: string | null;
   readonly customizable: boolean;
@@ -829,7 +829,7 @@ function HostedSiteShareActions({
     }
     captureArtifactAction({
       action: "banner_share",
-      surface,
+      surface: surface === "hover-card" ? "hover_card" : surface,
       target: "hosted_site",
       show_banner:
         banner.state === "hasData" && banner.data
@@ -879,7 +879,7 @@ function HostedSiteShareUrl({
   domainOperations,
 }: {
   readonly session: HostedSiteShareSession;
-  readonly surface: "dialog" | "sidebar";
+  readonly surface: "dialog" | "sidebar" | "hover-card";
   readonly saving: boolean;
   readonly saveFailed: boolean;
   readonly onSave: () => void;
@@ -960,10 +960,12 @@ function HostedSiteSharePopover({
   ariaLabel,
   className,
   iconSize = 16,
+  onOpenChange,
   saving,
   children,
 }: ShareButtonProps & {
   readonly session: HostedSiteShareSession;
+  readonly onOpenChange?: (open: boolean) => void;
   readonly saving: boolean;
   readonly children: ReactNode;
 }) {
@@ -993,6 +995,7 @@ function HostedSiteSharePopover({
         } else {
           setOpen(false);
         }
+        onOpenChange?.(nextOpen);
       }}
     >
       <PopoverTrigger
@@ -1021,8 +1024,9 @@ function HostedSiteShareSessionMenu({
   ...props
 }: ShareButtonProps & {
   readonly session: HostedSiteShareSession;
-  readonly surface: "dialog" | "sidebar";
+  readonly surface: "dialog" | "sidebar" | "hover-card";
   readonly banner: ReactNode;
+  readonly onOpenChange?: (open: boolean) => void;
 }) {
   const signal = useGet(session.signal$);
   const domainOpen = useGet(session.domains.open$);
@@ -1134,10 +1138,12 @@ function HostedSiteShareSessionMenu({
 export function HostedSiteShareMenu({
   url,
   surface,
+  onOpenChange,
   ...props
 }: ShareButtonProps & {
   readonly url: string;
-  readonly surface: "dialog" | "sidebar";
+  readonly surface: "dialog" | "sidebar" | "hover-card";
+  readonly onOpenChange?: (open: boolean) => void;
 }) {
   const scope = getHostedSiteShareScope(surface);
   const session = useGet(scope.session$);
@@ -1150,6 +1156,7 @@ export function HostedSiteShareMenu({
           session={session}
           surface={surface}
           banner={<HostedSiteBannerSetting session={session} />}
+          onOpenChange={onOpenChange}
           {...props}
         />
       ) : (

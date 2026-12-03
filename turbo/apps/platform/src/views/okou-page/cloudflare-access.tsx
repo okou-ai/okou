@@ -1,3 +1,4 @@
+import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
 import type { ReactNode, ClipboardEvent } from "react";
@@ -6,12 +7,8 @@ import {
   RemoteNetworkScopeConfirmation,
 } from "./remote-network-scope.tsx";
 import {
-  RemoteNetworkSummary,
-  RemoteNetworkDeleteAction,
-} from "./remote-network-summary.tsx";
-import {
   RemoteNetworkCredentialHelp,
-  useRemoteNetworkSaveLabel,
+  useRemoteNetworkSubmitLabel,
   useRemoteNetworkGuidePage,
 } from "./remote-network-help.tsx";
 import { remoteNetworkScopeStatus$ } from "../../signals/remote-network-scope.ts";
@@ -19,12 +16,15 @@ import {
   RemoteEditorFrame,
   useRemoteNetworkEditorVisible,
 } from "./remote-editor-frame.tsx";
-import { privateNetworkHostCount } from "../../lib/private-network-references.ts";
 import { PrivateNetworkHostReferences } from "./private-network-host-references.tsx";
 import { CloudflareConnectorReferences } from "./cloudflare-connector-references.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { RemoteFormFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+  RemoteFormFooter,
+} from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -39,10 +39,7 @@ import {
   LoadErrorRow,
 } from "@okouai/ui";
 import { CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH } from "@okouai/api-contracts/validators/cloudflare-access-credentials";
-import type {
-  CloudflareAccessConfig,
-  ScopedCloudflareAccessConfig,
-} from "@okouai/api-contracts/contracts/cloudflare-access";
+import type { CloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import {
   acknowledgeCloudflareAccessDeletion$,
   closeCloudflareAccessDialog$,
@@ -58,8 +55,6 @@ import {
   cloudflareAccessSaveUncertain$,
   confirmCloudflareAccessDeletion$,
   mountCloudflareAccessForm$,
-  openCloudflareAccessDialog$,
-  openCloudflareAccessDeletion$,
   replaceCloudflareAccessToken$,
   saveCloudflareAccess$,
   type CloudflareAccessDialogState,
@@ -334,7 +329,7 @@ function useCloudflareAccessDialogCopy(
     case "delete": {
       return {
         title: t(($) => {
-          return $.cloudflareAccess.delete;
+          return $.remoteControlSetup.deleteNetwork;
         }),
         description: t(($) => {
           return $.cloudflareAccess.deleteHelp;
@@ -399,14 +394,15 @@ function CloudflareAccessEditorFields({
 export function CloudflareAccessDialog({
   inline = false,
   onCancel,
+  onBack,
   saveAction = saveCloudflareAccess$,
 }: {
   readonly inline?: boolean;
   readonly onCancel?: () => void;
+  readonly onBack?: () => void;
   readonly saveAction?: typeof saveCloudflareAccess$;
 } = {}) {
   const { t } = useTranslation();
-  const saveLabel = useRemoteNetworkSaveLabel();
   const dialog = useLastResolved(cloudflareAccessDialog$);
   const close = useSet(closeCloudflareAccessDialog$);
   const [saving, save] = useLoadableSet(saveAction);
@@ -417,6 +413,7 @@ export function CloudflareAccessDialog({
   const { title, description } = useCloudflareAccessDialogCopy(dialog?.kind);
   const scopeStatus = useGet(remoteNetworkScopeStatus$);
   const isSaving = saving.state === "loading";
+  const submitLabel = useRemoteNetworkSubmitLabel(dialog?.kind, isSaving);
   const guide = useRemoteNetworkGuidePage("cloudflare");
   const visible = useRemoteNetworkEditorVisible(inline, dialog);
   if (!dialog || !visible) {
@@ -438,6 +435,7 @@ export function CloudflareAccessDialog({
     >
       <form
         id="remote-network-cloudflare"
+        data-draft-version={remoteFormVersion(dialog)}
         ref={mount}
         hidden={Boolean(guide)}
         className={
@@ -466,7 +464,8 @@ export function CloudflareAccessDialog({
           />
         </DialogBody>
         <RemoteFormFooter
-          separated={inline}
+          separated
+          onBack={onBack}
           onCancel={onCancel ?? close}
           cancelLabel={t(($) => {
             return $.cloudflareAccess.cancel;
@@ -474,15 +473,7 @@ export function CloudflareAccessDialog({
           cancelDisabled={isSaving}
           submitDisabled={saveDisabled}
           destructive={destructive}
-          submitLabel={
-            isSaving
-              ? t(($) => {
-                  return $.connectors.actions.saving;
-                })
-              : destructive
-                ? title
-                : saveLabel
-          }
+          submitLabel={submitLabel}
         />
       </form>
     </RemoteEditorFrame>
@@ -553,11 +544,11 @@ export function CloudflareAccessDeletionDialog() {
         }
       }}
     >
-      <DialogContent contentClassName="flex flex-col">
+      <DialogContent scrollable={false} contentClassName="flex flex-col">
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
-              return $.cloudflareAccess.delete;
+              return $.remoteControlSetup.deleteNetwork;
             })}
           </DialogTitle>
           <DialogDescription>
@@ -598,131 +589,30 @@ export function CloudflareAccessDeletionDialog() {
                   }))}
             </p>
           )}
-
-          <div className="flex justify-end gap-2">
+        </DialogBody>
+        <RemoteDialogFooter>
+          <RemoteCancelButton disabled={isSaving} onClick={close} />
+          {impact && !error && (
             <Button
               type="button"
-              variant="outline"
-              disabled={isSaving}
-              onClick={close}
+              variant="destructive"
+              disabled={
+                isSaving ||
+                impact.ownHostCount > 0 ||
+                (impact.otherHostCount > 0 &&
+                  acknowledged !== impact.impactSnapshot)
+              }
+              onClick={() => {
+                return detach(confirm(impact, signal), Reason.DomCallback);
+              }}
             >
               {t(($) => {
-                return $.cloudflareAccess.cancel;
+                return $.remoteControlSetup.deleteNetwork;
               })}
             </Button>
-            {impact && !error && (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={
-                  isSaving ||
-                  impact.ownHostCount > 0 ||
-                  (impact.otherHostCount > 0 &&
-                    acknowledged !== impact.impactSnapshot)
-                }
-                onClick={() => {
-                  return detach(confirm(impact, signal), Reason.DomCallback);
-                }}
-              >
-                {t(($) => {
-                  return $.cloudflareAccess.delete;
-                })}
-              </Button>
-            )}
-          </div>
-        </DialogBody>
+          )}
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CloudflareConfigCard({
-  config,
-  scope,
-  canManage,
-}: {
-  readonly config: ScopedCloudflareAccessConfig;
-  readonly scope: "personal" | "organization";
-  readonly canManage: boolean;
-}) {
-  const { t } = useTranslation();
-  const open = useSet(openCloudflareAccessDialog$);
-  const openDeletion = useSet(openCloudflareAccessDeletion$);
-  const signal = useGet(pageSignal$);
-  return (
-    <article className="grid gap-5">
-      <RemoteNetworkSummary config={config} kind="cloudflare" />
-      {canManage && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="neutral"
-            onClick={() => {
-              return detach(open("edit", config, signal), Reason.DomCallback);
-            }}
-          >
-            {t(($) => {
-              return $.remoteControlSetup.networkEditSettings;
-            })}
-          </Button>
-          <RemoteNetworkDeleteAction
-            label={t(($) => {
-              return $.cloudflareAccess.delete;
-            })}
-            disabled={
-              privateNetworkHostCount(config) > 0 ||
-              !!config.customConnectors?.length
-            }
-            disabledReason={
-              config.customConnectors?.length
-                ? t(($) => {
-                    return $.cloudflareAccess.inUse;
-                  })
-                : undefined
-            }
-            onClick={() => {
-              return detach(
-                scope === "organization"
-                  ? openDeletion(config, signal)
-                  : open("delete", config, signal),
-                Reason.DomCallback,
-              );
-            }}
-          />
-        </div>
-      )}
-    </article>
-  );
-}
-
-export function CloudflareAccessSection({
-  scope,
-  configs,
-  canManage,
-}: {
-  readonly scope: "personal" | "organization";
-  readonly configs: readonly ScopedCloudflareAccessConfig[];
-  readonly canManage: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <section
-      aria-label={t(($) => {
-        return scope === "personal"
-          ? $.cloudflareAccess.personal
-          : $.cloudflareAccess.organization;
-      })}
-      className="grid gap-3"
-    >
-      {configs.map((config) => {
-        return (
-          <CloudflareConfigCard
-            key={config.id}
-            config={config}
-            scope={scope}
-            canManage={canManage}
-          />
-        );
-      })}
-    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { credentialMenuItem } from "./connector-page-test-helpers.ts";
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { vncCredentialsContract } from "@okouai/api-contracts/contracts/vnc-credentials";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
@@ -97,15 +97,15 @@ test.each([
         .click(within(dialog).getByText("Password", { exact: true }));
     }
     await fill(field(/^(?:VNC )?Password$/i, dialog), "secret28");
-    await press("Save", dialog);
+    await press("Add credential", dialog);
     await screen.findByRole("heading", { name: "Reusable login" });
-    click(await credentialMenuItem("Reusable login", "Edit credential"));
+    click(await remoteMenuItem("Reusable login", "Edit credential"));
     dialog = await screen.findByRole("dialog");
     await fill(field("Credential name", dialog), "Renamed login");
     await press("Save", dialog);
     await screen.findByRole("heading", { name: "Renamed login" });
     expect(screen.queryByText("Reusable login")).toBeNull();
-    click(await credentialMenuItem("Renamed login", "Delete credential"));
+    click(await remoteMenuItem("Renamed login", "Delete credential"));
     dialog = await screen.findByRole("dialog");
     await press(/^(?:Delete|Delete credential)$/, dialog);
     await waitFor(() => {
@@ -141,13 +141,55 @@ test("remote-control-guided-setup-074 A delayed credential lookup keeps Edit bus
     const edit = await button("Edit connection", details);
     click(edit);
     await arrived.promise;
-    expect(edit).toBeDisabled();
+    expect(edit).toHaveAttribute("aria-disabled", "true");
     expect(edit).toHaveAttribute("aria-busy", "true");
     held.resolve();
     await within(details).findByText("Could not load SSH settings.");
   } finally {
     if (!held.settled()) {
       held.resolve();
+    }
+  }
+});
+test("Back during an edit lookup leaves the next connection on its own details", async () => {
+  const first = sshHost(75, "Assembly host");
+  const next = sshHost(76, "Design host");
+  mockRemoteInventory(context, { ssh: [first, next] });
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(sshCredentialsContract.list, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(200, { credentials: [] });
+  });
+  try {
+    await setupPage({
+      context,
+      path: directory + "&remoteResource=ssh:" + first.id,
+    });
+    await press("Edit connection");
+    await started.promise;
+    await press("Back");
+    click(await findFastControl("link", next.displayName));
+    const details = await screen.findByRole("dialog", {
+      name: "Connection details",
+    });
+    await within(details).findByText(next.displayName);
+    release.resolve();
+    const edit = await button("Edit connection", details);
+    await waitFor(() => {
+      expect(edit).not.toHaveAttribute("aria-busy", "true");
+    });
+    click(edit);
+    await screen.findByRole("heading", { name: "Edit connection" });
+    await expect(
+      screen.findByLabelText(/^Connection name/),
+    ).resolves.toHaveValue(next.displayName);
+  } finally {
+    if (!release.settled()) {
+      release.resolve();
     }
   }
 });
@@ -171,7 +213,7 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
       name: "Connection details",
     });
     await within(details).findByText(host.displayName);
-    await press("Delete connection", details);
+    click(await remoteMenuItem(host.displayName, "Delete connection", details));
     const dialog = await screen.findByRole("dialog", {
       name: "Delete connection",
     });

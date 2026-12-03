@@ -1223,7 +1223,7 @@ describe("chat-events-pi-lifecycle", () => {
         const exec1 = await chatActor.runExecution(run1.runId);
 
         expect(exec1.execution.appendSystemPrompt).toContain(
-          "Built-in image generation uses `gpt-image-2.5-flare`",
+          "Built-in image generation uses `gpt-image-2`",
         );
         expect(exec1.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,

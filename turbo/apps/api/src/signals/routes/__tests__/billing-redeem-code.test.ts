@@ -24,6 +24,10 @@ const ATOM_CONSUME_URL = new URL(
   "/api/redeem-codes/consume",
   apiTestEnvironment.ATOM_URL,
 ).toString();
+const ATOM_CONSUME_USAGE_PACK_URL = new URL(
+  "/api/redeem-codes/consume-usage-pack",
+  apiTestEnvironment.ATOM_URL,
+).toString();
 const MACHINE_SECRET = apiTestEnvironment.OKOU_MACHINE_SECRET_KEY;
 
 interface AtomReceipt {
@@ -225,6 +229,7 @@ describe("POST /api/billing/redeem-code", () => {
     expect(receipts).toHaveLength(1);
     expect(receipts[0]?.authorization).toBe(`Bearer ${token}`);
     expect(receipts[0]?.body).toStrictEqual({
+      allowUsagePackOnly: true,
       code: "YUMA-123",
       email: primaryEmail,
       org_id: admin.orgId,
@@ -263,26 +268,43 @@ describe("POST /api/billing/redeem-code", () => {
     });
   });
 
-  it("billing-redeem-code-001 leaves a Pro plan and the code unchanged", async () => {
+  it("billing-redeem-code-001 leaves a Pro plan and a non-pack code unchanged", async () => {
     const api = createBddApi(context);
     const admin = api.user();
     await publicPlanLifecycle(context, admin, "pro").update("active");
     signIn(admin);
     clerkIssuesM2mToken();
-    const receipts = atomConsume(() => {
+    const consumeReceipts = atomConsume(() => {
       return HttpResponse.json({ ok: true });
     });
+    const usagePackReceipts: AtomReceipt[] = [];
+    server.use(
+      http.post(ATOM_CONSUME_USAGE_PACK_URL, async ({ request }) => {
+        const raw = await request.text();
+        usagePackReceipts.push({
+          authorization: request.headers.get("authorization"),
+          body: JSON.parse(raw),
+          raw: `${JSON.stringify([...request.headers.entries()])}${raw}`,
+        });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
 
     const response = await redeem("PRO-CAMPAIGN", [200]);
 
     expect(response.body).toStrictEqual({ redeemed: false });
-    expect(receipts).toHaveLength(0);
-    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
+    expect(consumeReceipts).toHaveLength(0);
+    expect(usagePackReceipts).toHaveLength(1);
+    expect(usagePackReceipts[0]?.body).toMatchObject({
+      code: "PRO-CAMPAIGN",
+      org_id: admin.orgId,
+      user_id: admin.userId,
+    });
     const status = await accept(billingStatusApi().get({ headers }), [200]);
     expect(status.body).toMatchObject({ tier: "pro", hasSubscription: true });
   });
 
-  it("pf-355 rejects workspace-bound gift redemption for a different workspace or outside the gift-page pilot before contacting Atom", async () => {
+  it("pf-355 rejects workspace-bound gift redemption for a different workspace before contacting Atom and allows matching workspace by default", async () => {
     const admin = await freeWorkspaceAdmin();
     clerkIssuesM2mToken();
     const receipts = atomConsume(() => {
@@ -300,23 +322,26 @@ describe("POST /api/billing/redeem-code", () => {
       code: "FORBIDDEN",
       message: "Selected workspace does not match your session",
     });
+    expect(receipts).toStrictEqual([]);
+    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
 
     if (!admin.orgId) {
       throw new Error("Expected a provisioned workspace ID");
     }
-    const outsidePilot = await accept(
+    const matchingWorkspace = await accept(
       redeemCodeApi().create({
         headers,
         body: { code: "GIFT-123", expectedOrgId: admin.orgId },
       }),
-      [403],
+      [200],
     );
-    expect(outsidePilot.body.error).toStrictEqual({
-      code: "FORBIDDEN",
-      message: "Gift redemption page unavailable for this workspace",
+    expect(matchingWorkspace.body).toStrictEqual({ redeemed: true });
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]?.body).toMatchObject({
+      allowUsagePackOnly: true,
+      code: "GIFT-123",
+      org_id: admin.orgId,
+      user_id: admin.userId,
     });
-
-    expect(receipts).toStrictEqual([]);
-    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
   });
 });

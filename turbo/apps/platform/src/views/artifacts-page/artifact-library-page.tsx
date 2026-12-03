@@ -51,12 +51,13 @@ import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts"
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   artifactCatalog$,
-  artifactCatalogArtifacts$,
   artifactCatalogContent$,
   artifactCatalogContentCollection$,
   artifactCatalogContentIdentity$,
   artifactCatalogPagingState$,
   artifactCatalogQueryIdentity$,
+  artifactLibraryResults$,
+  emptyArtifactLibraryContentRef$,
   artifactCatalogSearch$,
   artifactCatalogDirection$,
   artifactLibraryCollection$,
@@ -1172,14 +1173,18 @@ function ArtifactLibraryArtifacts({
   readonly view: LibraryView;
 }) {
   const { t } = useTranslation();
-  const artifacts = useLastResolved(artifactCatalogArtifacts$);
+  const results = useLastResolved(artifactLibraryResults$);
+  const contentRef = useSet(
+    results?.contentRef$ ?? emptyArtifactLibraryContentRef$,
+  );
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
   const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
-  if (!artifacts || !calendarDayFormat || !dateLabelFormat) {
+  if (!results || !calendarDayFormat || !dateLabelFormat) {
     return null;
   }
+  const { artifacts } = results;
   const layout: ArtifactLibraryLayout = {
     view,
     selectedId:
@@ -1197,7 +1202,11 @@ function ArtifactLibraryArtifacts({
   ) {
     return (
       <TooltipProvider delay={300}>
-        <div data-artifact-library-results={view}>
+        <div
+          ref={contentRef}
+          data-artifact-library-results={view}
+          data-artifact-scroll-target={scrollTargetId ?? undefined}
+        >
           <ArtifactLibraryItems
             view={view}
             favorites
@@ -1220,7 +1229,12 @@ function ArtifactLibraryArtifacts({
   const today = calendarDay(new Date(now()), calendarDayFormat);
   return (
     <TooltipProvider delay={300}>
-      <div data-artifact-library-results={view} className="space-y-6">
+      <div
+        ref={contentRef}
+        data-artifact-library-results={view}
+        data-artifact-scroll-target={scrollTargetId ?? undefined}
+        className="space-y-6"
+      >
         {groupArtifactsByDate(artifacts, calendarDayFormat).map((group) => {
           const label =
             group.day === today

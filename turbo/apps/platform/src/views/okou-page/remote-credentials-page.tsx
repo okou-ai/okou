@@ -1,5 +1,5 @@
 import { CreateRemoteCredentialDialog } from "./remote-credential-create.tsx";
-import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import {
   type LoadableState,
   useGet,
@@ -14,7 +14,6 @@ import {
   DialogHeader,
   DialogBody,
   DialogTitle,
-  Button,
 } from "@okouai/ui";
 import { sshCredentials$, sshDialog$ } from "../../signals/ssh.ts";
 import { vncCredentials$, vncDialog$ } from "../../signals/vnc.ts";
@@ -199,11 +198,7 @@ function UnavailableCredential({
           )}
         </DialogBody>
         <RemoteDialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {t(($) => {
-              return $.vnc.close;
-            })}
-          </Button>
+          <RemoteBackButton onClick={onClose} />
         </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
@@ -243,8 +238,16 @@ function CredentialDirectoryDialogs({
         <CreateRemoteCredentialDialog protocol={creating} />
       ) : (
         <>
-          {ssh?.kind !== "create-credential" && <SshDialog />}
-          {vnc?.kind !== "create-credential" && <VncDialog />}
+          {ssh?.kind !== "create-credential" && (
+            <SshDialog
+              inline={Boolean(record && ssh?.kind === "edit-credential")}
+            />
+          )}
+          {vnc?.kind !== "create-credential" && (
+            <VncDialog
+              inline={Boolean(record && vnc?.kind === "edit-credential")}
+            />
+          )}
         </>
       )}
     </>
@@ -300,6 +303,7 @@ export function RemoteCredentialsPanel() {
         </div>
         <div className="ml-auto">
           <DirectoryAddButton
+            primary
             label={t(($) => {
               return $.ssh.credential.add;
             })}

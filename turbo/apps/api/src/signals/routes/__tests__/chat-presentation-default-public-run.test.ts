@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { expect, test } from "vitest";
@@ -7,13 +8,16 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { userPreferencesRoutes } from "../user-preferences";
+import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { createPublicFirewallFixture } from "./helpers/public-firewall-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -286,5 +290,80 @@ test(
     expect(execution.appendSystemPrompt).toContain(pptx);
     expect(execution.appendSystemPrompt).not.toContain(html);
     await finish(execution);
+  },
+);
+
+test(
+  "pf-361 binds the presentation slide limit to a staff workspace's current Free entitlement",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const fixture = createPublicFirewallFixture(context, {
+      orgId: createUniqueStaffOrgIdFixture(),
+    });
+    const { actor } = fixture;
+    await fixture.run(async () => {
+      createBddApi(context).acceptStorageWrites();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      const runnerGroup = await runs.configureRunnerGroup();
+      const { subscriptionId } = await fixture.fund(actor, 100_000);
+
+      async function preparePresentation() {
+        const run = await runs.createThreadRun(actor, {
+          model: null,
+          prompt: "Create a 13-slide presentation about the launch.",
+        });
+        fixture.registerRun(run.runId);
+        await runs.heartbeatRunner(runnerGroup);
+        const execution = await runs.executionInput(run.runId);
+        fixture.registerExecution(run.runId, execution.sandboxToken);
+        return { run, execution };
+      }
+
+      const paid = await preparePresentation();
+      expect(paid.execution.platformEnvironment).not.toHaveProperty(
+        "OKOU_FREE_PRESENTATION_SLIDE_LIMIT",
+      );
+      expect(paid.execution.appendSystemPrompt).not.toContain(
+        "okou upgrade pro --presentation-limit",
+      );
+      await callbacks.requestAgentComplete(
+        {
+          runId: paid.run.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: paid.execution.cliAgentType,
+            cliAgentSessionId: paid.run.threadId,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        { authorization: `Bearer ${paid.execution.sandboxToken}` },
+        [200],
+      );
+      await callbacks.postStripeEvent(
+        {
+          id: `evt_${randomUUID()}`,
+          type: "customer.subscription.deleted",
+          data: { object: { id: subscriptionId, metadata: {} } },
+        },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      await expect(runs.readBillingStatus(actor)).resolves.toMatchObject({
+        tier: "limited-free-1",
+        credits: 100_000,
+      });
+
+      const free = await preparePresentation();
+      expect(free.execution.platformEnvironment).toMatchObject({
+        OKOU_FREE_PRESENTATION_SLIDE_LIMIT: "12",
+      });
+      expect(free.execution.appendSystemPrompt).toContain(
+        "A presentation may have at most 12 slides",
+      );
+      expect(free.execution.appendSystemPrompt).toContain(
+        "okou upgrade pro --presentation-limit",
+      );
+    });
   },
 );

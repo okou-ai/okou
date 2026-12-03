@@ -1,4 +1,13 @@
-import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteActionsMenu,
+  RemoteDeleteMenuItem,
+} from "./remote-actions-menu.tsx";
+import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
+import {
+  RemoteBackButton,
+  RemoteEditButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { useGet, useSet } from "ccstate-react";
 import {
   credentialDetailsParams,
@@ -15,27 +24,21 @@ import { useTranslation } from "react-i18next";
 import {
   KeyRound,
   Link2,
-  MoreHorizontal,
+  ChevronRight,
   Monitor,
   Pencil,
   Terminal,
-  Trash2,
 } from "lucide-react";
 import {
-  Button,
   Checkbox,
-  IconButton,
   Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@okouai/ui";
 
 export function RemoteCredentialReplacement({
@@ -91,6 +94,51 @@ function useCredentialActions(record: DirectoryCredential) {
   };
 }
 
+function CredentialActionsMenu({
+  record,
+  includeEdit = false,
+}: {
+  readonly record: DirectoryCredential;
+  readonly includeEdit?: boolean;
+}) {
+  const { t } = useTranslation();
+  const action = useCredentialActions(record);
+  return (
+    <RemoteActionsMenu name={record.credential.name}>
+      {includeEdit && (
+        <>
+          <DropdownMenuItem
+            aria-label={t(($) => {
+              return $.remoteCredentials.edit;
+            })}
+            onClick={() => {
+              return action("edit-credential");
+            }}
+          >
+            <Pencil size={14} aria-hidden />
+            {t(($) => {
+              return $.connectors.actions.edit;
+            })}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <RemoteDeleteMenuItem
+        label={t(($) => {
+          return $.remoteCredentials.delete;
+        })}
+        disabled={record.credential.hosts.length > 0}
+        disabledReason={t(($) => {
+          return $.remoteCredentials.inUseHelp;
+        })}
+        onClick={() => {
+          return action("delete-credential");
+        }}
+      />
+    </RemoteActionsMenu>
+  );
+}
+
 export function RemoteCredentialCard({
   record,
 }: {
@@ -99,7 +147,6 @@ export function RemoteCredentialCard({
   const { t } = useTranslation();
   const { credential, protocol } = record;
   const params = credentialDetailsParams(useGet(searchParams$), record);
-  const action = useCredentialActions(record);
   const username = "username" in credential ? credential.username : undefined;
   const count = credential.hosts.length;
   return (
@@ -141,63 +188,7 @@ export function RemoteCredentialCard({
               })}
         </span>
       }
-      actions={
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <IconButton
-                className="size-7"
-                aria-label={t(
-                  ($) => {
-                    return $.remoteDevices.moreOptions;
-                  },
-                  { name: credential.name },
-                )}
-              />
-            }
-          >
-            <MoreHorizontal size={16} aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              nativeButton={false}
-              render={
-                <Link
-                  pathname="/connectors"
-                  options={{ searchParams: params }}
-                />
-              }
-            >
-              {t(($) => {
-                return $.remoteNetworkScope.view;
-              })}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                action("edit-credential");
-              }}
-            >
-              <Pencil size={14} aria-hidden />
-              {t(($) => {
-                return $.remoteCredentials.edit;
-              })}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={count > 0}
-              className="text-destructive focus:text-destructive"
-              onClick={() => {
-                action("delete-credential");
-              }}
-            >
-              <Trash2 size={14} aria-hidden />
-              {t(($) => {
-                return $.remoteCredentials.delete;
-              })}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      }
+      actions={<CredentialActionsMenu record={record} includeEdit />}
     />
   );
 }
@@ -214,6 +205,7 @@ export function RemoteCredentialDetails({
   const { credential, protocol } = record;
   const username = "username" in credential ? credential.username : undefined;
   const Icon = protocol === "ssh" ? Terminal : Monitor;
+  const params = useGet(searchParams$);
   return (
     <Dialog
       open
@@ -234,7 +226,12 @@ export function RemoteCredentialDetails({
         }}
       >
         <DialogHeader className="shrink-0 pr-7">
-          <DialogTitle className="break-words">{credential.name}</DialogTitle>
+          <div className="flex min-w-0 items-center justify-between gap-3">
+            <DialogTitle className="min-w-0 break-words">
+              {credential.name}
+            </DialogTitle>
+            <CredentialActionsMenu record={record} />
+          </div>
           <DialogDescription>
             {t(($) => {
               return protocol === "ssh" ? $.ssh.label : $.vnc.label;
@@ -264,12 +261,28 @@ export function RemoteCredentialDetails({
                 <ul className="grid divide-y divide-divider rounded-xl border border-divider">
                   {credential.hosts.map((host) => {
                     return (
-                      <li
-                        key={host.id}
-                        className="flex items-center gap-2.5 px-3 py-2.5"
-                      >
-                        <Icon size={16} aria-hidden />
-                        <span className="break-words">{host.displayName}</span>
+                      <li key={host.id}>
+                        <Link
+                          pathname="/connectors"
+                          options={{
+                            searchParams: remoteResourceSearchParams(
+                              params,
+                              protocol,
+                              host.id,
+                            ),
+                          }}
+                          className="flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2.5 hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Icon size={16} aria-hidden />
+                          <span className="min-w-0 flex-1 break-words">
+                            {host.displayName}
+                          </span>
+                          <ChevronRight
+                            size={14}
+                            aria-hidden
+                            className="shrink-0 text-muted-foreground"
+                          />
+                        </Link>
                       </li>
                     );
                   })}
@@ -290,20 +303,15 @@ export function RemoteCredentialDetails({
           </section>
         </DialogBody>
         <RemoteDialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {t(($) => {
-              return $.vnc.close;
-            })}
-          </Button>
-          <Button
-            onClick={() => {
-              action("edit-credential");
-            }}
-          >
-            {t(($) => {
+          <RemoteBackButton onClick={onClose} />
+          <RemoteEditButton
+            aria-label={t(($) => {
               return $.remoteCredentials.edit;
             })}
-          </Button>
+            onClick={() => {
+              return action("edit-credential");
+            }}
+          />
         </RemoteDialogFooter>
       </DialogContent>
     </Dialog>

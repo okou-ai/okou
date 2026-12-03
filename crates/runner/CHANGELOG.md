@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.255.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.22...runner-rs-v0.255.23) (2026-12-03)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.21...runner-rs-v0.255.22) (2026-12-03)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.20...runner-rs-v0.255.21) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share metadata exception handler body traversal ([#53325](https://github.com/okou-ai/okou/issues/53325)) ([a10e743](https://github.com/okou-ai/okou/commit/a10e7435e79b33e6b7ecd75b7c8fb8a36007a59b))
+
 ## [0.255.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.19...runner-rs-v0.255.20) (2026-12-03)
 
 ### Release Dependencies

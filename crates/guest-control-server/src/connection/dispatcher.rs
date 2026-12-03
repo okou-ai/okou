@@ -2,6 +2,7 @@
 //!
 //! Transport, cancellation scope and reconnect/session policy remain in the parent.
 
+use std::fmt::Display;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Component, Path};
@@ -47,6 +48,12 @@ use crate::process_containment::{ProcessContainmentMode, verify_exec_process_con
 use crate::quiesce::{AcquireOperationError, OperationGuard, OperationState, QuiesceResult};
 use crate::worker_ownership::SingleActivePermit;
 use crate::writer::GuestWriter;
+
+const FILE_WRITE_BUSY: &str = "guest file write already active";
+const DNS_READINESS_BUSY: &str = "guest DNS readiness operation already active";
+const STORAGE_MANIFEST_BUSY: &str = "guest storage manifest operation already active";
+const STATE_RESTORE_BUSY: &str = "guest state restore operation already active";
+const HOME_DRIVE_MOUNT_BUSY: &str = "home drive mount operation already active";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DispatchOutcome {
@@ -477,10 +484,13 @@ impl ConnectionDispatcher {
         msg: BorrowedRawMessage<'_>,
         kind: FileWriteKind,
     ) -> io::Result<()> {
-        let Some((operation_guard, admission, ())) =
-            self.admit_file_write(msg.seq, kind, || {
-                kind.validate_payload(msg.payload).map_err(to_io_error)
-            })?
+        let Some((operation_guard, admission, ())) = self.admit_single_active_operation(
+            msg.seq,
+            kind.operation_label(),
+            FILE_WRITE_BUSY,
+            || kind.validate_payload(msg.payload),
+            || self.file_write_worker.try_admit(),
+        )?
         else {
             return Ok(());
         };
@@ -497,10 +507,13 @@ impl ConnectionDispatcher {
 
     #[cfg(target_os = "linux")]
     pub(super) fn dispatch_sealed_write(&self, seq: u32, input: std::fs::File) -> io::Result<()> {
-        let Some((operation_guard, admission, stats)) =
-            self.admit_file_write(seq, FileWriteKind::Files, || {
-                crate::handlers::seal_and_validate_batch_input(&input)
-            })?
+        let Some((operation_guard, admission, stats)) = self.admit_single_active_operation(
+            seq,
+            FileWriteKind::Files.operation_label(),
+            FILE_WRITE_BUSY,
+            || crate::handlers::seal_and_validate_batch_input(&input),
+            || self.file_write_worker.try_admit(),
+        )?
         else {
             return Ok(());
         };
@@ -512,13 +525,15 @@ impl ConnectionDispatcher {
         )
     }
 
-    fn admit_file_write<T>(
+    fn admit_single_active_operation<T, E: Display>(
         &self,
         seq: u32,
-        kind: FileWriteKind,
-        validate: impl FnOnce() -> io::Result<T>,
+        operation_name: &'static str,
+        busy_message: &str,
+        validate: impl FnOnce() -> Result<T, E>,
+        try_admit: impl FnOnce() -> Option<SingleActivePermit>,
     ) -> io::Result<Option<(OperationGuard, SingleActivePermit, T)>> {
-        if !require_non_zero_sequence(seq, kind.operation_label(), &self.writer)?
+        if !require_non_zero_sequence(seq, operation_name, &self.writer)?
             || reject_operation_if_quiescing(&self.operation_state, seq, &self.writer)?
         {
             return Ok(None);
@@ -530,8 +545,8 @@ impl ConnectionDispatcher {
                 return Ok(None);
             }
         };
-        let Some(admission) = self.file_write_worker.try_admit() else {
-            send_error_response(seq, "guest file write already active", &self.writer)?;
+        let Some(admission) = try_admit() else {
+            send_error_response(seq, busy_message, &self.writer)?;
             return Ok(None);
         };
         let operation_guard = acquire_operation_guard(&self.operation_state, seq, &self.writer)?;
@@ -551,7 +566,7 @@ impl ConnectionDispatcher {
         {
             Ok(()) => Ok(()),
             Err(FileWriteSubmitError::Busy) => {
-                send_error_response(seq, "guest file write already active", &self.writer)
+                send_error_response(seq, FILE_WRITE_BUSY, &self.writer)
             }
             Err(FileWriteSubmitError::Disconnected) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
@@ -561,29 +576,13 @@ impl ConnectionDispatcher {
     }
 
     fn handle_guest_dns_readiness(&self, msg: BorrowedRawMessage<'_>) -> io::Result<()> {
-        if !require_non_zero_sequence(msg.seq, "guest DNS readiness", &self.writer)? {
-            return Ok(());
-        }
-        if reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)? {
-            return Ok(());
-        }
-        let decoded = match guest_control_proto::decode_guest_dns_readiness_request(msg.payload) {
-            Ok(decoded) => decoded,
-            Err(error) => {
-                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
-                return Ok(());
-            }
-        };
-        let Some(admission) = self.guest_dns_readiness_worker.try_admit() else {
-            send_error_response(
-                msg.seq,
-                "guest DNS readiness operation already active",
-                &self.writer,
-            )?;
-            return Ok(());
-        };
-        let Some(operation_guard) =
-            acquire_operation_guard(&self.operation_state, msg.seq, &self.writer)?
+        let Some((operation_guard, admission, decoded)) = self.admit_single_active_operation(
+            msg.seq,
+            "guest DNS readiness",
+            DNS_READINESS_BUSY,
+            || guest_control_proto::decode_guest_dns_readiness_request(msg.payload),
+            || self.guest_dns_readiness_worker.try_admit(),
+        )?
         else {
             return Ok(());
         };
@@ -595,11 +594,9 @@ impl ConnectionDispatcher {
             admission,
         ) {
             Ok(()) => Ok(()),
-            Err(GuestDnsReadinessSubmitError::Busy) => send_error_response(
-                msg.seq,
-                "guest DNS readiness operation already active",
-                &self.writer,
-            ),
+            Err(GuestDnsReadinessSubmitError::Busy) => {
+                send_error_response(msg.seq, DNS_READINESS_BUSY, &self.writer)
+            }
             Err(GuestDnsReadinessSubmitError::Disconnected) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "guest DNS readiness worker stopped",
@@ -662,36 +659,22 @@ impl ConnectionDispatcher {
         msg: BorrowedRawMessage<'_>,
         retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
     ) -> io::Result<()> {
-        if !require_non_zero_sequence(msg.seq, "guest storage manifest", &self.writer)? {
-            return Ok(());
-        }
-        if reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)? {
-            return Ok(());
-        }
-        let decoded = if msg.msg_type == guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS {
-            guest_control_proto::decode_guest_agent_instructions_request(msg.payload)
-                .map(|decoded| (decoded.input, Some(decoded.operation)))
-        } else {
-            guest_control_proto::decode_guest_storage_manifest_request(msg.payload)
-                .map(|decoded| (decoded, None))
-        };
-        let (decoded, instruction_operation) = match decoded {
-            Ok(decoded) => decoded,
-            Err(error) => {
-                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
-                return Ok(());
-            }
-        };
-        let Some(admission) = self.guest_storage_manifest_worker.try_admit() else {
-            send_error_response(
+        let Some((operation_guard, admission, (decoded, instruction_operation))) = self
+            .admit_single_active_operation(
                 msg.seq,
-                "guest storage manifest operation already active",
-                &self.writer,
-            )?;
-            return Ok(());
-        };
-        let Some(operation_guard) =
-            acquire_operation_guard(&self.operation_state, msg.seq, &self.writer)?
+                "guest storage manifest",
+                STORAGE_MANIFEST_BUSY,
+                || {
+                    if msg.msg_type == guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS {
+                        guest_control_proto::decode_guest_agent_instructions_request(msg.payload)
+                            .map(|decoded| (decoded.input, Some(decoded.operation)))
+                    } else {
+                        guest_control_proto::decode_guest_storage_manifest_request(msg.payload)
+                            .map(|decoded| (decoded, None))
+                    }
+                },
+                || self.guest_storage_manifest_worker.try_admit(),
+            )?
         else {
             return Ok(());
         };
@@ -709,11 +692,9 @@ impl ConnectionDispatcher {
             admission,
         ) {
             Ok(()) => Ok(()),
-            Err(GuestStorageManifestSubmitError::Busy) => send_error_response(
-                msg.seq,
-                "guest storage manifest operation already active",
-                &self.writer,
-            ),
+            Err(GuestStorageManifestSubmitError::Busy) => {
+                send_error_response(msg.seq, STORAGE_MANIFEST_BUSY, &self.writer)
+            }
             Err(GuestStorageManifestSubmitError::Disconnected) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "guest storage manifest worker stopped",
@@ -727,29 +708,13 @@ impl ConnectionDispatcher {
     }
 
     fn handle_guest_state_restore(&self, msg: BorrowedRawMessage<'_>) -> io::Result<()> {
-        if !require_non_zero_sequence(msg.seq, "guest state restore", &self.writer)? {
-            return Ok(());
-        }
-        if reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)? {
-            return Ok(());
-        }
-        let decoded = match guest_control_proto::decode_guest_state_restore_request(msg.payload) {
-            Ok(decoded) => decoded,
-            Err(error) => {
-                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
-                return Ok(());
-            }
-        };
-        let Some(admission) = self.guest_state_restore_worker.try_admit() else {
-            send_error_response(
-                msg.seq,
-                "guest state restore operation already active",
-                &self.writer,
-            )?;
-            return Ok(());
-        };
-        let Some(operation_guard) =
-            acquire_operation_guard(&self.operation_state, msg.seq, &self.writer)?
+        let Some((operation_guard, admission, decoded)) = self.admit_single_active_operation(
+            msg.seq,
+            "guest state restore",
+            STATE_RESTORE_BUSY,
+            || guest_control_proto::decode_guest_state_restore_request(msg.payload),
+            || self.guest_state_restore_worker.try_admit(),
+        )?
         else {
             return Ok(());
         };
@@ -767,11 +732,9 @@ impl ConnectionDispatcher {
             admission,
         ) {
             Ok(()) => Ok(()),
-            Err(GuestStateRestoreSubmitError::Busy) => send_error_response(
-                msg.seq,
-                "guest state restore operation already active",
-                &self.writer,
-            ),
+            Err(GuestStateRestoreSubmitError::Busy) => {
+                send_error_response(msg.seq, STATE_RESTORE_BUSY, &self.writer)
+            }
             Err(GuestStateRestoreSubmitError::Disconnected) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "guest state restore worker stopped",
@@ -785,29 +748,13 @@ impl ConnectionDispatcher {
     }
 
     fn handle_home_drive_mount(&self, msg: BorrowedRawMessage<'_>) -> io::Result<()> {
-        if !require_non_zero_sequence(msg.seq, "home drive mount", &self.writer)? {
-            return Ok(());
-        }
-        if reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)? {
-            return Ok(());
-        }
-        let operation = match guest_control_proto::decode_home_drive_mount_request(msg.payload) {
-            Ok(operation) => operation,
-            Err(error) => {
-                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
-                return Ok(());
-            }
-        };
-        let Some(admission) = self.home_drive_mount_worker.try_admit() else {
-            send_error_response(
-                msg.seq,
-                "home drive mount operation already active",
-                &self.writer,
-            )?;
-            return Ok(());
-        };
-        let Some(operation_guard) =
-            acquire_operation_guard(&self.operation_state, msg.seq, &self.writer)?
+        let Some((operation_guard, admission, operation)) = self.admit_single_active_operation(
+            msg.seq,
+            "home drive mount",
+            HOME_DRIVE_MOUNT_BUSY,
+            || guest_control_proto::decode_home_drive_mount_request(msg.payload),
+            || self.home_drive_mount_worker.try_admit(),
+        )?
         else {
             return Ok(());
         };
@@ -816,11 +763,9 @@ impl ConnectionDispatcher {
             .submit(msg.seq, operation, operation_guard, admission)
         {
             Ok(()) => Ok(()),
-            Err(HomeDriveMountSubmitError::Busy) => send_error_response(
-                msg.seq,
-                "home drive mount operation already active",
-                &self.writer,
-            ),
+            Err(HomeDriveMountSubmitError::Busy) => {
+                send_error_response(msg.seq, HOME_DRIVE_MOUNT_BUSY, &self.writer)
+            }
             Err(HomeDriveMountSubmitError::Disconnected) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "home drive mount worker stopped",

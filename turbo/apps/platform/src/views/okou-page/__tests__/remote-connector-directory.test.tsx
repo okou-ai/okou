@@ -1,3 +1,4 @@
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import {
   chatThreadByIdContract,
   type UserMessageInputDocument,
@@ -99,11 +100,11 @@ test("connectors-ssh-005 an in-use SSH gateway explains how to change the depend
   click(
     await findFastControl(
       "link",
-      "Manage",
+      "VNC gateway",
       await screen.findByRole("listitem", { name: "VNC gateway" }),
     ),
   );
-  click(await findFastControl("button", "Delete connection"));
+  click(await remoteMenuItem("VNC gateway", "Delete connection"));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete connection",
   });
@@ -139,9 +140,9 @@ test("A host detail can read diagnostics while its saved entry remains available
     screen.getByRole("listitem", { name: "Records gateway" }),
   ).toBeVisible();
   expect(within(archived).queryByRole("status")).toBeNull();
-  click(await findFastControl("link", "Manage", archived));
+  click(await findFastControl("link", "Archive gateway", archived));
   await rejected.promise;
-  await findFastControl("button", "Delete connection");
+  await findFastControl("button", "Edit connection");
   expect(screen.queryByText("Private upstream diagnostic service")).toBeNull();
   window.history.back();
   await expect(

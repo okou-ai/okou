@@ -1,6 +1,7 @@
 import {
   clearBillingEntry$,
   type BillingEntryPoint,
+  type BillingUpgradeEntry,
 } from "../../billing-attribution.ts";
 import { finishBillingUpgrade$ } from "../../billing-feedback-flow.ts";
 import { showPendingBillingFeedback$ } from "../../billing-feedback.ts";
@@ -182,9 +183,9 @@ export const setSettingsActiveSection$ = command(
 );
 
 export const openSettingsBillingPlans$ = command(
-  ({ get, set }, entryPoint: BillingEntryPoint) => {
+  ({ get, set }, entry: BillingUpgradeEntry) => {
     set(internalActiveSection$, "billing");
-    set(setBillingSubPage$, true, entryPoint);
+    set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
 
     const params = new URLSearchParams(get(searchParams$));
@@ -366,8 +367,8 @@ export const setSettingsDialogOpen$ = command(
 );
 
 export const openSettingsBillingPlansDialog$ = command(
-  async ({ set }, entryPoint: BillingEntryPoint, signal: AbortSignal) => {
-    set(openSettingsBillingPlans$, entryPoint);
+  async ({ set }, entry: BillingUpgradeEntry, signal: AbortSignal) => {
+    set(openSettingsBillingPlans$, entry);
     await set(setSettingsDialogOpen$, true, signal);
   },
 );

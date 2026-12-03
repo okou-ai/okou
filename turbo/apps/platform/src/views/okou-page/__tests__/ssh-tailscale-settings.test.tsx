@@ -301,6 +301,49 @@ test("Changing carriers preserves endpoint drafts and the independently selected
   ).toHaveTextContent("Lab tailnet");
 });
 
+test("Back keeps the connection name without applying another network's address to the saved network", async () => {
+  const home = tailnet(1, "Home tailnet");
+  const lab = tailnet(2, "Lab tailnet");
+  const saved = sshHost(1, "Build box", {
+    host: "100.64.0.5",
+    port: 2022,
+    transport: { type: "tailscale", configId: home.id },
+  });
+  mockRemoteInventory(context, {
+    ssh: [saved],
+    sshCredentials: [
+      deploymentLogin([{ id: saved.id, displayName: saved.displayName }]),
+    ],
+    tailscale: [home, lab],
+  });
+  const name = await openHostEditor(saved);
+  await fill(name, "Draft box");
+  click(screen.getByText("Connection settings"));
+  await choose("Saved network", lab.name);
+  await fill(
+    screen.getByLabelText("Tailnet hostname or IP address"),
+    "100.64.0.9",
+  );
+  await fill(screen.getByLabelText("Port"), "3022");
+  click(getConnectorAction("button", "Back"));
+  await screen.findByRole("heading", { name: "Connection details" });
+  await waitFor(() => {
+    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
+  });
+  click(getConnectorAction("button", "Edit connection"));
+  await expect(screen.findByLabelText(/^Connection name/)).resolves.toHaveValue(
+    "Draft box",
+  );
+  click(screen.getByText("Connection settings"));
+  await expect(
+    screen.findByRole("combobox", { name: "Saved network" }),
+  ).resolves.toHaveTextContent(home.name);
+  expect(screen.getByLabelText("Tailnet hostname or IP address")).toHaveValue(
+    saved.host,
+  );
+  expect(screen.getByLabelText("Port")).toHaveValue(saved.port);
+});
+
 test("An unconfirmed SSH creation keeps its draft frozen", async () => {
   const network = tailnet(1, "Home tailnet");
   const inventory = mockRemoteInventory(context, { tailscale: [network] });

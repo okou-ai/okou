@@ -28,7 +28,7 @@ import {
   type RemoteLoginProtocol,
 } from "../../signals/remote-login.ts";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
-import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 
 interface SavedLoginChoice {
   readonly value: string;
@@ -174,17 +174,11 @@ export function RemoteLoginPicker({
           })}
         </DialogBody>
         <RemoteDialogFooter>
-          <Button
-            type="button"
-            variant="outline"
+          <RemoteBackButton
             onClick={() => {
               setOpen(null);
             }}
-          >
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </Button>
+          />
         </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
@@ -209,8 +203,8 @@ export function RemoteLoginConfirmation({
         }
       }}
     >
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent scrollable={false} contentClassName="flex flex-col">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {t(($) => {
               return $.remoteControlSetup.sharedLoginTitle;
@@ -225,21 +219,19 @@ export function RemoteLoginConfirmation({
             )}
           </DialogDescription>
         </DialogHeader>
-        <ul className="grid gap-2 rounded-lg bg-gray-50 p-4">
-          {sortRemoteHosts(impact?.hosts ?? [], collator).map((host) => {
-            return (
-              <li key={host.id} className="text-sm">
-                {host.displayName}
-              </li>
-            );
-          })}
-        </ul>
-        <RemoteDialogFooter>
-          <Button type="button" variant="outline" onClick={cancel}>
-            {t(($) => {
-              return $.remoteControlSetup.continueEditing;
+        <DialogBody>
+          <ul className="grid gap-2 rounded-lg bg-gray-50 p-4">
+            {sortRemoteHosts(impact?.hosts ?? [], collator).map((host) => {
+              return (
+                <li key={host.id} className="text-sm">
+                  {host.displayName}
+                </li>
+              );
             })}
-          </Button>
+          </ul>
+        </DialogBody>
+        <RemoteDialogFooter>
+          <RemoteBackButton onClick={cancel} />
           <Button
             type="submit"
             form={`remote-${protocol}-edit-form`}

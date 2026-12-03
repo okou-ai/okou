@@ -304,7 +304,7 @@ test("Native cloudflare_access creation selects a scoped network without an SSH 
     screen.getByLabelText("VNC certificate name"),
     "gateway.example.com",
   );
-  click(getConnectorAction("button", "Save"));
+  click(getConnectorAction("button", "Add connection"));
 
   await expect(
     screen.findByRole("heading", { name: "Connection added" }),
@@ -430,7 +430,7 @@ async function reviewedLogin() {
     returned.resolve();
     return value;
   });
-  click(getConnectorAction("button", "Save"));
+  click(getConnectorAction("button", "Add connection"));
   await asked.promise;
   return {
     inventory,

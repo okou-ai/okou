@@ -18,7 +18,7 @@ import {
   type VncCredentialResponse,
 } from "@okouai/api-contracts/contracts/vnc-credentials";
 import {
-  credentialMenuItem,
+  remoteMenuItem,
   getConnectorAction,
 } from "./connector-page-test-helpers.ts";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
@@ -157,11 +157,13 @@ test("Returning to an owner never revives an abandoned uncertain credential draf
   });
   await openVncCredentials();
   const draft = await draftCredential();
-  click(getConnectorAction("button", "Save", draft.dialog));
+  click(getConnectorAction("button", "Add credential", draft.dialog));
   await expect(
     within(draft.dialog).findByRole("alert"),
   ).resolves.toHaveTextContent("Save failed.");
-  expect(getConnectorAction("button", "Save", draft.dialog)).toBeDisabled();
+  expect(
+    getConnectorAction("button", "Add credential", draft.dialog),
+  ).toBeDisabled();
   const clerk = context.mocks.clerk();
 
   clerk.user(
@@ -183,7 +185,7 @@ test("Returning to an owner never revives an abandoned uncertain credential draf
   await fill(within(fresh).getByLabelText("Credential name"), "Lab desktop");
   await fill(within(fresh).getByLabelText("VNC password"), "secret99");
 
-  click(getConnectorAction("button", "Save", fresh));
+  click(getConnectorAction("button", "Add credential", fresh));
 
   await expect(
     screen.findByRole("heading", { name: "Lab desktop", level: 3 }),
@@ -229,10 +231,7 @@ test("A stale VNC host generation blocks deletion", async () => {
     context,
     path: `/connectors?scope=remote-control&remoteResource=vnc:${desktop.id}`,
   });
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Delete connection")).toBeEnabled();
-  });
-  click(getConnectorAction("button", "Delete connection"));
+  click(await remoteMenuItem(desktop.displayName, "Delete connection"));
 
   const dialog = await confirmIn("Delete connection");
 
@@ -264,7 +263,7 @@ test("A VNC credential deletion rejected with VNC_CREDENTIAL_REVISION_CONFLICT r
     context,
     path: "/connectors?scope=remote-control&remoteView=credentials&type=vnc",
   });
-  click(await credentialMenuItem("Desktop login", "Delete credential"));
+  click(await remoteMenuItem("Desktop login", "Delete credential"));
 
   const dialog = await confirmIn("Delete credential");
 

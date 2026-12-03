@@ -4,10 +4,13 @@ import type { SlackOrgStatus } from "@okouai/api-contracts/contracts/integration
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/validators/get-started";
 import { getStartedContract } from "@okouai/api-contracts/client/get-started";
 import type {
+  DailyCheckinStatus,
   GetStartedQuestKey,
   GetStartedStatus,
   GetStartedClaim,
 } from "@okouai/api-contracts/contracts/get-started";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
@@ -39,6 +42,38 @@ const PENDING_QUEST_KEYS: ReadonlySet<GetStartedQuestKey> = new Set([
 ]);
 
 const reloadVersion$ = state(0);
+const completedCheckin$ = state<{
+  userId: string;
+  receipt: DailyCheckinStatus;
+} | null>(null);
+const observedCheckin$ = computed(async (get) => {
+  get(reloadVersion$);
+  if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
+    return null;
+  }
+  await get(authenticatedIdentity$);
+  const response = await accept(
+    get(apiClient$)(getStartedContract).dailyCheckin(),
+    [200, 403, 404],
+    undefined,
+    { showErrorToast: false },
+  );
+  return response.status === 200 ? response.body : null;
+});
+export const dailyCheckin$ = computed(async (get) => {
+  const observed = await get(observedCheckin$);
+  const latest = get(completedCheckin$);
+  if (
+    latest &&
+    latest.userId === (await get(authenticatedIdentity$)).userId &&
+    observed &&
+    latest.receipt.utcDay >= observed.utcDay
+  ) {
+    return latest.receipt;
+  }
+  return observed;
+});
+
 const getStartedStatus$ = computed(
   async (get): Promise<GetStartedStatus | null> => {
     get(reloadVersion$);
@@ -214,22 +249,53 @@ export const getStartedSummary$ = computed(
   async (get): Promise<GetStartedSummary> => {
     const quests = await get(getStartedQuests$);
     const status = await get(getStartedStatus$);
-    return {
-      completed: quests.filter((quest) => {
-        return quest.status === "done";
-      }).length,
-      total: quests.length,
-      remainingCredits: quests
-        .filter((quest) => {
-          return quest.canEarnMore && quest.status !== "inReview";
-        })
-        .reduce((sum, quest) => {
-          return sum + quest.rewardAmount;
-        }, 0),
-      checkinStreak: status?.checkinStreak ?? 0,
-    };
+    return summarizeGetStarted(quests, status?.checkinStreak ?? 0);
   },
 );
+
+export function summarizeGetStarted(
+  quests: readonly GetStartedQuest[],
+  checkinStreak: number,
+): GetStartedSummary {
+  return {
+    completed: quests.filter((q) => {
+      return q.status === "done";
+    }).length,
+    total: quests.length,
+    remainingCredits: quests.reduce((sum, q) => {
+      return (
+        sum + (q.canEarnMore && q.status !== "inReview" ? q.rewardAmount : 0)
+      );
+    }, 0),
+    checkinStreak,
+  };
+}
+
+export function withDailyCheckin(
+  quests: readonly GetStartedQuest[],
+  receipt: DailyCheckinStatus,
+): readonly GetStartedQuest[] {
+  const advertised = quests.find((q) => {
+    return q.key === "checkin";
+  });
+  const row: GetStartedQuest = {
+    key: "checkin",
+    status: receipt.checkedInToday ? "done" : "todo",
+    canEarnMore: !receipt.checkedInToday,
+    rewardAmount: receipt.checkedInToday ? 0 : (advertised?.rewardAmount ?? 0),
+    rewardTarget: "user",
+    claimedCount: receipt.checkedInToday ? 1 : 0,
+    earnedCredits: 0,
+    pendingCount: 0,
+    limit: null,
+  };
+  return [
+    row,
+    ...quests.filter((q) => {
+      return q.key !== "checkin";
+    }),
+  ];
+}
 
 /** Whether the panel's reward note is unfolded. */
 const rewardsNoteOpenState$ = state(false);
@@ -303,14 +369,24 @@ export const checkinRequest$ = computed((get) => {
 const claimGetStartedCheckin$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const feedbackSignal = set(resetCheckinFeedback$, signal);
+    const identity = await get(authenticatedIdentity$);
+    signal.throwIfAborted();
     const result = await accept(
       get(apiClient$)(getStartedContract).checkin({
+        query: { receipt: "completion" },
         fetchOptions: { signal },
       }),
       [200, 202],
       signal,
     );
     signal.throwIfAborted();
+    if (result.status === 202 && result.body.checkin) {
+      set(completedCheckin$, {
+        userId: identity.userId,
+        receipt: result.body.checkin,
+      });
+      return;
+    }
     const granted = result.status === 200 && result.body.status === "granted";
     if (granted && !feedbackSignal.aborted) {
       set(setGetStartedMenuOpen$, false);

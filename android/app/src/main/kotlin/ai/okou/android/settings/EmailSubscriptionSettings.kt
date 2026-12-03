@@ -1,10 +1,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import kotlin.time.TimeSource
@@ -143,7 +143,7 @@ internal class EmailSubscriptionSettings(
                     ),
             )
         try {
-            publish(fetch(), nowMillis())
+            publish(readWithBoundedRetry(authorized, ::fetchOnce), nowMillis())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -178,18 +178,6 @@ internal class EmailSubscriptionSettings(
     private suspend fun fetchOnce(): EmailSubscription {
         requireOwner()
         return service.emailSubscription().also { requireOwner() }
-    }
-
-    private suspend fun fetch(): EmailSubscription {
-        var retries = 0
-        while (true) {
-            try {
-                return fetchOnce()
-            } catch (error: Exception) {
-                val wait = error.boundedApiRetryDelayMillis(retries++) ?: throw error
-                delay(wait)
-            }
-        }
     }
 
     private suspend fun save() {

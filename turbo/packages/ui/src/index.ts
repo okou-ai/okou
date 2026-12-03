@@ -89,6 +89,11 @@ export {
 } from "./components/ui/dropdown-menu";
 export { ContextMenu, ContextMenuTrigger } from "./components/ui/context-menu";
 export {
+  HoverCard,
+  HoverCardTrigger,
+  HoverCardContent,
+} from "./components/ui/hover-card";
+export {
   Popover,
   PopoverTrigger,
   PopoverContent,

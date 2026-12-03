@@ -1,5 +1,7 @@
 import { Command, InvalidArgumentError, Option } from "commander";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { getPlatformOrigin } from "../../lib/platform-url";
+import { presentationPlanUpgradeUrl } from "./billing-links";
 import { dispatchGenerate } from "../generate/lib/dispatch";
 import { isPaidToolEnabled } from "../../lib/command/paid-tools";
 import {
@@ -12,6 +14,9 @@ import {
   type PresentationOutputFormat,
 } from "@okouai/core/presentation-output-format";
 import {
+  FREE_PRESENTATION_SLIDE_INSTRUCTION,
+  FREE_PRESENTATION_SLIDE_LIMIT,
+  PRESENTATION_SLIDE_LIMIT_ENV,
   PRESENTATION_DELIVERY_INSTRUCTION,
   presentationImageInstructions,
   PRESENTATION_STATIC_HTML_INSTRUCTION,
@@ -138,6 +143,18 @@ ${formatPresentationTemplateListing(templates)}`;
     })
     .action(
       withErrorHandler(async (options: PresentationOptions) => {
+        const limited =
+          process.env[PRESENTATION_SLIDE_LIMIT_ENV] ===
+          String(FREE_PRESENTATION_SLIDE_LIMIT);
+        if (
+          limited &&
+          options.slides !== undefined &&
+          options.slides > FREE_PRESENTATION_SLIDE_LIMIT
+        ) {
+          throw new Error(
+            `Free workspaces can generate up to ${FREE_PRESENTATION_SLIDE_LIMIT} slides. ${presentationPlanUpgradeUrl(await getPlatformOrigin())}`,
+          );
+        }
         const dispatch = await dispatchGenerate({
           generationType: "presentation",
           prompt: options.prompt,
@@ -145,10 +162,12 @@ ${formatPresentationTemplateListing(templates)}`;
         if (dispatch.outcome === "handled") return;
         const prompt = dispatch.prompt;
         const outputFormat = options.format;
-        const slideCountInstructions =
-          options.slides === undefined
+        const slideCountInstructions = [
+          ...(limited ? [FREE_PRESENTATION_SLIDE_INSTRUCTION] : []),
+          ...(options.slides === undefined
             ? []
-            : [`- Requested slide count: ${options.slides}`];
+            : [`- Requested slide count: ${options.slides}`]),
+        ];
         const resourceDir =
           outputFormat === "pptx"
             ? "./generated/resources/pptx"

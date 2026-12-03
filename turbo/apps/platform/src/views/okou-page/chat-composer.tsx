@@ -2883,7 +2883,6 @@ function useComposerAddMenuGroups(
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
   const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
-  const pickerPreparation = useLoadableState(signals.googleDrivePicker.ready$);
   const preparePicker = useSet(signals.googleDrivePicker.prepare$);
   const pageSignal = useGet(pageSignal$);
   return (
@@ -2893,7 +2892,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         groups={groups}
         onOpen={() => {
           // Preload Google SDKs so the item click can open authorization.
-          if (pickerEnabled && pickerPreparation !== "loading") {
+          if (pickerEnabled) {
             detach(preparePicker(pageSignal), Reason.DomCallback);
           }
         }}

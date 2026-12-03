@@ -13,6 +13,7 @@ import * as iosPushRegistrationSchema from "./schema/ios-push-registration";
 import * as dataRouterRequestSchema from "./schema/data-router-request";
 import * as wechatSchema from "./schema/wechat";
 import * as whatsappSchema from "./schema/whatsapp";
+import * as dailyCheckInSchema from "./schema/daily-check-in";
 import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
@@ -121,7 +122,6 @@ import * as composerDraftSchema from "./schema/composer-draft";
 import * as chatThreadDraftSchema from "./schema/chat-thread-draft";
 import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
-import * as claimedWorkflowAttachmentSchema from "./schema/claimed-workflow-attachment";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
 import * as computerUseHostSchema from "./schema/computer-use-host";
@@ -132,6 +132,7 @@ import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
 import * as userDisabledPaidToolsSchema from "./schema/user-disabled-paid-tools";
 import * as userBehaviorCountSchema from "./schema/user-behavior-count";
+import * as freeImageQuotaSchema from "./schema/free-image-quota";
 import * as chatThreadSchema from "./runtime/chat-thread";
 import * as chatEventSequenceSchema from "./schema/chat-event-sequence";
 import * as chatEventSchema from "./schema/chat-event";
@@ -194,6 +195,7 @@ export const schema = {
   ...mailNotificationSchema,
   ...wechatSchema,
   ...whatsappSchema,
+  ...dailyCheckInSchema,
   ...getStartedClaimSchema,
   ...friendReferralSchema,
   ...userNotificationSchema,
@@ -303,7 +305,6 @@ export const schema = {
   ...chatThreadDraftSchema,
   ...builtInModelKeySchema,
   ...workflowSchema,
-  ...claimedWorkflowAttachmentSchema,
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
   ...computerUseHostSchema,
@@ -314,6 +315,7 @@ export const schema = {
   ...userFeatureSwitchesSchema,
   ...userDisabledPaidToolsSchema,
   ...userBehaviorCountSchema,
+  ...freeImageQuotaSchema,
   ...chatThreadSchema,
   ...chatEventSchema,
   ...chatResponseFeedbackSchema,

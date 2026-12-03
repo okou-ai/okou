@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -350,11 +350,8 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun textActionsExtendIntoTheGutterAndActivateOnRelease() {
-        val prompt = "Review the checklist"
-        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
+    fun summaryExtendsIntoTheGutterAndActivatesOnRelease() {
         var toggles = 0
-        var selected: String? = null
         compose.setContent {
             OkouTheme {
                 LazyColumn(Modifier.width(240.dp).padding(horizontal = 24.dp)) {
@@ -367,45 +364,24 @@ class ConversationTurnFeedbackTest {
                             toggles++
                         }
                     }
-                    item {
-                        ConversationCompletionRow(followup) { selected = it }
-                    }
                 }
             }
         }
 
         val summary = compose.onNodeWithTag("conversation_reply_summary")
-        val suggestion = compose.onNodeWithTag("conversation_followup")
         val summaryBounds = summary.getUnclippedBoundsInRoot()
-        val suggestionBounds = suggestion.getUnclippedBoundsInRoot()
         assertEquals(16.dp, summaryBounds.left)
-        assertEquals(16.dp, suggestionBounds.left)
-        assertEquals(216.dp, suggestionBounds.right)
-        assertTrue(summaryBounds.right < suggestionBounds.right)
-
-        for (action in listOf(summary, suggestion)) {
-            action.assertHeightIsEqualTo(48.dp)
-            action.performTouchInput { down(Offset(2f, centerY)) }
-            compose.runOnIdle {
-                assertEquals(0, toggles)
-                assertNull(selected)
-            }
-            action.performTouchInput { cancel() }
+        assertTrue(summaryBounds.right < 216.dp)
+        summary.assertHeightIsEqualTo(48.dp)
+        summary.performTouchInput { down(Offset(2f, centerY)) }
+        compose.runOnIdle { assertEquals(0, toggles) }
+        summary.performTouchInput { cancel() }
+        compose.runOnIdle { assertEquals(0, toggles) }
+        summary.performTouchInput {
+            down(Offset(2f, centerY))
+            up()
         }
-        compose.runOnIdle {
-            assertEquals(0, toggles)
-            assertNull(selected)
-        }
-        for (action in listOf(summary, suggestion)) {
-            action.performTouchInput {
-                down(Offset(2f, centerY))
-                up()
-            }
-        }
-        compose.runOnIdle {
-            assertEquals(1, toggles)
-            assertEquals(prompt, selected)
-        }
+        compose.runOnIdle { assertEquals(1, toggles) }
     }
 
     @Test
@@ -449,6 +425,61 @@ class ConversationTurnFeedbackTest {
             val markCenterY = (markBounds.top + markBounds.bottom) / 2
             val timeCenterY = (timeBounds.top + timeBounds.bottom) / 2
             assertEquals(markCenterY.value, timeCenterY.value, 1f)
+        }
+    }
+
+    @Test
+    fun suggestionChipKeepsItsMinimumHeightAndPadsWrappedAndScaledText() {
+        val prompt = mutableStateOf("Review release")
+        val fontScale = mutableStateOf(1f)
+        val measureVisibleSize = mutableStateOf(false)
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, fontScale.value)
+            val minimumTouchSize = LocalMinimumInteractiveComponentSize.current
+            CompositionLocalProvider(
+                LocalDensity provides density,
+                LocalMinimumInteractiveComponentSize provides
+                    if (measureVisibleSize.value) 0.dp else minimumTouchSize,
+            ) {
+                OkouTheme {
+                    ConversationCompletionRow(
+                        ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
+                        Modifier.width(350.dp),
+                        onFollowup = {},
+                    )
+                }
+            }
+        }
+
+        val footer = compose.onNodeWithTag(ConversationCompletionKey)
+        val finish = compose.onNodeWithTag("conversation_finish_row")
+        fun chipHeight() =
+            footer.getUnclippedBoundsInRoot().bottom -
+                finish.getUnclippedBoundsInRoot().bottom -
+                4.dp
+
+        assertEquals(48f, chipHeight().value, 1f)
+        compose.runOnIdle { measureVisibleSize.value = true }
+        assertEquals(32f, chipHeight().value, 1f)
+
+        for (scale in listOf(1f, 2f)) {
+            for ((label, lines) in listOf("Review release" to 1, "Review\nrelease" to 2)) {
+                compose.runOnIdle {
+                    prompt.value = label
+                    fontScale.value = scale
+                }
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
+                    SemanticsActions.GetTextLayoutResult,
+                ) {
+                    it(layouts)
+                }
+                val layout = layouts.single()
+                assertEquals(lines, layout.lineCount)
+                assertFalse(layout.didOverflowHeight)
+                val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
+                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, chipHeight().value, 1f)
+            }
         }
     }
 
