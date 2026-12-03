@@ -1,10 +1,8 @@
-import { artifactEditorAccess } from "./artifact-editor-access";
-import { currentShareMember$ } from "./artifact-shares.service";
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { hostedSites, hostedDeployments } from "@okouai/db/runtime/hosted-site";
-import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
+import { presentationArtifacts } from "@okouai/db/schema/artifact";
 import { db$, writeDb$ } from "../external/db";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { artifactPaywallApplies$ } from "./artifact-paywall.service";
@@ -109,12 +107,7 @@ export const updateHostedSiteBanner$ = command(
 
 /** Call only after delivery authority and the current viewer have been checked. */
 export const hostedSitePresentation$ = command(
-  async (
-    { get, set },
-    siteId: string,
-    live: { readonly alias: string; readonly viewerUserId?: string },
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, siteId: string, signal: AbortSignal) => {
     const [site] = await get(db$)
       .select({
         orgId: hostedSites.orgId,
@@ -122,8 +115,6 @@ export const hostedSitePresentation$ = command(
         publicSlug: hostedSites.publicSlug,
         slug: hostedSites.slug,
         showBanner: hostedSites.showBanner,
-        directId: hostedSiteDirectArtifact.id,
-        presentationId: hostedSitePresentationArtifact.id,
         directTitle: hostedSiteDirectArtifact.title,
         presentationTitle: hostedSitePresentationArtifact.title,
       })
@@ -155,41 +146,7 @@ export const hostedSitePresentation$ = command(
     // The owner's current plan decides, so a downgrade restores the banner and
     // withdraws downloads without rewriting the stored preference.
     const paywalled = await set(artifactPaywallApplies$, site, signal);
-    const id = site.directId ?? site.presentationId;
-    let editorArtifactId: string | undefined;
-    if (id && live.alias === site.publicSlug) {
-      const userId = live.viewerUserId;
-      // A valid site session proves a user, not their workspace membership.
-      const candidate = userId ? { userId } : null;
-      const [editor] = await get(db$)
-        .select({ id: artifacts.id })
-        .from(artifacts)
-        .where(and(eq(artifacts.id, id), artifactEditorAccess(candidate)));
-      signal.throwIfAborted();
-      if (editor) {
-        editorArtifactId = editor.id;
-      } else if (userId) {
-        const [workspace] = await get(db$)
-          .select({ id: artifacts.id })
-          .from(artifacts)
-          .where(
-            and(
-              eq(artifacts.id, id),
-              artifactEditorAccess({ userId, orgId: site.orgId }),
-            ),
-          );
-        signal.throwIfAborted();
-        if (
-          workspace &&
-          (userId === site.userId ||
-            (await set(currentShareMember$, site.orgId, userId, signal)))
-        ) {
-          editorArtifactId = workspace.id;
-        }
-      }
-    }
     return {
-      ...(editorArtifactId ? { editorArtifactId } : {}),
       showBanner: site.showBanner || paywalled,
       downloadAllowed: !paywalled,
       title: site.directTitle ?? site.presentationTitle ?? site.slug,
