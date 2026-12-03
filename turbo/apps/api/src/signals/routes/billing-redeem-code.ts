@@ -215,7 +215,124 @@ const usagePackGiftCodesEnabled$ = computed(async (get) => {
 
 const redeemCodePlan$ = orgPlanCapabilities(redeemCodeOrgId$);
 
-const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
+interface EligibleRedemption {
+  readonly code: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly expectedOrgId: string | undefined;
+  readonly allowPlan: boolean;
+  readonly allowStandalonePack: boolean;
+}
+
+const consumeEligibleCode$ = command(
+  async (
+    { get },
+    {
+      code,
+      orgId,
+      userId,
+      expectedOrgId,
+      allowPlan,
+      allowStandalonePack,
+    }: EligibleRedemption,
+    signal: AbortSignal,
+  ) => {
+    const atomUrl = optionalEnv("ATOM_URL");
+    if (!atomUrl) {
+      return providerUnavailable("Redeem service not configured");
+    }
+
+    const clerk = get(clerk$);
+    const emailResult = await settle(
+      primaryEmailForUser(clerk, userId, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!emailResult.ok || !emailResult.value) {
+      return providerUnavailable("Redeem service user unavailable");
+    }
+    const email = emailResult.value;
+
+    const machineSecretKey = optionalEnv("OKOU_MACHINE_SECRET_KEY");
+    if (!machineSecretKey) {
+      return providerUnavailable("Redeem service not configured");
+    }
+
+    const tokenResult = await settle(
+      clerk.m2m.createToken({
+        machineSecretKey,
+        secondsUntilExpiration: ATOM_M2M_TOKEN_TTL_SECONDS,
+        minRemainingTtlSeconds: ATOM_M2M_TOKEN_MIN_REMAINING_TTL_SECONDS,
+      }),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!tokenResult.ok || !tokenResult.value.token) {
+      return providerUnavailable("Redeem service authentication unavailable");
+    }
+    const m2mToken = tokenResult.value;
+
+    // An older provider has no pack-only route. Its 404 preserves the original
+    // paid-workspace no-op during a staggered deployment or rollback.
+    const url = new URL(
+      allowPlan
+        ? "/api/redeem-codes/consume"
+        : "/api/redeem-codes/consume-usage-pack",
+      atomUrl,
+    );
+
+    const result = await settle(
+      accept(
+        fetch(url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${m2mToken.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            code,
+            ...(allowPlan && allowStandalonePack
+              ? { allowUsagePackOnly: true }
+              : {}),
+            email,
+            org_id: orgId,
+            user_id: userId,
+          }),
+          signal,
+        }),
+        allowPlan ? [200] : [200, 204, 404],
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      if (
+        result.error instanceof HttpStatusError &&
+        result.error.status >= 400 &&
+        result.error.status < 500
+      ) {
+        return badRequestMessage(
+          await atomRedeemErrorMessage(result.error.response, signal),
+        );
+      }
+      return providerUnavailable("Redeem service unavailable");
+    }
+
+    if (!allowPlan && result.value.status !== 200) {
+      return { status: 200 as const, body: { redeemed: false } };
+    }
+
+    const body = await redemptionConfirmation(
+      result.value,
+      expectedOrgId,
+      signal,
+    );
+    signal.throwIfAborted();
+    return { status: 200 as const, body };
+  },
+);
+
+const redeemCodeAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   if (auth.orgRole !== "admin") {
     return adminRequired;
@@ -260,108 +377,27 @@ const redeemCodeAuthed$ = command(async ({ get }, signal: AbortSignal) => {
   const plan = await get(redeemCodePlan$);
   signal.throwIfAborted();
   const allowPlan = plan?.planKey === "limited-free-1";
-  const allowPacks =
+  const allowStandalonePack =
     plan?.status === "active" &&
-    (allowPlan ||
-      plan.planKey === "free" ||
-      plan.planKey === "pro" ||
-      plan.planKey === "team") &&
+    ["limited-free-1", "free", "pro", "team"].includes(plan.planKey) &&
     (await get(usagePackGiftCodesEnabled$));
   signal.throwIfAborted();
-  if (!allowPlan && !allowPacks) {
+  if (!allowPlan && !allowStandalonePack) {
     return { status: 200 as const, body: { redeemed: false } };
   }
 
-  const atomUrl = optionalEnv("ATOM_URL");
-  if (!atomUrl) {
-    return providerUnavailable("Redeem service not configured");
-  }
-
-  const clerk = get(clerk$);
-  const emailResult = await settle(
-    primaryEmailForUser(clerk, auth.userId, signal),
+  return set(
+    consumeEligibleCode$,
+    {
+      code: bodyResult.data.code,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      expectedOrgId,
+      allowPlan,
+      allowStandalonePack,
+    },
     signal,
   );
-  signal.throwIfAborted();
-  if (!emailResult.ok || !emailResult.value) {
-    return providerUnavailable("Redeem service user unavailable");
-  }
-  const email = emailResult.value;
-
-  const machineSecretKey = optionalEnv("OKOU_MACHINE_SECRET_KEY");
-  if (!machineSecretKey) {
-    return providerUnavailable("Redeem service not configured");
-  }
-
-  const tokenResult = await settle(
-    clerk.m2m.createToken({
-      machineSecretKey,
-      secondsUntilExpiration: ATOM_M2M_TOKEN_TTL_SECONDS,
-      minRemainingTtlSeconds: ATOM_M2M_TOKEN_MIN_REMAINING_TTL_SECONDS,
-    }),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!tokenResult.ok || !tokenResult.value.token) {
-    return providerUnavailable("Redeem service authentication unavailable");
-  }
-  const m2mToken = tokenResult.value;
-
-  // A separate provider route makes a paid workspace safe across provider rollbacks:
-  // an older provider cannot silently ignore a restriction and issue a plan.
-  const url = new URL(
-    allowPlan
-      ? "/api/redeem-codes/consume"
-      : "/api/redeem-codes/consume-usage-pack",
-    atomUrl,
-  );
-
-  const result = await settle(
-    accept(
-      fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${m2mToken.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          code: bodyResult.data.code,
-          ...(allowPlan && allowPacks ? { allowUsagePackOnly: true } : {}),
-          email,
-          org_id: auth.orgId,
-          user_id: auth.userId,
-        }),
-        signal,
-      }),
-      allowPlan ? [200] : [200, 204, 404],
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    if (
-      result.error instanceof HttpStatusError &&
-      result.error.status >= 400 &&
-      result.error.status < 500
-    ) {
-      return badRequestMessage(
-        await atomRedeemErrorMessage(result.error.response, signal),
-      );
-    }
-    return providerUnavailable("Redeem service unavailable");
-  }
-
-  if (!allowPlan && result.value.status !== 200) {
-    return { status: 200 as const, body: { redeemed: false } };
-  }
-
-  const body = await redemptionConfirmation(
-    result.value,
-    expectedOrgId,
-    signal,
-  );
-  signal.throwIfAborted();
-  return { status: 200 as const, body };
 });
 
 const redeemCode$ = authRoute(

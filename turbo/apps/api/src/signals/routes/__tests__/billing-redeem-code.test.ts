@@ -140,7 +140,7 @@ describe("POST /api/billing/redeem-code", () => {
         tier,
         customerId: apiTestStripeCustomerId(fixture.orgId),
         subscriptionId: `sub_${randomUUID()}`,
-        currentPeriodEnd: new Date(now() + 30 * 86400000),
+        currentPeriodEnd: new Date(now() + 30 * 86_400_000),
       });
       const gift = {
         planId: null,
@@ -157,7 +157,7 @@ describe("POST /api/billing/redeem-code", () => {
             );
             const body: unknown = await request.json();
             requests.push(body);
-            if (requests.length === 1)
+            if (requests.length === 1) {
               return HttpResponse.json({
                 redemption: {
                   ...gift,
@@ -165,6 +165,7 @@ describe("POST /api/billing/redeem-code", () => {
                   stripeInvoiceId: "in_private",
                 },
               });
+            }
             // A bundled code, followed by a provider without the restricted endpoint.
             return new HttpResponse(null, {
               status: requests.length === 2 ? 204 : 404,
@@ -185,9 +186,16 @@ describe("POST /api/billing/redeem-code", () => {
           )
         ).body;
       };
-      expect(await redeem("PACK-GIFT")).toStrictEqual({ redeemed: true, gift });
-      expect(await redeem("TEAM-GIFT")).toStrictEqual({ redeemed: false });
-      expect(await redeem("ROLLED-BACK")).toStrictEqual({ redeemed: false });
+      await expect(redeem("PACK-GIFT")).resolves.toStrictEqual({
+        redeemed: true,
+        gift,
+      });
+      await expect(redeem("TEAM-GIFT")).resolves.toStrictEqual({
+        redeemed: false,
+      });
+      await expect(redeem("ROLLED-BACK")).resolves.toStrictEqual({
+        redeemed: false,
+      });
       expect(requests).toStrictEqual(
         ["PACK-GIFT", "TEAM-GIFT", "ROLLED-BACK"].map((code) => {
           return {
@@ -653,7 +661,7 @@ describe("POST /api/billing/redeem-code", () => {
         http.post(
           `${ATOM_URL}/api/redeem-codes/consume`,
           async ({ request }) => {
-            expect(await request.json()).toMatchObject({
+            await expect(request.json()).resolves.toMatchObject({
               allowUsagePackOnly: true,
             });
             return HttpResponse.json({
