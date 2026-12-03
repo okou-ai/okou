@@ -131,6 +131,7 @@ fn raw_publication_keeps_context_first_redacted_errors_and_trailing_rejection() 
     for key in [
         "sandboxToken",
         "firewallToken",
+        "debugRun",
         "platformEnvironment",
         "apiStartTime",
     ] {

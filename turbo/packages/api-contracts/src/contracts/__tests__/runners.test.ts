@@ -156,6 +156,7 @@ it("ignores additional dispatch metadata and validates known fields", () => {
 function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
+    debugRun: false,
     seedSkillBundles: [],
     templateGuidanceBundles: [],
     storageMounts: [],
@@ -315,6 +316,28 @@ describe("runner execution context contract", () => {
       expect(emptyTrustedContext.platformEnvironment).toStrictEqual({});
     },
   );
+});
+
+it("requires an explicit debug flag in prepared and dispatched executions", () => {
+  const prepared = preparedExecutionContextFixture();
+  const dispatched = executionContextSchema.parse(
+    loadRunnerExecutionContextFixture(),
+  );
+  expect(
+    preparedExecutionContextSchema.safeParse({
+      ...prepared,
+      debugRun: undefined,
+    }).success,
+  ).toBe(false);
+  expect(
+    executionContextSchema.safeParse({ ...dispatched, debugRun: undefined })
+      .success,
+  ).toBe(false);
+  expect(
+    preparedExecutionContextSchema.parse({ ...prepared, debugRun: true })
+      .debugRun,
+  ).toBe(true);
+  expect(dispatched.debugRun).toBe(false);
 });
 
 describe("prepared Seed Skill bundle contract", () => {

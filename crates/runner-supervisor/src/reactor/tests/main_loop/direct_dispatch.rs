@@ -83,7 +83,7 @@ fn envelope(env: &MockRunEnv, identity: RunnerProcessIdentity, run_id: RunId) ->
         "profile": "vm0/default", "notAfter": crate::ingress::dispatch::now_ms() + 60_000,
         "executionContext": {
             "runId": run_id, "prompt": "supplied complete input", "sandboxToken": "run-scoped-token", "firewallToken": "firewall-token",
-            "cliAgentType": "claude-code", "platformEnvironment": {}, "connectorRuntimeTargets": [],
+            "debugRun": false, "cliAgentType": "claude-code", "platformEnvironment": {}, "connectorRuntimeTargets": [],
             "startupInputs": {
                 "memory": null,
                 "contentBundles": {
