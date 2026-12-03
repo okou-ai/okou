@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.R
+import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.rememberReadFailureFeedback
 import androidx.compose.foundation.layout.Box
@@ -17,12 +18,14 @@ internal fun rememberArtifactRefreshFeedback(
     model: ArtifactCatalogModel?,
     query: ArtifactQuery,
     state: ArtifactCatalogState?,
+    announcement: ReadFailureAnnouncement,
 ): SnackbarHostState {
     val failure = state?.takeIf { it.query == query }?.refreshFailure
     return rememberReadFailureFeedback(
         scope = model to query,
         failureRound = failure,
         message = stringResource(R.string.artifact_catalog_refresh_failed),
+        announcement = announcement,
     )
 }
 

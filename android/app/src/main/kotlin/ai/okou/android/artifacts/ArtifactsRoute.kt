@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
+import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -120,12 +121,7 @@ internal fun ArtifactsRoute(
         ArtifactQuery(filter, input.committedSearchText()?.trim() ?: previousKeyword)
 
     val visibleQuery = catalogQuery(page.filter, state.query.keyword)
-    val refreshSnackbar =
-        rememberArtifactRefreshFeedback(
-            model,
-            visibleQuery,
-            state.takeIf { searchArtifactId == null },
-        )
+    val refreshAnnouncements = remember(model) { ReadFailureAnnouncement() }
     LifecycleStartEffect(model, searchArtifactId) {
         model?.setActive(
             true,
@@ -191,6 +187,13 @@ internal fun ArtifactsRoute(
     val wide = searchArtifactId == null && listWidth != null
     Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         if (wide || selectedId == null) {
+            val refreshSnackbar =
+                rememberArtifactRefreshFeedback(
+                    model,
+                    visibleQuery,
+                    state.takeIf { searchArtifactId == null },
+                    refreshAnnouncements,
+                )
             ArtifactCatalogList(
                 model,
                 state,
