@@ -81,14 +81,12 @@ enum MessageTableBody {
       cells[row, default: [:]][column, default: AttributedString()].append(text)
     }
     guard !order.isEmpty else { return nil }
-    let rows = order.map { row in
+    let rows: [[AttributedString]] = order.map { row in
       columns.indices.map { column in cells[row]?[column] ?? AttributedString() }
     }
-    let longestWords = columns.indices.map { column in
-      rows.lazy.map { row in
-        String(row[column].characters).split(whereSeparator: \.isWhitespace)
-          .max(by: { $0.count < $1.count }).map(String.init) ?? ""
-      }.max(by: { $0.count < $1.count }) ?? ""
+    let longestWords = columns.indices.map { column -> String in
+      let words: [String] = rows.map { row in longestWord(in: row[column]) }
+      return words.max { $0.count < $1.count } ?? ""
     }
     return MessageTable(
       alignments: columns.map { column -> MessageTable.Alignment in
@@ -99,5 +97,10 @@ enum MessageTableBody {
         }
       },
       rows: rows, longestWords: longestWords)
+  }
+
+  private static func longestWord(in cell: AttributedString) -> String {
+    let words = String(cell.characters).split(whereSeparator: \.isWhitespace)
+    return words.max { $0.count < $1.count }.map(String.init) ?? ""
   }
 }
