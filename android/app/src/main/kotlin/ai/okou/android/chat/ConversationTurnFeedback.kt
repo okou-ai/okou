@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -213,11 +218,29 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
 
 @Composable
 internal fun ConversationCompletionRow(
+    followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
     completedAtMillis: Long? = null,
+    onFollowup: ((String) -> Unit)?,
 ) {
     Column(modifier.fillMaxWidth().testTag(ConversationCompletionKey)) {
         ConversationFinishMark(completedAtMillis)
+        if (followup != null && onFollowup != null) {
+            Spacer(Modifier.height(4.dp))
+            SuggestionChip(
+                onClick = { onFollowup(followup.prompt) },
+                label = { Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.testTag("conversation_followup"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                icon = {
+                    Icon(
+                        painterResource(R.drawable.ic_lightbulb),
+                        contentDescription = null,
+                        modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                    )
+                },
+            )
+        }
     }
 }
 

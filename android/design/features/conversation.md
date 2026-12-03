@@ -141,7 +141,7 @@ actually becomes visible, mark it read locally and submit in the
 background. Use a boundary at the latest actually displayed reply.
 Apply the same rule on initial open, jump to latest, and following live
 content. Preserve unread state while viewing skeleton, an old message,
-stale cache, a hidden latest reply, or background content.
+stale cache, only suggestions below a hidden reply, or background content.
 
 Project the read marker, Unread inclusion and Project count immediately
 for the covered boundary. Preserve a later incoming reply that is still
@@ -269,43 +269,36 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-The finish mark and any timestamp appear as soon as the turn normally
-completes, including while a suggestion is pending or when it is
-unavailable. Remove the footer on the next in-progress send, queued
-message or new turn. Stop, failure and confirmation use their own feedback.
+Show up to one suggestion for the latest eligible normally completed reply.
+Request it once per eligible reply during a visit. Align the chip to the start
+of the footer, with its touch target 4dp below the finish row. It scrolls with
+the transcript. Use the standard outlined Material 3 `SuggestionChip` and
+the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
+style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
+4dp at the top and bottom inside the border for both single-line and
+multiline labels. Keep the native touch target and 32dp minimum visible
+height. At default text size, a single line stays at 32dp and two lines
+measure about 48dp. Let the chip grow with the measured content at larger
+text sizes.
+Ellipsize after two lines and expose the full suggestion to accessibility.
 
-Use zero or one `followup` for the latest eligible normally completed
-reply. Present it as the [composer follow-up chip](composer.md#reply-follow-up).
-A newer message makes the old suggestion ineligible. A pending, empty or
-failed result leaves the slot empty.
+On tap, append the full suggestion to the draft on a new line when needed,
+or select an existing complete-line match. Preserve attachments and
+references, focus the editor, and wait for an explicit Send.
 
-Use the [process-memory cache by reply event](../shared/state-and-feedback.md#data-patterns).
-Cache successful, usable suggestions within the current account, workspace,
-chat and the completed turn's `userEventId`. On reentry reuse the cached
-suggestion immediately when that event is still the latest eligible one,
-even after ten minutes. Clear the affected suggestion on access loss or
-process exit. Retry an empty or failed result on the next eligible visit.
+Show the finish mark and any timestamp as soon as the reply normally
+completes. Keep them while waiting for a suggestion and when the result is
+empty or unavailable. At the end of the transcript, keep a late suggestion
+visible as the footer grows. While reading above the end, preserve the visible
+message and its viewport offset. Keep the draft, input focus, and expanded work
+summary when the chip appears. Remove the footer on the next in-progress send,
+queued message or new turn. Stop, failure and confirmation use their own feedback.
 
-Fade the chip in and out with the Material 3 theme's fast effects motion.
-Use the same progress for opacity and for the transcript's extra bottom
-clearance, from zero to the measured chip height and spacing. Reverse from
-the current progress if eligibility changes during the fade. Apply the final
-state directly when the system disables animations. Follow the moving end
-frame by frame while already there. Keep the same message and viewport
-offset while reading older content. A drag takes over scrolling immediately.
-
-Keep the composer fixed and float the chip above it as the keyboard moves.
-Place the reading jump and conversation Snackbar above the chip's lane.
-Reserve the measured clearance once and keep the end of the latest reply,
-its actions and finish row clear at the bottom. In constrained space where
-the latest reply stays offscreen, retain the reading jump and unread state.
-
-Verify a late suggestion at the bottom of a long transcript frame by frame,
-including the first and last frames, and while anchored in older content.
-Verify a drag during the fade, a reversal, and disabled animations. Verify
-no suggestion and a failed request, same-event reentry more than ten minutes
-later without an additional request, a new eligible turn, and isolation
-across chats, accounts and workspaces and after access loss.
+Verify the finish row with and without a suggestion, including a failed request.
+Verify single-line and two-line chip layout at default and large text sizes.
+Verify a delayed suggestion at the end of a long transcript and while anchored
+above it. Verify that tapping the chip fills and focuses the draft and that
+tapping again selects the existing text.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow

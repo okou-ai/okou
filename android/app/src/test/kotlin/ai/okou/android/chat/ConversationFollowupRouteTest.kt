@@ -5,40 +5,14 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,21 +20,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -76,33 +44,20 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class ConversationFollowupRouteTest {
-    private val motionScale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = motionScale.floatValue
-        }
-
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
     private val owners = ViewModelStore()
     private val fixture = ChatListApiFixture()
     private var cache: ChatCacheStore? = null
     private var ownerJob: Job? = null
-    private val inChat = mutableStateOf(true)
-    private val feedbackMessage = mutableStateOf<String?>(null)
-    private val placement = ConversationStopPlacement()
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aDelayedFollowupMovesTheLongTranscriptEndThroughIntermediateFrames() {
+    fun aDelayedFollowupStaysVisibleAtTheEndOfTheConversation() {
         val inputId = eventId(1)
         val prompt = "Review the checklist"
         val longReply =
@@ -118,52 +73,29 @@ class ConversationFollowupRouteTest {
                 """{"userEventId":"$inputId","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}""",
             )
         }
-        val finish = compose.onNodeWithTag("conversation_finish_row")
-        val input = compose.onNodeWithTag("test_composer")
-        val action = hasText(prompt) and hasClickAction()
-        val frames = mutableListOf<Float>()
-        val initialBottom: Float
-        val inputBounds: DpRect
+        val conversation = compose.onNodeWithTag("conversation")
         try {
             openConversation {}
-            initialBottom = finish.assertIsDisplayed().getUnclippedBoundsInRoot().bottom.value
-            inputBounds = input.getUnclippedBoundsInRoot()
+            compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
             compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
-            compose.mainClock.autoAdvance = false
-            response.countDown()
-            compose.waitUntil("the transcript end finishes moving", 5_000) {
-                compose.mainClock.advanceTimeByFrame()
-                assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
-                frames += finish.getUnclippedBoundsInRoot().bottom.value
-                frames.size >= 6 &&
-                    frames.last() < initialBottom &&
-                    frames.takeLast(6).distinct().size == 1
-            }
         } finally {
             response.countDown()
-            compose.mainClock.autoAdvance = true
         }
-        val chip = compose.onNode(action).assertIsDisplayed().getUnclippedBoundsInRoot()
-        val finalBottom = finish.getUnclippedBoundsInRoot().bottom.value
-        val distinct = (listOf(initialBottom) + frames + finalBottom).distinct()
-        assertTrue("Expected an animated path to the end: $distinct", distinct.size >= 5)
-        assertEquals(finalBottom, frames.last(), 0.5f)
-        assertTrue(distinct.zipWithNext().all { (start, next) -> start - next < 16f })
-        assertTrue(finalBottom.dp < chip.top)
-        assertEquals(inputBounds.left, chip.left)
-        val pane = compose.onNodeWithTag("followup_pane")
-        val bounds = pane.getUnclippedBoundsInRoot()
-        val pixels = pane.captureToImage().toPixelMap()
-        with(compose.density) {
-            val x = ((chip.left + chip.right) / 2 - bounds.left).roundToPx()
-            val inputY = (inputBounds.top - bounds.top).roundToPx()
-            val background = pixels[x, inputY - 1]
-            val borderY =
-                (inputY - 1 downTo (chip.top - bounds.top).roundToPx()).first {
-                    pixels[x, it] != background
-                }
-            assertEquals(6f, (inputY - borderY - 1).toDp().value, 1f)
-        }
+
+        val action = hasText(prompt) and hasClickAction()
+        compose.waitUntilExactlyOneExists(action, 5_000)
+        val bounds = compose.onNode(action).getUnclippedBoundsInRoot()
+        val viewport = conversation.getUnclippedBoundsInRoot()
+        val finishRow = compose.onNodeWithTag("conversation_finish_row").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected follow-up $bounds below the finish row $finishRow",
+            bounds.top >= finishRow.bottom,
+        )
+        assertTrue(
+            "Expected follow-up $bounds inside the conversation viewport $viewport",
+            bounds.top >= viewport.top && bounds.bottom <= viewport.bottom,
+        )
+        compose.onNode(action).assertIsDisplayed()
     }
 
     @Test
@@ -245,143 +177,6 @@ class ConversationFollowupRouteTest {
         assertEquals(listOf(eventId(1), eventId(4)), requested.toList())
     }
 
-    @Test
-    fun aFadeReversesInPlaceAndALaterDragTakesOverTheReverseList() {
-        val prompt = "Review the release"
-        val reply = "The release is ready.\n\n" + "Prepare a checklist entry.\n\n".repeat(42)
-        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Draft a release", reply))
-        fixture.followup = { followupResponse(eventId(1), prompt) }
-        openConversation {}
-        compose.waitUntilExactlyOneExists(hasText(prompt) and hasClickAction(), 5_000)
-        val conversation = compose.onNodeWithTag("conversation")
-        val finish = compose.onNodeWithTag("conversation_finish_row")
-        val open = finish.getUnclippedBoundsInRoot().bottom.value
-        val unpadded = (conversation.getUnclippedBoundsInRoot().bottom - 16.dp).value
-        compose.mainClock.autoAdvance = false
-        try {
-            // A slash popup temporarily takes precedence over the same eligible result.
-            compose.runOnIdle { placement.reportWorkflowBounds(Rect.Zero) }
-            compose.waitUntil("clearance starts shrinking", 5_000) {
-                compose.mainClock.advanceTimeByFrame()
-                finish.getUnclippedBoundsInRoot().bottom.value > open + 4f
-            }
-            val interrupt = finish.getUnclippedBoundsInRoot().bottom.value
-            compose.runOnIdle { placement.reportWorkflowBounds(null) }
-            compose.mainClock.advanceTimeByFrame()
-            val firstFrame = finish.getUnclippedBoundsInRoot().bottom.value
-            assertTrue(
-                "Reversal snapped to an endpoint: $firstFrame",
-                firstFrame > open && firstFrame < unpadded,
-            )
-            compose.waitUntil("clearance grows again", 5_000) {
-                compose.mainClock.advanceTimeByFrame()
-                finish.getUnclippedBoundsInRoot().bottom.value < interrupt
-            }
-            conversation.performTouchInput {
-                down(center)
-                moveBy(Offset(0f, 140.dp.toPx()))
-            }
-            compose.mainClock.advanceTimeBy(400)
-            conversation.performTouchInput { up() }
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-        compose.onNodeWithTag("conversation_jump").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_jump").performClick()
-        assertEquals(open, finish.getUnclippedBoundsInRoot().bottom.value, 1f)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w350dp-h360dp")
-    fun aLargeTextChipSkipsIntermediateSpacingWithReducedMotionAndLeavesRoomForFeedback() {
-        motionScale.floatValue = 0f
-        val response = CountDownLatch(1)
-        val prompt = "Review the checklist and include each launch date. ".repeat(6)
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            completedTurn(1, "Draft a release", "The release is ready.\n\n".repeat(12)),
-        )
-        fixture.followup = {
-            check(response.await(5, TimeUnit.SECONDS))
-            followupResponse(eventId(1), prompt)
-        }
-        val finish = compose.onNodeWithTag("conversation_finish_row")
-        val frames = mutableListOf<Float>()
-        try {
-            openConversation(fontScale = 2f) {}
-            val before = finish.getUnclippedBoundsInRoot().bottom.value
-            compose.mainClock.autoAdvance = false
-            response.countDown()
-            compose.waitUntil("the chip's measured space is applied", 5_000) {
-                compose.mainClock.advanceTimeByFrame()
-                frames += finish.getUnclippedBoundsInRoot().bottom.value
-                frames.last() < before
-            }
-            compose.mainClock.advanceTimeBy(200)
-            assertEquals(finish.getUnclippedBoundsInRoot().bottom.value, frames.last(), 0.5f)
-        } finally {
-            response.countDown()
-            compose.mainClock.autoAdvance = true
-        }
-        val chip = compose.onNodeWithTag("conversation_followup")
-        chip.assertIsDisplayed()
-        val message = "Feedback over the chip"
-        compose.runOnIdle { feedbackMessage.value = message }
-        compose.waitUntilExactlyOneExists(hasText(message), 5_000)
-        val snackbar = compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
-        assertTrue(snackbar.bottom <= chip.getUnclippedBoundsInRoot().top)
-    }
-
-    @Test
-    fun aSuccessfulSuggestionSurvivesReentryBeyondTenMinutesAndMissesCanRetry() {
-        val requests = AtomicInteger()
-        val prompt = "Review the release"
-        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Draft a release", "Drafted."))
-        fixture.followup = {
-            when (requests.incrementAndGet()) {
-                1 ->
-                    jsonResponse(
-                        """{"userEventId":"${eventId(1)}","followup":null,"status":"unavailable"}""",
-                    )
-                2 ->
-                    jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Try again"}}""")
-                        .setResponseCode(503)
-                else -> followupResponse(eventId(1), prompt)
-            }
-        }
-        openConversation {}
-        for (attempt in 1..2) {
-            compose.waitUntil("follow-up HTTP request $attempt", 5_000) {
-                compose.onAllNodes(hasTestTag("conversation")).fetchSemanticsNodes()
-                requests.get() >= attempt
-            }
-            assertEquals(attempt, requests.get())
-            compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
-            leaveConversation()
-            compose.runOnIdle { inChat.value = true }
-        }
-        val action = hasText(prompt) and hasClickAction()
-        compose.waitUntilExactlyOneExists(action, 5_000)
-        assertEquals(3, requests.get())
-        leaveConversation()
-        compose.runOnIdle {
-            ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
-            inChat.value = true
-        }
-        compose.waitUntilExactlyOneExists(action, 5_000)
-        assertEquals(3, requests.get())
-    }
-
-    private fun leaveConversation() {
-        compose.runOnIdle { inChat.value = false }
-        compose.waitUntilDoesNotExist(hasTestTag("conversation"), 5_000)
-    }
-
-    private fun followupResponse(key: String, prompt: String) =
-        jsonResponse(
-            """{"userEventId":"$key","followup":{"prompt":${JsonPrimitive(prompt)},"kind":"talk"},"status":"available"}""",
-        )
-
     private fun eventId(sequence: Int) =
         "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
 
@@ -410,10 +205,7 @@ class ConversationFollowupRouteTest {
             ),
         )
 
-    private fun openConversation(
-        fontScale: Float = 1f,
-        onFollowup: (String) -> Unit,
-    ): ChatListModel {
+    private fun openConversation(onFollowup: (String) -> Unit): ChatListModel {
         val model = compose.runOnIdle {
             val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
             cache = storage
@@ -432,45 +224,8 @@ class ConversationFollowupRouteTest {
         }
         compose.setContent {
             val list by model.uiState.collectAsStateWithLifecycle()
-            if (inChat.value) {
-                OkouTheme {
-                    val feedback = remember { SnackbarHostState() }
-                    LaunchedEffect(feedbackMessage.value) {
-                        feedbackMessage.value?.let {
-                            feedback.showSnackbar(it, duration = SnackbarDuration.Indefinite)
-                        }
-                    }
-                    CompositionLocalProvider(
-                        LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                    ) {
-                        Column(
-                            Modifier.fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                                .testTag("followup_pane"),
-                        ) {
-                            ConversationRoute(
-                                model.history,
-                                CHAT_PERSONAL,
-                                list,
-                                Modifier.weight(1f),
-                                feedback = feedback,
-                                stopPlacement = placement,
-                                onFollowup = onFollowup,
-                            )
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .padding(
-                                        horizontal = composerHorizontalInset(currentWindowSizeDp()),
-                                    )
-                                    .padding(top = ChatComposerTopInset),
-                            ) {
-                                Box(
-                                    Modifier.fillMaxWidth().height(56.dp).testTag("test_composer"),
-                                )
-                            }
-                        }
-                    }
-                }
+            OkouTheme {
+                ConversationRoute(model.history, CHAT_PERSONAL, list, onFollowup = onFollowup)
             }
         }
         compose.waitUntil(5_000) {
