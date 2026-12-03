@@ -15,6 +15,7 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import {
+  approvalExpirySql,
   approveMemberConnectorAccountSql,
   connectorAccessSelectionTarget,
   connectorAccessThreadOwner,
@@ -154,6 +155,41 @@ const policyDurationHours = {
   "allow-7d": 168,
 } satisfies Record<ConnectorAccountPolicyChoice, number | null>;
 
+function approvalExpiry(at: Date) {
+  return new Date(at.getTime() + policyDurationHours["allow-1h"] * 3_600_000);
+}
+
+export const grantMemberConnectorAccount$ = command(
+  async (
+    { set },
+    owner: ConnectorAccessOwner,
+    connectionId: string,
+    signal: AbortSignal,
+  ) => {
+    const at = nowDate();
+    const [row] = await set(writeDb$)
+      .update(connectors)
+      .set({
+        chatAccessAllowed: true,
+        chatAccessExpiresAt: approvalExpirySql(approvalExpiry(at)),
+        updatedAt: at,
+      })
+      .where(
+        and(
+          connectorAccessAccountOwner(owner),
+          eq(connectors.id, connectionId),
+        ),
+      )
+      .returning(policyColumns());
+    signal.throwIfAborted();
+    if (!row) {
+      return null;
+    }
+    await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
+    return accountPolicy(row, at);
+  },
+);
+
 export const updateConnectorAccountPolicy$ = command(
   async (
     { set },
@@ -234,9 +270,7 @@ export const approveMemberConnectorAccount$ = command(
     signal: AbortSignal,
   ) => {
     const at = nowDate();
-    const expiresAt = new Date(
-      at.getTime() + policyDurationHours["allow-1h"] * 3_600_000,
-    );
+    const expiresAt = approvalExpiry(at);
     const selected = parseRawRows(
       object({ connector_id: uuid() }),
       await set(writeDb$).execute(

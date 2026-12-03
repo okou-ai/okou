@@ -3,7 +3,10 @@ import {
   connectedConnectorsContract,
   type ConnectedConnectors,
 } from "@okouai/api-contracts/contracts/connected-connectors";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import {
+  chatConnectorAccessContract,
+  type MemberConnectorOverviewEntry,
+} from "@okouai/api-contracts/contracts/chat-connector-access";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { isIntegrationManagedCustomConnectorProviderAdapter } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
@@ -39,7 +42,10 @@ import {
 } from "../services/connector-catalog-slug-source.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "../services/feishu-custom-connector-permissions";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import { chatConnectorOverview } from "../services/chat-connector-overview.service";
+import {
+  chatConnectorOverview,
+  memberConnectorOverview,
+} from "../services/chat-connector-overview.service";
 import { settle } from "../utils";
 
 interface ConnectorOwner {
@@ -189,6 +195,36 @@ const ownerAuth = {
 } as const;
 const missing = notFound("Chat or connector account not found");
 
+const memberOverviewTargetScope$ = computed((get) => {
+  return {
+    ...get(owner$),
+    target: get(queryOf(chatConnectorAccessContract.memberOverviewTarget)),
+  };
+});
+const memberOverview$ = memberConnectorOverview(owner$, connected$);
+const memberOverviewTarget$ = memberConnectorOverview(
+  memberOverviewTargetScope$,
+  connectedConnectorBriefs(memberOverviewTargetScope$, context$),
+);
+function memberOverviewHandler(
+  entries$: Computed<Promise<MemberConnectorOverviewEntry[]>>,
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const result = await settle(get(entries$));
+    signal.throwIfAborted();
+    if (!result.ok) {
+      if (isConnectorCatalogUnavailableError(result.error)) {
+        return providerUnavailable(
+          "Connector catalog is temporarily unavailable",
+        );
+      }
+      throw result.error;
+    }
+    return { status: 200 as const, body: result.value };
+  });
+}
+
 const overviewScope$ = computed((get) => {
   return {
     ...get(owner$),
@@ -243,6 +279,14 @@ const overviewTargetHandler$ = command(
 );
 
 export const connectedConnectorsRoutes: readonly RouteEntry[] = [
+  {
+    route: chatConnectorAccessContract.memberOverview,
+    handler: authRoute(ownerAuth, memberOverviewHandler(memberOverview$)),
+  },
+  {
+    route: chatConnectorAccessContract.memberOverviewTarget,
+    handler: authRoute(ownerAuth, memberOverviewHandler(memberOverviewTarget$)),
+  },
   {
     route: connectedConnectorsContract.list,
     handler: authRoute(

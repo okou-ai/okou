@@ -100,29 +100,51 @@ final class ConnectorActionTests: XCTestCase {
     XCTAssertEqual(eventIDs.withLock { Set($0).count }, 1)
     XCTAssertEqual(eventIDs.withLock { $0.count }, 2)
   }
-  func testMemberApprovalSelectsTheAccountBeforeContinuing() async throws {
-    let selected = Mutex(false)
+  func testMemberApprovalRequiresFreshConsentAndDoesNotRepeatASubmittedRequest() async throws {
+    let allowed = Mutex(true)
+    let approvals = Mutex(0)
     let callbacks = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path
-        == "/api/chat-threads/\(FixtureData.threadID)/member-connector-account-approval"
-      {
-        XCTAssertEqual(request.httpMethod, "POST")
-        let body = try JSONDecoder().decode(
-          ChatConnectorSelection.self, from: chatRequestBody(request))
+      let method = request.httpMethod
+      let path = request.url!.path
+      let inputPath = "/api/chat-threads/\(FixtureData.threadID)/inputs"
+      if path == "/api/connector-account-access/\(FixtureData.accountID)/approve" {
+        XCTAssertEqual(method, "POST")
+        struct Body: Decodable { let target: ChatConnectorTarget }
+        let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
         XCTAssertEqual(body.target, .builtin("slack"))
-        XCTAssertEqual(body.connectionId, FixtureData.accountID)
-        selected.withLock { $0 = true }
+        approvals.withLock { $0 += 1 }
+        allowed.withLock { $0 = true }
         return ChatHTTPResponse(
-          body: try XCTUnwrap(String(data: JSONEncoder().encode(body), encoding: .utf8)))
+          body: "{\"connectionId\":\"\(FixtureData.accountID)\",\"enabled\":true}")
       }
-      if request.url!.path.hasSuffix("/connector-access") {
+      if path == "/api/connector-account-access/policies" {
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(query?.first { $0.name == "connectorSlug" }?.value, "slack")
+        XCTAssertNil(query?.first { $0.name == "threadId" })
+        let enabled = allowed.withLock { $0 }
         return ChatHTTPResponse(
-          body: FixtureData.access(
-            currentID: selected.withLock { $0 } ? FixtureData.accountID : nil))
+          body: "[{\"connectionId\":\"\(FixtureData.accountID)\",\"enabled\":\(enabled)}]")
+      }
+      if path == "\(inputPath)/\(FixtureData.attemptID)/status" {
+        let sent = callbacks.withLock { $0 > 0 }
+        let input =
+          sent
+          ? "{\"eventId\":\"\(FixtureData.attemptID)\",\"seqId\":3,\"createdAt\":\"2026-10-20T00:00:00Z\"}"
+          : "null"
+        return ChatHTTPResponse(
+          body: """
+            {"threadId":"\(FixtureData.threadID)","eventId":"\(FixtureData.attemptID)","status":"\(sent ? "queued" : "unavailable")","input":\(input),"replacement":null,"runId":null,"terminal":null}
+            """)
       }
       if request.url!.path == "/api/chat/events" {
-        XCTAssertTrue(selected.withLock { $0 })
+        XCTAssertTrue(allowed.withLock { $0 })
+        let event = try XCTUnwrap(
+          JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
+        XCTAssertEqual(event["clientEventId"] as? String, FixtureData.attemptID)
+        XCTAssertTrue(
+          (event["prompt"] as? String)?.contains("--connection-id \(FixtureData.accountID)") == true
+        )
         callbacks.withLock { $0 += 1 }
       }
       return try XCTUnwrap(FixtureData.response(request))
@@ -137,19 +159,32 @@ final class ConnectorActionTests: XCTestCase {
         webURL: fixture.baseURL, threadID: FixtureData.threadID))
     store.activate(action)
     try await waitForBusinessResult(watching: store) { store.active != nil }
+    XCTAssertTrue(try XCTUnwrap(store.active).memberAccessAllowed)
+    allowed.withLock { $0 = false }
+    store.submit()
+    try await waitForBusinessResult(watching: store) {
+      store.active?.memberAccessAllowed == false && store.active?.busy == false
+    }
+    XCTAssertEqual(approvals.withLock { $0 }, 0)
+    XCTAssertEqual(callbacks.withLock { $0 }, 0)
+
     store.submit()
     try await waitForBusinessResult(watching: store) { store.active == nil }
+    XCTAssertEqual(approvals.withLock { $0 }, 1)
     XCTAssertEqual(callbacks.withLock { $0 }, 1)
     let loaded = try await store.resources.read(action).load()
     let status = try XCTUnwrap(loaded)
-    XCTAssertTrue(status.selected)
-    selected.withLock { $0 = false }
-    let fresh = try XCTUnwrap(
-      ChatConnectorAction.parse(
-        actionURL + "&requestId=\(FixtureData.siblingID)", webURL: fixture.baseURL,
-        threadID: FixtureData.threadID))
-    let latest = try await store.resources.read(fresh).load()
-    XCTAssertFalse(try XCTUnwrap(latest).selected)
+    XCTAssertTrue(status.memberAccessAllowed)
+    allowed.withLock { $0 = false }
+    let reopened = self.store(fixture)
+    defer { reopened.close() }
+    reopened.activate(action)
+    try await waitForBusinessResult(watching: reopened) { reopened.active != nil }
+    XCTAssertFalse(try XCTUnwrap(reopened.active).memberAccessAllowed)
+    reopened.submit()
+    try await waitForBusinessResult(watching: reopened) { reopened.active == nil }
+    XCTAssertEqual(approvals.withLock { $0 }, 1)
+    XCTAssertEqual(callbacks.withLock { $0 }, 1)
   }
 
 }

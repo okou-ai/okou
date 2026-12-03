@@ -2058,17 +2058,19 @@
       "unsupportedIntelMac": "AppleシリコンMacが必要です",
       "yourComputer": "あなたのコンピュータ"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "コネクターアカウント",
-      "actionFailed": "アカウントを切り替えられませんでした。",
+      "actionFailed": "アカウントへのアクセスを確認できませんでした。",
+      "allowed": "{{account}} へのアクセスを許可済み",
       "allowForHour": "1時間許可",
+      "continuationSent": "続行リクエストを送信しました",
+      "continue": "続ける",
+      "continuing": "続行中…",
       "customConnector": "カスタムコネクター",
       "loadFailed": "このコネクターアカウントを読み込めませんでした。",
-      "memberScope": "すべてのチャットで許可し、このチャットでこのアカウントを選択します。",
+      "memberScope": "すべてのチャットでアクセスを許可します。",
       "reconnectRequired": "再接続が必要です。以降の実行では既存のフォールバックが使用される場合があります。",
-      "selected": "{{account}}に切り替えました",
-      "switching": "切り替え中...",
-      "title": "{{account}}に切り替えますか？",
+      "title": "{{account}} へのアクセスを許可しますか？",
       "unavailableDescription": "このアカウントは存在しないか、このコネクターでは利用できません。",
       "unavailableTitle": "アカウントを利用できません"
     },

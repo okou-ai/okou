@@ -2684,7 +2684,6 @@ interface RunTrackingDeps {
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
   automationSignals: Pick<ChatPanelSignals, "headerAutomations">;
   cancellationRecovery: ReturnType<typeof createCancellationRecoverySignals>;
-  reloadConnectorAccountPreference$: Command<void, []>;
 }
 
 const INITIAL_RENDER_GROUP_COUNT = 5;
@@ -3142,7 +3141,6 @@ function createRunTracking({
   subscribeThinkingSummaries$,
   automationSignals,
   cancellationRecovery,
-  reloadConnectorAccountPreference$,
 }: RunTrackingDeps) {
   const onSubscribed$ = createOnSubscribedCommand({
     threadId,
@@ -3166,10 +3164,7 @@ function createRunTracking({
         {
           threadId,
           invalidations: {
-            threadDetail: [
-              cancellationRecovery.reload$,
-              reloadConnectorAccountPreference$,
-            ],
+            threadDetail: [cancellationRecovery.reload$],
             automations: [
               automationSignals.headerAutomations.reloadAutomations$,
             ],
@@ -4146,7 +4141,6 @@ export function createChatPanelSignals(
     subscribeSessionOutput$: sessionOutput.subscribe$,
     automationSignals: threadOwned,
     cancellationRecovery,
-    reloadConnectorAccountPreference$: composer.connector.chatAccess.reload$,
   });
   const relations = createChatRelationSignals(threadId, messagePipeline);
   return {

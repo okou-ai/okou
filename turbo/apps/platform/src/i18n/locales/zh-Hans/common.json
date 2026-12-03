@@ -2058,17 +2058,19 @@
       "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac",
       "yourComputer": "你的电脑"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "连接器账户",
-      "actionFailed": "账户切换失败。",
+      "actionFailed": "无法确认账号权限。",
+      "allowed": "已允许使用 {{account}}",
       "allowForHour": "允许 1 小时",
+      "continuationSent": "已发送继续请求",
+      "continue": "继续",
+      "continuing": "正在继续…",
       "customConnector": "自定义连接器",
       "loadFailed": "无法加载这个连接器账户。",
-      "memberScope": "允许在你的所有聊天中使用，并在此聊天中选择此账号。",
+      "memberScope": "允许在你的所有对话中使用。",
       "reconnectRequired": "需要重新连接。之后的运行可能会继续使用现有的备用账户。",
-      "selected": "已切换到 {{account}}",
-      "switching": "正在切换…",
-      "title": "切换到 {{account}}？",
+      "title": "允许使用 {{account}}？",
       "unavailableDescription": "这个账户不存在，或者在这个连接器下不可用。",
       "unavailableTitle": "账户不可用"
     },

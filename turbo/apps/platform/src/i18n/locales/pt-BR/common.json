@@ -2094,17 +2094,19 @@
       "unsupportedIntelMac": "O {{assistantName}} Computer Use não é compatível com Macs com processador Intel.",
       "yourComputer": "Seu computador"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Conta do conector",
-      "actionFailed": "Não foi possível mudar de conta.",
+      "actionFailed": "Não foi possível confirmar o acesso à conta.",
+      "allowed": "Acesso a {{account}} permitido",
       "allowForHour": "Permitir por 1 hora",
+      "continuationSent": "Solicitação para continuar enviada",
+      "continue": "Continuar",
+      "continuing": "Continuando…",
       "customConnector": "Conector personalizado",
       "loadFailed": "Não foi possível carregar esta conta do conector.",
-      "memberScope": "Permita em todos os seus chats. Selecione esta conta aqui.",
+      "memberScope": "Permita o acesso em todos os seus chats.",
       "reconnectRequired": "É necessário reconectar. Execuções posteriores podem usar a alternativa existente.",
-      "selected": "Conta alterada para {{account}}",
-      "switching": "Mudando...",
-      "title": "Mudar para {{account}}?",
+      "title": "Permitir o acesso a {{account}}?",
       "unavailableDescription": "Esta conta não existe ou não está disponível para este conector.",
       "unavailableTitle": "Conta indisponível"
     },

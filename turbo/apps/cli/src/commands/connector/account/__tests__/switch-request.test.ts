@@ -164,7 +164,7 @@ describe("okou connector account switch-request command", () => {
     });
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      "Allow Work for GitHub across your Chats for 1 hour and select it in this Chat",
+      "Allow Work for GitHub across your Chats for 1 hour",
     );
     expect(output).toContain("end the current turn");
     expect(output).toContain("exact callback URL above verbatim");
@@ -219,7 +219,7 @@ describe("okou connector account switch-request command", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain(
-      "Allow Work for Acme Search across your Chats for 1 hour and select it in this Chat",
+      "Allow Work for Acme Search across your Chats for 1 hour",
     );
     expect(
       Array.from(actionUrlFromOutput(output).searchParams.entries()),

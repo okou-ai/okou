@@ -62,7 +62,6 @@ final class ComposerConnectorAccountResources {
   private var firstTask: Task<ChatConnectorAccounts, Error>?
   private var detailsTask: Task<[ChatConnectorAccountPolicy], Error>?
   private var moreTask: Task<Void, Error>?
-  private var pinnedTask: Task<ChatConnectorAccount?, Error>?
 
   init(
     composer: ComposerConnectorStore, connector: ChatComposerConnector,
@@ -194,7 +193,6 @@ final class ComposerConnectorAccountResources {
         throw CancellationError()
       }
       _ = try get(contextRevision)
-      let search = try get(keyword)
       let tail = try get(tail)
       let first = try get(first)
       let details = try get(details)
@@ -206,58 +204,13 @@ final class ComposerConnectorAccountResources {
       try Task.checkCancellation()
       try options.signal.checkCancellation()
       guard !isClosed else { throw CancellationError() }
-      var accounts = result.connections + (tail?.accounts ?? [])
-      if !managesAccounts, search.isEmpty, let id = current?.access.currentConnectionId,
-        !accounts.contains(where: { $0.id == id })
-      {
-        // Keep the selected account visible even when it falls outside the loaded pages.
-        let pinned: ChatConnectorAccount?
-        if result.defaultConnection?.id == id {
-          pinned = result.defaultConnection
-        } else {
-          pinned = try await readPinnedAccount(
-            id, service: composer.authorizationService, signal: options.signal
-          ).value
-          try Task.checkCancellation()
-          try options.signal.checkCancellation()
-        }
-        if let pinned { accounts.insert(pinned, at: 0) }
-      }
+      let accounts = result.connections + (tail?.accounts ?? [])
       let cursor: String?
       if let tail { cursor = tail.nextCursor } else { cursor = result.nextCursor }
-      let access: ChatConnectorAccess
-      if let current {
-        access = current.access
-      } else {
-        access = try await service.connectorAccess(
-          target: connector.target, threadID: nil)
-        try Task.checkCancellation()
-        try options.signal.checkCancellation()
-      }
       return Page(
-        accounts: accounts, nextCursor: cursor, access: access,
+        accounts: accounts, nextCursor: cursor, access: current?.access ?? connector.access,
         policies: policies)
     }
-  }
-
-  private func readPinnedAccount(
-    _ id: String, service: ChatConnectorService, signal: EvaluationSignal
-  ) -> Task<ChatConnectorAccount?, Error> {
-    let target = connector.target
-    let task = Task<ChatConnectorAccount?, Error> { @MainActor [weak self] in
-      do {
-        return try await service.account(id: id, target: target)
-      } catch let error as APIClientError where error.statusCode == 404 {
-        // The account was removed after the overview was read.
-        return nil
-      } catch {
-        if let self, !isClosed, !Task.isCancelled, !signal.isCancelled { didFail(error) }
-        throw error
-      }
-    }
-    pinnedTask = task
-    signal.onCancel { task.cancel() }
-    return task
   }
 
   lazy var deletionImpact = makeDeletionImpact()
@@ -304,14 +257,12 @@ final class ComposerConnectorAccountResources {
       firstTask?.cancel()
       moreTask?.cancel()
       moreTask = nil
-      pinnedTask?.cancel()
       try store.set(changeSearch, search)
     } catch { didFail(error) }
   }
 
   func reconcile() {
     guard !isClosed else { return }
-    pinnedTask?.cancel()
     do { try store.set(contextChanged) } catch { didFail(error) }
   }
 
@@ -320,7 +271,6 @@ final class ComposerConnectorAccountResources {
     generation = UUID()
     firstTask?.cancel()
     detailsTask?.cancel()
-    pinnedTask?.cancel()
     moreTask?.cancel()
     moreTask = nil
     do {
@@ -389,13 +339,11 @@ final class ComposerConnectorAccountResources {
     impactTask?.cancel()
     firstTask?.cancel()
     detailsTask?.cancel()
-    pinnedTask?.cancel()
     moreTask?.cancel()
     catalogTask = nil
     impactTask = nil
     firstTask = nil
     detailsTask = nil
-    pinnedTask = nil
     moreTask = nil
     do { try store.set(lifetime, false) } catch { didFail(error) }
     composer?.retireAccounts(self)
@@ -406,7 +354,6 @@ final class ComposerConnectorAccountResources {
     impactTask?.cancel()
     firstTask?.cancel()
     detailsTask?.cancel()
-    pinnedTask?.cancel()
     moreTask?.cancel()
   }
 }

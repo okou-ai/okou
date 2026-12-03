@@ -65,9 +65,7 @@ function availableInspection(
 
 export const switchConnectorAccountRequestCommand = new Command()
   .name("switch-request")
-  .description(
-    "Ask the owner to allow one exact account and select it in this Chat",
-  )
+  .description("Ask the owner to allow one exact account across their Chats")
   .argument(
     "<selector>",
     "Connector slug, custom UUID, or unique display name; builtin:/custom: prefixes accepted",
@@ -88,11 +86,11 @@ export const switchConnectorAccountRequestCommand = new Command()
     "after",
     `
 Example:
-  okou connector account switch-request github --connection-id <uuid> --callback-prompt "Continue the task with the selected GitHub account"
+  okou connector account switch-request github --connection-id <uuid> --callback-prompt "Continue the task with the approved GitHub account"
 
 Notes:
   - First run okou connector account list <slug> --json and use an exact returned connectionId
-  - The approval card explains the access scope and selects this exact account in the current Chat
+  - The approval card grants access. Switch to the approved account in the next Run before using it
   - ${CALLBACK_PROMPT_GUIDANCE}
   - Use this callback flow only when account switching is this turn's single access action
   - Return the generated URL verbatim with all query parameters, then end the current turn`,
@@ -182,7 +180,7 @@ Notes:
         });
 
         console.log(
-          `Allow ${label} for ${connector.label} across your Chats for 1 hour and select it in this Chat: [Review account access](${url})`,
+          `Allow ${label} for ${connector.label} across your Chats for 1 hour: [Review account access](${url})`,
         );
         printCallbackTurnInstruction();
       },
