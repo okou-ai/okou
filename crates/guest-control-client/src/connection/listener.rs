@@ -18,6 +18,11 @@ use super::request::deadline_after;
 use super::timing::GuestConnectionTiming;
 use super::{ConnectionState, READ_BUF_SIZE, Shared, reader_loop};
 
+// Linux caps the requested size at net.core.wmem_max and doubles it for
+// accounting. Aim for a budget comparable to the Guest's 4 MiB receive window.
+#[cfg(target_os = "linux")]
+const SEND_BUFFER_REQUEST_BYTES: usize = 2 * 1024 * 1024;
+
 struct ListenerSocketGuard {
     path: Option<String>,
 }
@@ -132,6 +137,15 @@ impl GuestControlClient {
                 format!("guest connection timeout after {}ms", timeout.as_millis()),
             )
         })??;
+
+        #[cfg(target_os = "linux")]
+        if let Err(error) = nix::sys::socket::setsockopt(
+            &stream,
+            nix::sys::socket::sockopt::SndBuf,
+            &SEND_BUFFER_REQUEST_BYTES,
+        ) {
+            tracing::info!(%error, "failed to enlarge guest control send buffer");
+        }
 
         Self::from_stream_with_timing(stream, deadline, timing, sandbox_id).await
     }
