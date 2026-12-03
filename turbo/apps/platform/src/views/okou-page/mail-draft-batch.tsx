@@ -654,7 +654,7 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
       ) : null}
       <Collapsible.Panel>
         {expanded && !state.discarded ? (
-          <div className="pb-2 pl-8 sm:pl-12">
+          <div className="pb-2 pl-14">
             <MailDraftBatchEmailDetails row={row} state={state} />
             <MailDraftBatchEmailActions
               row={row}
