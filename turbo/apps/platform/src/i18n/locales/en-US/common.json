@@ -570,12 +570,6 @@
       "success": "Artifact deleted",
       "title": "Delete {{title}}?"
     },
-    "editor": {
-      "edit": "Edit original",
-      "filePrompt": "Help me edit the original file. Download it, make my changes in the original format, and save back to the same artifact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Help me edit the original site {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "Editing is unavailable for this artifact."
-    },
     "favorites": {
       "add": "Add to favorites",
       "added": "Added to favorites",
@@ -2586,10 +2580,8 @@
       "commentLabel": "Additional feedback (optional)",
       "commentPlaceholder": "Tell us what you expected (optional)",
       "description": "Choose a reason or add a note. Both are optional.",
-      "dislike": "Dislike response",
       "goodResponse": "Good response",
       "label": "Response feedback",
-      "like": "Like response",
       "reasons": {
         "formatting": "Poor formatting",
         "inaccurate": "Inaccurate result",
@@ -2599,8 +2591,6 @@
         "slow": "Too slow or stuck"
       },
       "reasonsLabel": "Reasons (optional)",
-      "removeDislike": "Remove dislike",
-      "removeLike": "Remove like",
       "submit": "Submit feedback",
       "submitFailed": "Could not submit your feedback. Try again.",
       "thanks": "Thanks for your feedback",

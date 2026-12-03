@@ -570,12 +570,6 @@
       "success": "Artefakt gelöscht",
       "title": "{{title}} löschen?"
     },
-    "editor": {
-      "edit": "Original bearbeiten",
-      "filePrompt": "Hilf mir, die Originaldatei zu bearbeiten. Lade sie herunter, nimm meine Änderungen im ursprünglichen Format vor und speichere sie im selben Artefakt.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Hilf mir, die ursprüngliche Website {{site}} zu bearbeiten.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "Dieses Artefakt kann derzeit nicht bearbeitet werden."
-    },
     "favorites": {
       "add": "Zu den Favoriten hinzufügen",
       "added": "Zu den Favoriten hinzugefügt",
@@ -2586,10 +2580,8 @@
       "commentLabel": "Zusätzliches Feedback (optional)",
       "commentPlaceholder": "Was hattest du erwartet? (optional)",
       "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
-      "dislike": "Antwort gefällt mir nicht",
       "goodResponse": "Gute Antwort",
       "label": "Antwort bewerten",
-      "like": "Antwort gefällt mir",
       "reasons": {
         "formatting": "Schlecht formatiert",
         "inaccurate": "Falsches Ergebnis",
@@ -2599,8 +2591,6 @@
         "slow": "Zu langsam oder hängt"
       },
       "reasonsLabel": "Gründe (optional)",
-      "removeDislike": "„Gefällt mir nicht“ zurücknehmen",
-      "removeLike": "„Gefällt mir“ zurücknehmen",
       "submit": "Feedback senden",
       "submitFailed": "Dein Feedback konnte nicht gesendet werden. Versuche es erneut.",
       "thanks": "Danke für dein Feedback",

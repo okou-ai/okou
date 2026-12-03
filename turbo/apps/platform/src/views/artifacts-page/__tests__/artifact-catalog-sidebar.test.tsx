@@ -63,9 +63,10 @@ function sidebar(): HTMLElement | null {
   );
 }
 
-test("A reader can return to the catalog after previewing a text artifact", async () => {
+test("An editor previews the original from the catalog and can return to the list", async () => {
   const summary = artifact({
     id: "a0000000-0000-4000-a000-000000000e01",
+    accessRole: "editor",
     title: "launch-plan.txt",
   });
   serveCatalog(summary);

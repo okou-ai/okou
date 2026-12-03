@@ -16,7 +16,6 @@ import {
 import { createZoomableImageCanvasSignals } from "./zoomable-image-canvas.ts";
 
 export interface SharedArtifactPreview {
-  readonly editorArtifactId?: string;
   readonly filename: string;
   readonly contentType: string;
   readonly preview: AttachmentLightboxState;
@@ -95,7 +94,6 @@ export function createSharedArtifactPreview(
     filename: artifact.filename,
     contentType: artifact.contentType,
     preview,
-    editorArtifactId: artifact.editorArtifactId,
     publicUrl: artifact.expiresAt === undefined ? contentUrl.href : null,
     sharedThreadSnapshot: artifact.sharedThreadSnapshot === true,
   };

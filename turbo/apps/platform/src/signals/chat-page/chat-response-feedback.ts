@@ -157,6 +157,7 @@ export function createChatResponseFeedbackSignals(
       );
       if (!remove) {
         set(celebration$, { runId, pageVersion });
+        // The thanks avatar's animation spans this window.
         timeout(
           () => {
             set(celebration$, null);

@@ -585,12 +585,6 @@
       "success": "Artefact supprimé",
       "title": "Supprimer {{title}} ?"
     },
-    "editor": {
-      "edit": "Modifier l’original",
-      "filePrompt": "Aide-moi à modifier le fichier original. Télécharge-le, applique mes modifications en conservant son format et enregistre-le dans le même artefact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Aide-moi à modifier le site d’origine {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "La modification de cet artefact est indisponible."
-    },
     "favorites": {
       "add": "Ajouter aux favoris",
       "added": "Ajouté aux favoris",
@@ -2632,10 +2626,8 @@
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
-      "dislike": "Je n’aime pas cette réponse",
       "goodResponse": "Bonne réponse",
       "label": "Évaluer la réponse",
-      "like": "J’aime cette réponse",
       "reasons": {
         "formatting": "Mise en forme peu soignée",
         "inaccurate": "Résultat inexact",
@@ -2645,8 +2637,6 @@
         "slow": "Trop lent ou bloqué"
       },
       "reasonsLabel": "Motifs (facultatifs)",
-      "removeDislike": "Retirer la mention « Je n’aime pas »",
-      "removeLike": "Retirer la mention « J’aime »",
       "submit": "Envoyer mon avis",
       "submitFailed": "Impossible d’envoyer votre avis. Réessayez.",
       "thanks": "Merci pour votre avis",

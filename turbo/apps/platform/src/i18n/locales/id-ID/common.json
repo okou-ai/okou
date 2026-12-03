@@ -569,12 +569,6 @@
       "success": "Artefak dihapus",
       "title": "Hapus {{title}}?"
     },
-    "editor": {
-      "edit": "Edit versi asli",
-      "filePrompt": "Bantu saya mengedit file asli. Unduh file, terapkan perubahan saya dalam format aslinya, lalu simpan kembali ke artefak yang sama.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Bantu saya mengedit situs asli {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "Artefak ini tidak dapat diedit."
-    },
     "favorites": {
       "add": "Tambahkan ke favorit",
       "added": "Ditambahkan ke favorit",
@@ -2571,10 +2565,8 @@
       "commentLabel": "Masukan tambahan (opsional)",
       "commentPlaceholder": "Ceritakan hasil yang Anda harapkan (opsional)",
       "description": "Pilih alasan atau tambahkan catatan. Anda juga bisa langsung mengirim tanpa mengisi apa pun.",
-      "dislike": "Tidak suka respons",
       "goodResponse": "Tanggapan bagus",
       "label": "Masukan tanggapan",
-      "like": "Sukai respons",
       "reasons": {
         "formatting": "Format kurang rapi",
         "inaccurate": "Hasil tidak akurat",
@@ -2584,8 +2576,6 @@
         "slow": "Terlalu lambat atau macet"
       },
       "reasonsLabel": "Alasan (opsional)",
-      "removeDislike": "Batalkan tidak suka",
-      "removeLike": "Batalkan suka",
       "submit": "Kirim masukan",
       "submitFailed": "Masukan tidak dapat dikirim. Silakan coba lagi.",
       "thanks": "Terima kasih atas masukan Anda",

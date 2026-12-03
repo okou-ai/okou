@@ -570,12 +570,6 @@
       "success": "आर्टिफ़ैक्ट हटा दिया गया",
       "title": "{{title}} हटाएँ?"
     },
-    "editor": {
-      "edit": "मूल फ़ाइल संपादित करें",
-      "filePrompt": "मूल फ़ाइल संपादित करने में मेरी मदद करें। इसे डाउनलोड करें, मेरे बताए बदलाव मूल फ़ॉर्मैट में करें और उसी आर्टिफ़ैक्ट में सेव करें।\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "मूल साइट {{site}} को संपादित करने में मेरी मदद करें।\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "इस आर्टिफ़ैक्ट का संपादन उपलब्ध नहीं है।"
-    },
     "favorites": {
       "add": "पसंदीदा में जोड़ें",
       "added": "पसंदीदा में जोड़ दिया गया",
@@ -2586,10 +2580,8 @@
       "commentLabel": "अतिरिक्त फ़ीडबैक (वैकल्पिक)",
       "commentPlaceholder": "बताएँ कि आपको किस नतीजे की उम्मीद थी (वैकल्पिक)",
       "description": "कारण चुनें या टिप्पणी जोड़ें। आप बिना कुछ भरे भी भेज सकते हैं।",
-      "dislike": "जवाब नापसंद करें",
       "goodResponse": "अच्छा उत्तर",
       "label": "उत्तर पर फ़ीडबैक",
-      "like": "जवाब पसंद करें",
       "reasons": {
         "formatting": "खराब फ़ॉर्मैटिंग",
         "inaccurate": "गलत नतीजा",
@@ -2599,8 +2591,6 @@
         "slow": "बहुत धीमा या अटक गया"
       },
       "reasonsLabel": "कारण (वैकल्पिक)",
-      "removeDislike": "नापसंद हटाएँ",
-      "removeLike": "पसंद हटाएँ",
       "submit": "फ़ीडबैक भेजें",
       "submitFailed": "फ़ीडबैक भेजा नहीं जा सका। फिर से कोशिश करें।",
       "thanks": "आपके फ़ीडबैक के लिए धन्यवाद",

@@ -88,9 +88,6 @@ export function ArtifactCatalogSidebar() {
     <ArtifactCatalogSidebarEntry>
       <ArtifactSidebarContent
         artifactId={detail.data.id}
-        editorArtifactId={
-          detail.data.accessRole === "editor" ? detail.data.id : undefined
-        }
         viewerOnly={
           detail.data.accessRole === "editor" || detail.data.isOwner === false
         }

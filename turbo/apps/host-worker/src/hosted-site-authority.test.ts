@@ -227,41 +227,6 @@ it("decorates authorized standalone HTML with a shared banner and a credential-f
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
 });
 
-it.each([true, false])(
-  "routes an edit link according to the current site permission (%s)",
-  async (enabled) => {
-    const id = "00000000-0000-4000-8000-000000000041";
-    server.use(
-      http.get(endpoint, () => {
-        return HttpResponse.json({
-          allowed: true,
-          decision: "allow",
-          presentation: {
-            showBanner: false,
-            title: "Report",
-            siteUrl: "https://demo.okou.app/",
-            downloadAllowed: true,
-            ...(enabled ? { editorArtifactId: id } : {}),
-          },
-        });
-      }),
-    );
-    const response = await fetchWorker(
-      new Request("https://demo.okou.app/?okou-edit=1", {
-        headers: { "Sec-Fetch-Dest": "document" },
-      }),
-      {
-        ...environment(),
-        HOSTED_SITE_AUTH_URL: "https://app.okou.ai/hosted-site-authorize",
-      },
-    );
-    expect(response.status).toBe(enabled ? 302 : 200);
-    expect(response.headers.get("Location")).toBe(
-      enabled ? `https://app.okou.ai/artifacts/${id}/edit` : null,
-    );
-  },
-);
-
 it("withholds Site downloads when the owner's plan does not include them", async () => {
   server.use(
     http.get(endpoint, () => {

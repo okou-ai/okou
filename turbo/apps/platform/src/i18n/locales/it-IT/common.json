@@ -585,12 +585,6 @@
       "success": "Artefatto eliminato",
       "title": "Eliminare {{title}}?"
     },
-    "editor": {
-      "edit": "Modifica l’originale",
-      "filePrompt": "Aiutami a modificare il file originale. Scaricalo, applica le modifiche nel formato originale e salvalo nello stesso artefatto.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Aiutami a modificare il sito originale {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "La modifica di questo artefatto non è disponibile."
-    },
     "favorites": {
       "add": "Aggiungi ai preferiti",
       "added": "Aggiunto ai preferiti",
@@ -2632,10 +2626,8 @@
       "commentLabel": "Commento aggiuntivo (facoltativo)",
       "commentPlaceholder": "Dicci cosa ti aspettavi (facoltativo)",
       "description": "Scegli un motivo o aggiungi un commento. Puoi anche inviare senza compilare nulla.",
-      "dislike": "Non mi piace la risposta",
       "goodResponse": "Buona risposta",
       "label": "Valuta la risposta",
-      "like": "Mi piace la risposta",
       "reasons": {
         "formatting": "Formattazione poco curata",
         "inaccurate": "Risultato inesatto",
@@ -2645,8 +2637,6 @@
         "slow": "Troppo lento o bloccato"
       },
       "reasonsLabel": "Motivi (facoltativi)",
-      "removeDislike": "Rimuovi «Non mi piace»",
-      "removeLike": "Rimuovi «Mi piace»",
       "submit": "Invia feedback",
       "submitFailed": "Non è stato possibile inviare il feedback. Riprova.",
       "thanks": "Grazie per il tuo feedback",
