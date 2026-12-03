@@ -44,9 +44,12 @@ internal suspend fun <E : Throwable> retryBoundedRead(
 }
 
 /** Timing after the operation owner has decided that another attempt is eligible. */
-internal fun boundedRetryDelayMillis(retries: Int, failure: Throwable? = null): Long? {
+internal fun boundedRetryDelayMillis(retries: Int, failure: Throwable? = null): Long? =
+    boundedRetryDelayMillis(retries, retryAfterSeconds = failure?.retryAfterSeconds())
+
+internal fun boundedRetryDelayMillis(retries: Int, retryAfterSeconds: Long?): Long? {
     val defaultDelay = finiteReadRetryDelays.getOrNull(retries) ?: return null
-    return retryAfterDelayMillis(failure?.retryAfterSeconds()) ?: defaultDelay
+    return retryAfterDelayMillis(retryAfterSeconds) ?: defaultDelay
 }
 
 /** Timing for transient API failures on reads and writes that are safe to repeat. */

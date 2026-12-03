@@ -3,8 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
+import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
-import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.contentReadCacheIsStale
@@ -554,7 +554,7 @@ internal constructor(
         if (!isCurrent()) return ArtifactSaveResult.Denied
         return try {
             // The private temporary destination can be replaced on a recoverable retry.
-            retryArtifactOperation { service.save(original, destination) }
+            retryArtifactOperation(canRetry = ::isCurrent) { service.save(original, destination) }
             if (isCurrent()) ArtifactSaveResult.Saved else ArtifactSaveResult.Denied
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -566,7 +566,7 @@ internal constructor(
             if (error is ApiFailure.Http && error.status in 401..404) {
                 withdrawExport(id)
                 ArtifactSaveResult.Denied
-            } else ArtifactSaveResult.Failed
+            } else if (isCurrent()) ArtifactSaveResult.Failed else ArtifactSaveResult.Denied
         }
     }
 
@@ -1359,32 +1359,25 @@ internal suspend fun <T> retryArtifactOperation(
     canRetry: () -> Boolean = { true },
     operation: suspend (remainingRetries: Int) -> T,
 ): T {
-    repeat(finiteReadRetryDelays.size) { usedRetries ->
-        val remainingRetries = finiteReadRetryDelays.size - usedRetries
+    var retries = 0
+    while (true) {
         try {
-            return operation(remainingRetries)
+            return operation(finiteReadRetryDelays.size - retries)
         } catch (error: Exception) {
             if (
                 error is CancellationException ||
-                    !canRetry() ||
                     artifactProblem(error) != ArtifactProblem.Temporary
-            ) {
-                throw error
-            }
-            delay(
-                artifactRetryDelayMillis(
-                    remainingRetries,
-                    (error as? ApiFailure.Http)?.retryAfterSeconds,
-                ),
             )
+                throw error
+            val wait = boundedRetryDelayMillis(retries, error) ?: throw error
+            if (!canRetry()) throw error
+            delay(wait)
+            currentCoroutineContext().ensureActive()
+            if (!canRetry()) throw error
+            retries++
         }
     }
-    return operation(0)
 }
-
-internal fun artifactRetryDelayMillis(remainingRetries: Int, retryAfterSeconds: Long?): Long =
-    retryAfterDelayMillis(retryAfterSeconds)
-        ?: finiteReadRetryDelays[finiteReadRetryDelays.size - remainingRetries]
 
 private fun ArtifactPreviewState.withoutSave(): ArtifactPreviewState =
     copy(access = access?.copy(save = null, previewOnly = true))
