@@ -72,7 +72,7 @@ export interface ConnectorAccountActionSignals {
   readonly continued$: Computed<boolean>;
   readonly confirm$: Command<
     Promise<void>,
-    ["allow" | "continue", AbortSignal]
+    [grantConfirmed: boolean, signal: AbortSignal]
   >;
 }
 
@@ -246,7 +246,7 @@ export function createConnectorAccountActionSignals(
   const confirm$ = command(
     async (
       { get, set },
-      action: "allow" | "continue",
+      grantConfirmed: boolean,
       signal: AbortSignal,
     ): Promise<void> => {
       if (get(continued$)) {
@@ -276,7 +276,7 @@ export function createConnectorAccountActionSignals(
       }
       const { connectionId } = descriptor.selection;
       if (!status.allowed) {
-        if (action !== "allow") {
+        if (!grantConfirmed) {
           return;
         }
         await accept(

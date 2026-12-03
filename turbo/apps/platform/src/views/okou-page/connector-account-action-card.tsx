@@ -273,10 +273,7 @@ function ReadyConnectorAccountActionCard({
           className="w-full shrink-0 @[640px]:w-auto"
           disabled={submitting}
           onClick={() => {
-            detach(
-              confirm(allowed ? "continue" : "allow", pageSignal),
-              Reason.DomCallback,
-            );
+            detach(confirm(!allowed, pageSignal), Reason.DomCallback);
           }}
         >
           {submitting ? (
