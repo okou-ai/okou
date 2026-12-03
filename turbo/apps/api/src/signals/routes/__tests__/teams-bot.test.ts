@@ -5,8 +5,9 @@ import {
   teamsBotIngressResponseSchema,
 } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
   array,
   object,
@@ -17,12 +18,19 @@ import {
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { teamsBotRoutes } from "../teams-bot";
 import { teamsConnectRoutes } from "../teams-connect";
+import { createBddApi } from "./helpers/api-bdd";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 import { connectTeamsAccountForTest } from "./helpers/teams-account";
 import {
@@ -515,4 +523,135 @@ describe("POST /api/webhooks/teams/bot", () => {
     });
     expect(connection.installUrl).toStrictEqual(expect.any(String));
   });
+
+  it(
+    "teams-bot-029 clears thinking and preserves attribution for Teams run admission failures",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fixture = teamsConnectFixture();
+      setupTeamsConnectTestEnv();
+      const posts = captureBotPosts(fixture);
+      const serviceUrl = fixture.serviceUrl.replace(/\/+$/u, "");
+      const graphChannel =
+        "https://graph.microsoft.com/v1.0/teams/:teamId/channels/:channelId/messages";
+      const reactions: {
+        readonly conversation: string;
+        readonly activityId: string;
+        readonly reaction: string;
+        readonly action: "add" | "remove";
+      }[] = [];
+      server.use(
+        http.post(
+          `https://login.microsoftonline.com/${fixture.teamsTenantId}/oauth2/v2.0/token`,
+          () => {
+            return HttpResponse.json({
+              access_token: randomUUID(),
+              token_type: "Bearer",
+              expires_in: 3600,
+            });
+          },
+        ),
+        http.get(graphChannel, () => {
+          return HttpResponse.json({ value: [] });
+        }),
+        http.get(`${graphChannel}/:id`, ({ params }) => {
+          return HttpResponse.json({
+            id: String(params.id),
+            body: { content: "run without entitlement", contentType: "text" },
+          });
+        }),
+        http.get(`${graphChannel}/:id/replies`, () => {
+          return HttpResponse.json({ value: [] });
+        }),
+        http.put<{
+          conversationId: string;
+          activityId: string;
+          reaction: string;
+        }>(
+          `${serviceUrl}/v3/conversations/:conversationId/activities/:activityId/reactions/:reaction`,
+          ({ params }) => {
+            reactions.push({
+              conversation: params.conversationId,
+              activityId: params.activityId,
+              reaction: decodeURIComponent(params.reaction),
+              action: "add",
+            });
+            return new HttpResponse(null, { status: 204 });
+          },
+        ),
+        http.delete<{
+          conversationId: string;
+          activityId: string;
+          reaction: string;
+        }>(
+          `${serviceUrl}/v3/conversations/:conversationId/activities/:activityId/reactions/:reaction`,
+          ({ params }) => {
+            reactions.push({
+              conversation: params.conversationId,
+              activityId: params.activityId,
+              reaction: decodeURIComponent(params.reaction),
+              action: "remove",
+            });
+            return new HttpResponse(null, { status: 204 });
+          },
+        ),
+      );
+
+      await installTeamsForTest(context.signal, fixture);
+      await connectTeamsAccountForTest(context, fixture, {
+        learnSender: false,
+      });
+      const adminActor = createBddApi(context).user({
+        userId: fixture.userId,
+        orgId: fixture.orgId,
+        orgRole: "org:admin",
+      });
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: fixture.userId,
+          orgId: fixture.orgId,
+          orgRole: "org:admin",
+        },
+        { [FeatureSwitchKey.OkouDebug]: true },
+      );
+      onTestFinished(async () => {
+        await deleteFeatureSwitchesForUser(context, {
+          userId: fixture.userId,
+          orgId: fixture.orgId,
+          orgRole: "org:admin",
+        });
+      });
+      await publicPlanLifecycle(context, adminActor, "pro").update("canceled");
+
+      const activityId = teamsFixtureExternalId(fixture, "suspended-admission");
+      await deliverToBot(
+        teamsMessageActivityForTest(fixture, {
+          id: activityId,
+          text: "<at>Nova</at> run without entitlement",
+        }),
+      );
+      await flushWaitUntilForTest();
+
+      expect(posts).toHaveLength(1);
+      expect(posts[0]?.inReplyTo).toBe(activityId);
+      expect(posts[0]?.activity.textFormat).toBe("markdown");
+      expect(posts[0]?.activity.text).toBeTruthy();
+      expect(posts[0]?.activity.text).not.toContain("Sent via");
+      expect(reactions).toStrictEqual([
+        {
+          conversation: fixture.teamsConversationId,
+          activityId,
+          reaction: "1f4ad_thoughtballoon",
+          action: "add",
+        },
+        {
+          conversation: fixture.teamsConversationId,
+          activityId,
+          reaction: "1f4ad_thoughtballoon",
+          action: "remove",
+        },
+      ]);
+    },
+  );
 });
