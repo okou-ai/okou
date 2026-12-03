@@ -160,7 +160,7 @@ describe("Vercel OAuth provider", () => {
       }),
       http.get(userUrl, ({ request }) => {
         expect(request.headers.get("authorization")).toBe(
-          `Bearer ${shortToken.access_token}`,
+          "Bearer test-code-token",
         );
         return HttpResponse.json({ user: account });
       }),
@@ -197,6 +197,9 @@ describe("Vercel OAuth provider", () => {
 
   it("requires an installation ID before accepting a new authorization", async () => {
     server.use(
+      http.get(userUrl, () => {
+        return HttpResponse.json({ user: account });
+      }),
       http.post(tokenUrl, () => {
         return HttpResponse.json({ access_token: "test-code-token" });
       }),

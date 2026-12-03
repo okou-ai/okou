@@ -25,11 +25,12 @@ export const vercelProvider: AuthCodeConnectorAuthProvider<"vercel"> = {
         args.code,
         args.redirectUri,
       );
+      const userInfo = await fetchVercelUserInfo(codeExchange.accessToken);
       if (!Object.hasOwn(args.authCodeGrant.outputs, "installationId")) {
         return {
           outputs: { accessToken: codeExchange.accessToken },
           scopes: [],
-          userInfo: await fetchVercelUserInfo(codeExchange.accessToken),
+          userInfo,
         };
       }
       const { installationId } = codeExchange;
@@ -49,7 +50,7 @@ export const vercelProvider: AuthCodeConnectorAuthProvider<"vercel"> = {
           args.authCodeGrant.scopes,
           /\s+/u,
         ),
-        userInfo: await fetchVercelUserInfo(token.accessToken),
+        userInfo,
       };
     },
   },
