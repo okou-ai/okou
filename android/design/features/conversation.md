@@ -677,6 +677,9 @@ turns. Page at the end without moving the anchor.
 Below it list accessible origins, workflows and automations, and
 related chats if present. Use confirmed per-chat persisted cache
 immediately and sync on open, fetching uncached pages as needed.
+When updates arrive during a Related Chats read, finish that read and
+keep its feedback in place. Refresh once more for pending updates in
+the same conversation.
 Show ordinary first-page, top bar, and paging feedback. Preview failure
 belongs in the preview. Show full empty only when every section is
 confirmed empty, and `No artifacts yet` when only the artifact section is
