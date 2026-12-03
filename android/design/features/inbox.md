@@ -210,15 +210,21 @@ Use the latest toggle if recovery finishes after the user has changed it.
   submission with `Project name must be 120 characters or fewer` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
   and returns to More.
-- Create freezes the name and disables repeated submission and close
-  with `Creating…` in the original action. An unknown result checks the
-  same creation with `Checking…`. Safe replay belongs to the same
-  attempt. On exhaustion or confirmed failure reenable editing and show
-  `Couldn’t create the project. The name has been kept.` under the field. On confirmation close the
-  panel and show one expanded new Project at its server order. Switch
-  to Inbox from other filters, scroll into view if needed, and focus
-  the new row. Keep the detail pane's chat, position and draft. An
-  expanded empty Project offers `New chat in this Project`.
+- For standalone creation, Create freezes the name and disables repeated
+  submission and close with `Creating…` in the original action. An unknown
+  result checks the same creation with `Checking…`. On rejection or if the
+  check ends without confirmation, reenable editing and show
+  `Couldn’t create the project. The name has been kept.` under the field.
+  After an inconclusive check the Project may already exist. While the
+  result is unconfirmed, submitting the same trimmed name from the retained
+  editor checks the original creation again. A matching result confirms it.
+  Any safe replay uses the original request and Project identity. A
+  different name starts a new creation. On confirmation close the panel
+  and show one expanded new Project at its server order. Switch to Inbox
+  from other filters, scroll into view if needed, and focus the new row.
+  Keep the detail pane's chat, position and draft. An expanded empty
+  Project offers `New chat in this Project`. Creating a Project with a
+  new chat uses [first-send confirmation](composer.md#first-send-confirmation).
 - Rename Project uses the same naming panel. Rename Chat shows current
   name in the field with accessibility name `New name`. Saving uses
   `Saving…` in place. Confirmation closes the form and updates list,
@@ -325,7 +331,11 @@ position and focus.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Check Project deletion
   preserves children and pending drafts, and that a failed operation
-  recovers the latest confirmed membership and order.
+  recovers the latest confirmed membership and order. Lose the standalone
+  creation receipt and exhaust the checks. Verify the failure message and
+  retained name. Resubmit that name in the same editor. Cover both a check
+  that finds the created Project and a safe replay of the original request.
+  Verify one Project in each case.
 - Search with local and remote results, a failed group and no results.
   Navigate to chat, highlighted message, workflow and artifact, and
   verify the source route, focus and scroll on Back.

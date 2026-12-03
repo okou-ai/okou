@@ -98,12 +98,20 @@ overlay follows IME insets. In compact height keep the body scrollable
 and the input above the IME. When an inline retry is needed, place it
 above the destination and Close row so it stays visible and reachable.
 
-Use the specified accessible chat if it still exists. Use a new chat at
-send when no source is specified or the old source is confirmed removed.
-An unverified target keeps the edit and shows feedback. Include the card's
-context and current attachments. Collapsing preserves the card draft.
-Confirmation clears that draft and advances the feed in place. Failure keeps
-the card, input and applicable actions.
+Show the specified chat while editing when it is accessible. With no
+specified source, show `New chat` from the start and send there. Before the
+first submission, recheck any specified chat. Send to it if it is still
+accessible. If the check confirms the chat is gone, including after
+deletion during editing, change the destination to `New chat` and send on
+the same tap without a second confirmation. If the check cannot establish
+the destination, keep the draft and attachments,
+show action failure feedback, and leave the direction unsent. This fallback
+applies to custom directions. An unavailable [Project target](composer.md#project-target)
+requires the user to select a destination again.
+
+Include the card's context and current attachments. Collapsing preserves
+the card draft. Confirmation clears that draft and advances the feed in
+place. Failure keeps the card, input and applicable actions.
 
 ## Feedback
 
@@ -170,7 +178,12 @@ or the whole card when the card itself becomes inaccessible.
   read-only chip in light and dark, the single-line name at large text sizes,
   and the full destination in the input's accessible name. In a short window
   with the IME open, verify Close is independently reachable. Collapse and
-  reopen the draft, then compare failed and confirmed sends.
+  reopen the draft. Send to the accessible source, then repeat with no
+  source and verify the send goes to `New chat`. Delete a displayed source
+  before Send and verify one send to `New chat` without a second
+  confirmation. With a temporary failure to check the source, verify the
+  draft and attachments remain, feedback appears, and the direction stays
+  unsent.
 - Open Feedback and verify the native list row against the panel surface.
   Try paging while the panel or editor is active. Fail and resubmit from
   the original row. Repeat credit acknowledgement failure and recovery
