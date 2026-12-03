@@ -51,7 +51,6 @@ const completionRunColumns = Object.freeze({
   framework: agentRuns.framework,
   frameworkSessionId: agentRuns.frameworkSessionId,
   result: agentRuns.result,
-  legacyConversationHistoryHash: agentRuns.legacyConversationHistoryHash,
   modelProvider: agentRuns.modelProvider,
   modelProviderId: agentRuns.modelProviderId,
   modelProviderCredentialScope: agentRuns.modelProviderCredentialScope,
@@ -140,7 +139,7 @@ function outputDecision(input: CompletionPublicationInput) {
   const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
     AND r.existing_valid AND r.result ? 'storageOutputs'
     AND r.framework = ${identity.type} AND r.framework_session_id = ${identity.sessionId}
-    AND r.legacy_conversation_history_hash IS NULL AND r.existing_result->'storageOutputs' = r.output_storage`;
+    AND r.existing_result->'storageOutputs' = r.output_storage`;
   return sql`SELECT r.*, ${exactRetry} AS exact_retry,
     (CASE WHEN ${exactRetry} THEN r.existing_result ELSE jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
