@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.166.0](https://github.com/okou-ai/okou/compare/api-v2.165.0...api-v2.166.0) (2026-12-03)
+
+
+### Features
+
+* add account selection to the google drive picker ([#53103](https://github.com/okou-ai/okou/issues/53103)) ([413f7c1](https://github.com/okou-ai/okou/commit/413f7c17f3d0f287afd26b305085d3f34339524a))
+* **billing:** redeem standalone member usage packs ([#53116](https://github.com/okou-ai/okou/issues/53116)) ([e60f4f7](https://github.com/okou-ai/okou/commit/e60f4f78bfb84d9cfa4e17593acec6401fa2a812))
+
+
+### Bug Fixes
+
+* preserve agentphone send rate limits and partial receipts ([#53127](https://github.com/okou-ai/okou/issues/53127)) ([984d65d](https://github.com/okou-ai/okou/commit/984d65dbc8918c96094f7da61ca30d14e4fc7931))
+
+
+### Refactoring
+
+* **api:** remove debug event forwarding remnants ([#53137](https://github.com/okou-ai/okou/issues/53137)) ([cb9161d](https://github.com/okou-ai/okou/commit/cb9161db07e2217a327707436ad5886250cf9097))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+    * @okouai/core bumped to 8.905.0
+    * @okouai/db bumped to 2.79.6
+    * @okouai/pi-agent-runtime bumped to 1.52.148
+
 ## [2.165.0](https://github.com/okou-ai/okou/compare/api-v2.164.1...api-v2.165.0) (2026-12-03)
 
 
