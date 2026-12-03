@@ -1,3 +1,4 @@
+import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -93,7 +94,6 @@ import {
   AlertTriangle,
   ArrowUp,
   AudioLines,
-  FolderOpen,
   Bolt,
   Check,
   Download,
@@ -2833,11 +2833,7 @@ function useComposerAddMenuGroups(
   const { t } = useTranslation();
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
-  const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
-  const pickerPreparation = useLoadableState(signals.googleDrivePicker.ready$);
-  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
-  const chooseDriveFiles = useSet(signals.googleDrivePicker.choose$);
-  const pageSignal = useGet(pageSignal$);
+  const drivePicker = useGoogleDrivePickerMenuItem(signals);
   const project = useComposerProjectMenuItem(signals);
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
@@ -2862,24 +2858,7 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
-      ...(pickerEnabled
-        ? [
-            {
-              id: "google-drive-picker",
-              Icon: FolderOpen,
-              disabled: pickerPreparation === "loading",
-              label: t(($) => {
-                return $.chat.attachments.googleDrivePicker.action;
-              }),
-              onSelect: () => {
-                if (pickerPreparation === "hasError") {
-                  detach(preparePicker(pageSignal), Reason.DomCallback);
-                }
-                detach(chooseDriveFiles(pageSignal), Reason.DomCallback);
-              },
-            },
-          ]
-        : []),
+      ...(drivePicker ? [drivePicker] : []),
       ...(project ? [project] : []),
     ],
     [

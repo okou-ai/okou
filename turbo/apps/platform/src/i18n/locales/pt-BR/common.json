@@ -1691,7 +1691,9 @@
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
       "googleDrivePicker": {
         "action": "Fazer upload do Google Drive",
-        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente."
+        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
+        "otherAccount": "Usar outra conta do Google",
+        "switchAccount": "Trocar de conta"
       },
       "imageUnavailable": "[Imagem indisponível: {{filename}}]",
       "loadingFile": "Carregando {{filename}}",

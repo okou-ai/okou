@@ -1666,7 +1666,9 @@
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
       "googleDrivePicker": {
         "action": "Google Drive से अपलोड करें",
-        "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।"
+        "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
+        "otherAccount": "दूसरे Google खाते का इस्तेमाल करें",
+        "switchAccount": "खाता बदलें"
       },
       "imageUnavailable": "[छवि अनुपलब्ध: {{filename}}]",
       "loadingFile": "{{filename}} लोड हो रहा है",
