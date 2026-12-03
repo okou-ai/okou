@@ -6,10 +6,13 @@ export function planUpgradeUrl(platformOrigin: string): string {
 }
 
 export function presentationPlanUpgradeUrl(platformOrigin: string): string {
-  const url = new URL(planUpgradeUrl(platformOrigin));
   const run = uuid().safeParse(process.env.OKOU_RUN_ID);
-  if (run.success) {
-    url.searchParams.set(PRESENTATION_PAYWALL_RUN_PARAM, run.data);
+  if (!run.success) {
+    throw new Error(
+      "The presentation upgrade link requires an active Okou Run.",
+    );
   }
+  const url = new URL(planUpgradeUrl(platformOrigin));
+  url.searchParams.set(PRESENTATION_PAYWALL_RUN_PARAM, run.data);
   return url.toString();
 }

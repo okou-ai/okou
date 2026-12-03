@@ -1,8 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import {
+  billingStatusContract,
+  billingUsagePackCatalogContract,
+  billingUsagePackCheckoutContract,
+} from "@okouai/api-contracts/contracts/billing";
+import {
+  composerDraftContract,
+  type ComposerDraftRequest,
+} from "@okouai/api-contracts/contracts/composer-draft";
 import {
   click,
   fill,
@@ -13,7 +20,10 @@ import {
   billingPlanCapabilities,
   defaultBillingStatus,
 } from "../../../mocks/handlers/api-billing.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import {
@@ -218,6 +228,102 @@ test("A free workspace can select a long range when the paywall switch is off", 
   await waitFor(() => {
     expect(trigger).toHaveTextContent("20–24 slides");
   });
+});
+
+test("Returning from the slide count upgrade restores the unsent draft and previous range", async () => {
+  mockFreePlan();
+  context.mocks.data.org({
+    id: staffOrgId,
+    name: "Lab workspace",
+    role: "admin",
+  });
+  context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
+    return respond(200, {
+      usagePacks: [
+        {
+          usagePackUsd: 20,
+          priceUsd: 20,
+          purchasedCredits: 2000,
+          bonusCredits: 200,
+          totalCredits: 2200,
+        },
+      ],
+      supportsFreeMembers: true,
+    });
+  });
+  let draftUserMessage: ComposerDraftRequest["draftUserMessage"] = null;
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, { draftUserMessage, draftAttachments: null });
+  });
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    draftUserMessage = body.draftUserMessage;
+    return respond(204);
+  });
+  const checkoutUrl = "https://checkout.stripe.com/c/pay/presentation-test";
+  let cancelUrl: URL | undefined;
+  context.mocks.api(
+    billingUsagePackCheckoutContract.create,
+    ({ body, respond }) => {
+      cancelUrl = new URL(body.cancelUrl);
+      expect(cancelUrl.searchParams.get("billing_entry_point")).toBe(
+        "presentation_slide_count",
+      );
+      return respond(200, { url: checkoutUrl });
+    },
+  );
+  const original = createTestRuntime(context);
+  const host = "app.okou.ai";
+  const auth = staffAuth();
+  await setupPage({ context: original, path: "/", host, auth });
+  await selectPresentation();
+  const prompt = "Prepare the product launch deck";
+  await fill(await findComposerEditor(), prompt);
+  await waitFor(() => {
+    expect(draftUserMessage).toMatchObject({
+      parts: [{ type: "text", text: prompt }],
+    });
+  });
+
+  const count = screen.getByRole("combobox", { name: "Slide count" });
+  click(count);
+  click(await screen.findByRole("option", { name: "8–12 slides" }));
+  click(count);
+  click(await screen.findByRole("option", { name: "12–16 slides Pro" }));
+
+  const plans = await screen.findByRole("dialog", { name: "Choose a plan" });
+  const pro = await within(plans).findByRole("article", { name: "Pro plan" });
+  click(button("Start with Pro", pro));
+  const summary = await within(plans).findByRole("region", {
+    name: "Order summary",
+  });
+  const checkout = button("Upgrade to Pro", summary);
+  await waitFor(() => {
+    expect(checkout).toBeEnabled();
+  });
+  click(checkout);
+  await waitFor(() => {
+    expect(window.location.href).toBe(checkoutUrl);
+  });
+  if (!cancelUrl) {
+    throw new Error("Expected a Stripe cancellation URL");
+  }
+
+  // A redirect replaces the page while the browser keeps its session storage.
+  cleanup();
+  await setupPage({
+    context: createTestRuntime(context),
+    path: `${cancelUrl.pathname}${cancelUrl.search}`,
+    host,
+    auth,
+  });
+  await expect(
+    screen.findByRole("combobox", { name: "Slide count" }),
+  ).resolves.toHaveTextContent("8–12 slides");
+  await expect(findComposerEditor()).resolves.toHaveTextContent(prompt);
+  expect(
+    screen.queryByRole("dialog", { name: "Choose a plan" }),
+  ).not.toBeInTheDocument();
+  original.dispose();
 });
 
 test.each(["html", "pptx"] as const)(
