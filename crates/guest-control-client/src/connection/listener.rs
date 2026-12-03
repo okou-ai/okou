@@ -23,6 +23,16 @@ use super::{ConnectionState, READ_BUF_SIZE, Shared, reader_loop};
 #[cfg(target_os = "linux")]
 const SEND_BUFFER_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 
+#[cfg(target_os = "linux")]
+fn enlarge_send_buffer(stream: &UnixStream, requested_bytes: usize) -> nix::Result<()> {
+    use nix::sys::socket::{getsockopt, setsockopt, sockopt::SndBuf};
+
+    if getsockopt(stream, SndBuf)? / 2 < requested_bytes {
+        setsockopt(stream, SndBuf, &requested_bytes)?;
+    }
+    Ok(())
+}
+
 struct ListenerSocketGuard {
     path: Option<String>,
 }
@@ -139,11 +149,7 @@ impl GuestControlClient {
         })??;
 
         #[cfg(target_os = "linux")]
-        if let Err(error) = nix::sys::socket::setsockopt(
-            &stream,
-            nix::sys::socket::sockopt::SndBuf,
-            &SEND_BUFFER_REQUEST_BYTES,
-        ) {
+        if let Err(error) = enlarge_send_buffer(&stream, SEND_BUFFER_REQUEST_BYTES) {
             tracing::info!(%error, "failed to enlarge guest control send buffer");
         }
 
@@ -291,5 +297,22 @@ impl GuestControlClient {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(target_os = "linux", test))]
+mod tests {
+    use nix::sys::socket::{getsockopt, sockopt::SndBuf};
+
+    use super::{UnixStream, enlarge_send_buffer};
+
+    #[tokio::test]
+    async fn preserves_a_send_buffer_larger_than_the_target() {
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let existing = getsockopt(&stream, SndBuf).unwrap();
+
+        enlarge_send_buffer(&stream, existing / 4).unwrap();
+
+        assert_eq!(getsockopt(&stream, SndBuf).unwrap(), existing);
     }
 }
