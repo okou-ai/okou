@@ -26,6 +26,7 @@ use api_contracts::generated::{
     types::runners::runs::steerable_inputs::next::Response as NextSteerableInputResponse,
 };
 pub use execution_inputs::decode_execution_publication;
+use reqwest::header::{ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Response, StatusCode};
 use response_decode::{decode_api_json, decode_api_json_bytes};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
@@ -49,6 +50,15 @@ fn supports_thread_active_input(reuse_key: Option<&str>) -> bool {
 pub(super) enum ConnectorRuntimeSyncOutcome {
     Synced(ConnectorRuntimeSyncBatchResponse),
     RunTerminal,
+}
+
+#[derive(Debug)]
+pub(super) enum BuiltinFirewallCatalogResolveOutcome {
+    Unchanged,
+    Full {
+        catalog: BuiltinFirewallCatalog,
+        validator: Option<HeaderValue>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -709,12 +719,37 @@ impl ApiClient {
 
     pub(super) async fn resolve_builtin_firewall_catalog(
         &self,
-    ) -> ProviderResult<BuiltinFirewallCatalog> {
+        validator: Option<&HeaderValue>,
+    ) -> ProviderResult<BuiltinFirewallCatalogResolveOutcome> {
         const LABEL: &str = "builtin firewall catalog resolve";
 
-        let mut resp = send_api(self.builtin_firewall_catalog_resolve_request(), LABEL).await?;
+        let request = self
+            .http
+            .request_route(routes::runners::builtin_firewalls::GET, &self.token)
+            .timeout(BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT)
+            .idempotent();
+        let request = match validator {
+            Some(validator) => request.header(IF_NONE_MATCH.as_str(), validator.clone()),
+            None => request,
+        };
+        let mut resp = send_api(request, LABEL).await?;
+        // Older API builds return 404 for this route. Remove the fallback after
+        // all serving API deployments and supported rollback targets have GET.
+        let legacy = resp.status() == StatusCode::NOT_FOUND;
+        if legacy {
+            resp = send_api(self.builtin_firewall_catalog_resolve_request(), LABEL).await?;
+        }
 
         let status = resp.status();
+        if status == StatusCode::NOT_MODIFIED {
+            return if !legacy && validator.is_some() {
+                Ok(BuiltinFirewallCatalogResolveOutcome::Unchanged)
+            } else {
+                Err(ProviderError::Api(format!(
+                    "{LABEL} returned 304 without a conditional GET"
+                )))
+            };
+        }
         let max_bytes = BUILTIN_FIREWALL_CATALOG_MAX_BYTES;
         let content_length = resp.content_length();
         if content_length.is_some_and(|length| length > max_bytes) {
@@ -792,7 +827,12 @@ impl ApiClient {
                 "builtin firewall catalog resolve invalid catalog: {e}"
             ))
         })?;
-        Ok(catalog)
+        let validator = if legacy {
+            None
+        } else {
+            resp.headers().get(ETAG).cloned()
+        };
+        Ok(BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator })
     }
 
     fn builtin_firewall_catalog_resolve_request(&self) -> ApiRequestBuilder {

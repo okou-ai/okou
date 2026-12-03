@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use api_contracts::generated::routes::runners::builtin_firewalls::resolve::RESOLVE;
+use api_contracts::generated::routes::runners::builtin_firewalls::GET;
 use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_provider::{
@@ -77,7 +77,7 @@ async fn finish(
         Some("shutdown-test")
     );
     let request = server.next_request("startup catalog publication").await;
-    assert!(request.starts_with(&format!("POST {} ", RESOLVE.path)));
+    assert!(request.starts_with(&format!("GET {} ", GET.path)));
     server.assert_finished().await;
     Ok(())
 }

@@ -32,7 +32,7 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { waitUntil } from "../context/wait-until";
 import { runnerAuth$, type RunnerAuthContext } from "../auth/runner-auth";
-import { authorization$ } from "../context/hono";
+import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { createRunnerGroupRealtimeToken } from "../external/realtime";
@@ -42,7 +42,10 @@ import {
   loadNextSteerableInput$,
 } from "../services/active-input-delivery.service";
 import { notifyRunningChatRunOfPendingInput$ } from "../services/chat-thread-queue-drain.service";
-import { connectorRunnerFirewallCatalog$ } from "../services/connector-runner-firewall-catalog.service";
+import {
+  connectorRunnerFirewallCatalog$,
+  connectorRunnerFirewallCatalogETag$,
+} from "../services/connector-runner-firewall-catalog.service";
 import { resolveConnectorRuntimeTargets$ } from "../services/connector-runtime-sync.service";
 
 const unauthorizedNotAuthenticated = Object.freeze({
@@ -373,6 +376,62 @@ const runnerRealtimeTokenInner$ = command(
   },
 );
 
+function matchesCatalogETag(
+  condition: string | undefined,
+  etag: string | undefined,
+): boolean {
+  if (condition?.trim() === "*") {
+    return true;
+  }
+  if (condition === undefined || etag === undefined) {
+    return false;
+  }
+  // Entity tags may contain commas inside quotes. Compare the opaque tag
+  // without the optional weak prefix.
+  const opaqueTag = etag.slice(2);
+  for (const match of condition.matchAll(
+    /(?:^|,)\s*(?:W\/)?("[^"]*")\s*(?=,|$)/gu,
+  )) {
+    if (match[1] === opaqueTag) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const builtinFirewallsGet$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = await set(runnerAuth$, get(authorization$), signal);
+    signal.throwIfAborted();
+    if (!auth) {
+      return unauthorizedAuthenticationRequired;
+    }
+
+    const etag = await get(connectorRunnerFirewallCatalogETag$);
+    signal.throwIfAborted();
+    set(setResHeader$, "Cache-Control", "private, no-cache");
+    if (etag !== undefined) {
+      set(setResHeader$, "ETag", etag);
+    }
+    if (matchesCatalogETag(get(request$).header("If-None-Match"), etag)) {
+      return { status: 304 as const, body: undefined };
+    }
+
+    const catalog = await get(connectorRunnerFirewallCatalog$);
+    signal.throwIfAborted();
+    const firewalls = await catalog.load(undefined);
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        catalogDigest: catalog.catalogDigest,
+        catalogVersion: catalog.catalogVersion,
+        firewalls,
+      },
+    };
+  },
+);
+
 const builtinFirewallsResolveInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = await set(runnerAuth$, get(authorization$), signal);
@@ -535,6 +594,10 @@ export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnersConnectorRuntimeSyncContract.sync,
     handler: connectorRuntimeSyncInner$,
+  },
+  {
+    route: runnersBuiltinFirewallsResolveContract.get,
+    handler: builtinFirewallsGet$,
   },
   {
     route: runnersBuiltinFirewallsResolveContract.resolve,
