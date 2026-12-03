@@ -6515,10 +6515,12 @@
       },
       "toasts": {
         "deleted": "Workspace deleted",
+        "invitationAlreadyAccepted": "This invitation has already been accepted.",
         "invitationRevoked": "Invitation revoked",
         "invitationRevokeRateLimited": "Too many invitation requests. Try revoking the invitation again later.",
         "invitationSendRateLimited": "Too many invitation requests. Try sending the invitation again later.",
         "invitationSent": "Invitation sent to {{email}}",
+        "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",

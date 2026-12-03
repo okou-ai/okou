@@ -33,6 +33,8 @@ import {
   clerkOrganizationInvitationConflict,
   clerkRateLimit,
   isClerkInvitationEmailFormatError,
+  isClerkInvitationNotPending,
+  readClerkInvitationAuthority,
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
@@ -81,6 +83,14 @@ const activePlanRequired = Object.freeze({
 });
 
 const INVITATION_CONFLICT_ERRORS = {
+  already_accepted: {
+    code: "INVITATION_ALREADY_ACCEPTED",
+    message: "The invitation has already been accepted",
+  },
+  unavailable: {
+    code: "INVITATION_UNAVAILABLE",
+    message: "This invitation is no longer available.",
+  },
   already_member: {
     code: "INVITEE_ALREADY_MEMBER",
     message: "This person is already a member.",
@@ -348,8 +358,8 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const revokeBody$ = bodyResultOf(orgInviteContract.revoke);
 
 const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
+  const { orgId, orgRole } = get(organizationAuthContext$);
+  if (orgRole !== "admin") {
     return adminRequired;
   }
 
@@ -359,13 +369,10 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const client = get(clerk$);
+  const { invitationId } = body.data;
   const result = await set(
     revokeUsagePackInvitationPurchase$,
-    {
-      orgId: auth.orgId,
-      invitationId: body.data.invitationId,
-    },
+    { orgId, invitationId },
     signal,
   );
   signal.throwIfAborted();
@@ -379,49 +386,46 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
   if (result.status === "accepted") {
-    return conflict("The invitation has already been accepted");
+    return invitationConflictError("already_accepted");
   }
-  if (result.status === "revoked") {
-    const marketingRewardEventId = await set(
-      revokeGetStartedInvitation$,
-      {
-        orgId: auth.orgId,
-        invitationId: body.data.invitationId,
-      },
+  if (result.status === "not_found") {
+    // Legacy invitations are owned by Clerk.
+    const revoked = await settle(
+      get(clerk$).organizations.revokeOrganizationInvitation({
+        organizationId: orgId,
+        invitationId,
+      }),
       signal,
     );
-    signal.throwIfAborted();
-    if (marketingRewardEventId) {
-      waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+    if (!revoked.ok) {
+      if (!isClerkInvitationNotPending(revoked.error)) {
+        throw revoked.error;
+      }
+      const invitation = await readClerkInvitationAuthority(
+        orgId,
+        invitationId,
+        signal,
       );
+      if (invitation?.status === "accepted") {
+        return invitationConflictError("already_accepted");
+      }
+      if (!invitation || invitation.status === "expired") {
+        return invitationConflictError("unavailable");
+      }
+      if (invitation.status !== "revoked") {
+        return conflict(
+          "Could not confirm the invitation status. Refresh the member list and try again.",
+        );
+      }
     }
-    return {
-      status: 200 as const,
-      body: { message: "Invitation revoked and refund initiated" },
-    };
   }
 
-  // Legacy invitations remain a direct Clerk operation.
-  await client.organizations.revokeOrganizationInvitation({
-    organizationId: auth.orgId,
-    invitationId: body.data.invitationId,
-  });
-  signal.throwIfAborted();
   const marketingRewardEventId = await set(
     revokeGetStartedInvitation$,
-    {
-      orgId: auth.orgId,
-      invitationId: body.data.invitationId,
-    },
+    { orgId, invitationId },
     signal,
   );
   signal.throwIfAborted();
-
   if (marketingRewardEventId) {
     waitUntil(
       set(
@@ -433,7 +437,12 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return {
     status: 200 as const,
-    body: { message: "Invitation revoked" },
+    body: {
+      message:
+        result.status === "revoked"
+          ? "Invitation revoked and refund initiated"
+          : "Invitation revoked",
+    },
   };
 });
 
