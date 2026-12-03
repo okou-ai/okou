@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.905.0](https://github.com/okou-ai/okou/compare/core-v8.904.0...core-v8.905.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** redeem standalone member usage packs ([#53116](https://github.com/okou-ai/okou/issues/53116)) ([e60f4f7](https://github.com/okou-ai/okou/commit/e60f4f78bfb84d9cfa4e17593acec6401fa2a812))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+
 ## [8.904.0](https://github.com/okou-ai/okou/compare/core-v8.903.0...core-v8.904.0) (2026-12-03)
 
 

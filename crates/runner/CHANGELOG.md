@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.255.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.14...runner-rs-v0.255.15) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share metadata truth test traversal ([#53139](https://github.com/okou-ai/okou/issues/53139)) ([956cbe8](https://github.com/okou-ai/okou/commit/956cbe876d2b8d93931067c5a2485cde2e02f0a8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.13...runner-rs-v0.255.14) (2026-12-03)
 
 

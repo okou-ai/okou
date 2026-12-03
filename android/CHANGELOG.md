@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.83.4](https://github.com/okou-ai/okou/compare/android-v0.83.3...android-v0.83.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** ease chat row swipes into the reveal limit ([#53129](https://github.com/okou-ai/okou/issues/53129)) ([ced2bee](https://github.com/okou-ai/okou/commit/ced2bee4506b31fe33b43209a762a77bd24a4084))
+
 ## [0.83.3](https://github.com/okou-ai/okou/compare/android-v0.83.2...android-v0.83.3) (2026-12-03)
 
 

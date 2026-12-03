@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1219.0](https://github.com/okou-ai/okou/compare/app-v0.1218.0...app-v0.1219.0) (2026-12-03)
+
+
+### Features
+
+* add account selection to the google drive picker ([#53103](https://github.com/okou-ai/okou/issues/53103)) ([413f7c1](https://github.com/okou-ai/okou/commit/413f7c17f3d0f287afd26b305085d3f34339524a))
+
+
+### Bug Fixes
+
+* **platform:** put the artifacts scope switch, search and view controls on one row ([#53122](https://github.com/okou-ai/okou/issues/53122)) ([28e9bbe](https://github.com/okou-ai/okou/commit/28e9bbe7a15f5c3e55ff73aac041143c344ffbe8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+    * @okouai/core bumped to 8.905.0
+    * @okouai/ui bumped to 1.23.11
+
 ## [0.1218.0](https://github.com/okou-ai/okou/compare/app-v0.1217.0...app-v0.1218.0) (2026-12-03)
 
 
