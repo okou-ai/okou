@@ -397,9 +397,14 @@ function matchesCatalogETag(
   // Entity tags may contain commas inside quotes. Compare the opaque tag
   // without the optional weak prefix.
   const opaqueTag = etag.slice(2);
-  return [
-    ...condition.matchAll(/(?:^|,)\s*(?:W\/)?("[^"]*")\s*(?=,|$)/gu),
-  ].some((match) => match[1] === opaqueTag);
+  for (const match of condition.matchAll(
+    /(?:^|,)\s*(?:W\/)?("[^"]*")\s*(?=,|$)/gu,
+  )) {
+    if (match[1] === opaqueTag) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const builtinFirewallsGet$ = command(
