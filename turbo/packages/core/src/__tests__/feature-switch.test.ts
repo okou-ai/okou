@@ -25,6 +25,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ChatListAllFilter,
     FeatureSwitchKey.PresentationDeliveryActions,
+    FeatureSwitchKey.PresentationSlideCountPaywall,
   ])("limits %s and its Lab overrides to staff workspaces", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     const customer = { orgId: "external-org" };

@@ -31,6 +31,33 @@ describe("okou generate presentation command", () => {
     vi.unstubAllEnvs();
   });
 
+  it("blocks 13 slides in a limited workspace before printing authoring instructions", async () => {
+    const runId = "d0000000-0000-4000-a000-000000000c82";
+    vi.stubEnv("OKOU_RUN_ID", runId);
+    vi.stubEnv("OKOU_FREE_PRESENTATION_SLIDE_LIMIT", "12");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const command = createPresentationGenerateCommand();
+      await expect(
+        command.parseAsync([
+          "node",
+          "cli",
+          "--prompt",
+          "Create a deck",
+          "--slides",
+          "13",
+        ]),
+      ).rejects.toThrow("process.exit called");
+      expect(stderr.mock.calls.flat().join("\n")).toContain(
+        `https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=${runId}`,
+      );
+      expect(mockConsoleLog).not.toHaveBeenCalled();
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it("guides source-aware template selection before authoring", async () => {
     await generateCommand.parseAsync([
       "node",

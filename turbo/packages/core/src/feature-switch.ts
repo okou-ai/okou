@@ -130,6 +130,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
+  [FeatureSwitchKey.PresentationSlideCountPaywall]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Require an upgrade for free workspaces to generate presentations longer than 12 slides.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    restrictOverridesToAudience: true,
+  },
   [FeatureSwitchKey.DailyCheckins]: {
     maintainer: "yuma@okou.ai",
     description:

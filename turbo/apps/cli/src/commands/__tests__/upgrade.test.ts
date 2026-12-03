@@ -25,4 +25,19 @@ describe("okou upgrade command", () => {
       "http://localhost:3000/?settings=billing&billingView=plans",
     );
   });
+
+  it("ties a blocked presentation plans link to the current run", async () => {
+    const runId = "d0000000-0000-4000-a000-000000000c82";
+    vi.stubEnv("OKOU_RUN_ID", runId);
+    await upgradeCommand.parseAsync([
+      "node",
+      "cli",
+      "pro",
+      "--presentation-limit",
+    ]);
+
+    expect(mockConsoleLog.mock.calls.flat()).toContain(
+      `http://localhost:3000/?settings=billing&billingView=plans&presentationPaywallRun=${runId}`,
+    );
+  });
 });

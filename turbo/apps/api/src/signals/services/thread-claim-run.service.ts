@@ -2212,11 +2212,17 @@ export function createThreadClaimRunObjects(
   const prepareRunnerInput$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const [tokenInput, packagePlan, disabledPaidTools] = await Promise.all([
-        get(okouTokenInput$),
-        get(runnerPackages$),
-        get(bootstrap.disabledPaidTools$),
-      ]);
+      const presentationPaywallEnabled = isFeatureEnabled(
+        FeatureSwitchKey.PresentationSlideCountPaywall,
+        args.featureSwitchContext,
+      );
+      const [tokenInput, packagePlan, disabledPaidTools, presentationPlan] =
+        await Promise.all([
+          get(okouTokenInput$),
+          get(runnerPackages$),
+          get(bootstrap.disabledPaidTools$),
+          presentationPaywallEnabled ? get(bootstrap.plan$) : null,
+        ]);
       signal.throwIfAborted();
       if (isRouteError(packagePlan)) {
         return packagePlan;
@@ -2228,6 +2234,8 @@ export function createThreadClaimRunObjects(
           packageMounts: packagePlan.packages.mounts,
           okouToken,
           disabledPaidTools,
+          limitsPresentationSlides:
+            presentationPlan?.planKey === "limited-free-1",
         }),
         memoryMountPath: packagePlan.memoryMountPath,
       };
@@ -3540,6 +3548,7 @@ function prepareRunnerLaunch(input: {
   readonly packageMounts: AdmittedRunLaunch["packageMounts"];
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
+  readonly limitsPresentationSlides: boolean;
 }): Omit<PreparedRunnerLaunch, "memoryMount"> {
   const { args } = input;
   const facts = {
@@ -3551,6 +3560,9 @@ function prepareRunnerLaunch(input: {
     nativeContinuation: args.nativeContinuation,
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
+    ...(input.limitsPresentationSlides
+      ? { limitsPresentationSlides: true }
+      : {}),
     realAgentInPreview: args.realAgentInPreview || undefined,
     apiStartTime: args.apiStartTime,
     featureFlags: {
