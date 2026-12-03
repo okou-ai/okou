@@ -593,15 +593,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
                 loop_control_state.continues.record(set(transfer.continues))
         return set(transfer.aliases), transfer.falls_through
 
+    def _visit_except_handler_body(self, handler: ast.ExceptHandler) -> bool:
+        if handler.name is not None:
+            self._metadata_aliases.discard(handler.name)
+        return self._visit_current_scope_body(handler.body)
+
     def _visit_except_handler_branch(
         self, handler: ast.ExceptHandler, aliases: set[str]
     ) -> tuple[set[str], bool]:
         with self._metadata_alias_scope(set(aliases)):
             if handler.type is not None:
                 self.visit(handler.type)
-            if handler.name is not None:
-                self._metadata_aliases.discard(handler.name)
-            falls_through = self._visit_current_scope_body(handler.body)
+            falls_through = self._visit_except_handler_body(handler)
             result = set(self._metadata_aliases)
         return result, falls_through
 
@@ -1239,9 +1242,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self.visit(node.type)
         base_aliases = set(self._metadata_aliases)
         with self._metadata_alias_scope(base_aliases):
-            if node.name is not None:
-                self._metadata_aliases.discard(node.name)
-            self._visit_current_scope_body(node.body)
+            self._visit_except_handler_body(node)
             result_aliases = set(self._metadata_aliases)
         self._replace_current_aliases(base_aliases | result_aliases)
 
