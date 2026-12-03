@@ -4208,6 +4208,13 @@
       "when": 1796280527570,
       "tag": "1679_artifact_sharing_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 1680,
+      "version": "7",
+      "when": 1796291879533,
+      "tag": "1680_daily_check_ins",
+      "breakpoints": true
     }
   ]
 }

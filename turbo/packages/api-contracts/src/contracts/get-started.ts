@@ -80,7 +80,26 @@ export const getStartedStatusSchema = object({
 });
 export type GetStartedStatus = zInfer<typeof getStartedStatusSchema>;
 
+export const dailyCheckinStatusSchema = object({
+  utcDay: iso.date(),
+  checkedInToday: boolean(),
+  streak: number().int().nonnegative(),
+});
+export type DailyCheckinStatus = zInfer<typeof dailyCheckinStatusSchema>;
+
 export const getStartedContract = c.router({
+  dailyCheckin: {
+    method: "GET",
+    path: "/api/get-started/check-in",
+    headers: authHeadersSchema,
+    responses: {
+      200: dailyCheckinStatusSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read the user's daily check-in and UTC streak",
+  },
   status: {
     method: "GET",
     path: "/api/get-started",
@@ -98,10 +117,15 @@ export const getStartedContract = c.router({
     method: "POST",
     path: "/api/get-started/check-in",
     headers: authHeadersSchema,
+    query: object({ receipt: literal("completion").optional() }),
     body: c.noBody(),
     responses: {
       200: getStartedClaimSchema,
-      202: object({ status: literal("pending"), requestId: uuid() }).strict(),
+      202: object({
+        status: literal("pending"),
+        requestId: uuid(),
+        checkin: dailyCheckinStatusSchema.optional(),
+      }).strict(),
       401: apiErrorSchema,
       403: apiErrorSchema,
       409: apiErrorSchema,

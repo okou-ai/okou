@@ -15,7 +15,6 @@ import {
 const COMPOSER_CREATE_MODES = ["presentation", "document", "image"] as const;
 
 export const PRESENTATION_SLIDE_COUNTS = [
-  "8",
   "auto",
   "4-8",
   "8-12",

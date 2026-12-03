@@ -125,7 +125,6 @@ test("A template attached to a question keeps the question with mode context ins
 });
 
 test.each([
-  { option: "8 slides", setting: "8" },
   { option: "20–24 slides", setting: "20-24" },
   {
     option: "Auto",

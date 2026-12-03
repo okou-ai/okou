@@ -658,6 +658,7 @@ export function createComposerSignals(
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const connectorCompletion = createComposerConnectorCompletion(connector);
   const googleDrivePicker = createGoogleDrivePickerSignals({
+    threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
     saveDraft$: options.draft.save$,
   });
@@ -759,6 +760,7 @@ function createComposerLifecycleRef(
   return onRef<HTMLElement>(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       set(taskChips.home.layout.mount$, element, signal);
+      detach(set(googleDrivePicker.preload$, signal), Reason.DomCallback);
       signal.addEventListener(
         "abort",
         () => {

@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.15.7](https://github.com/okou-ai/okou/compare/app-worker-v1.15.6...app-worker-v1.15.7) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.163.0
+    * @okouai/core bumped to 8.907.0
+
+## [1.15.6](https://github.com/okou-ai/okou/compare/app-worker-v1.15.5...app-worker-v1.15.6) (2026-12-03)
+
+
+### Refactoring
+
+* **app:** remove atom gift page forwarding ([#53200](https://github.com/okou-ai/okou/issues/53200)) ([af34942](https://github.com/okou-ai/okou/commit/af34942c50149c9b49b1a07113e4ff8a34b8a26d))
+
 ## [1.15.5](https://github.com/okou-ai/okou/compare/app-worker-v1.15.4...app-worker-v1.15.5) (2026-12-03)
 
 

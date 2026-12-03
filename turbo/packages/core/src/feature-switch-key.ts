@@ -16,6 +16,7 @@ export enum FeatureSwitchKey {
   PresentationDeliveryActions = "presentationDeliveryActions",
   PresentationSlideCountPaywall = "presentationSlideCountPaywall",
   ChatThreadFork = "chatThreadFork",
+  DailyCheckins = "dailyCheckins",
   ChatResponseFeedback = "chatResponseFeedback",
   HideEmptyForYou = "hideEmptyForYou",
   ChatListAllFilter = "chatListAllFilter",

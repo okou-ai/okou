@@ -9,7 +9,6 @@ import {
   useGet,
   useSet,
   useLastLoadable,
-  useLoadable,
   type Loadable,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -46,6 +45,7 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { assistantName$, brandName$ } from "../../signals/branding.ts";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   slackOrgData$,
   disconnectSlackOrg$,
@@ -614,7 +614,9 @@ function teamsCardConnection(data: TeamsConnectStatus | null) {
 function TeamsCard({ displayName }: { displayName: string }) {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
-  const teamsDataLoadable = useLoadable(teamsOrgData$);
+  // Keep the settled status visible while realtime refreshes are in flight so
+  // a connected card does not collapse into its loading layout and back.
+  const teamsDataLoadable = useLastLoadable(teamsOrgData$);
   const teamsData =
     teamsDataLoadable.state === "hasData" ? teamsDataLoadable.data : null;
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectTeamsOrg$);
@@ -870,7 +872,9 @@ function telegramConnectedDetail(bot: TelegramBot | undefined) {
 function TelegramCard() {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const botsLoadable = useLoadable(telegramBots$);
+  // Keep the settled bot list visible while realtime refreshes are in flight
+  // so a connected card does not collapse into its setup layout and back.
+  const botsLoadable = useLastLoadable(telegramBots$);
   const bot =
     botsLoadable.state === "hasData"
       ? botsLoadable.data.find((entry) => {
@@ -1000,6 +1004,9 @@ function TelegramCard() {
 export function WorksPage() {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
+  // Owner-scoped cards remount per account so retained statuses never carry
+  // over to a newly selected organization or user.
+  const owner = useGet(authenticatedSessionKey$) ?? "";
   const features = useLastResolved(featureSwitches$);
   const larkEnabled =
     (features?.[FeatureSwitchKey.LarkIntegration] ?? false) ||
@@ -1030,16 +1037,17 @@ export function WorksPage() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
-          <div className="mx-auto grid max-w-[900px] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {/* Reserve two-line setup space before the first statuses arrive. */}
+          <div className="mx-auto grid max-w-[900px] auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <SlackCard displayName={assistantName} />
-            <TeamsCard displayName={assistantName} />
+            <TeamsCard key={`teams:${owner}`} displayName={assistantName} />
             <DiscordCard />
             <GithubCard />
             {features?.[FeatureSwitchKey.FeishuIntegration] ? (
               <FeishuCard />
             ) : null}
             {larkEnabled ? <FeishuCard platform="lark" /> : null}
-            <TelegramCard />
+            <TelegramCard key={`telegram:${owner}`} />
             <AgentPhoneCard />
             {features?.[FeatureSwitchKey.EmailIntegration] ? (
               <EmailCard />
