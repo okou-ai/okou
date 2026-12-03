@@ -249,8 +249,9 @@ on both sides in a 24dp-high row. The mark is decorative.
 Render zero or one suggestion from the nullable `followup` result,
 beginning 4dp below the mark. Use the full-width inline text action with
 14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
-Use `edit` for talk, `inventory_2` for generation, `account_tree`
-for workflows and `mail` for email. Align the icon to the first line.
+Use the inbox draft icon (`edit_note`) for talk, `inventory_2` for
+generation, `account_tree` for workflows and `mail` for email.
+Align the icon to the first line.
 Show up to two lines and expose the full suggestion to accessibility.
 
 On tap insert the full suggestion into the draft, append on a new
@@ -263,9 +264,10 @@ there is no suggestion, or when generation fails. Remove the mark and suggestion
 send, queued message or new turn. Stop, failure and confirmation use
 their own feedback.
 
-Verify a finished reply with one suggestion, with no suggestion, with a
-failed suggestion request, and with a delayed suggestion while reading or
-editing. Verify the single-reply static summary and the expandable summary
+Verify the inbox draft icon on a finished reply with a text suggestion.
+Verify a finished reply with no suggestion, with a failed suggestion request,
+and with a delayed suggestion while reading or editing.
+Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes. Check a time with
 different device time zones and hour cycles, a missing completion time,
 and a completion whose duration was capped by a later input.

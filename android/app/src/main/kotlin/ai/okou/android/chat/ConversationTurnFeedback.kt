@@ -324,7 +324,7 @@ private fun ConversationFollowupRow(followup: ConversationFollowup, onClick: () 
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
     val icon =
         when (followup.kind) {
-            ConversationFollowupKind.Talk -> R.drawable.ic_edit
+            ConversationFollowupKind.Talk -> R.drawable.ic_edit_note
             ConversationFollowupKind.Generate -> R.drawable.ic_inventory_2
             ConversationFollowupKind.Workflow -> R.drawable.ic_account_tree
             ConversationFollowupKind.Email -> R.drawable.ic_mail
