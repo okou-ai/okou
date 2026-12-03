@@ -62,16 +62,21 @@ struct MessageTableView: View {
     .textual.textSelection(.disabled)
   }
 
-  /// The longest word of each column at the reader's body size, so narrow columns break between
+  /// The widest word of each column at the reader's body size, so narrow columns break between
   /// words where they can. Unspaced scripts fall back to the capped minimum.
   private func minimumWidths() -> [CGFloat] {
     let traits = UITraitCollection(
       preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
     let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits)
-    let font = OkouTypography.font(ofSize: size, weight: .semibold)
-    return table.longestWords.map { word in
-      let width = ceil((word as NSString).size(withAttributes: [.font: font]).width)
-      return min(width, MessageTableLayout.maximumMinimum)
+    let attributes: [NSAttributedString.Key: Any] = [
+      .font: OkouTypography.font(ofSize: size, weight: .semibold)
+    ]
+    return table.words.map { words in
+      var widest: CGFloat = 0
+      for word in words {
+        widest = max(widest, ceil((word as NSString).size(withAttributes: attributes).width))
+      }
+      return min(widest, MessageTableLayout.maximumMinimum)
         + MessageTableLayout.horizontalPadding * 2
     }
   }

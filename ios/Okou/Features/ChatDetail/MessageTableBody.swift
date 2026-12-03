@@ -11,8 +11,9 @@ struct MessageTable: Hashable, Sendable {
   let alignments: [Alignment]
   /// The header row first. Every row has one cell per column.
   let rows: [[AttributedString]]
-  /// Per column, the longest whitespace-separated word, which the layout avoids breaking.
-  let longestWords: [String]
+  /// Per column, its distinct whitespace-separated words. The view measures them so a column
+  /// is never narrower than its widest word, which character counts cannot predict.
+  let words: [[String]]
 }
 
 enum MessageTableBody {
@@ -84,9 +85,8 @@ enum MessageTableBody {
     let rows: [[AttributedString]] = order.map { row in
       columns.indices.map { column in cells[row]?[column] ?? AttributedString() }
     }
-    let longestWords = columns.indices.map { column -> String in
-      let words: [String] = rows.map { row in longestWord(in: row[column]) }
-      return words.max { $0.count < $1.count } ?? ""
+    let words: [[String]] = columns.indices.map { column in
+      distinctWords(in: rows.map { row in row[column] })
     }
     return MessageTable(
       alignments: columns.map { column -> MessageTable.Alignment in
@@ -96,11 +96,18 @@ enum MessageTableBody {
         default: .leading
         }
       },
-      rows: rows, longestWords: longestWords)
+      rows: rows, words: words)
   }
 
-  private static func longestWord(in cell: AttributedString) -> String {
-    let words = String(cell.characters).split(whereSeparator: \.isWhitespace)
-    return words.max { $0.count < $1.count }.map(String.init) ?? ""
+  private static func distinctWords(in cells: [AttributedString]) -> [String] {
+    var seen = Set<Substring>()
+    var words: [String] = []
+    for cell in cells {
+      let text = String(cell.characters)
+      for word in text.split(whereSeparator: \.isWhitespace) where seen.insert(word).inserted {
+        words.append(String(word))
+      }
+    }
+    return words
   }
 }
