@@ -86,6 +86,11 @@ class ConversationFollowupRouteTest {
         compose.waitUntilExactlyOneExists(action, 5_000)
         val bounds = compose.onNode(action).getUnclippedBoundsInRoot()
         val viewport = conversation.getUnclippedBoundsInRoot()
+        val finishRow = compose.onNodeWithTag("conversation_finish_row").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected follow-up $bounds below the finish row $finishRow",
+            bounds.top >= finishRow.bottom,
+        )
         assertTrue(
             "Expected follow-up $bounds inside the conversation viewport $viewport",
             bounds.top >= viewport.top && bounds.bottom <= viewport.bottom,

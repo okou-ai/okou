@@ -267,27 +267,36 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-Render zero or one suggestion from the nullable `followup` result,
-beginning 4dp below the finish row. Use the full-width inline text action with
-14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
-Use the inbox draft icon (`edit_note`) for talk, `inventory_2` for
-generation, `account_tree` for workflows and `mail` for email.
-Align the icon to the first line.
-Show up to two lines and expose the full suggestion to accessibility.
+Show up to one suggestion for the latest eligible normally completed reply.
+Request it once per eligible reply during a visit. Align the chip to the start
+of the footer, with its touch target 4dp below the finish row. It scrolls with
+the transcript. Use the standard outlined Material 3 `SuggestionChip` and
+the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
+style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
+4dp at the top and bottom inside the border for both single-line and
+multiline labels. Keep the native touch target and 32dp minimum visible
+height. At default text size, a single line stays at 32dp and two lines
+measure about 48dp. Let the chip grow with the measured content at larger
+text sizes.
+Ellipsize after two lines and expose the full suggestion to accessibility.
 
-On tap insert the full suggestion into the draft, append on a new
-line if needed, or select the same complete line if already there.
-Preserve attachments and references, focus input, and wait for send.
-The mark appears as soon as the turn normally completes. Add a late
-suggestion beneath the same mark, preserving the reading anchor, input
-focus, draft and expansion. Keep the finish mark and any timestamp while
-waiting, when there is no suggestion, or when generation fails. Remove
-the footer on the next in-progress send, queued message or new turn.
-Stop, failure and confirmation use their own feedback.
+On tap, append the full suggestion to the draft on a new line when needed,
+or select an existing complete-line match. Preserve attachments and
+references, focus the editor, and wait for an explicit Send.
 
-Verify the inbox draft icon on a finished reply with a text suggestion.
-Verify a finished reply with no suggestion, with a failed suggestion request,
-and with a delayed suggestion while reading or editing.
+Show the finish mark and any timestamp as soon as the reply normally
+completes. Keep them while waiting for a suggestion and when the result is
+empty or unavailable. At the end of the transcript, keep a late suggestion
+visible as the footer grows. While reading above the end, preserve the visible
+message and its viewport offset. Keep the draft, input focus, and expanded work
+summary when the chip appears. Remove the footer on the next in-progress send,
+queued message or new turn. Stop, failure and confirmation use their own feedback.
+
+Verify the finish row with and without a suggestion, including a failed request.
+Verify single-line and two-line chip layout at default and large text sizes.
+Verify a delayed suggestion at the end of a long transcript and while anchored
+above it. Verify that tapping the chip fills and focuses the draft and that
+tapping again selects the existing text.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow
@@ -295,14 +304,13 @@ widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 
-Use for summary expansion, follow-up suggestions and artifact source
-conversation. At rest use transparent surface and `OnSurfaceVariant`
+Use for summary expansion and artifact source conversation.
+At rest use transparent surface and `OnSurfaceVariant`
 text and icon. Use a 12dp clip for native ripple and hover, and a 2dp
 focus outline inset 3dp. Use 48 × 48dp minimum touch, 8dp horizontal
 and 4dp vertical padding. Extend its outline 8dp towards start to align
 the content with surrounding text. Use a 16dp icon and 8dp text gap.
-Summary and source fit their content while suggestions fill the column
-including the extension. Check text 4.5:1 and icon and focus 3:1.
+Fit the content including the extension. Check text 4.5:1 and icon and focus 3:1.
 
 ## Failed replies and recovery
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +45,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -221,12 +223,23 @@ internal fun ConversationCompletionRow(
     completedAtMillis: Long? = null,
     onFollowup: ((String) -> Unit)?,
 ) {
-    val suggestion = followup.takeIf { onFollowup != null }
     Column(modifier.fillMaxWidth().testTag(ConversationCompletionKey)) {
         ConversationFinishMark(completedAtMillis)
-        if (onFollowup != null && suggestion != null) {
+        if (followup != null && onFollowup != null) {
             Spacer(Modifier.height(4.dp))
-            ConversationFollowupRow(suggestion) { onFollowup(suggestion.prompt) }
+            SuggestionChip(
+                onClick = { onFollowup(followup.prompt) },
+                label = { Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.testTag("conversation_followup"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                icon = {
+                    Icon(
+                        painterResource(R.drawable.ic_lightbulb),
+                        contentDescription = null,
+                        modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                    )
+                },
+            )
         }
     }
 }
@@ -276,47 +289,6 @@ private fun completionTimeLabel(completedAtMillis: Long): String {
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
             .apply { timeZone = TimeZone.getTimeZone(timeZoneId) }
             .format(Date(completedAtMillis))
-    }
-}
-
-@Composable
-private fun ConversationFollowupRow(followup: ConversationFollowup, onClick: () -> Unit) {
-    val textStyle =
-        MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Normal,
-        )
-    val foreground = MaterialTheme.colorScheme.onSurfaceVariant
-    val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
-    val icon =
-        when (followup.kind) {
-            ConversationFollowupKind.Talk -> R.drawable.ic_edit_note
-            ConversationFollowupKind.Generate -> R.drawable.ic_inventory_2
-            ConversationFollowupKind.Workflow -> R.drawable.ic_account_tree
-            ConversationFollowupKind.Email -> R.drawable.ic_mail
-        }
-    ConversationTextAction(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().testTag("conversation_followup"),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
-                Icon(
-                    painterResource(icon),
-                    null,
-                    Modifier.size(16.dp),
-                    tint = foreground,
-                )
-            }
-            Text(
-                followup.prompt,
-                color = foreground,
-                style = textStyle,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
