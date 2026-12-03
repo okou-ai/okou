@@ -204,8 +204,10 @@ Center icon, status and action vertically. Use a supporting-color clock
 for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
-Use `stop_circle` at 20dp in a circular 48 × 48dp target and
-`OnSurface` with default ripple. Its accessible name is `Stop task`.
+Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
+ripple. Tint the inline glyph with the same `OnSurfaceVariant` as the
+activity text. Use the standard `OnSurface` foreground for the app bar
+Stop. Its accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
@@ -701,6 +703,8 @@ and turns are reached through Find.
   pending confirmation, completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
+- In light and dark appearance, verify the enabled inline Stop glyph
+  and its activity text share the active palette's `OnSurfaceVariant`.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.

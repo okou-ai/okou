@@ -232,10 +232,11 @@ internal fun ConversationStopButton(
         return
     }
     val colors = IconButtonDefaults.iconButtonColors()
+    val tint = if (inline) MaterialTheme.colorScheme.onSurfaceVariant else colors.contentColor
     if (inline && !placement.inline) {
         // Keep the glyph in the scrolling row while the toolbar owns the usable action.
         Box(Modifier.size(ConversationStopTouchSize), contentAlignment = Alignment.Center) {
-            StopGlyph(colors.contentColor)
+            StopGlyph(tint)
         }
         return
     }
@@ -258,7 +259,7 @@ internal fun ConversationStopButton(
                 .updateFocusOutline(CircleShape, MaterialTheme.colorScheme.onSurface)
                 .semantics { contentDescription = label },
     ) {
-        StopGlyph(colors.contentColor)
+        StopGlyph(tint)
     }
 }
 
