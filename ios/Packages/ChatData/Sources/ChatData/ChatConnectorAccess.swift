@@ -53,24 +53,16 @@ extension ChatComposerAccess {
   public func connectorAccess(
     target: ChatConnectorTarget, threadID: String?
   ) async throws -> ChatConnectorAccess {
-    if let threadID {
-      let value: ChatConnectorAccess = try await client.request(
-        "/api/chat-threads/\(threadID)/connector-access", query: target.query)
-      guard value.target == target else { throw APIClientError.invalidResponse }
-      return value
-    }
-    return try await scopedOverview(target: target)
-  }
-
-  private func scopedOverview(target: ChatConnectorTarget) async throws -> ChatConnectorAccess {
     struct Entry: Decodable, Sendable {
       let target: ChatConnectorTarget
       let accounts: [ChatConnectorAccess.Account]
       let currentConnectionId: String?
     }
     struct Response: Decodable, Sendable { let connector: Entry? }
+    var query = target.query
+    if let threadID { query.append(URLQueryItem(name: "threadId", value: threadID)) }
     let response: Response = try await client.request(
-      "/api/chat-connector-overview/target", query: target.query)
+      "/api/chat-connector-overview/target", query: query)
     if let entry = response.connector {
       guard entry.target == target else { throw APIClientError.invalidResponse }
       return ChatConnectorAccess(

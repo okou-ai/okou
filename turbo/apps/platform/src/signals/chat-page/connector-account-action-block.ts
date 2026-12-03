@@ -253,9 +253,8 @@ export function createConnectorAccountActionSignals(
           [200, 404],
         ),
         accept(
-          client(chatConnectorAccessContract).getThread({
-            params: { threadId: descriptor.threadId },
-            query: target,
+          client(chatConnectorAccessContract).overviewTarget({
+            query: { ...target, threadId: descriptor.threadId },
           }),
           [200, 404],
         ),
@@ -266,7 +265,8 @@ export function createConnectorAccountActionSignals(
       return {
         kind: "ready",
         account: account.body,
-        selected: access.body.currentConnectionId === account.body.id,
+        selected:
+          access.body.connector?.currentConnectionId === account.body.id,
       };
     },
   );

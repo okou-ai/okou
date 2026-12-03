@@ -116,9 +116,11 @@ final class ConnectorActionTests: XCTestCase {
         return ChatHTTPResponse(
           body: try XCTUnwrap(String(data: JSONEncoder().encode(body), encoding: .utf8)))
       }
-      if request.url!.path.hasSuffix("/connector-access") {
+      if request.url!.path == "/api/chat-connector-overview/target" {
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(query?.first { $0.name == "threadId" }?.value, FixtureData.threadID)
         return ChatHTTPResponse(
-          body: FixtureData.access(
+          body: FixtureData.targetOverview(
             currentID: selected.withLock { $0 } ? FixtureData.accountID : nil))
       }
       if request.url!.path == "/api/chat/events" {

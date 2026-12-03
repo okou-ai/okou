@@ -112,10 +112,10 @@ public enum ConnectorHTTPFixtures {
       """
   }
 
-  public static func access(slug: String = "slack", currentID: String? = accountID) -> String {
+  public static func targetOverview(currentID: String?) -> String {
     let current = currentID.map { "\"\($0)\"" } ?? "null"
     return """
-      {"target":{"kind":"builtin","connectorSlug":"\(slug)"},"accounts":[{"connectionId":"\(accountID)","displayName":"Work account","defaultEnabled":true,"isDefault":true,"overrideEnabled":null,"enabled":true}],"currentConnectionId":\(current),"available":\(currentID != nil)}
+      {"connector":{"target":{"kind":"builtin","connectorSlug":"slack"},"accounts":[{"connectionId":"\(accountID)","displayName":"Work account","isDefault":true,"enabled":true}],"currentConnectionId":\(current),"label":"Slack","icon":null,"hasPermissions":true}}
       """
   }
 }

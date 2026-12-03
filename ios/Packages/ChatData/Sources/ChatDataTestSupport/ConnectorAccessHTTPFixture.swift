@@ -131,9 +131,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       state.defaultID = state.accountIDs.first { state.enabled[$0] == true }
     }
   }
-  private static func access(_ threadID: String?, state: State, overview: Bool = false) throws
-    -> String
-  {
+  private static func overview(_ threadID: String?, state: State) throws -> String {
     let settings = threadID.flatMap { state.threads[$0] } ?? ThreadSettings()
     let enabled = state.accountIDs.filter { policy($0, state: state).enabled }
     let current =
@@ -144,12 +142,9 @@ public final class ConnectorAccessHTTPFixture: Sendable {
         {"connectionId":"\(id)","displayName":"Account","defaultEnabled":\(state.enabled[id] == true),"isDefault":\(state.defaultID == id),"overrideEnabled":null,"enabled":\(enabled.contains(id))}
         """
     }.joined(separator: ",")
-    let fields =
-      overview
-      ? #""label":"\#(state.custom ? "Internal" : "Slack")","icon":null,"hasPermissions":\#(!state.custom && state.hasPermissions)"#
-      : #""available":\#(current != nil)"#
+    let label = state.custom ? "Internal" : "Slack"
     return """
-      {"target":\(try json(target(state))),"accounts":[\(rows)],"currentConnectionId":\(try json(current)),\(fields)}
+      {"target":\(try json(target(state))),"accounts":[\(rows)],"currentConnectionId":\(try json(current)),"label":"\(label)","icon":null,"hasPermissions":\(!state.custom && state.hasPermissions)}
       """
   }
 
@@ -232,8 +227,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
   }
 
   private static func threadResponse(
-    _ request: URLRequest, parts: [String], method: String, queriedTarget: Target,
-    state: inout State
+    _ request: URLRequest, parts: [String], method: String, state: inout State
   ) throws -> ChatHTTPResponse? {
     let id = parts[2]
     if parts[3] == "metadata" {
@@ -241,10 +235,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
         body: FixtureData.metadata.replacingOccurrences(of: FixtureData.threadID, with: id))
     }
     if parts[3] == "remote-access" { return ChatHTTPResponse(body: "{\"ssh\":[],\"vnc\":[]}") }
-    if parts[3] == "connector-access", method == "GET" {
-      guard queriedTarget == target(state) else { return error(403, "Wrong connector") }
-      return ChatHTTPResponse(body: try access(id, state: state))
-    }
     switch (method, request.url?.path) {
     case ("POST", "/api/chat-threads/\(id)/member-connector-account-approval"):
       return try currentAccountResponse(request, id: id, state: &state)
@@ -280,9 +270,14 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       kind: query.first { $0.name == "kind" }?.value ?? "",
       connectorSlug: query.first { $0.name == "connectorSlug" }?.value,
       customConnectorId: query.first { $0.name == "customConnectorId" }?.value)
+    let threadID = query.first { $0.name == "threadId" }?.value
     if path == "/api/chat-connector-overview" {
-      let threadID = query.first { $0.name == "threadId" }?.value
-      return ChatHTTPResponse(body: "[\(try access(threadID, state: state, overview: true))]")
+      return ChatHTTPResponse(body: "[\(try overview(threadID, state: state))]")
+    }
+    if path == "/api/chat-connector-overview/target" {
+      guard queriedTarget == target(state) else { return error(403, "Wrong connector") }
+      return ChatHTTPResponse(
+        body: #"{"connector":\#(try overview(threadID, state: state))}"#)
     }
     if path == "/api/remotes/overview" {
       return ChatHTTPResponse(
@@ -320,7 +315,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     }
     if parts.count >= 4, parts[1] == "chat-threads" {
       if let response = try threadResponse(
-        request, parts: parts, method: method, queriedTarget: queriedTarget, state: &state)
+        request, parts: parts, method: method, state: &state)
       {
         return response
       }
@@ -338,12 +333,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     _ request: URLRequest, parts: [String], queriedTarget: Target, state: inout State
   ) throws -> ChatHTTPResponse? {
     switch request.url?.path {
-    case "/api/chat-connector-overview/target":
-      guard queriedTarget == target(state) else {
-        return error(403, "Policy unavailable")
-      }
-      return ChatHTTPResponse(
-        body: #"{"connector":\#(try access(nil, state: state, overview: true))}"#)
     case "/api/connector-account-access/policies":
       guard queriedTarget == target(state) else {
         return error(403, "Policy unavailable")

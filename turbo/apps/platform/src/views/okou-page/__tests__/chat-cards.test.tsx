@@ -772,23 +772,31 @@ test.each(["conversation", "standalone"] as const)(
       },
     );
     context.mocks.api(
-      chatConnectorAccessContract.getThread,
-      ({ params, respond }) => {
-        expect(params.threadId).toBe(RUN_THREAD_ID);
+      chatConnectorAccessContract.overviewTarget,
+      ({ query, respond }) => {
+        expect(query).toEqual({ ...account.target, threadId: RUN_THREAD_ID });
         return respond(200, {
-          target: account.target,
-          currentConnectionId: selected,
-          available: true,
-          accounts: [
-            {
-              connectionId: account.id,
-              displayName: account.displayName,
-              defaultEnabled: true,
-              isDefault: false,
-              overrideEnabled: null,
-              enabled: true,
-            },
-          ],
+          connector: {
+            target: account.target,
+            label: "GitHub",
+            icon: null,
+            hasPermissions: true,
+            currentConnectionId: selected,
+            accounts: [
+              {
+                connectionId: account.id,
+                displayName: account.displayName,
+                authMethod: account.authMethod,
+                externalId: account.externalId,
+                externalUsername: account.externalUsername,
+                externalEmail: account.externalEmail,
+                defaultEnabled: true,
+                isDefault: false,
+                overrideEnabled: null,
+                enabled: true,
+              },
+            ],
+          },
         });
       },
     );
