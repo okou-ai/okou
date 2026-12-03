@@ -51,14 +51,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,7 +101,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.withContext
 
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
@@ -132,7 +130,7 @@ internal fun ChatComposerField(
     model: ChatComposerModel,
     target: ComposerTarget,
     modifier: Modifier = Modifier,
-    pendingFollowup: MutableState<String?>? = null,
+    followupTaps: ReceiveChannel<String>? = null,
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
@@ -431,21 +429,15 @@ internal fun ChatComposerField(
             restoreKeyboard = false
         }
     }
-    LaunchedEffect(model, target, pendingFollowup, hasDraft) {
-        if (pendingFollowup == null || !hasDraft) return@LaunchedEffect
-        snapshotFlow { pendingFollowup.value }
-            .filterNotNull()
-            .collect {
-                // Drain the latest buffer so taps in the same frame all reach the draft.
-                val prompt = pendingFollowup.value ?: return@collect
-                pendingFollowup.value = null
-                val updated =
-                    insertConversationFollowup(model.uiState.value.entry(target).text, prompt)
-                latestInput.edit(updated)
-                model.edit(target, updated.text)
-                editorFocus.requestFocus()
-                keyboard?.show()
-            }
+    LaunchedEffect(model, target, followupTaps, hasDraft) {
+        if (followupTaps == null || !hasDraft) return@LaunchedEffect
+        for (prompt in followupTaps) {
+            val updated = insertConversationFollowup(model.uiState.value.entry(target).text, prompt)
+            latestInput.edit(updated)
+            model.edit(target, updated.text)
+            editorFocus.requestFocus()
+            keyboard?.show()
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(target.key, focusOnOpen, hasDraft) {

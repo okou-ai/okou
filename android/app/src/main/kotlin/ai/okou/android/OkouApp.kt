@@ -199,6 +199,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -2611,10 +2612,14 @@ internal fun OkouApp(
                                     composerTarget != null &&
                                         composer != null &&
                                         (newTarget != null || pendingNewChat == null)
-                                val pendingFollowup =
-                                    remember(chatTarget, confirmedTarget) {
-                                        mutableStateOf<String?>(null)
-                                    }
+                                val followupTaps =
+                                    if (
+                                        hasComposer && confirmedTarget != null && chatTarget != null
+                                    )
+                                        remember(composer, chatTarget, confirmedTarget) {
+                                            Channel<String>(Channel.UNLIMITED)
+                                        }
+                                    else null
                                 when (target) {
                                     WorkspaceTarget.ForYou ->
                                         if (
@@ -2659,13 +2664,9 @@ internal fun OkouApp(
                                                 codeReading = codeReading,
                                                 readVisit = conversationReadVisit,
                                                 onFollowup =
-                                                    if (hasComposer && confirmedTarget != null) {
-                                                        { prompt ->
-                                                            pendingFollowup.value =
-                                                                pendingFollowup.value.orEmpty() +
-                                                                    prompt
-                                                        }
-                                                    } else null,
+                                                    followupTaps?.let { taps ->
+                                                        { prompt -> taps.trySend(prompt) }
+                                                    },
                                                 artifactActions =
                                                     thread?.let {
                                                         conversationArtifactActions(it.id)
@@ -2816,8 +2817,7 @@ internal fun OkouApp(
                                             composer,
                                             composerTarget,
                                             modifier = contentWidth,
-                                            pendingFollowup =
-                                                pendingFollowup.takeIf { confirmedTarget != null },
+                                            followupTaps = followupTaps,
                                             beforeSend = {
                                                 if (wideWelcome)
                                                     startNewChat(null, resetDestination = false)

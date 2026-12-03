@@ -269,7 +269,11 @@ internal class FollowupComposerRootTest : ChatComposerRootTestFixture() {
             tap()
             tap()
         }
-        val updated = existing + prompt + prompt
+        awaitConversation {
+            editor?.uiState?.value?.entry(target)?.text == existing + prompt + prompt
+        }
+        chip.performClick()
+        val updated = existing + prompt + prompt + prompt
         awaitConversation { editor?.uiState?.value?.entry(target)?.text == updated }
         input.assertIsFocused().assertTextContains(updated)
         input.assert(
