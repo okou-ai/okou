@@ -145,6 +145,62 @@ const CATEGORIES = [
   readonly kind: ArtifactCatalogKind;
 }[];
 
+test.each(["Grid view", "List view"])(
+  "Returning to a category keeps its loaded pages, cursor, and scroll in %s",
+  async (view) => {
+    const first = artifact({ id: FIRST_ID, title: "Current brief.txt" });
+    const second = artifact({ id: SECOND_ID, title: "Earlier brief.txt" });
+    const third = artifact({ id: THIRD_ID, title: "Archived brief.txt" });
+    const image = artifact({
+      id: FOURTH_ID,
+      title: "Cover.png",
+      kind: "image",
+    });
+    const documentCursors: (string | undefined)[] = [];
+    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+      if (query.category === "image") {
+        return respond(200, { artifacts: [image], nextCursor: null });
+      }
+      documentCursors.push(query.cursor);
+      if (query.cursor === "archive") {
+        return respond(200, { artifacts: [third], nextCursor: null });
+      }
+      return respond(200, {
+        artifacts: [query.cursor ? second : first],
+        nextCursor: query.cursor ? "archive" : "earlier",
+      });
+    });
+    await setupLibraryPage("/artifacts?category=document");
+    await findArtifactAction(first.title);
+    click(getRadioByName(view, getCatalogMain()));
+    await waitFor(() => {
+      expect(getRadioByName(view, getCatalogMain())).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
+    const viewport = getCatalogViewport();
+    click(getButtonByName("Load more", viewport));
+    await findArtifactAction(second.title);
+    Object.defineProperties(viewport, {
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    });
+    viewport.scrollTop = 480;
+    fireEvent.scroll(viewport);
+    click(categoryTab("Images"));
+    await findArtifactAction(image.title);
+    expect(getCatalogViewport().scrollTop).toBe(0);
+    click(categoryTab("Documents & PDF"));
+    await findArtifactAction(second.title);
+    expect(getCatalogViewport().scrollTop).toBe(480);
+    expect(documentCursors).toStrictEqual([undefined, "earlier"]);
+    click(getButtonByName("Load more", getCatalogViewport()));
+    await findArtifactAction(third.title);
+    expect(documentCursors).toStrictEqual([undefined, "earlier", "archive"]);
+  },
+);
+
 test("Semantic categories request server-filtered pages while legacy kind URLs and the search query remain usable", async () => {
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     expect(query).toStrictEqual({
