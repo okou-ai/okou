@@ -11,8 +11,8 @@ frame and Send follows draft and attachment eligibility.
 Center the shared `ChatComposerField` in its available pane. Cap the
 composer layout at 768dp before applying its side insets. Use the same
 horizontal frame bounds and base appearance in new chats, existing chats,
-and [For You](for-you.md#directions-and-send-outcomes) under the same window,
-pane width, and compact conditions. Use `SurfaceContainerLow`, 20dp corners
+and [For You](for-you.md#directions-and-send-outcomes) at the same pre-IME
+window size and available pane width. Use `SurfaceContainerLow`, 20dp corners
 and 1dp `Outline` for the input frame. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use 16/26sp
 `OnSurface` text. For empty text show `Message` with the same size, spacing
@@ -52,6 +52,10 @@ is at the end, keep following. During older reading keep its anchor.
 Stop and jump placement follow [reading and live history](conversation.md#reading-and-live-history).
 Use the compact full-screen panel with scrollable body and accessible Back
 and submit for tool, task review and share details.
+
+The For You direction editor uses the shared width and mode rules with a
+[vertical layout exception](for-you.md#low-space-above-the-keyboard)
+when space above the keyboard is limited.
 
 ## Draft persistence
 
@@ -429,6 +433,7 @@ and gesture context and return once.
 - Compare the input frame's left and right edges in new chat, existing
   chat, and For You. Repeat on a phone, in a wide detail pane including
   one where the 768dp cap applies, and in compact height with the IME open.
+  Include the [For You low-space scenarios](for-you.md#acceptance-scenarios).
 - Verify ordinary mode at 520dp with IME shrinking the remaining height:
   text cap is 156dp at baseline, attachments remain inline. At 479dp
   keep one line and count entry across IME, then resize to 480dp and
