@@ -67,6 +67,9 @@ export async function sendPhoneMessage(
     return result.body;
   }
 
+  if (result.status === 429 && result.body.delivery === "unknown") {
+    throw new PhoneSendDeliveryError(result.body, result.status);
+  }
   handleError(result, "Failed to send phone message");
 }
 
@@ -78,6 +81,9 @@ export async function sendAgentPhoneGroupMessage(
   const result = await client.groupMessage({ body, headers: {} });
   if (result.status === 200) {
     return result.body;
+  }
+  if (result.status === 429 && result.body.delivery === "unknown") {
+    throw new PhoneSendDeliveryError(result.body, result.status);
   }
   handleError(result, "Failed to send iMessage group message");
 }
@@ -107,17 +113,19 @@ export async function initPhoneFileUpload(
   handleError(result, "Failed to initialize phone file upload");
 }
 
-export class PhoneUploadDeliveryError extends Error {
+export class PhoneSendDeliveryError extends Error {
   constructor(
     readonly result: PhoneUploadSendError,
     readonly status?: number,
   ) {
-    super(result.error.message);
+    super(
+      status === 429 ? `429: ${result.error.message}` : result.error.message,
+    );
   }
 }
 
 function unknownPhoneUploadOutcome(status?: number) {
-  return new PhoneUploadDeliveryError(
+  return new PhoneSendDeliveryError(
     {
       error: {
         code: "PHONE_UPLOAD_OUTCOME_UNKNOWN",
@@ -157,14 +165,14 @@ export async function completePhoneFileUpload(
   }
 
   if (
-    (result.status === 400 || result.status === 502) &&
+    (result.status === 400 || result.status === 429 || result.status === 502) &&
     result.body.delivery
   ) {
-    throw new PhoneUploadDeliveryError(result.body, result.status);
+    throw new PhoneSendDeliveryError(result.body, result.status);
   }
   // A gateway can return statuses outside the API contract before we get a receipt.
   const httpStatus: number = result.status;
-  if (httpStatus === 408 || httpStatus >= 500) {
+  if (httpStatus === 408 || httpStatus === 429 || httpStatus >= 500) {
     throw unknownPhoneUploadOutcome(httpStatus);
   }
   handleError(result, "Failed to complete phone file upload");

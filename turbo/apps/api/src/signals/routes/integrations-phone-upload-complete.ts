@@ -1,3 +1,4 @@
+import { agentPhoneRateLimitResponse$ } from "./agentphone-send-rate-limit";
 import { resolveAudioUploadContentType } from "@okouai/core/upload-content-type";
 import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
@@ -21,7 +22,7 @@ import {
   getAgentPhoneConversationParticipants,
   isAgentPhoneApiError,
   isAgentPhoneVoiceMemoConflict,
-  sendAgentPhoneMessage,
+  captureAgentPhoneSend$,
 } from "../external/agentphone-client";
 import {
   materializeUploadedArtifact$,
@@ -182,25 +183,6 @@ const resolvePhoneFileGroup$ = command(
   },
 );
 
-function postUploadPart(
-  destination: PhoneFileDestination,
-  body: string,
-  mediaUrl: string | undefined,
-  signal: AbortSignal,
-) {
-  return settleIncludingAbort(
-    sendAgentPhoneMessage(
-      {
-        agentphoneAgentId: destination.agentphoneAgentId,
-        toNumber: destination.toNumber,
-        body,
-        mediaUrl,
-      },
-      signal,
-    ),
-  );
-}
-
 const deliverUploadPart$ = command(
   async (
     { set },
@@ -209,10 +191,14 @@ const deliverUploadPart$ = command(
     media: { fetchUrl: string; archiveUrl: string } | undefined,
     signal: AbortSignal,
   ) => {
-    const sent = await postUploadPart(
-      destination,
-      body,
-      media?.fetchUrl,
+    const sent = await set(
+      captureAgentPhoneSend$,
+      {
+        agentphoneAgentId: destination.agentphoneAgentId,
+        toNumber: destination.toNumber,
+        body,
+        mediaUrl: media?.fetchUrl,
+      },
       signal,
     );
     if (!sent.ok) {
@@ -244,31 +230,38 @@ const deliverUploadPart$ = command(
   },
 );
 
-function uploadSendFailure(error: unknown, audioId?: string) {
-  const rejected =
-    isAgentPhoneApiError(error) &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.code !== "DELIVERY_UNCONFIRMED";
-  const part = audioId ? "caption" : "file";
-  const reason = rejected
-    ? `AgentPhone rejected the ${part} (HTTP ${error.status}).`
-    : `The ${part} send has an unknown outcome. Do not retry it automatically.`;
-  return {
-    status: rejected ? (400 as const) : (502 as const),
-    body: {
-      error: {
-        code: "AGENTPHONE_ERROR",
-        message: audioId
-          ? `Audio accepted (id: ${audioId}). ${reason} Do not resend the audio.`
-          : reason,
+const uploadSendFailure$ = command(
+  ({ set }, error: unknown, audioId?: string) => {
+    const acceptedMessages = audioId ? [{ id: audioId }] : [];
+    const limited = set(agentPhoneRateLimitResponse$, error, acceptedMessages);
+    if (limited) {
+      return limited;
+    }
+    const rejected =
+      isAgentPhoneApiError(error) &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.code !== "DELIVERY_UNCONFIRMED";
+    const part = audioId ? "caption" : "file";
+    const reason = rejected
+      ? `AgentPhone rejected the ${part} (HTTP ${error.status}).`
+      : `The ${part} send has an unknown outcome. Do not retry it automatically.`;
+    return {
+      status: rejected ? (400 as const) : (502 as const),
+      body: {
+        error: {
+          code: "AGENTPHONE_ERROR",
+          message: audioId
+            ? `Audio accepted (id: ${audioId}). ${reason} Do not resend the audio.`
+            : reason,
+        },
+        acceptedMessages,
+        delivery: rejected ? ("failed" as const) : ("unknown" as const),
       },
-      acceptedMessages: audioId ? [{ id: audioId }] : [],
-      delivery: rejected ? ("failed" as const) : ("unknown" as const),
-    },
-  };
-}
+    };
+  },
+);
 
 function uploadPartNotSent(reason: string, audioId?: string) {
   return {
@@ -475,7 +468,7 @@ const deliverCaption$ = command(
       signal,
     );
     if (!text.ok) {
-      return uploadSendFailure(text.error, receipt.messageId);
+      return set(uploadSendFailure$, text.error, receipt.messageId);
     }
     if (!text.archived) {
       return uploadArchiveFailure([receipt.messageId, text.message.id], false);
@@ -574,7 +567,7 @@ const complete$ = command(
       );
     }
     if (!file.ok) {
-      return uploadSendFailure(file.error);
+      return set(uploadSendFailure$, file.error);
     }
     const sent = file.message;
     if (!file.archived) {

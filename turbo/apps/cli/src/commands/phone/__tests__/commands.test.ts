@@ -361,9 +361,15 @@ describe("okou phone commands", () => {
     });
   });
 
-  it.each([false, true])(
-    "reports an accepted voice memo and an unconfirmed caption (JSON: %s)",
-    async (json) => {
+  it.each([
+    [false, 502],
+    [true, 502],
+    [true, 429],
+  ] as const)(
+    "reports an accepted voice memo and an unconfirmed caption (JSON: %s, HTTP %i)",
+    async (json, status) => {
+      const code =
+        status === 429 ? "AGENTPHONE_RATE_LIMITED" : "AGENTPHONE_ERROR";
       const args = prepareCliVoiceMemo();
       const message =
         "Audio accepted (id: memo). The caption send has an unknown outcome. Do not resend the audio.";
@@ -373,9 +379,9 @@ describe("okou phone commands", () => {
             {
               acceptedMessages: [{ id: "memo" }],
               delivery: "unknown",
-              error: { code: "AGENTPHONE_ERROR", message },
+              error: { code, message },
             },
-            { status: 502 },
+            { status },
           );
         }),
       );
@@ -389,7 +395,7 @@ describe("okou phone commands", () => {
           integration: "phone",
           messages: [{ id: "memo", url: null }],
           delivery: "unknown",
-          error: { code: "AGENTPHONE_ERROR", message, status: 502 },
+          error: { code, message, status },
         });
       } else {
         expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(

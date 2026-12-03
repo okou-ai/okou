@@ -12,6 +12,7 @@ export class WhatsappFileSendError extends ApiRequestError {
     status: number,
     readonly file: WhatsappFile,
     readonly delivery: "failed" | "unknown",
+    readonly retryAfterSeconds?: number,
   ) {
     super(message, code, status);
   }
@@ -34,16 +35,25 @@ export async function sendWhatsappFile(
       return response.body;
     }
     const details =
-      response.status === 400 || response.status === 502 ? response.body : null;
+      response.status === 400 ||
+      response.status === 429 ||
+      response.status === 502
+        ? response.body
+        : null;
     throw new WhatsappFileSendError(
       response.body.error.message,
       response.body.error.code,
       response.status,
       details?.file ?? file,
       details?.delivery ??
-        (response.status >= 500 && response.body.error.code !== "NOT_CONFIGURED"
+        (response.status === 429 ||
+        (response.status >= 500 &&
+          response.body.error.code !== "NOT_CONFIGURED")
           ? "unknown"
           : "failed"),
+      response.status === 429
+        ? response.body.error.retryAfterSeconds
+        : undefined,
     );
   } catch (error) {
     if (error instanceof TypeError || error instanceof SyntaxError) {

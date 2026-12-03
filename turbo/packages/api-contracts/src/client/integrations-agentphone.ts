@@ -67,6 +67,7 @@ export const integrationsAgentPhoneContract: ClientDescriptor<
       401: true,
       403: true,
       404: true,
+      429: true,
       502: true,
     },
   },

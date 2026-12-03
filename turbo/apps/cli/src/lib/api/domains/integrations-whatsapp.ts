@@ -13,6 +13,7 @@ export class WhatsappMessageSendError extends ApiRequestError {
     status: number,
     readonly acceptedMessages: readonly { id: string }[],
     readonly delivery: "failed" | "unknown",
+    readonly retryAfterSeconds?: number,
   ) {
     super(message, code, status);
   }
@@ -33,13 +34,14 @@ export async function sendWhatsappMessage(
   if (result.status === 200) {
     return result.body;
   }
-  if (result.status === 400 || result.status === 502) {
+  if (result.status === 400 || result.status === 429 || result.status === 502) {
     throw new WhatsappMessageSendError(
       result.body.error.message,
       result.body.error.code,
       result.status,
       result.body.acceptedMessages ?? [],
       result.body.delivery ?? "unknown",
+      result.status === 429 ? result.body.error.retryAfterSeconds : undefined,
     );
   }
   handleError(result, "Failed to send WhatsApp message");
