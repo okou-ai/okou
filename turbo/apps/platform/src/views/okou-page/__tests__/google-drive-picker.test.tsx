@@ -55,8 +55,6 @@ const connectionId = "a0000000-0000-4000-a000-000000000821";
 const otherConnectionId = "a0000000-0000-4000-a000-000000000822";
 const driveTarget = { kind: "builtin", connectorSlug: "google-drive" } as const;
 
-const driveMenuLabel = "Upload from Google Drive";
-
 const currentDrive = Object.freeze({
   connectionId,
   displayName: "Work Drive",
@@ -356,9 +354,10 @@ test("keyboard selection opens Picker directly and preserves the Add trigger", a
   });
 });
 
-test("an early Drive click opens the account submenu and each choice uses its exact account", async () => {
+test("Drive opens the last used account and lets the user switch or recover", async () => {
   const sdk = installGoogleSdk(context);
   configurePicker();
+  let workRevoked = false;
   const overview = context.mocks.deferred<ChatConnectorOverviewEntry>();
   context.mocks.api(
     chatConnectorAccessContract.overviewTarget,
@@ -371,6 +370,11 @@ test("an early Drive click opens the account submenu and each choice uses its ex
     googleDrivePickerContract.getSession,
     ({ body, respond }) => {
       const wanted = body.connectionId;
+      if (workRevoked && wanted === connectionId) {
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Account unavailable" },
+        });
+      }
       expect([connectionId, otherConnectionId]).toContain(wanted);
       return respond(200, {
         ...readySession(
@@ -395,7 +399,8 @@ test("an early Drive click opens the account submenu and each choice uses its ex
       currentDrive,
     ]),
   );
-  const accounts = await screen.findByRole("menu", { name: driveMenuLabel });
+  const accounts = await screen.findByRole("menu", { name: "Add" });
+  await findPickerAccount(accounts, "personal@example.test");
   const choices = queryAllByRoleFast("menuitemradio", accounts);
   expect(
     choices.map((choice) => {
@@ -411,13 +416,32 @@ test("an early Drive click opens the account submenu and each choice uses its ex
   expect(sdk.accessTokens).toStrictEqual(["personal-token"]);
   click(await findFastControl("button", "Cancel", personalPicker));
 
-  await userEvent.click(await findPickerItem(await openAddMenu()));
-  const next = await screen.findByRole("menu", { name: driveMenuLabel });
-  const work = await findPickerAccount(next, "work@example.test");
-  expect(work).toHaveAttribute("aria-checked", "true");
-  click(work);
-  await findPicker();
-  expect(sdk.accessTokens).toStrictEqual(["personal-token", "work-token"]);
+  await launchPicker();
+  const reopened = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token", "personal-token"]);
+  click(await findFastControl("button", "Cancel", reopened));
+
+  const menu = await openAddMenu();
+  await userEvent.click(
+    await findFastControl("menuitem", "Switch account", menu),
+  );
+  const next = await screen.findByRole("menu", { name: "Add" });
+  await expect(
+    findPickerAccount(next, "personal@example.test"),
+  ).resolves.toHaveAttribute("aria-checked", "true");
+  click(await findPickerAccount(next, "work@example.test"));
+  const workPicker = await findPicker();
+  expect(sdk.accessTokens).toStrictEqual([
+    "personal-token",
+    "personal-token",
+    "work-token",
+  ]);
+  click(await findFastControl("button", "Cancel", workPicker));
+  workRevoked = true;
+  await launchPicker();
+  const recovery = await screen.findByRole("menu", { name: "Add" });
+  await findPickerAccount(recovery, "personal@example.test");
+  expect(sdk.accessTokens).toHaveLength(3);
 });
 
 test("a narrow screen shows the accounts in the Add menu and can go back", async () => {
@@ -643,7 +667,7 @@ async function reconnectPicker(
   if (selectAccount) {
     await userEvent.click(pickerItem);
     const accountMenu = await screen.findByRole("menu", {
-      name: driveMenuLabel,
+      name: "Add",
     });
     click(await findPickerAccount(accountMenu, "work@example.test"));
     const reconnect = await screen.findByRole("dialog", {

@@ -1655,7 +1655,8 @@
         "action": "Upload from Google Drive",
         "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
         "description": "Try Google's official file picker. This demo only shows your selection; it does not import files into your chat.",
-        "selected": "Selected files"
+        "selected": "Selected files",
+        "switchAccount": "Switch account"
       },
       "imageUnavailable": "[Image unavailable: {{filename}}]",
       "loadingFile": "Loading {{filename}}",

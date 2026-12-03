@@ -1651,7 +1651,8 @@
         "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。",
         "description": "体验 Google 官方文件选择器。本演示仅显示所选文件，不会将文件导入聊天。",
-        "selected": "已选文件"
+        "selected": "已选文件",
+        "switchAccount": "切换账号"
       },
       "imageUnavailable": "[图片不可用：{{filename}}]",
       "loadingFile": "正在加载 {{filename}}",

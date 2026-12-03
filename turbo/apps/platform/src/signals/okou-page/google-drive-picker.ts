@@ -13,6 +13,8 @@ import {
   type GoogleDrivePickerConfig,
   type PickedGoogleDriveFile,
 } from "../../lib/google-drive-picker.ts";
+import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
+import { localStorageSignals } from "../external/local-storage.ts";
 import { apiClient$ } from "../api-client.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import { loadConnectorCatalogItem$ } from "../external/connectors.ts";
@@ -33,6 +35,7 @@ export const googleDrivePickerEnabled$ = computed(async (get) => {
 export interface DrivePickerAccountChoice {
   readonly accounts: ChatConnectorOverviewEntry["accounts"];
   readonly currentConnectionId: string | null;
+  readonly rememberedConnectionId: string | null;
 }
 
 interface DefaultPickerRoute {
@@ -75,9 +78,11 @@ const readSession$ = command(
   async (
     { get },
     threadId: string | undefined,
-    connectionId: string | undefined,
+    selection: string | { rememberedId: string } | undefined,
     signal: AbortSignal,
   ) => {
+    const remembered = typeof selection === "object";
+    const connectionId = remembered ? selection.rememberedId : selection;
     const result = await accept(
       get(apiClient$)(googleDrivePickerContract).getSession({
         body: {
@@ -86,17 +91,37 @@ const readSession$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200],
+      remembered ? [200, 403] : [200],
       signal,
     );
     signal.throwIfAborted();
-    return result.body;
+    return result.status === 403
+      ? { kind: "account-required" as const }
+      : result.body;
   },
 );
 
+const pickerPreference$ = computed(async (get) => {
+  const sessionKey = get(authenticatedSessionKey$);
+  const clerk = await get(clerk$);
+  if (
+    !sessionKey ||
+    !clerk.organization ||
+    !clerk.user ||
+    !clerk.session ||
+    sessionKey !==
+      JSON.stringify([clerk.organization.id, clerk.user.id, clerk.session.id])
+  ) {
+    return null;
+  }
+  return localStorageSignals(
+    `drive-picker-account:${clerk.organization.id}:${clerk.user.id}`,
+  );
+});
+
 const readAccountChoice$ = command(
   async (
-    { get },
+    { get, set },
     threadId: string | undefined,
     signal: AbortSignal,
   ): Promise<DrivePickerAccountChoice | null> => {
@@ -108,6 +133,9 @@ const readAccountChoice$ = command(
       [200],
       signal,
     );
+    const preference = await get(pickerPreference$);
+    signal.throwIfAborted();
+    const remembered = preference ? set(preference.readFresh$) : null;
     const entry = result.body.connector;
     if (!entry) {
       return null;
@@ -121,18 +149,28 @@ const readAccountChoice$ = command(
           return account.isDefault;
         })?.connectionId ?? null);
     if (
-      accounts.length === 0 ||
+      (!remembered && accounts.length === 0) ||
       (accounts.length === 1 &&
-        accounts[0]?.connectionId === currentConnectionId)
+        accounts[0]?.connectionId === currentConnectionId &&
+        (!remembered || remembered === currentConnectionId))
     ) {
       return null;
     }
+    const rememberedConnectionId = accounts.some((account) => {
+      return account.connectionId === remembered;
+    })
+      ? remembered
+      : null;
+    const highlighted = remembered
+      ? rememberedConnectionId
+      : currentConnectionId;
     return {
-      currentConnectionId,
+      currentConnectionId: highlighted,
+      rememberedConnectionId,
       accounts: accounts.sort((a, b) => {
         return (
-          Number(b.connectionId === currentConnectionId) -
-          Number(a.connectionId === currentConnectionId)
+          Number(b.connectionId === highlighted) -
+          Number(a.connectionId === highlighted)
         );
       }),
     };
@@ -188,12 +226,15 @@ function reportSelectionFailure(): void {
 
 const pick$ = command(
   async (
-    { get },
+    { get, set },
     config: GoogleDrivePickerConfig,
-    accessToken: string,
+    session: Extract<GoogleDrivePickerSession, { kind: "ready" }>,
     task: PreparationTask,
     signal: AbortSignal,
   ) => {
+    const owner = get(authenticatedSessionKey$);
+    const preference = await get(pickerPreference$);
+    signal.throwIfAborted();
     const available = await task.sdk;
     signal.throwIfAborted();
     if (!available) {
@@ -202,9 +243,14 @@ const pick$ = command(
     }
     return await pickGoogleDriveFiles(
       config,
-      accessToken,
+      session.accessToken,
       get(locale$),
       signal,
+      () => {
+        if (preference && get(authenticatedSessionKey$) === owner) {
+          set(preference.set$, session.connectionId);
+        }
+      },
     );
   },
 );
@@ -316,7 +362,7 @@ const selectDefault$ = command(
           "Google Drive authorization is not ready for this account",
         );
       }
-      return await set(pick$, config, current.accessToken, task, signal);
+      return await set(pick$, config, current, task, signal);
     }
     if (session.kind !== "ready") {
       await set(guide$, options, { session, connector }, signal);
@@ -343,7 +389,7 @@ const selectDefault$ = command(
       );
       return null;
     }
-    return await set(pick$, config, current.accessToken, task, signal);
+    return await set(pick$, config, current, task, signal);
   },
 );
 
@@ -359,15 +405,20 @@ function createPickerAccountSelection(
       { set },
       config: GoogleDrivePickerConfig,
       task: PreparationTask,
-      connectionId: string,
+      selection: { connectionId: string; remembered?: true },
       signal: AbortSignal,
     ) => {
+      const { connectionId } = selection;
       const session = await set(
         readSession$,
         options.threadId,
-        connectionId,
+        selection.remembered ? { rememberedId: connectionId } : connectionId,
         signal,
       );
+      if (selection.remembered && session.kind !== "ready") {
+        set(options.openAccountSubmenu$);
+        return;
+      }
       if (
         (session.kind !== "ready" && session.kind !== "authorize") ||
         session.connectionId !== connectionId
@@ -376,13 +427,7 @@ function createPickerAccountSelection(
         return;
       }
       if (session.kind === "ready") {
-        const selected = await set(
-          pick$,
-          config,
-          session.accessToken,
-          task,
-          signal,
-        );
+        const selected = await set(pick$, config, session, task, signal);
         set(saveFiles$, selected, signal);
         return;
       }
@@ -424,7 +469,7 @@ function createPickerAccountSelection(
             const selected = await set(
               pick$,
               config,
-              current.accessToken,
+              current,
               task,
               resumeSignal,
             );
@@ -510,9 +555,32 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       const prepared = known ?? (await task.route);
       signal.throwIfAborted();
       if (connectionId) {
-        await set(selectAccount$, prepared.config, task, connectionId, signal);
+        await set(
+          selectAccount$,
+          prepared.config,
+          task,
+          { connectionId },
+          signal,
+        );
       } else if (prepared.kind === "choose-account") {
-        set(options.openAccountSubmenu$);
+        const remembered = prepared.choice.rememberedConnectionId;
+        if (remembered) {
+          await set(
+            selectAccount$,
+            prepared.config,
+            task,
+            {
+              connectionId: remembered,
+              remembered: true,
+            },
+            signal,
+          );
+        } else {
+          // The primary row dismisses the menu before handing off to this pane.
+          await task.route;
+          signal.throwIfAborted();
+          set(options.openAccountSubmenu$);
+        }
       } else {
         const selected = await set(
           selectDefault$,
