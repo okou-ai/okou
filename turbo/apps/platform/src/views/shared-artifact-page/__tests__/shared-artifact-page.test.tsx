@@ -91,11 +91,14 @@ test("opening an editable original records the library visit and shows the file"
   await expect(
     screen.findByRole("img", { name: filename }),
   ).resolves.toHaveAttribute("src", imageUrl);
-  expect(visits).toEqual([artifactId]);
+  expect(visits).toStrictEqual([artifactId]);
   expect(location.pathname).toBe(path);
-  expect(
-    screen.queryByRole("link", { name: "Edit original" }),
-  ).not.toBeInTheDocument();
+  await expect(findNamedLink("Continue with Okou")).resolves.toHaveAttribute(
+    "href",
+    expect.stringContaining(
+      encodeURIComponent(new URL(path, location.origin).href),
+    ),
+  );
 });
 
 test("shared-artifact-page-003 saves the named attachment from a legacy address", async () => {

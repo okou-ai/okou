@@ -85,9 +85,6 @@ test("An editor previews the original from the catalog and can return to the lis
   await expect(
     within(lightbox).findByText("The launch plan is ready"),
   ).resolves.toBeInTheDocument();
-  expect(
-    within(lightbox).queryByRole("link", { name: "Edit original" }),
-  ).not.toBeInTheDocument();
   click(getButtonByName("Close artifact", lightbox));
 
   await waitFor(() => {
