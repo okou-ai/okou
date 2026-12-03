@@ -1439,6 +1439,18 @@ if ! git merge-base --is-ancestor "$run_events_columns_independent_api" "$TARGET
   fail "Rollback API target predates the Run events column-independent API: ${run_events_columns_independent_api}."
 fi
 
+# Current Runners require the full catalog GET, including while a paired
+# rollback is switching the Runner and API independently.
+if ! catalog_get_floor=$(git show "origin/main:.github/rollback-floors/runner-firewall-catalog-get"); then
+  fail "Cannot read the Runner firewall catalog GET rollback floor from main."
+fi
+if [[ ! "$catalog_get_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$catalog_get_floor" origin/main; then
+  fail "Invalid Runner firewall catalog GET rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$catalog_get_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates Runner firewall catalog GET: ${catalog_get_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \

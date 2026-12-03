@@ -55,16 +55,6 @@ pub mod runners {
             method: crate::Method::Get,
             path: "/api/runners/builtin-firewalls",
         };
-
-        /// Generated route bindings under `runners::builtin_firewalls::resolve`.
-        pub mod resolve {
-            /// Resolve builtin firewall definitions for runners.
-            /// Route contract: `POST /api/runners/builtin-firewalls/resolve`.
-            pub const RESOLVE: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/runners/builtin-firewalls/resolve",
-            };
-        }
     }
 
     /// Generated route bindings under `runners::heartbeat`.
