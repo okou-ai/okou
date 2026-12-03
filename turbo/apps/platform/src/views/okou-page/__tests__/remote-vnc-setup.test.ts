@@ -23,7 +23,7 @@ const directory = "/connectors?scope=remote-control",
 async function openDevice() {
   await setupPage({ context, path: directory });
   click(await findFastControl("link", /Illustration desk/u));
-  return screen.findByRole("article");
+  return screen.findByRole("dialog", { name: "Connection details" });
 }
 test("vnc-settings-047 A saved connection is deleted only after confirming its displayed host, using the current generation", async () => {
   const device = vncHost(71, subject, { generation: 4 });
@@ -45,8 +45,8 @@ test("vnc-settings-047 A saved connection is deleted only after confirming its d
       return respond(204);
     },
   );
-  const card = await openDevice();
-  click(await findFastControl("button", "Delete connection", card));
+  const details = await openDevice();
+  click(await findFastControl("button", "Delete connection", details));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete connection",
   });

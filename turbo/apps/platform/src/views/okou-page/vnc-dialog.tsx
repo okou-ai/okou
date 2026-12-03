@@ -24,7 +24,11 @@ import {
 } from "./remote-editor-frame.tsx";
 import { KerberosConnectionFields } from "./vnc-kerberos-fields.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { RemoteDialogFooter, RemoteFormFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteBackButton,
+  RemoteDialogFooter,
+  RemoteFormFooter,
+} from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import { Button, DialogBody } from "@okouai/ui";
 import {
@@ -698,6 +702,7 @@ function VncForm({
     submit,
   } = useVncFormSubmission(dialog, saveAction, inline);
   const close = useSet(closeVncDialog$);
+  const dismiss = onCancel ?? close;
   const mount = useSet(mountVncForm$);
   const clearSaveMessage = useSet(clearVncSaveMessage$);
   const { title, description } = useVncPresentation(dialog, inline);
@@ -706,6 +711,8 @@ function VncForm({
     dialog.kind === "delete" || dialog.kind === "delete-credential";
   const back = inlineCreate ? (
     <RemoteSetupNavigation saving={saving} />
+  ) : inline && dialog.kind === "edit" ? (
+    <RemoteBackButton onClick={dismiss} disabled={saving} />
   ) : undefined;
   return (
     <RemoteEditorFrame
@@ -721,7 +728,7 @@ function VncForm({
         )
       }
       busy={saving}
-      onClose={onCancel ?? close}
+      onClose={dismiss}
     >
       <form
         ref={mount}
@@ -778,11 +785,7 @@ function VncForm({
           <RemoteFormFooter
             leading={back}
             separated
-            onCancel={
-              !inline || dialog.kind === "edit"
-                ? (onCancel ?? close)
-                : undefined
-            }
+            onCancel={inline ? undefined : dismiss}
             cancelLabel={t(($) => {
               return conflict ? $.vnc.close : $.vnc.cancel;
             })}

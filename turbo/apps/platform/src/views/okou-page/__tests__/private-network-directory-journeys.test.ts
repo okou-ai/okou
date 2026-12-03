@@ -115,7 +115,7 @@ test("remote-control-guided-setup-025 Only Manage opens personal Cloudflare sett
   ).resolves.toBeEnabled();
   expect(screen.getByText("Only me")).toBeVisible();
   expect(queryFastControl("button", "Add connection")).toBeNull();
-  click(await findFastControl("button", "Back to private networks"));
+  click(await findFastControl("button", "Back"));
   const restored = await screen.findByText(network.name);
   expect(restored.closest('a,button,[role="button"]')).toBeNull();
   await expect(

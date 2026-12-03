@@ -1,6 +1,5 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { mountRemoteControlPanel$ } from "../../signals/remote-management-realtime.ts";
-import { searchParams$ } from "../../signals/route.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { remoteNetworkInitialization$ } from "../../signals/remote-network-page-setup.ts";
@@ -12,8 +11,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft } from "lucide-react";
-import { Button, LoadErrorRow } from "@okouai/ui";
+import { DialogBody, LoadErrorRow } from "@okouai/ui";
 import {
   remoteResource$,
   closeRemoteResource$,
@@ -29,10 +27,11 @@ import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { RemoteResourceMove } from "./remote-device-connection-actions.tsx";
-import { SshHostCard, SshDialog } from "./ssh-management.tsx";
-import { VncHostCard } from "./vnc-management.tsx";
+import { SshHostCard, SshHostActions, SshDialog } from "./ssh-management.tsx";
+import { VncHostCard, VncHostActions } from "./vnc-management.tsx";
 import { VncDialog } from "./vnc-dialog.tsx";
 import { TailscaleSection, TailscaleDialog } from "./tailscale-management.tsx";
 import {
@@ -122,8 +121,12 @@ function RemoteResourceLoadError() {
   );
 }
 
-function RemoteResourceDetails() {
-  const records = useRemoteResourceRecords();
+function RemoteResourceDetails({
+  sshHost,
+  vncHost,
+  ts,
+  cf,
+}: ReturnType<typeof useRemoteResourceRecords>) {
   const { t } = useTranslation();
   const { resource, data, admin } = useRemoteResourceState();
   if (!resource) {
@@ -143,7 +146,6 @@ function RemoteResourceDetails() {
       />
     );
   }
-  const { sshHost, vncHost, ts, cf } = records;
   const canManageOrg = admin.state === "hasData" && admin.data;
   return (
     <>
@@ -174,51 +176,44 @@ function RemoteResourceDetails() {
   );
 }
 
-function RemoteResourceContent() {
-  return (
-    <>
-      <RemoteResourceDetails />
-      <SshDialog />
-      <VncDialog />
-      <TailscaleDialog />
-      <CloudflareAccessDialog />
-      <CloudflareAccessDeletionDialog />
-    </>
-  );
-}
 function RemoteResourceSummary() {
-  const returnToNetwork = useGet(searchParams$).has("returnNetwork");
+  const records = useRemoteResourceRecords();
   const { t } = useTranslation();
   const resource = useGet(remoteResource$);
   const close = useSet(closeRemoteResource$);
   if (!resource) {
     return null;
   }
-  const network =
-    resource.kind === "tailscale" || resource.kind === "cloudflare";
+  const { kind, id } = resource;
+  const connection = kind === "ssh" || kind === "vnc";
   return (
     <RemoteEditorFrame
+      formLayout
       title={t(($) => {
-        return network
-          ? $.remoteControlSetup.networkSettings
-          : $.remoteControlSetup.connectionDetails;
+        return connection
+          ? $.remoteControlSetup.connectionDetails
+          : $.remoteControlSetup.networkSettings;
       })}
       onClose={close}
     >
-      <RemoteResourceContent />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="sm" variant="quiet" onClick={close}>
-          <ArrowLeft size={14} aria-hidden />
-          {t(($) => {
-            return network || returnToNetwork
-              ? $.remoteControlSetup.backToNetworks
-              : $.remoteControlSetup.backToConnections;
-          })}
-        </Button>
-        {(resource.kind === "ssh" || resource.kind === "vnc") && (
-          <RemoteResourceMove connectionId={resource.id} kind={resource.kind} />
+      <DialogBody>
+        <RemoteResourceDetails {...records} />
+      </DialogBody>
+      <RemoteDialogFooter>
+        <RemoteBackButton onClick={close} />
+        {(records.sshHost || records.vncHost) && (
+          <div className="-order-1 flex w-full flex-wrap items-center justify-end gap-2 sm:order-none sm:min-w-0 sm:flex-1">
+            {records.sshHost && <SshHostActions connection={records.sshHost} />}
+            {records.vncHost && <VncHostActions connection={records.vncHost} />}
+          </div>
         )}
-      </div>
+        {connection && <RemoteResourceMove connectionId={id} kind={kind} />}
+      </RemoteDialogFooter>
+      <SshDialog />
+      <VncDialog />
+      <TailscaleDialog />
+      <CloudflareAccessDialog />
+      <CloudflareAccessDeletionDialog />
     </RemoteEditorFrame>
   );
 }
@@ -267,37 +262,32 @@ export function RemoteNetworkPage() {
   if (initialization.state !== "hasData") {
     return (
       <RemoteEditorFrame
+        formLayout
         title={t(($) => {
           return $.remoteControlSetup.networkSettings;
         })}
         onClose={close}
       >
-        {initialization.state === "hasError" ? (
-          <p role="alert">
-            {t(($) => {
-              return $.remoteControlSetup.failedLoad;
-            })}
-          </p>
-        ) : (
-          <LoadingSkeleton
-            variant="fields"
-            count={2}
-            label={t(($) => {
-              return $.remoteControlSetup.loading;
-            })}
-          />
-        )}
-        <Button
-          variant="quiet"
-          size="sm"
-          className="self-start"
-          onClick={close}
-        >
-          <ArrowLeft size={14} aria-hidden />
-          {t(($) => {
-            return $.remoteControlSetup.back;
-          })}
-        </Button>
+        <DialogBody>
+          {initialization.state === "hasError" ? (
+            <p role="alert">
+              {t(($) => {
+                return $.remoteControlSetup.failedLoad;
+              })}
+            </p>
+          ) : (
+            <LoadingSkeleton
+              variant="fields"
+              count={2}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
+            />
+          )}
+        </DialogBody>
+        <RemoteDialogFooter>
+          <RemoteBackButton onClick={close} />
+        </RemoteDialogFooter>
       </RemoteEditorFrame>
     );
   }

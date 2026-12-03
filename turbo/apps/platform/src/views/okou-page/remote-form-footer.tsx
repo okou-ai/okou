@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { ComponentProps, ReactNode } from "react";
 import { Button, DialogFooter } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 
@@ -18,6 +20,26 @@ export function RemoteDialogFooter({
     >
       {children}
     </DialogFooter>
+  );
+}
+
+export function RemoteBackButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      {...props}
+      type="button"
+      variant="quiet"
+      className={cn("mr-auto self-end max-sm:px-2", className)}
+    >
+      <ArrowLeft size={16} aria-hidden />
+      {t(($) => {
+        return $.remoteControlSetup.back;
+      })}
+    </Button>
   );
 }
 
@@ -46,7 +68,8 @@ export function RemoteFormFooter({
       {onCancel && (
         <Button
           type="button"
-          variant="outline"
+          variant="quiet"
+          className="mr-auto"
           disabled={cancelDisabled}
           onClick={onCancel}
         >

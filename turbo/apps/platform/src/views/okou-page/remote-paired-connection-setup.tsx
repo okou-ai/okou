@@ -17,7 +17,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ArrowLeft, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FormEvent } from "react";
 import { now } from "../../lib/time.ts";
@@ -46,7 +46,7 @@ import {
   connectionKindLabel,
 } from "./remote-device-directory.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
-import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 
 interface PairedConnectionChoice {
   readonly value: string;
@@ -205,17 +205,23 @@ export function RemotePairedConnectionSetup({
     return select(null);
   };
   if (kind === "desktop" && inGuide) {
+    const backToPairing = () => {
+      return select("desktop");
+    };
     return (
       <DialogStep
         contentClassName="flex flex-col gap-0 p-0"
         scrollable={false}
         onOpenChange={(open) => {
           if (!open) {
-            select("desktop");
+            backToPairing();
           }
         }}
       >
-        <ComputerUseGuideContent downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
+        <ComputerUseGuideContent
+          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+          onBack={backToPairing}
+        />
       </DialogStep>
     );
   }
@@ -274,18 +280,7 @@ export function RemotePairedConnectionSetup({
           )}
         </DialogBody>
         <RemoteDialogFooter>
-          <Button
-            type="button"
-            variant="quiet"
-            className="mr-auto"
-            disabled={busy}
-            onClick={back}
-          >
-            <ArrowLeft size={16} aria-hidden />
-            {t(($) => {
-              return $.remoteControlSetup.back;
-            })}
-          </Button>
+          <RemoteBackButton onClick={back} disabled={busy} />
           {device && enabled && choices.length > 0 && (
             <Button type="submit" pending={busy}>
               {t(($) => {

@@ -67,7 +67,7 @@ test("vnc-settings-013 Both saved identity and setup explain the unauthenticated
   await expect(
     screen.findByText(/does not authenticate you to the VNC server/),
   ).resolves.toBeVisible();
-  await press("Back to remote connections");
+  await press("Back");
   await press("Add connection");
   await press(/^VNC/);
   await pick("Login method", /without a VNC password \(X509None\)/);

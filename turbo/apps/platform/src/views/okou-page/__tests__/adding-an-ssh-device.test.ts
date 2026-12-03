@@ -349,11 +349,11 @@ test("an SSH connection added inside a device saves to that device and opens its
   });
   await user.click(edit);
   const editor = await screen.findByRole("dialog", { name: "Edit connection" });
-  await user.click(await findFastControl("button", "Close", editor));
+  await user.click(await findFastControl("button", "Back", editor));
   const details = await screen.findByRole("dialog", {
     name: "Connection details",
   });
-  click(await findFastControl("button", "Close", details));
+  click(await findFastControl("button", "Back", details));
   const owner = await screen.findByRole("dialog", { name: "Studio Mac" });
   await user.click(
     await findFastControl("button", "More options for Editing station", owner),

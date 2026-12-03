@@ -18,7 +18,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { RemoteConnectionEditButton } from "./remote-connection-edit-button.tsx";
-import { RemoteFormFooter } from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteFormFooter } from "./remote-form-footer.tsx";
 import {
   RemoteLoginPicker,
   RemoteSelectedLogin,
@@ -1430,6 +1430,7 @@ function SshHostForm({
     submit,
   } = useSshFormSubmission(dialog, saveAction, inline);
   const close = useSet(closeSshDialog$);
+  const dismiss = onCancel ?? close;
   const fieldsDisabled = isSaving || uncertain;
   const mountForm = useSet(mountSshForm$);
   const { title, description } = useDialogCopy(dialog, inline);
@@ -1448,7 +1449,7 @@ function SshHostForm({
         )
       }
       busy={isSaving}
-      onClose={onCancel ?? close}
+      onClose={dismiss}
     >
       <form
         ref={mountForm}
@@ -1504,12 +1505,12 @@ function SshHostForm({
           leading={
             inline && dialog.kind === "create" ? (
               <RemoteSetupNavigation saving={isSaving} />
+            ) : inline && dialog.kind === "edit" ? (
+              <RemoteBackButton onClick={dismiss} disabled={isSaving} />
             ) : undefined
           }
           separated
-          onCancel={
-            !inline || dialog.kind === "edit" ? (onCancel ?? close) : undefined
-          }
+          onCancel={inline ? undefined : dismiss}
           cancelLabel={t(($) => {
             return $.ssh.cancel;
           })}
@@ -1697,9 +1698,6 @@ export function SshHostCard({
   readonly connection: SshConnectionResponse;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openSshDialog$);
-  const signal = useGet(pageSignal$);
-  const { unavailable } = useSshHostDetails(connection);
   return (
     <article className="grid gap-4">
       <SshHostOverview connection={connection} />
@@ -1717,40 +1715,52 @@ export function SshHostCard({
           />
         </div>
       </details>
-      <div className="flex flex-wrap gap-2">
-        <RemoteConnectionEditButton
-          resource={{ kind: "ssh", connection }}
-          disabled={unavailable}
-        />
-        <Button
-          variant="outline"
-          disabled={unavailable || !connection.learnedHostKey}
-          onClick={() => {
-            return detach(
-              open("reset", connection, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return $.ssh.reset;
-          })}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={unavailable}
-          onClick={() => {
-            return detach(
-              open("delete", connection, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return $.remoteControlSetup.deleteConnection;
-          })}
-        </Button>
-      </div>
     </article>
+  );
+}
+
+export function SshHostActions({
+  connection,
+}: {
+  readonly connection: SshConnectionResponse;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openSshDialog$);
+  const signal = useGet(pageSignal$);
+  const { unavailable } = useSshHostDetails(connection);
+  return (
+    <>
+      <RemoteConnectionEditButton
+        resource={{ kind: "ssh", connection }}
+        disabled={unavailable}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={unavailable || !connection.learnedHostKey}
+        onClick={() => {
+          return detach(open("reset", connection, signal), Reason.DomCallback);
+        }}
+      >
+        {t(($) => {
+          return $.ssh.reset;
+        })}
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
+        disabled={unavailable}
+        onClick={() => {
+          return detach(open("delete", connection, signal), Reason.DomCallback);
+        }}
+      >
+        {t(($) => {
+          return $.connectors.actions.delete;
+        })}
+      </Button>
+    </>
   );
 }

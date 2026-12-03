@@ -9,7 +9,7 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
+  DialogBody,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -29,6 +29,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { ArrowRightLeft, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { now } from "../../lib/time.ts";
 import { durationUnitFormats$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -158,7 +159,7 @@ function MoveConnectionForm({
   });
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="shrink-0">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
           {t(
@@ -170,7 +171,7 @@ function MoveConnectionForm({
         </DialogDescription>
       </DialogHeader>
       <form
-        className="grid gap-4"
+        className="flex min-h-0 flex-1 flex-col gap-4"
         onSubmit={onDomEventFn(async (event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
           const target = new FormData(event.currentTarget).get("destination");
@@ -185,52 +186,50 @@ function MoveConnectionForm({
           }
         })}
       >
-        <div className="grid gap-2 text-sm font-medium">
-          <label htmlFor="move-connection-destination">
-            {t(($) => {
-              return $.remoteDevices.destination;
-            })}
-          </label>
-          <Select
-            name="destination"
-            items={items}
-            defaultValue={items[0]?.value}
-            disabled={busy}
-            required
-          >
-            <SelectTrigger id="move-connection-destination">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {items.map((item) => {
-                return (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                );
+        <DialogBody className="grid content-start gap-4">
+          <div className="grid gap-2 text-sm font-medium">
+            <label htmlFor="move-connection-destination">
+              {t(($) => {
+                return $.remoteDevices.destination;
               })}
-            </SelectContent>
-          </Select>
-        </div>
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {t(($) => {
-              return $.remoteDevices.saveFailed;
-            })}
-          </p>
-        )}
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" disabled={busy} />}>
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </DialogClose>
+            </label>
+            <Select
+              name="destination"
+              items={items}
+              defaultValue={items[0]?.value}
+              disabled={busy}
+              required
+            >
+              <SelectTrigger id="move-connection-destination">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {items.map((item) => {
+                  return (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          {failed && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(($) => {
+                return $.remoteDevices.saveFailed;
+              })}
+            </p>
+          )}
+        </DialogBody>
+        <RemoteDialogFooter>
+          <DialogClose render={<RemoteBackButton disabled={busy} />} />
           <Button type="submit" pending={busy} disabled={!destinations.length}>
             {t(($) => {
               return $.remoteDevices.move;
             })}
           </Button>
-        </DialogFooter>
+        </RemoteDialogFooter>
       </form>
     </>
   );
@@ -308,13 +307,23 @@ export function RemoteDeviceConnectionActions({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <DialogTrigger render={<Button size="sm" variant="outline" />}>
+        <DialogTrigger
+          render={
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-end max-sm:px-2"
+            />
+          }
+        >
           <ArrowRightLeft size={14} aria-hidden />
           {moveLabel}
         </DialogTrigger>
       )}
       <DialogContent
         maxWidth="md"
+        scrollable={false}
+        contentClassName="flex flex-col"
         finalFocus={
           inMenu
             ? () => {

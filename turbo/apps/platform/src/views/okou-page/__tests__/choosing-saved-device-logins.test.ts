@@ -59,7 +59,7 @@ test("An empty SSH picker returns to the unsaved connection without submitting o
   const picker = await dialog(pickerName);
   await within(picker).findByText("No compatible saved logins yet.");
   expect(queryFastControl("button", "Add credential", picker)).toBeNull();
-  await press("Cancel", picker);
+  await press("Back", picker);
   expect(parent).toHaveValue("unsaved-user");
   expect(field(document.body, "Password")).toHaveValue("unsaved-secret");
   expect(field(document.body, "Device address")).toHaveValue("example.test");
@@ -110,7 +110,7 @@ test("The VNC picker searches compatible logins by connection or credential name
   await within(picker).findByText("No matching credentials");
   await fill(search, host.displayName);
   expect(within(picker).getByText(used.name)).toBeVisible();
-  await press("Cancel", picker);
+  await press("Back", picker);
   await press(pickerName, editor);
   picker = await dialog(pickerName);
   expect(
@@ -128,6 +128,11 @@ test("The VNC picker searches compatible logins by connection or credential name
   });
   expect(field(editor, /Connection name/)).toHaveValue("Unsaved screen name");
   expect(within(editor).getByText(spare.name)).toBeVisible();
+  await press("Back", editor);
+  const details = await dialog("Connection details");
+  expect(
+    within(details).getByRole("heading", { name: host.displayName }),
+  ).toBeVisible();
 });
 
 test("A credential bound elsewhere during deletion is retained and its refreshed menu prevents another delete", async () => {

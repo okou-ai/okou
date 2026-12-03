@@ -21,9 +21,23 @@ export function RemoteConnectionEditButton({
   const [opening, open] = useLoadableSet(openRemoteConnectionEditor$);
   const signal = useGet(pageSignal$);
   return (
-    <div className="grid gap-2">
+    <>
+      {opening.state === "hasError" && (
+        <LoadErrorRow
+          className="w-full"
+          message={t(($) => {
+            return resource.kind === "ssh"
+              ? $.ssh.loadFailed
+              : $.vnc.loadFailed;
+          })}
+        />
+      )}
       <Button
-        variant={resource.kind === "ssh" ? "outline" : "quiet"}
+        size="sm"
+        variant="outline"
+        aria-label={t(($) => {
+          return $.remoteControlSetup.editConnection;
+        })}
         disabled={disabled || opening.state === "loading"}
         aria-busy={opening.state === "loading"}
         onClick={() => {
@@ -34,18 +48,9 @@ export function RemoteConnectionEditButton({
           <Loader2 size={16} className="animate-spin" aria-hidden />
         )}
         {t(($) => {
-          return $.remoteControlSetup.editConnection;
+          return $.connectors.actions.edit;
         })}
       </Button>
-      {opening.state === "hasError" && (
-        <LoadErrorRow
-          message={t(($) => {
-            return resource.kind === "ssh"
-              ? $.ssh.loadFailed
-              : $.vnc.loadFailed;
-          })}
-        />
-      )}
-    </div>
+    </>
   );
 }

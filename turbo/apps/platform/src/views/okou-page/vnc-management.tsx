@@ -368,9 +368,6 @@ export function VncHostCard({
 }: {
   readonly connection: VncConnectionResponse;
 }) {
-  const { t } = useTranslation();
-  const open = useSet(openVncDialog$);
-  const signal = useGet(pageSignal$);
   const sshConnections = useLoadable(sshConnections$);
   const sshConnectionId = vncSshConnectionId(connection);
   const sshConnection =
@@ -409,19 +406,35 @@ export function VncHostCard({
         generation={connection.generation}
         createdAt={connection.createdAt}
       />
-      <div className="flex flex-wrap gap-2">
-        <RemoteConnectionEditButton resource={{ kind: "vnc", connection }} />
-        <Button
-          variant="quiet"
-          onClick={() => {
-            detach(open("delete", connection, signal), Reason.DomCallback);
-          }}
-        >
-          {t(($) => {
-            return $.remoteControlSetup.deleteConnection;
-          })}
-        </Button>
-      </div>
     </article>
+  );
+}
+
+export function VncHostActions({
+  connection,
+}: {
+  readonly connection: VncConnectionResponse;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openVncDialog$);
+  const signal = useGet(pageSignal$);
+  return (
+    <>
+      <RemoteConnectionEditButton resource={{ kind: "vnc", connection }} />
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
+        onClick={() => {
+          detach(open("delete", connection, signal), Reason.DomCallback);
+        }}
+      >
+        {t(($) => {
+          return $.connectors.actions.delete;
+        })}
+      </Button>
+    </>
   );
 }

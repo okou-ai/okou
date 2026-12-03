@@ -87,6 +87,7 @@ import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.t
 import { DirectoryAddButton } from "./connector-directory-controls.tsx";
 import { RemoteDeviceConnectionActions } from "./remote-device-connection-actions.tsx";
 import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
 import { Link } from "../router/link.tsx";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
@@ -925,6 +926,7 @@ function PairedConnectionDetails({
   });
   return (
     <RemoteEditorFrame
+      formLayout
       title={connection?.displayName ?? connectionKindLabel(selected.kind)}
       description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
       onClose={close}
@@ -955,12 +957,8 @@ function PairedConnectionDetails({
           )
         )}
       </DialogBody>
-      <DialogFooter>
-        <Button variant="quiet" className="mr-auto" onClick={close}>
-          {t(($) => {
-            return $.remoteControlSetup.back;
-          })}
-        </Button>
+      <RemoteDialogFooter>
+        <RemoteBackButton onClick={close} />
         {connection && (
           <RemoteDeviceConnectionActions
             device={device}
@@ -970,7 +968,7 @@ function PairedConnectionDetails({
             })}
           />
         )}
-      </DialogFooter>
+      </RemoteDialogFooter>
     </RemoteEditorFrame>
   );
 }
@@ -982,7 +980,8 @@ export function SelectedRemoteDevice({
 }) {
   const { t } = useTranslation();
   const id = useGet(selectedRemoteDeviceId$);
-  const close = useSet(closeDeviceDetails$);
+  const closeDevice = useSet(closeDeviceDetails$);
+  const back = useSet(closeRemoteResource$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
@@ -1010,21 +1009,29 @@ export function SelectedRemoteDevice({
   }
   return (
     <RemoteEditorFrame
+      formLayout
       title={t(($) => {
         return $.remoteDevices.title;
       })}
-      onClose={close}
+      onClose={connection ? back : closeDevice}
     >
-      {load.state === "loading" ? (
-        <Skeleton className="h-24 w-full" />
-      ) : load.state === "hasError" ? (
-        <RemoteDeviceLoadError />
-      ) : (
-        <p role="status">
-          {t(($) => {
-            return $.remoteDevices.unavailable;
-          })}
-        </p>
+      <DialogBody>
+        {load.state === "loading" ? (
+          <Skeleton className="h-24 w-full" />
+        ) : load.state === "hasError" ? (
+          <RemoteDeviceLoadError />
+        ) : (
+          <p role="status">
+            {t(($) => {
+              return $.remoteDevices.unavailable;
+            })}
+          </p>
+        )}
+      </DialogBody>
+      {connection && (
+        <RemoteDialogFooter>
+          <RemoteBackButton onClick={back} />
+        </RemoteDialogFooter>
       )}
     </RemoteEditorFrame>
   );
