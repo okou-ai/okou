@@ -18,14 +18,12 @@ public struct ChatConnectorAccess: Decodable, Sendable {
   public struct Account: Decodable, Identifiable, Sendable {
     public let connectionId: String
     public let displayName: String?
-    public let isDefault: Bool
     public let enabled: Bool
     public var id: String { connectionId }
   }
   public let target: ChatConnectorTarget
   public let accounts: [Account]
-  public let currentConnectionId: String?
-  public let available: Bool
+  public var available: Bool { accounts.contains(where: \.enabled) }
   public var enabledCount: Int { accounts.filter(\.enabled).count }
 
 }
@@ -50,26 +48,4 @@ extension ChatComposerAccess {
     guard result.connectionId == connectionID else { throw APIClientError.invalidResponse }
   }
 
-  public func connectorAccess(
-    target: ChatConnectorTarget, threadID: String?
-  ) async throws -> ChatConnectorAccess {
-    struct Entry: Decodable, Sendable {
-      let target: ChatConnectorTarget
-      let accounts: [ChatConnectorAccess.Account]
-      let currentConnectionId: String?
-    }
-    struct Response: Decodable, Sendable { let connector: Entry? }
-    var query = target.query
-    if let threadID { query.append(URLQueryItem(name: "threadId", value: threadID)) }
-    let response: Response = try await client.request(
-      "/api/chat-connector-overview/target", query: query)
-    if let entry = response.connector {
-      guard entry.target == target else { throw APIClientError.invalidResponse }
-      return ChatConnectorAccess(
-        target: target, accounts: entry.accounts, currentConnectionId: entry.currentConnectionId,
-        available: entry.currentConnectionId != nil)
-    }
-    return ChatConnectorAccess(
-      target: target, accounts: [], currentConnectionId: nil, available: false)
-  }
 }

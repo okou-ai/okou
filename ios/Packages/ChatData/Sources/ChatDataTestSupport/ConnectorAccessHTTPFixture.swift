@@ -4,10 +4,6 @@ import Synchronization
 /// Stateful external contracts shared by native account, command and permission tests.
 public final class ConnectorAccessHTTPFixture: Sendable {
   private typealias FixtureData = ConnectorHTTPFixtures
-  public struct ThreadSettings: Sendable {
-    public var currentID: String?
-    public init() {}
-  }
   public struct Grant: Codable, Sendable {
     public let permission: String
     public let action: String
@@ -31,10 +27,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     public var accountIDs = [FixtureData.accountID, FixtureData.siblingID]
     public var enabled = [FixtureData.accountID: true, FixtureData.siblingID: false]
     public var defaultID: String? = FixtureData.accountID
-    public var threads: [String: ThreadSettings] = [:]
-    public mutating func seedCurrentAccount(_ accountID: String, threadID: String) {
-      threads[threadID, default: ThreadSettings()].currentID = accountID
-    }
     public var grants: [Grant] = []
     public var rejectPolicyOnce = false
     var policies: [String: Policy] = [:]
@@ -71,7 +63,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
   }
   private struct Choice: Decodable {
     let target: Target
-    let connectionId: String?
   }
   struct Policy: Encodable, Sendable {
     let connectionId: String
@@ -131,20 +122,16 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       state.defaultID = state.accountIDs.first { state.enabled[$0] == true }
     }
   }
-  private static func overview(_ threadID: String?, state: State) throws -> String {
-    let settings = threadID.flatMap { state.threads[$0] } ?? ThreadSettings()
+  private static func overview(state: State) throws -> String {
     let enabled = state.accountIDs.filter { policy($0, state: state).enabled }
-    let current =
-      enabled.first { $0 == settings.currentID }
-      ?? enabled.first { $0 == state.defaultID } ?? enabled.first
     let rows = state.accountIDs.map { id in
       return """
-        {"connectionId":"\(id)","displayName":"Account","defaultEnabled":\(state.enabled[id] == true),"isDefault":\(state.defaultID == id),"overrideEnabled":null,"enabled":\(enabled.contains(id))}
+        {"connectionId":"\(id)","displayName":"Account","enabled":\(enabled.contains(id))}
         """
     }.joined(separator: ",")
     let label = state.custom ? "Internal" : "Slack"
     return """
-      {"target":\(try json(target(state))),"accounts":[\(rows)],"currentConnectionId":\(try json(current)),"label":"\(label)","icon":null,"hasPermissions":\(!state.custom && state.hasPermissions)}
+      {"target":\(try json(target(state))),"accounts":[\(rows)],"label":"\(label)","icon":null,"hasPermissions":\(!state.custom && state.hasPermissions)}
       """
   }
 
@@ -198,49 +185,41 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       body: "{\"target\":\(try json(target(state))),\"grants\":\(try json(state.grants))}")
   }
 
-  private static func currentAccountResponse(
+  private static func approveAccount(
     _ request: URLRequest, id: String, state: inout State
   ) throws -> ChatHTTPResponse {
     let body = try JSONDecoder().decode(Choice.self, from: chatRequestBody(request))
-    guard body.target == target(state), let account = body.connectionId,
-      state.accountIDs.contains(account)
-    else { return error(403, "Wrong account") }
-    if !policy(account, state: state).enabled {
-      state.policies[account] = Policy(
-        connectionId: account, allowed: true, enabled: true, expiresAt: "2099-01-01T00:00:00.000Z")
+    guard body.target == target(state), state.accountIDs.contains(id) else {
+      return error(403, "Wrong account")
     }
-    state.seedCurrentAccount(account, threadID: id)
-    return ChatHTTPResponse(
-      body: "{\"target\":\(try json(body.target)),\"connectionId\":\"\(account)\"}")
+    if !policy(id, state: state).enabled {
+      state.policies[id] = Policy(
+        connectionId: id, allowed: true, enabled: true, expiresAt: "2099-01-01T00:00:00.000Z")
+    }
+    return ChatHTTPResponse(body: try json(policy(id, state: state)))
   }
 
-  private static func createThreadResponse(_ request: URLRequest, state: inout State) throws
+  private static func createThreadResponse(_ request: URLRequest) throws
     -> ChatHTTPResponse
   {
     struct Body: Decodable { let clientThreadId: String }
     let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
     let id = body.clientThreadId.lowercased()
-    state.threads[id] = ThreadSettings()
     return ChatHTTPResponse(
       status: 201,
       body: "{\"id\":\"\(id)\",\"createdAt\":\"2026-11-03T00:00:00Z\",\"selectedModel\":null}")
   }
 
   private static func threadResponse(
-    _ request: URLRequest, parts: [String], method: String, state: inout State
-  ) throws -> ChatHTTPResponse? {
+    parts: [String]
+  ) -> ChatHTTPResponse? {
     let id = parts[2]
     if parts[3] == "metadata" {
       return ChatHTTPResponse(
         body: FixtureData.metadata.replacingOccurrences(of: FixtureData.threadID, with: id))
     }
     if parts[3] == "remote-access" { return ChatHTTPResponse(body: "{\"ssh\":[],\"vnc\":[]}") }
-    switch (method, request.url?.path) {
-    case ("POST", "/api/chat-threads/\(id)/member-connector-account-approval"):
-      return try currentAccountResponse(request, id: id, state: &state)
-    default:
-      return nil
-    }
+    return nil
   }
 
   private static func catalogResponse(path: String) -> ChatHTTPResponse? {
@@ -270,14 +249,8 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       kind: query.first { $0.name == "kind" }?.value ?? "",
       connectorSlug: query.first { $0.name == "connectorSlug" }?.value,
       customConnectorId: query.first { $0.name == "customConnectorId" }?.value)
-    let threadID = query.first { $0.name == "threadId" }?.value
-    if path == "/api/chat-connector-overview" {
-      return ChatHTTPResponse(body: "[\(try overview(threadID, state: state))]")
-    }
-    if path == "/api/chat-connector-overview/target" {
-      guard queriedTarget == target(state) else { return error(403, "Wrong connector") }
-      return ChatHTTPResponse(
-        body: #"{"connector":\#(try overview(threadID, state: state))}"#)
+    if path == "/api/connector-account-access" {
+      return ChatHTTPResponse(body: "[\(try overview(state: state))]")
     }
     if path == "/api/remotes/overview" {
       return ChatHTTPResponse(
@@ -311,12 +284,10 @@ public final class ConnectorAccessHTTPFixture: Sendable {
         request, method: method, queriedTarget: queriedTarget, state: &state)
     }
     if path == "/api/chat-threads", method == "POST" {
-      return try createThreadResponse(request, state: &state)
+      return try createThreadResponse(request)
     }
     if parts.count >= 4, parts[1] == "chat-threads" {
-      if let response = try threadResponse(
-        request, parts: parts, method: method, state: &state)
-      {
+      if let response = threadResponse(parts: parts) {
         return response
       }
     }
@@ -339,10 +310,14 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       }
       return ChatHTTPResponse(body: try json(state.accountIDs.map { policy($0, state: state) }))
     default:
-      guard request.httpMethod == "PUT", parts.count == 4, parts[1] == "connector-account-access",
-        parts[3] == "policy"
-      else { return nil }
-      return try updatePolicy(request, id: parts[2], state: &state)
+      guard parts.count == 4, parts[1] == "connector-account-access" else { return nil }
+      if request.httpMethod == "POST", parts[3] == "approve" {
+        return try approveAccount(request, id: parts[2], state: &state)
+      }
+      if request.httpMethod == "PUT", parts[3] == "policy" {
+        return try updatePolicy(request, id: parts[2], state: &state)
+      }
+      return nil
     }
   }
 }

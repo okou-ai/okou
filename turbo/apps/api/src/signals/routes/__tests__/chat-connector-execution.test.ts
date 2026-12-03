@@ -142,6 +142,101 @@ async function current(
 }
 
 describe("Chat connector execution", () => {
+  it("grants member access while only the Agent changes its Chat selection", async () => {
+    const value = await owner();
+    const first = await addAccount(value.actor, "First");
+    const siblingAccount = await addAccount(value.actor, "Sibling");
+    const requested = await addAccount(value.actor, "Requested");
+    const sibling = await chat.createThread(value.actor, {});
+    session(value.actor);
+    await accept(
+      access().updateAccountPolicy({
+        headers: sessionHeaders,
+        params: { connectionId: requested.id },
+        body: { target: builtin, policy: "deny" },
+      }),
+      [200],
+    );
+
+    const left = await start(value);
+    const right = await start({ ...value, threadId: sibling.id });
+    await accept(
+      client().select({
+        headers: right.headers,
+        body: { target: builtin, connectionId: siblingAccount.id },
+      }),
+      [200],
+    );
+    session(value.actor);
+    const approve = () => {
+      return access().approveAccount({
+        headers: sessionHeaders,
+        params: { connectionId: requested.id },
+        body: { target: builtin },
+      });
+    };
+    const approvedAt = now();
+    mockNow(approvedAt);
+    expect((await accept(approve(), [200])).body).toStrictEqual({
+      connectionId: requested.id,
+      allowed: true,
+      enabled: true,
+      expiresAt: new Date(approvedAt + 3_600_000).toISOString(),
+    });
+    const inventory = async (headers: typeof left.headers) => {
+      return (await accept(client().list({ headers, query: {} }), [200])).body
+        .accounts;
+    };
+    for (const [run, currentId] of [
+      [left, first.id],
+      [right, siblingAccount.id],
+    ] as const) {
+      const accounts = await inventory(run.headers);
+      expect(accounts).toContainEqual(
+        expect.objectContaining({
+          connectionId: requested.id,
+          enabled: true,
+          isCurrent: false,
+        }),
+      );
+      expect(accounts).toContainEqual(
+        expect.objectContaining({
+          connectionId: currentId,
+          isCurrent: true,
+        }),
+      );
+    }
+    await accept(
+      client().select({
+        headers: left.headers,
+        body: { target: builtin, connectionId: requested.id },
+      }),
+      [200],
+    );
+    expect(await inventory(left.headers)).toContainEqual(
+      expect.objectContaining({
+        connectionId: requested.id,
+        isCurrent: true,
+      }),
+    );
+    expect(await inventory(right.headers)).toContainEqual(
+      expect.objectContaining({
+        connectionId: siblingAccount.id,
+        isCurrent: true,
+      }),
+    );
+    session(value.actor);
+    const longer = await accept(
+      access().updateAccountPolicy({
+        headers: sessionHeaders,
+        params: { connectionId: requested.id },
+        body: { target: builtin, policy: "allow-24h" },
+      }),
+      [200],
+    );
+    expect((await accept(approve(), [200])).body).toStrictEqual(longer.body);
+  });
+
   it("uses live member eligibility without replacing the saved Chat account on expiry", async () => {
     const value = await owner();
     const fallback = await addAccount(value.actor, "Fallback");

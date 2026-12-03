@@ -1,10 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import {
-  chatConnectorAccessContract,
-  type ChatConnectorAccess,
-} from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   click,
   fill,
@@ -54,7 +51,7 @@ const personal = connectorAccount({
   isDefault: false,
 });
 
-function installAccounts(personalEnabled: boolean): ChatConnectorAccess {
+function installAccounts(personalEnabled: boolean) {
   installComposerConnectorFixture({
     catalog: [
       builtinConnector({
@@ -71,22 +68,12 @@ function installAccounts(personalEnabled: boolean): ChatConnectorAccess {
       ],
     ]),
   });
-  return {
-    target,
-    currentConnectionId: work.id,
-    available: true,
-    accounts: [work, personal].map((account) => {
-      const enabled = account.id === work.id || personalEnabled;
-      return {
-        connectionId: account.id,
-        displayName: account.displayName,
-        isDefault: account.isDefault,
-        defaultEnabled: enabled,
-        enabled,
-        overrideEnabled: null,
-      };
-    }),
-  };
+  return [work, personal].map((account) => {
+    return {
+      connectionId: account.id,
+      enabled: account.id === work.id || personalEnabled,
+    };
+  });
 }
 
 async function openMenu(label = "GitHub") {
@@ -104,7 +91,7 @@ async function openMenu(label = "GitHub") {
 
 test("Edit member account policy in Composer and send the first message", async () => {
   const user = userEvent.setup({ delay: null });
-  const access = installAccounts(false);
+  const policies = installAccounts(false);
   let personalPolicy = {
     connectionId: personal.id,
     allowed: false,
@@ -135,30 +122,32 @@ test("Edit member account policy in Composer and send the first message", async 
       return respond(200, personalPolicy);
     },
   );
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    const overview = chatConnectorOverviewFixture({
-      target,
-      label: "GitHub",
-      accounts: [work, personal],
-      access,
-      hasPermissions: true,
-    });
-    return respond(200, [
-      {
-        ...overview,
-        accounts: overview.accounts.map((account) => {
-          return {
-            ...account,
-            defaultEnabled: true,
-            enabled:
-              account.connectionId === personal.id
-                ? personalPolicy.enabled
-                : account.enabled,
-          };
-        }),
-      },
-    ]);
-  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      const overview = chatConnectorOverviewFixture({
+        target,
+        label: "GitHub",
+        accounts: [work, personal],
+        policies,
+        hasPermissions: true,
+      });
+      return respond(200, [
+        {
+          ...overview,
+          accounts: overview.accounts.map((account) => {
+            return {
+              ...account,
+              enabled:
+                account.connectionId === personal.id
+                  ? personalPolicy.enabled
+                  : account.enabled,
+            };
+          }),
+        },
+      ]);
+    },
+  );
   await setupPage({
     context,
     path: "/",
@@ -188,7 +177,7 @@ test("Refresh Composer eligibility when a member policy save finishes after clos
   const user = userEvent.setup({ delay: null });
   const committed = context.mocks.deferred<void>();
   const response = context.mocks.deferred<void>();
-  const chat = installAccounts(true);
+  const policies = installAccounts(true);
   let workPolicy = {
     connectionId: work.id,
     allowed: true,
@@ -209,24 +198,23 @@ test("Refresh Composer eligibility when a member policy save finishes after clos
       ]);
     },
   );
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    const overview = chatConnectorOverviewFixture({
-      target,
-      label: "GitHub",
-      accounts: [work, personal],
-      access: {
-        ...chat,
-        accounts: chat.accounts.map((account) => {
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      const overview = chatConnectorOverviewFixture({
+        target,
+        label: "GitHub",
+        accounts: [work, personal],
+        policies: policies.map((account) => {
           return account.connectionId === work.id
             ? { ...account, enabled: workPolicy.enabled }
             : account;
         }),
-        currentConnectionId: workPolicy.enabled ? work.id : personal.id,
-      },
-      hasPermissions: true,
-    });
-    return respond(200, [overview]);
-  });
+        hasPermissions: true,
+      });
+      return respond(200, [overview]);
+    },
+  );
   context.mocks.api(
     chatConnectorAccessContract.updateAccountPolicy,
     async ({ params, body, respond }) => {
@@ -296,7 +284,7 @@ test("chat-composer-connector-focus-009 A closed menu keeps the launcher focused
   const began = context.mocks.deferred<void>();
   const consumed = context.mocks.deferred<void>();
   context.mocks.api(
-    chatConnectorAccessContract.overview,
+    chatConnectorAccessContract.memberOverview,
     async ({ respond }) => {
       began.resolve();
       await loading.promise;
@@ -304,12 +292,12 @@ test("chat-composer-connector-focus-009 A closed menu keeps the launcher focused
     },
   );
   context.mocks.api(
-    chatConnectorAccessContract.overviewTarget,
+    chatConnectorAccessContract.memberOverviewTarget,
     ({ query, respond }) => {
       if (query.kind === "builtin" && query.connectorSlug === "github") {
         consumed.resolve();
       }
-      return respond(200, { connector: null });
+      return respond(200, []);
     },
   );
   const trigger = await openChatMenu(context);
@@ -334,7 +322,7 @@ test("Opening the connector directory keeps Add connectors focused as accounts a
   const rows = namedMenuAccounts(context, "Archive", 21);
   const inventory = context.mocks.deferred<void>();
   context.mocks.api(
-    chatConnectorAccessContract.overview,
+    chatConnectorAccessContract.memberOverview,
     async ({ respond }) => {
       await inventory.promise;
       return respond(200, rows);

@@ -1,8 +1,7 @@
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   chatConnectorAccessContract,
-  type ChatConnectorAccess,
-  type ChatConnectorOverviewEntry,
+  type MemberConnectorOverviewEntry,
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   catalogFixture,
@@ -407,17 +406,17 @@ export function chatConnectorOverviewFixture({
   target,
   label,
   accounts,
-  access,
+  policies,
   icon = null,
   hasPermissions = false,
 }: {
   readonly target: ConnectorAccountTarget;
   readonly label: string;
   readonly accounts: readonly ConnectorAccountConnection[];
-  readonly access?: ChatConnectorAccess;
-  readonly icon?: ChatConnectorOverviewEntry["icon"];
+  readonly policies?: readonly { connectionId: string; enabled: boolean }[];
+  readonly icon?: MemberConnectorOverviewEntry["icon"];
   readonly hasPermissions?: boolean;
-}): ChatConnectorOverviewEntry {
+}): MemberConnectorOverviewEntry {
   const owned = accounts.filter((account) => {
     return (
       connectorAccountTargetKey(account.target) ===
@@ -425,7 +424,7 @@ export function chatConnectorOverviewFixture({
     );
   });
   const projected = owned.map((account) => {
-    const preference = access?.accounts.find((candidate) => {
+    const preference = policies?.find((candidate) => {
       return candidate.connectionId === account.id;
     });
     return {
@@ -435,9 +434,6 @@ export function chatConnectorOverviewFixture({
       externalId: account.externalId,
       externalUsername: account.externalUsername,
       externalEmail: account.externalEmail,
-      isDefault: account.isDefault,
-      defaultEnabled: preference?.defaultEnabled ?? true,
-      overrideEnabled: preference?.overrideEnabled ?? null,
       enabled: preference?.enabled ?? true,
     };
   });
@@ -447,13 +443,6 @@ export function chatConnectorOverviewFixture({
     icon,
     hasPermissions,
     accounts: projected,
-    currentConnectionId: access
-      ? access.currentConnectionId
-      : ((
-          projected.find((account) => {
-            return account.isDefault;
-          }) ?? projected[0]
-        )?.connectionId ?? null),
   };
 }
 
@@ -657,21 +646,24 @@ export function createComposerConnectorHelpers(context: TestContext) {
           }),
       ];
     };
-    context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-      return respond(200, overview());
-    });
     context.mocks.api(
-      chatConnectorAccessContract.overviewTarget,
+      chatConnectorAccessContract.memberOverview,
+      ({ respond }) => {
+        return respond(200, overview());
+      },
+    );
+    context.mocks.api(
+      chatConnectorAccessContract.memberOverviewTarget,
       ({ query, respond }) => {
-        return respond(200, {
-          connector:
-            overview().find((entry) => {
-              return (
-                connectorAccountTargetKey(entry.target) ===
-                connectorAccountTargetKey(query)
-              );
-            }) ?? null,
-        });
+        return respond(
+          200,
+          overview().filter((entry) => {
+            return (
+              connectorAccountTargetKey(entry.target) ===
+              connectorAccountTargetKey(query)
+            );
+          }),
+        );
       },
     );
     context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {

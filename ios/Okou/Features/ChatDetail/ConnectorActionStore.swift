@@ -56,7 +56,7 @@ final class ConnectorAuthorizationFlow: Identifiable {
   var isExternalCode: Bool { method?.grantKind == "external-code" && waiting }
   var needsConnection: Bool {
     switch action.kind {
-    case .select, .unavailable: false
+    case .memberApproval, .unavailable: false
     case .reconnect, .configuration: true
     case .connect: !status.connected
     }
@@ -206,9 +206,14 @@ final class ConnectorActionStore {
         throw APIClientError.http(
           status: 409, message: "The connector account changed. Close this card and refresh.")
       }
-      if case .select = flow.action.kind {
-        try await service.select(flow.action, status: current)
-        try await finish(flow)
+      if case .memberApproval = flow.action.kind {
+        if !current.memberAccessAllowed {
+          try await service.approve(flow.action, status: current)
+          try check(flow)
+        }
+        try await continueChat(flow)
+        let notice = String(localized: "Access allowed. Chat continued.")
+        await complete(flow, notice: notice)
         return
       }
       let reconnect: Bool
@@ -408,11 +413,7 @@ final class ConnectorActionStore {
     else {
       throw APIClientError.invalidResponse
     }
-    if case .select = flow.action.kind {
-      guard verified.selected else { throw APIClientError.invalidResponse }
-    } else {
-      guard verified.connected else { throw APIClientError.invalidResponse }
-    }
+    guard verified.connected else { throw APIClientError.invalidResponse }
     try check(flow)
     if case .connect = flow.action.kind, let id = flow.operatedID,
       verified.mutationConnectionID?.lowercased() != id.lowercased()
@@ -425,7 +426,26 @@ final class ConnectorActionStore {
       guard account.ready else { throw APIClientError.invalidResponse }
     }
     try check(flow)
-    if let prompt = flow.action.callbackPrompt, let thread, let commands {
+    try await continueChat(flow)
+    let notice =
+      flow.action.callbackPrompt == nil
+      ? String(localized: "Account connected.")
+      : String(localized: "Connected. Chat continued.")
+    await complete(flow, notice: notice)
+  }
+
+  private func continueChat(_ flow: ConnectorAuthorizationFlow) async throws {
+    guard let prompt = flow.action.callbackPrompt, let thread, let commands else { return }
+    if case .memberApproval(let target, let id, let requestID) = flow.action.kind {
+      let targetID = target.connectorSlug ?? target.customConnectorId ?? ""
+      let selector = "\(target.kind):\(targetID)"
+      let instruction =
+        "Before using the approved connector account, run "
+        + "okou connector account switch \(selector) --connection-id \(id). Then continue: \(prompt)"
+      _ = try await commands.send(
+        thread: thread, text: instruction, clientEventID: requestID,
+        chatThreadSortEventID: requestID)
+    } else {
       let eventID = callbackIDs[flow.action.id] ?? UUID().uuidString
       callbackIDs[flow.action.id] = eventID
       _ = try await commands.send(
@@ -433,11 +453,11 @@ final class ConnectorActionStore {
       try check(flow)
       callbackIDs[flow.action.id] = nil
     }
+    try check(flow)
+  }
+
+  private func complete(_ flow: ConnectorAuthorizationFlow, notice: String) async {
     activeRead?.invalidate()
-    let notice =
-      flow.action.callbackPrompt == nil
-      ? String(localized: "Account connected.")
-      : String(localized: "Connected. Chat continued.")
     flow.browserURL = nil
     flow.session = nil
     flow.values = [:]

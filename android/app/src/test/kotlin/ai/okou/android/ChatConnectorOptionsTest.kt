@@ -130,7 +130,7 @@ class ChatConnectorOptionsTest {
             .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
             .assertIsDisplayed()
         compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
-        val overviewRead = "/api/chat-connector-overview" to null
+        val overviewRead = "/api/connector-account-access" to null
         assertEquals(3, app.connectors.chatConnectorReads.count { it == overviewRead })
 
         inSheet(hasContentDescription("Back")).performClick()
@@ -178,7 +178,7 @@ class ChatConnectorOptionsTest {
                 serviceNode.positionOnScreen.y + serviceNode.size.height,
         )
         assertTrue(messageNode.positionOnScreen.y + messageNode.size.height <= footerTop)
-        val overviewRead = "/api/chat-connector-overview" to null
+        val overviewRead = "/api/connector-account-access" to null
         assertEquals(4, app.connectors.chatConnectorReads.count { it == overviewRead })
 
         inSheet(hasContentDescription("Back")).performClick()
@@ -243,7 +243,7 @@ class ChatConnectorOptionsTest {
     @Test
     fun openingRefreshesTheWarmOverviewAndBackReusesBothReadScopes() {
         openNewChat()
-        val overview = "/api/chat-connector-overview" to null
+        val overview = "/api/connector-account-access" to null
         val held = CountDownLatch(1)
         app.connectors.overviewReplyGate = held
         try {
@@ -322,7 +322,7 @@ class ChatConnectorOptionsTest {
         openNewChat()
         openOverview()
         assertEquals(
-            listOf("/api/chat-connector-overview" to null),
+            listOf("/api/connector-account-access" to null),
             app.connectors.chatConnectorReads.toList(),
         )
         compose.onNodeWithTag(calendarTag).performClick()

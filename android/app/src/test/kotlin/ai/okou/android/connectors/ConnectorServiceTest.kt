@@ -35,7 +35,7 @@ class ConnectorServiceTest {
 
             val accounts = service.accounts(CONNECTOR_CALENDAR)
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
-            val summary = service.chatOverview(null).single { it.entry.slug == CONNECTOR_CALENDAR }
+            val summary = service.chatOverview().single { it.entry.slug == CONNECTOR_CALENDAR }
             val chatAccounts = service.chatAccounts(summary)
             assertEquals(
                 setOf(CONNECTOR_CALENDAR_PRIMARY, CONNECTOR_CALENDAR_SECONDARY),

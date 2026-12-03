@@ -194,6 +194,14 @@ export const iosClientContracts: readonly {
     route: chatConnectorAccessContract.updateAccountPolicy,
   },
   {
+    id: "ios.chatConnectorAccessContract.memberOverview",
+    route: chatConnectorAccessContract.memberOverview,
+  },
+  {
+    id: "ios.chatConnectorAccessContract.approveAccount",
+    route: chatConnectorAccessContract.approveAccount,
+  },
+  {
     id: "ios.chatConnectorAccessContract.overview",
     route: chatConnectorAccessContract.overview,
   },

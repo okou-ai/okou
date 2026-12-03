@@ -83,8 +83,7 @@ public enum ConnectorHTTPFixtures {
   public static func composerOverview(label: String = "Slack") -> String {
     """
     [{"target":{"kind":"builtin","connectorSlug":"slack"},"label":"\(label)","hasPermissions":false,
-      "accounts":[{"connectionId":"\(accountID)","defaultEnabled":true,"isDefault":true,"enabled":true}],
-      "currentConnectionId":"\(accountID)"}]
+      "accounts":[{"connectionId":"\(accountID)","enabled":true}]}]
     """
   }
 
@@ -92,11 +91,10 @@ public enum ConnectorHTTPFixtures {
     [{"target":{"kind":"builtin","connectorSlug":"slack"},"label":"Slack","hasPermissions":true,
       "icon":{"url":"https://example.invalid/slack.svg","invertInDarkMode":true},
       "accounts":[
-        {"connectionId":"\(accountID)","displayName":"Work","defaultEnabled":true,"isDefault":true,"enabled":false},
-        {"connectionId":"\(siblingID)","displayName":"Personal","defaultEnabled":false,"isDefault":false,"enabled":false}],
-      "currentConnectionId":null},
+        {"connectionId":"\(accountID)","displayName":"Work","enabled":false},
+        {"connectionId":"\(siblingID)","displayName":"Personal","enabled":false}]},
      {"target":{"kind":"custom","customConnectorId":"\(customID)"},"label":"Custom","hasPermissions":false,
-      "accounts":[],"currentConnectionId":null}]
+      "accounts":[]}]
     """
 
   public static func managedInspection(
@@ -112,10 +110,4 @@ public enum ConnectorHTTPFixtures {
       """
   }
 
-  public static func targetOverview(currentID: String?) -> String {
-    let current = currentID.map { "\"\($0)\"" } ?? "null"
-    return """
-      {"connector":{"target":{"kind":"builtin","connectorSlug":"slack"},"accounts":[{"connectionId":"\(accountID)","displayName":"Work account","isDefault":true,"enabled":true}],"currentConnectionId":\(current),"label":"Slack","icon":null,"hasPermissions":true}}
-      """
-  }
 }

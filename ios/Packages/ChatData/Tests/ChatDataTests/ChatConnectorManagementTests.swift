@@ -35,13 +35,13 @@ final class ChatConnectorManagementTests: XCTestCase {
       """
       {"target":{"kind":"builtin","connectorSlug":"connector-\(index)"},"label":"Connector \(index)",
        "hasPermissions":false,"accounts":[{"connectionId":"\(selection.connectionId)",
-       "defaultEnabled":false,"isDefault":true,"enabled":false}],"currentConnectionId":null}
+       "enabled":false}]}
       """
     }
     let sizes = Mutex<[Int]>([])
     let fixture = ChatHTTPFixture { request in
       switch request.url!.path {
-      case "/api/chat-connector-overview":
+      case "/api/connector-account-access":
         sizes.withLock { $0.append(0) }
         return ChatHTTPResponse(body: "[" + rows.joined(separator: ",") + "]")
       case "/api/connector-accounts/inspect":
@@ -128,7 +128,7 @@ final class ChatConnectorManagementTests: XCTestCase {
   {
     ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-connector-overview":
+      case "/api/connector-account-access":
         return ChatHTTPResponse(body: Fixture.managedOverview)
       case "/api/connector-accounts/inspect":
         return ChatHTTPResponse(body: Fixture.managedInspection(kind: kind, slug: slug))

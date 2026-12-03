@@ -2066,17 +2066,18 @@
       "unsupportedIntelMac": "Requires an Apple silicon Mac",
       "yourComputer": "Your computer"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Connector account",
-      "actionFailed": "Couldn't switch accounts.",
+      "actionFailed": "Couldn't confirm account access.",
+      "allowed": "{{account}} allowed",
       "allowForHour": "Allow for 1h",
+      "continue": "Continue",
+      "continuing": "Continuing…",
       "customConnector": "Custom connector",
       "loadFailed": "Couldn't load this connector account.",
-      "memberScope": "Allow across your chats. Select this account here.",
+      "memberScope": "Allow across your chats.",
       "reconnectRequired": "Reconnect required. Later runs may use the existing fallback.",
-      "selected": "Switched to {{account}}",
-      "switching": "Switching...",
-      "title": "Switch to {{account}}?",
+      "title": "Allow {{account}}?",
       "unavailableDescription": "This account does not exist or is not available for this connector.",
       "unavailableTitle": "Account unavailable"
     },

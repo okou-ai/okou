@@ -18,7 +18,6 @@ import {
 import { manualAuthMethod } from "./chat-composer-connectors-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 import {
   builtinConnectorsMainContract,
@@ -744,9 +743,13 @@ test("A standalone workspace bank review names the requested purpose and its rea
   ).not.toBeInTheDocument();
 });
 
-test.each(["conversation", "standalone"] as const)(
-  "A member approves the GitHub account across Chats from the %s link",
-  async (entry) => {
+test.each([
+  { entry: "conversation", initiallyAllowed: false },
+  { entry: "standalone", initiallyAllowed: false },
+  { entry: "standalone", initiallyAllowed: true },
+] as const)(
+  "Member approval continues from $entry with initial access $initiallyAllowed",
+  async ({ entry, initiallyAllowed }) => {
     const account = {
       ...workAccount(),
       displayName: "Release team",
@@ -763,7 +766,7 @@ test.each(["conversation", "standalone"] as const)(
         requestId,
       },
     );
-    let selected: string | null = null;
+    let allowed: boolean = initiallyAllowed;
     context.mocks.api(
       connectorAccountsContract.connection,
       ({ params, respond }) => {
@@ -771,48 +774,30 @@ test.each(["conversation", "standalone"] as const)(
         return respond(200, account);
       },
     );
+    const policy = () => {
+      return {
+        connectionId: account.id,
+        allowed,
+        enabled: allowed,
+        expiresAt: null,
+      };
+    };
     context.mocks.api(
-      chatConnectorAccessContract.overviewTarget,
+      chatConnectorAccessContract.accountPolicies,
       ({ query, respond }) => {
-        expect(query).toStrictEqual({
-          ...account.target,
-          threadId: RUN_THREAD_ID,
-        });
-        return respond(200, {
-          connector: {
-            target: account.target,
-            label: "GitHub",
-            icon: null,
-            hasPermissions: true,
-            currentConnectionId: selected,
-            accounts: [
-              {
-                connectionId: account.id,
-                displayName: account.displayName,
-                authMethod: account.authMethod,
-                externalId: account.externalId,
-                externalUsername: account.externalUsername,
-                externalEmail: account.externalEmail,
-                defaultEnabled: true,
-                isDefault: false,
-                overrideEnabled: null,
-                enabled: true,
-              },
-            ],
-          },
-        });
+        expect(query).toStrictEqual(account.target);
+        return respond(200, [policy()]);
       },
     );
+    const granted = context.mocks.deferred<void>();
     context.mocks.api(
-      runConnectorAccountsContract.approveMember,
+      chatConnectorAccessContract.approveAccount,
       ({ params, body, respond }) => {
-        expect(params.threadId).toBe(RUN_THREAD_ID);
-        expect(body).toMatchObject({
-          connectionId: account.id,
-          target: account.target,
-        });
-        selected = body.connectionId;
-        return respond(200, body);
+        expect(params.connectionId).toBe(account.id);
+        expect(body).toStrictEqual({ target: account.target });
+        allowed = true;
+        granted.resolve();
+        return respond(200, policy());
       },
     );
     const sent = context.mocks.deferred<CallbackReceipt>();
@@ -834,33 +819,36 @@ test.each(["conversation", "standalone"] as const)(
     const chat = screen.queryByRole("region", { name: "Chat thread" });
     expect(chat !== null).toBe(entry === "conversation");
     await expect(
-      within(card).findByText("Switch to Release team?"),
+      within(card).findByText(
+        initiallyAllowed ? "Release team allowed" : "Allow Release team?",
+      ),
     ).resolves.toBeVisible();
     const githubIcon = 'img[src="https://icons.example.test/github.svg"]';
     await waitFor(() => {
       expect(card.querySelector(githubIcon)).toBeInTheDocument();
     });
-    expect(selected).toBeNull();
-
-    expect(
-      within(card).getByText(
-        "Allow across your chats. Select this account here.",
+    if (!initiallyAllowed) {
+      expect(within(card).getByText("Allow across your chats.")).toBeVisible();
+    }
+    click(
+      await findEnabledButton(
+        initiallyAllowed ? "Continue" : "Allow for 1h",
+        card,
       ),
-    ).toBeVisible();
-    click(await findEnabledButton("Allow for 1h", card));
+    );
     await expect(sent.promise).resolves.toStrictEqual({
       threadId: RUN_THREAD_ID,
-      prompt: callback,
+      prompt: `Before using the approved connector account, run okou connector account switch builtin:github --connection-id ${account.id}. Then continue: ${callback}`,
     });
     await expect(
-      within(card).findByText("Switched to Release team"),
+      within(card).findByText("Release team allowed"),
     ).resolves.toBeVisible();
-    expect(selected).toBe(account.id);
+    expect(granted.settled()).toBe(!initiallyAllowed);
     expect(card.querySelector(githubIcon)).toBeInTheDocument();
     if (!conversation) {
       return;
     }
-    selected = null;
+    allowed = false;
     const fresh = new URL(path, origin);
     fresh.searchParams.set("requestId", crypto.randomUUID());
     conversation.completeRun("Renew the release approval\n\n" + fresh.href);

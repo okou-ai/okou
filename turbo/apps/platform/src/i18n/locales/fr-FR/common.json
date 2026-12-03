@@ -2096,17 +2096,18 @@
       "unsupportedIntelMac": "Nécessite un Mac Apple silicon",
       "yourComputer": "Votre ordinateur"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Compte du connecteur",
-      "actionFailed": "Impossible de changer de compte.",
+      "actionFailed": "Impossible de confirmer l’accès au compte.",
+      "allowed": "Accès à {{account}} autorisé",
       "allowForHour": "Autoriser pendant 1 h",
+      "continue": "Continuer",
+      "continuing": "Reprise en cours…",
       "customConnector": "Connecteur personnalisé",
       "loadFailed": "Impossible de charger ce compte de connecteur.",
-      "memberScope": "Autoriser dans toutes vos discussions. Sélectionner ce compte ici.",
+      "memberScope": "Autorisez l’accès dans toutes vos conversations.",
       "reconnectRequired": "Reconnexion requise. Les exécutions ultérieures peuvent utiliser la solution de secours existante.",
-      "selected": "Passé à {{account}}",
-      "switching": "Changement...",
-      "title": "Passer à {{account}} ?",
+      "title": "Autoriser l’accès à {{account}} ?",
       "unavailableDescription": "Ce compte n’existe pas ou n’est pas disponible pour ce connecteur.",
       "unavailableTitle": "Compte indisponible"
     },

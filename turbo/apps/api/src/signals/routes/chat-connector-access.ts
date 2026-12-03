@@ -11,6 +11,7 @@ import type { RouteEntry } from "../route-entry";
 import {
   chatConnectorAccess,
   connectorAccountPolicies,
+  grantMemberConnectorAccount$,
   updateConnectorAccountPolicy$,
 } from "../services/chat-connector-access.service";
 
@@ -39,6 +40,25 @@ const readPoliciesHandler$ = command(
     const body = await get(policies$);
     signal.throwIfAborted();
     return { status: 200 as const, body };
+  },
+);
+
+const approveAccountHandler$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const route = chatConnectorAccessContract.approveAccount;
+    const body = await get(bodyResultOf(route));
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const result = await set(
+      grantMemberConnectorAccount$,
+      { ...get(owner$), target: body.data.target },
+      get(pathParamsOf(route)).connectionId,
+      signal,
+    );
+    return result ? { status: 200 as const, body: result } : missing;
   },
 );
 
@@ -119,6 +139,10 @@ const retiredAccessWrite$ = command(({ set }) => {
 });
 
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
+  {
+    route: chatConnectorAccessContract.approveAccount,
+    handler: authRoute(ownerAuth, approveAccountHandler$),
+  },
   {
     route: chatConnectorAccessContract.accountPolicies,
     handler: authRoute(ownerAuth, readPoliciesHandler$),

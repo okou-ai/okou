@@ -2060,17 +2060,18 @@
       "unsupportedIntelMac": "Memerlukan Mac Apple silicon",
       "yourComputer": "Komputer Anda"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Akun konektor",
-      "actionFailed": "Tidak dapat beralih akun.",
+      "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
+      "allowed": "Akses ke {{account}} diizinkan",
       "allowForHour": "Izinkan selama 1 jam",
+      "continue": "Lanjutkan",
+      "continuing": "Melanjutkan…",
       "customConnector": "Konektor khusus",
       "loadFailed": "Akun konektor ini tidak dapat dimuat.",
-      "memberScope": "Izinkan di semua chat Anda. Pilih akun ini di sini.",
+      "memberScope": "Izinkan akses di semua chat Anda.",
       "reconnectRequired": "Perlu menghubungkan kembali. Proses berikutnya mungkin menggunakan cadangan yang ada.",
-      "selected": "Beralih ke {{account}}",
-      "switching": "Beralih...",
-      "title": "Beralih ke {{account}}?",
+      "title": "Izinkan akses ke {{account}}?",
       "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",
       "unavailableTitle": "Akun tidak tersedia"
     },

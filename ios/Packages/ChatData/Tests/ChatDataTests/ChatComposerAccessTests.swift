@@ -14,7 +14,7 @@ final class ChatComposerAccessTests: XCTestCase {
     let requests = Mutex<[URLRequest]>([])
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
-      guard request.url?.path == "/api/chat-connector-overview" else {
+      guard request.url?.path == "/api/connector-account-access" else {
         throw URLError(.unsupportedURL)
       }
       return ChatHTTPResponse(body: FixtureData.managedOverview)
@@ -25,7 +25,6 @@ final class ChatComposerAccessTests: XCTestCase {
     let slack = try XCTUnwrap(entries.first)
     XCTAssertEqual(slack.access.accounts.count, 2)
     XCTAssertFalse(slack.access.available)
-    XCTAssertNil(slack.access.currentConnectionId)
     let urls = requests.withLock { $0.compactMap(\.url) }
     XCTAssertEqual(urls.count, 1)
     let url = try XCTUnwrap(urls.first)

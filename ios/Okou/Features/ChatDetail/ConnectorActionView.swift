@@ -150,14 +150,16 @@ private struct ConnectorActionCardContent: View {
   private func complete(_ status: ChatConnectorStatus) -> Bool {
     switch action.kind {
     case .reconnect: false
-    case .select: status.selected
+    case .memberApproval: resolvedPresentation?.notices[action.id] != nil
     default: status.connected
     }
   }
   private func button(_ status: ChatConnectorStatus) -> String {
     if complete(status) { return String(localized: "Connected") }
     switch action.kind {
-    case .select: return String(localized: "Allow for 1h")
+    case .memberApproval:
+      return status.memberAccessAllowed
+        ? String(localized: "Continue") : String(localized: "Allow for 1h")
     case .reconnect: return String(localized: "Reconnect")
     default:
       return status.account == nil ? String(localized: "Connect") : String(localized: "Reconnect")
@@ -187,7 +189,7 @@ struct ConnectorAuthorizationSheet: View {
             Text("Connecting with this method replaces this account’s current authorization.")
               .okouSectionNote()
           } else if flow.action.isMemberApproval {
-            Text("Allow across your chats. Select this account here.")
+            Text("Allow across your chats.")
               .okouSectionNote()
           } else if case .reconnect = flow.action.kind {
             Text("Reconnect this exact account to continue.").okouSectionNote()
@@ -323,7 +325,9 @@ struct ConnectorAuthorizationSheet: View {
       return flow.isExternalCode ? "Submitting code…" : "Connecting…"
     }
     if flow.operatedID != nil { return "Retry continuation" }
-    if flow.action.isMemberApproval { return "Allow for 1h" }
+    if flow.action.isMemberApproval {
+      return flow.status.memberAccessAllowed ? "Continue" : "Allow for 1h"
+    }
     if flow.isExternalCode { return "Submit code" }
     if flow.needsConnection { return flow.status.account == nil ? "Connect" : "Reconnect" }
     return "Confirm and continue"

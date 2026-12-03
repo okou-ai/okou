@@ -179,23 +179,22 @@ final class ComposerConnectorAccountTests: XCTestCase {
     await composer.refresh()
     let current = try open(composer)
     let page = try await current.store.get(current.page).value
-    XCTAssertEqual(page.access.currentConnectionId, FixtureData.accountID)
+    XCTAssertEqual(
+      page.access.accounts.filter(\.enabled).map(\.id),
+      [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertTrue(fixture.writes.isEmpty)
   }
 
-  func testDenyInManagementPreservesTheChatsExplicitCurrentAccount() async throws {
+  func testDenyInManagementRefreshesTheChatsMemberPolicy() async throws {
     let fixture = AccountPageFixture()
     let composer = await makeComposer(fixture, thread: true)
     defer { composer.close() }
     let chat = try open(composer)
-    fixture.backend.state.withLock {
-      $0.seedCurrentAccount(FixtureData.accountID, threadID: FixtureData.threadID)
-    }
     await composer.refresh()
     let management = try open(composer, managesAccounts: true)
     await management.apply(.policy(FixtureData.siblingID, .deny))
     let current = try await chat.store.get(chat.page).value
-    XCTAssertEqual(current.access.currentConnectionId, FixtureData.accountID)
+    XCTAssertEqual(current.access.accounts.filter(\.enabled).map(\.id), [FixtureData.accountID])
     let disabled = try await management.store.get(management.page).value
     XCTAssertEqual(
       disabled.policies.first { $0.connectionId == FixtureData.siblingID }?.enabled, false)
@@ -226,11 +225,13 @@ final class ComposerConnectorAccountTests: XCTestCase {
     composer.closeAccounts()
     let reopened = try open(composer)
     let before = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(before.access.currentConnectionId, FixtureData.accountID)
+    XCTAssertEqual(
+      before.access.accounts.filter(\.enabled).map(\.id),
+      [FixtureData.accountID, FixtureData.siblingID])
     gate.open()
     await write.value
     let after = try await reopened.store.get(reopened.page).value
-    XCTAssertEqual(after.access.currentConnectionId, FixtureData.siblingID)
+    XCTAssertEqual(after.access.accounts.filter(\.enabled).map(\.id), [FixtureData.siblingID])
     XCTAssertTrue(composer.canSend)
     XCTAssertEqual(fixture.writes.count, 1)
   }
@@ -247,7 +248,9 @@ final class ComposerConnectorAccountTests: XCTestCase {
     XCTAssertEqual(fixture.writes.count, 1)
     await resources.retry()
     let confirmed = try await resources.store.get(resources.page).value
-    XCTAssertEqual(confirmed.access.currentConnectionId, FixtureData.accountID)
+    XCTAssertEqual(
+      confirmed.access.accounts.filter(\.enabled).map(\.id),
+      [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertTrue(composer.canSend)
     XCTAssertEqual(fixture.writes.count, 1)
   }
@@ -262,7 +265,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
     XCTAssertEqual(value.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
     await resources.apply(.policy(FixtureData.accountID, .deny))
     let selected = try await resources.store.get(resources.page).value
-    XCTAssertEqual(selected.access.currentConnectionId, FixtureData.siblingID)
+    XCTAssertEqual(selected.access.accounts.filter(\.enabled).map(\.id), [FixtureData.siblingID])
     XCTAssertTrue(
       fixture.pageRequests.allSatisfy {
         AccountPageFixture.query("customConnectorId", $0) == FixtureData.customID
@@ -292,82 +295,17 @@ final class ComposerConnectorAccountTests: XCTestCase {
     XCTAssertEqual(fixture.pageRequests.count, 2)
   }
 
-  func testAnOffPageCurrentAccountDoesNotReplaceLoadedPaginationData() async throws {
+  func testAccountPaginationFollowsTheMemberAccountList() async throws {
     let fixture = AccountPageFixture()
     let composer = await makeComposer(fixture, thread: true)
     defer { composer.close() }
-    fixture.backend.state.withLock {
-      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
-    }
-    await composer.refresh()
-    let selectedPath = "/api/connector-accounts/\(FixtureData.siblingID)"
-    XCTAssertFalse(fixture.state.withLock { $0.requests.contains { $0.url?.path == selectedPath } })
     let resources = try open(composer)
-    let pinned = try await resources.store.get(resources.page).value
-    XCTAssertEqual(pinned.accounts.map(\.id), [FixtureData.siblingID, FixtureData.accountID])
-    XCTAssertEqual(
-      fixture.state.withLock { $0.requests.filter { $0.url?.path == selectedPath }.count }, 1)
+    let first = try await resources.store.get(resources.page).value
+    XCTAssertEqual(first.accounts.map(\.id), [FixtureData.accountID])
     await resources.loadMore()
-    fixture.backend.state.withLock {
-      $0.seedCurrentAccount(FixtureData.accountID, threadID: FixtureData.threadID)
-    }
-    await composer.refresh()
     let loaded = try await resources.store.get(resources.page).value
     XCTAssertEqual(loaded.accounts.map(\.id), [FixtureData.accountID, FixtureData.siblingID])
     XCTAssertNil(loaded.nextCursor)
-  }
-
-  func testClosingTheAccountPageCancelsItsOffPageSelectionRead() async throws {
-    let started = expectation(description: "Off-page account read started")
-    let cancelled = expectation(description: "Off-page account read cancelled")
-    let gate = ModelResponseGate()
-    let fixture = AccountPageFixture { request in
-      guard request.url?.path == "/api/connector-accounts/\(FixtureData.siblingID)" else { return }
-      await withTaskCancellationHandler {
-        started.fulfill()
-        await gate.wait()
-      } onCancel: {
-        cancelled.fulfill()
-      }
-    }
-    let composer = await makeComposer(fixture, thread: true)
-    defer {
-      composer.close()
-      gate.open()
-    }
-    fixture.backend.state.withLock {
-      $0.seedCurrentAccount(FixtureData.siblingID, threadID: FixtureData.threadID)
-    }
-    await composer.refresh()
-    let resources = try open(composer)
-    let page = try resources.store.get(resources.page)
-    await fulfillment(of: [started], timeout: 3)
-    resources.close()
-    await fulfillment(of: [cancelled], timeout: 3)
-    gate.open()
-    if case .success = await page.result { XCTFail("The closed page returned account details") }
-  }
-
-  func testUpgradeRequiredFromAnOffPageAccountRetiresTheWorkspace() async throws {
-    let fixture = AccountPageFixture(
-      upgradeRequiredPath: "/api/connector-accounts/\(FixtureData.siblingID)")
-    let client = fixture.http.client
-    let workspace = WorkspaceStore(client: client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
-
-    let commands = ChatCommands(client: client, sync: ChatSync(client: client))
-    let thread = try await commands.createThread(modelSelection: .init())
-    fixture.backend.state.withLock {
-      $0.seedCurrentAccount(FixtureData.siblingID, threadID: thread.id)
-    }
-    workspace.list.insertCreated(thread)
-    let composer = try XCTUnwrap(workspace.conversation(for: thread.id)?.modelSelection?.connectors)
-    await composer.refresh()
-    let resources = try open(composer)
-    let page = try resources.store.get(resources.page)
-    if case .success = await page.result { XCTFail("An upgrade response returned account data") }
-    XCTAssertTrue(workspace.needsUpgrade)
-    XCTAssertNil(workspace.conversation(for: thread.id))
   }
 
   func testRapidSearchRoundTripDoesNotReuseACancelledRead() async throws {

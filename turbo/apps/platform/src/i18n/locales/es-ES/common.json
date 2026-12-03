@@ -2096,17 +2096,18 @@
       "unsupportedIntelMac": "Requiere un Mac Apple Silicon",
       "yourComputer": "Tu ordenador"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Cuenta del conector",
-      "actionFailed": "No se pudo cambiar de cuenta.",
+      "actionFailed": "No se pudo confirmar el acceso a la cuenta.",
+      "allowed": "Acceso a {{account}} permitido",
       "allowForHour": "Permitir durante 1 h",
+      "continue": "Continuar",
+      "continuing": "Continuando…",
       "customConnector": "Conector personalizado",
       "loadFailed": "No se pudo cargar esta cuenta del conector.",
-      "memberScope": "Permite el acceso en todos tus chats. Selecciona esta cuenta aquí.",
+      "memberScope": "Permite el acceso en todos tus chats.",
       "reconnectRequired": "Es necesario volver a conectar. Es posible que las ejecuciones posteriores usen la alternativa existente.",
-      "selected": "Se cambió a {{account}}",
-      "switching": "Cambiando...",
-      "title": "¿Cambiar a {{account}}?",
+      "title": "¿Permitir el acceso a {{account}}?",
       "unavailableDescription": "Esta cuenta no existe o no está disponible para este conector.",
       "unavailableTitle": "Cuenta no disponible"
     },

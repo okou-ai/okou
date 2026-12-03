@@ -398,13 +398,10 @@ data class ConnectorOverviewItemIcon(
 data class ConnectorOverviewItemAccountsItem(
     val `connectionId`: String,
     val `displayName`: String?,
-    val `defaultEnabled`: Boolean,
-    val `isDefault`: Boolean,
     val `authMethod`: String,
     val `externalId`: String?,
     val `externalUsername`: String?,
     val `externalEmail`: String?,
-    val `overrideEnabled`: Boolean?,
     val `enabled`: Boolean,
 )
 
@@ -415,108 +412,9 @@ data class ConnectorOverviewItem(
     val `icon`: ConnectorOverviewItemIcon?,
     val `hasPermissions`: Boolean,
     val `accounts`: List<ConnectorOverviewItemAccountsItem>,
-    val `currentConnectionId`: String?,
 )
 
 typealias ConnectorOverview = List<ConnectorOverviewItem>
-
-@Serializable(with = ChatConnectorAccessTargetSerializer::class)
-sealed interface ChatConnectorAccessTarget
-
-@Serializable
-enum class ChatConnectorAccessTargetVariant1Kind {
-    @SerialName("builtin") BUILTIN,
-}
-
-@Serializable
-data class ChatConnectorAccessTargetVariant1(
-    val `kind`: ChatConnectorAccessTargetVariant1Kind,
-    val `connectorSlug`: String,
-) : ChatConnectorAccessTarget
-
-@Serializable
-enum class ChatConnectorAccessTargetVariant2Kind {
-    @SerialName("custom") CUSTOM,
-}
-
-@Serializable
-data class ChatConnectorAccessTargetVariant2(
-    val `kind`: ChatConnectorAccessTargetVariant2Kind,
-    val `customConnectorId`: String,
-) : ChatConnectorAccessTarget
-
-object ChatConnectorAccessTargetSerializer : KSerializer<ChatConnectorAccessTarget> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatConnectorAccessTarget")
-
-    override fun deserialize(decoder: Decoder): ChatConnectorAccessTarget {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ChatConnectorAccessTarget",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for ChatConnectorAccessTarget")
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("builtin")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("custom")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous ChatConnectorAccessTarget variant")
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessTargetVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessTargetVariant2.serializer(),
-                    value,
-                )
-            else -> throw SerializationException("Unknown ChatConnectorAccessTarget variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ChatConnectorAccessTarget) {
-        when (value) {
-            is ChatConnectorAccessTargetVariant1 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessTargetVariant1.serializer(),
-                    value,
-                )
-            is ChatConnectorAccessTargetVariant2 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessTargetVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-data class ChatConnectorAccessAccountsItem(
-    val `connectionId`: String,
-    val `displayName`: String?,
-    val `defaultEnabled`: Boolean,
-    val `isDefault`: Boolean,
-    val `overrideEnabled`: Boolean?,
-    val `enabled`: Boolean,
-)
-
-@Serializable
-data class ChatConnectorAccess(
-    val `target`: ChatConnectorAccessTarget,
-    val `accounts`: List<ChatConnectorAccessAccountsItem>,
-    val `currentConnectionId`: String?,
-    val `available`: Boolean,
-)
 
 @Serializable
 data class ConnectorAccountPoliciesItem(
@@ -16989,84 +16887,6 @@ data class ProjectArchive(
     val `latestEventId`: String?,
     val `latestSeqId`: Long,
 )
-
-@Serializable(with = ChatConnectorAccessQuerySerializer::class)
-sealed interface ChatConnectorAccessQuery
-
-@Serializable
-enum class ChatConnectorAccessQueryVariant1Kind {
-    @SerialName("builtin") BUILTIN,
-}
-
-@Serializable
-data class ChatConnectorAccessQueryVariant1(
-    val `kind`: ChatConnectorAccessQueryVariant1Kind,
-    val `connectorSlug`: String,
-) : ChatConnectorAccessQuery
-
-@Serializable
-enum class ChatConnectorAccessQueryVariant2Kind {
-    @SerialName("custom") CUSTOM,
-}
-
-@Serializable
-data class ChatConnectorAccessQueryVariant2(
-    val `kind`: ChatConnectorAccessQueryVariant2Kind,
-    val `customConnectorId`: String,
-) : ChatConnectorAccessQuery
-
-object ChatConnectorAccessQuerySerializer : KSerializer<ChatConnectorAccessQuery> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatConnectorAccessQuery")
-
-    override fun deserialize(decoder: Decoder): ChatConnectorAccessQuery {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("Expected JSON object for ChatConnectorAccessQuery")
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for ChatConnectorAccessQuery")
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("builtin")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("custom")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous ChatConnectorAccessQuery variant")
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessQueryVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessQueryVariant2.serializer(),
-                    value,
-                )
-            else -> throw SerializationException("Unknown ChatConnectorAccessQuery variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ChatConnectorAccessQuery) {
-        when (value) {
-            is ChatConnectorAccessQueryVariant1 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessQueryVariant1.serializer(),
-                    value,
-                )
-            is ChatConnectorAccessQueryVariant2 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessQueryVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
 
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)
 sealed interface ConnectorAccountPoliciesQuery
