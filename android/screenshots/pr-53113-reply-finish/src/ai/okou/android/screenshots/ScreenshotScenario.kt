@@ -23,6 +23,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.nio.file.Files
 import java.util.UUID
+import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
@@ -60,7 +61,7 @@ class ScreenshotScenario {
     }
 
     @Test
-    fun aSingleReplyAtLargeTextShowsTheFinishedSummaryWithoutASuggestion() =
+    fun aSingleReplyAtLargeTextShowsTheFinishTimeWithoutASuggestion() =
         capture(largeText = true) { _, _, _ ->
             ScreenshotCapture.capture("03-large-text-single-reply.png")
         }
@@ -83,7 +84,9 @@ class ScreenshotScenario {
         val journal = ComposerJournalStore(app, directory)
         val release = CountDownLatch(1)
         val requested = CountDownLatch(1)
+        val oldZone = TimeZone.getDefault()
         val oldFontScale = device.executeShellCommand("settings get system font_scale").trim()
+        val oldHourCycle = device.executeShellCommand("settings get system time_12_24").trim()
         val oldNight = device.executeShellCommand("cmd uimode night").substringAfter(':').trim()
         fun originalOverride(which: String): String =
             device.executeShellCommand("wm $which").lineSequence()
@@ -122,6 +125,8 @@ class ScreenshotScenario {
         }
         var activity: ActivityScenario<MainActivity>? = null
         try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+            device.executeShellCommand("settings put system time_12_24 ${if (largeText) 12 else 24}")
             device.executeShellCommand("settings put system font_scale ${if (largeText) 2.0 else 1.0}")
             device.executeShellCommand("wm density 160")
             device.executeShellCommand("wm size ${if (largeText) "320x892" else "440x892"}")
@@ -138,7 +143,9 @@ class ScreenshotScenario {
             checkNotNull(device.wait(Until.findObject(chat), 10_000)).click()
             val summary = By.pkg(app.packageName).textContains("Worked for 54 sec")
             assertTrue(device.wait(Until.hasObject(summary), 10_000))
-            assertTrue(!device.hasObject(By.pkg(app.packageName).textContains("Completed at")))
+            val hour = if (largeText) "12:55" else "00:55"
+            val time = By.pkg(app.packageName).textContains(hour)
+            assertTrue(device.wait(Until.hasObject(time), 10_000))
             assertTrue(requested.await(10, TimeUnit.SECONDS))
             assertTrue(device.wait(Until.hasObject(By.pkg(app.packageName).textContains(Reply)), 5_000))
             captureVisible(device, app, release)
@@ -157,6 +164,7 @@ class ScreenshotScenario {
                 app.journalStore = oldJournal
                 auth.state.value = oldIdentity
                 directory.deleteRecursively()
+                TimeZone.setDefault(oldZone)
                 device.executeShellCommand("wm size $oldSize")
                 device.executeShellCommand("wm density $oldDensity")
                 device.executeShellCommand("cmd uimode night $oldNight")
@@ -165,6 +173,7 @@ class ScreenshotScenario {
                     else device.executeShellCommand("settings put system $setting $previous")
                 }
                 restore("font_scale", oldFontScale)
+                restore("time_12_24", oldHourCycle)
             }
         }
     }
