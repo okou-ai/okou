@@ -18,6 +18,7 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { builtinConnectorsRoutes } from "../connectors";
 import { createRouteMocks } from "./helpers/route-test";
+import { cronVercelInstallationBackfillRoutes } from "../cron-vercel-installation-backfill";
 
 const TEST_APP_ROUTES = Object.freeze([
   ...builtinConnectorsSlugCallbackRoutes,
@@ -1900,6 +1901,95 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       );
     },
   );
+
+  it("verifies one old Vercel authorization without changing the saved account", async () => {
+    mockEnv("CRON_SECRET", "vercel-test-cron-secret");
+    mockOptionalEnv("VERCEL_INSTALLATION_BACKFILL", undefined);
+    mockEnv("APP_URL", "https://app.okou.ai");
+    mockAuthenticatedSession();
+    server.use(
+      http.post(VERCEL_OAUTH_TOKEN_URL, async ({ request }) => {
+        const form = new URLSearchParams(await request.text());
+        if (form.get("grant_type") === "client_credentials") {
+          return HttpResponse.json({
+            access_token: "vercel-test-short-token",
+            expires_in: 3600,
+            installation_id: "icfg_test",
+            team_id: "team_test",
+          });
+        }
+        return HttpResponse.json({
+          access_token: "vercel-test-legacy-token",
+          installation_id: "icfg_test",
+        });
+      }),
+      http.get(VERCEL_USER_URL, () => {
+        return HttpResponse.json({ user: { id: "vercel-user-123" } });
+      }),
+      http.post(
+        "https://api.vercel.com/v1/integrations/configuration/resolve",
+        ({ request }) => {
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer vercel-test-legacy-token",
+          );
+          return HttpResponse.json({ installationId: "icfg_test" });
+        },
+      ),
+      http.get("https://api.vercel.com/v10/projects", ({ request }) => {
+        expect(request.headers.get("authorization")).toBe(
+          "Bearer vercel-test-short-token",
+        );
+        expect(new URL(request.url).searchParams.get("teamId")).toBe(
+          "team_test",
+        );
+        return HttpResponse.json({ projects: [] });
+      }),
+    );
+
+    const start = await requestOauthStart("vercel", {
+      callbackTarget: "app",
+      headers: authHeaders(),
+      origin: API_ORIGIN,
+    });
+    expect(start.status).toBe(200);
+    const { connectionId, authorizationUrl } =
+      builtinConnectorOauthStartResponseSchema.parse(await start.json());
+    const id = uuid().parse(connectionId);
+    const callback = await completeAppOauthCallback(
+      "vercel",
+      expectOauthState(new URL(authorizationUrl)),
+    );
+    expect(callback.pathname).toBe("/connectors/vercel/callback/success");
+
+    const account = setupApp({ context, routes: connectorAccountRoutes })(
+      connectorAccountsContract,
+    );
+    const accountRequest = {
+      params: { connectionId: id },
+      query: { kind: "builtin" as const, connectorSlug: "vercel" },
+      headers: authHeaders(),
+    };
+    const before = await accept(account.connection(accountRequest), [200]);
+    const app = createApp({
+      signal: context.signal,
+      routes: cronVercelInstallationBackfillRoutes,
+    });
+    const verification = await app.request(
+      `/api/cron/vercel-installation-backfill?verifyConnectionId=${id}`,
+      {
+        headers: { authorization: "Bearer vercel-test-cron-secret" },
+      },
+    );
+    expect(verification.status).toBe(200);
+    await expect(verification.json()).resolves.toMatchObject({
+      verified: 1,
+      migrated: 0,
+      unresolved: 0,
+      retryable: 0,
+    });
+    const after = await accept(account.connection(accountRequest), [200]);
+    expect(after.body).toStrictEqual(before.body);
+  });
 
   it.each(REDIRECTING_DIRECT_OKOU_CONNECTOR_SLUGS)(
     "uses the App callback for an omitted %s callback target",
