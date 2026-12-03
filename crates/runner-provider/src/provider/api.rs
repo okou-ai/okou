@@ -20,14 +20,13 @@ use crate::http::{ApiRequestBuilder, HttpClient};
 use crate::run_cancellation::RunCancellationRegistry;
 use api_contracts::generated::{
     constants::runners::{
-        BUILTIN_FIREWALL_CATALOG_MAX_BYTES, BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
-        CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
+        BUILTIN_FIREWALL_CATALOG_MAX_BYTES, CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
     },
     routes,
     types::runners::runs::steerable_inputs::next::Response as NextSteerableInputResponse,
 };
 pub use execution_inputs::decode_execution_publication;
-use reqwest::header::HeaderValue;
+use reqwest::header::{ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Response, StatusCode};
 use response_decode::{decode_api_json, decode_api_json_bytes};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
@@ -724,22 +723,31 @@ impl ApiClient {
     ) -> ProviderResult<BuiltinFirewallCatalogResolveOutcome> {
         const LABEL: &str = "builtin firewall catalog resolve";
 
-        let request = self.builtin_firewall_catalog_resolve_request();
+        let request = self
+            .http
+            .request_route(routes::runners::builtin_firewalls::GET, &self.token)
+            .timeout(BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT)
+            .idempotent();
         let request = match validator {
-            Some(validator) => {
-                request.header(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER, validator.clone())
-            }
+            Some(validator) => request.header(IF_NONE_MATCH.as_str(), validator.clone()),
             None => request,
         };
         let mut resp = send_api(request, LABEL).await?;
+        let legacy = matches!(
+            resp.status(),
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+        );
+        if legacy {
+            resp = send_api(self.builtin_firewall_catalog_resolve_request(), LABEL).await?;
+        }
 
         let status = resp.status();
-        if status == StatusCode::NO_CONTENT {
-            return if validator.is_some() {
+        if status == StatusCode::NOT_MODIFIED {
+            return if !legacy && validator.is_some() {
                 Ok(BuiltinFirewallCatalogResolveOutcome::Unchanged)
             } else {
                 Err(ProviderError::Api(format!(
-                    "{LABEL} returned 204 without a request validator"
+                    "{LABEL} returned 304 without a conditional GET"
                 )))
             };
         }
@@ -820,17 +828,11 @@ impl ApiClient {
                 "builtin firewall catalog resolve invalid catalog: {e}"
             ))
         })?;
-        let validator = resp
-            .headers()
-            .get(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER)
-            .filter(|value| {
-                let bytes = value.as_bytes();
-                bytes.len() == 64
-                    && bytes
-                        .iter()
-                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-            })
-            .cloned();
+        let validator = if legacy {
+            None
+        } else {
+            resp.headers().get(ETAG).cloned()
+        };
         Ok(BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator })
     }
 

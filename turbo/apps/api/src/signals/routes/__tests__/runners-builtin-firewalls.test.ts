@@ -1,6 +1,5 @@
 import {
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
-  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
   runnersBuiltinFirewallsResolveContract,
   type RunnerBuiltinFirewallsResolveResponse,
 } from "@okouai/api-contracts/contracts/runners";
@@ -62,25 +61,29 @@ describe("runner builtin firewall resolver", () => {
   it("validates a full catalog against both the active generation and the serving build", async () => {
     mockEnv("GIT_COMMIT_SHA", "a".repeat(40));
     const headers = { authorization: OFFICIAL_RUNNER_AUTHORIZATION };
-    const full = await accept(client().resolve({ headers, body: {} }), [200]);
-    const validator = full.headers.get(
-      BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
-    );
+    const full = await accept(client().get({ headers }), [200]);
+    const validator = full.headers.get("etag");
     if (validator === null) {
       throw new Error("expected full-catalog validator");
     }
     const conditionalHeaders = {
       ...headers,
-      [BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER]: validator,
+      "if-none-match": validator,
     };
 
+    await accept(client().get({ headers: conditionalHeaders }), [304]);
     await accept(
-      client().resolve({ headers: conditionalHeaders, body: {} }),
-      [204],
+      client().get({
+        headers: {
+          ...headers,
+          "if-none-match": `"other,tag", ${validator.slice(2)}`,
+        },
+      }),
+      [304],
     );
     const selected = await accept(
       client().resolve({
-        headers: conditionalHeaders,
+        headers,
         body: { names: ["github"] },
       }),
       [200],
@@ -91,14 +94,12 @@ describe("runner builtin firewall resolver", () => {
     // An API deploy can change the projection without changing the DB pointer.
     mockEnv("GIT_COMMIT_SHA", "b".repeat(40));
     const deployed = await accept(
-      client().resolve({ headers: conditionalHeaders, body: {} }),
+      client().get({ headers: conditionalHeaders }),
       [200],
     );
     expect(deployed.body).toStrictEqual(full.body);
-    const deployedValidator = deployed.headers.get(
-      BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
-    );
-    expect(deployedValidator).toMatch(/^[a-f0-9]{64}$/u);
+    const deployedValidator = deployed.headers.get("etag");
+    expect(deployedValidator).toMatch(/^W\/"[a-f0-9]{64}"$/u);
     expect(deployedValidator).not.toBe(validator);
   });
 

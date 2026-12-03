@@ -13,10 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { cronConnectorCatalogContract } from "@okouai/api-contracts/contracts/cron";
-import {
-  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
-  runnersBuiltinFirewallsResolveContract,
-} from "@okouai/api-contracts/contracts/runners";
+import { runnersBuiltinFirewallsResolveContract } from "@okouai/api-contracts/contracts/runners";
 import {
   connectorCatalogArtifactSchema,
   CONNECTOR_CATALOG_ACTIVE_KEY,
@@ -102,18 +99,13 @@ describe("immutable connector catalog publication", () => {
       routes: [...cronConnectorCatalogRoutes, ...runnersRoutes],
       isolatePg: true,
     });
-    const resolve = app(runnersBuiltinFirewallsResolveContract).resolve;
+    const getCatalog = app(runnersBuiltinFirewallsResolveContract).get;
     const runnerHeaders = {
       authorization:
         "Bearer vm0_official_abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
     };
-    const before = await accept(
-      resolve({ headers: runnerHeaders, body: {} }),
-      [200],
-    );
-    const validator = before.headers.get(
-      BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
-    );
+    const before = await accept(getCatalog({ headers: runnerHeaders }), [200]);
+    const validator = before.headers.get("etag");
     if (validator === null) {
       throw new Error("expected a validator for the original catalog");
     }
@@ -138,19 +130,16 @@ describe("immutable connector catalog publication", () => {
       expect(response.body.failureCode).toBeNull();
     }
     const resolved = await accept(
-      resolve({
+      getCatalog({
         headers: {
           ...runnerHeaders,
-          [BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER]: validator,
+          "if-none-match": validator,
         },
-        body: {},
       }),
       [200],
     );
     expect(resolved.body.catalogDigest).not.toBe(before.body.catalogDigest);
-    expect(
-      resolved.headers.get(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER),
-    ).not.toBe(validator);
+    expect(resolved.headers.get("etag")).not.toBe(validator);
     routeMocks.clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
     const listed = await accept(
       setupApp({ context, routes: connectorCatalogRoutes })(

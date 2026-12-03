@@ -4,7 +4,6 @@ import {
 } from "../services/chat-event-publication.service";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
-  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
   CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
   runnersBuiltinFirewallsResolveContract,
   runnersConnectorRuntimeSyncContract,
@@ -45,7 +44,7 @@ import {
 import { notifyRunningChatRunOfPendingInput$ } from "../services/chat-thread-queue-drain.service";
 import {
   connectorRunnerFirewallCatalog$,
-  connectorRunnerFirewallCatalogValidator$,
+  connectorRunnerFirewallCatalogETag$,
 } from "../services/connector-runner-firewall-catalog.service";
 import { resolveConnectorRuntimeTargets$ } from "../services/connector-runtime-sync.service";
 import { cleanupStaleRunnerState$ } from "../services/runner-state-cleanup.service";
@@ -385,6 +384,57 @@ const runnerRealtimeTokenInner$ = command(
   },
 );
 
+function matchesCatalogETag(
+  condition: string | undefined,
+  etag: string | undefined,
+): boolean {
+  if (condition?.trim() === "*") {
+    return true;
+  }
+  if (condition === undefined || etag === undefined) {
+    return false;
+  }
+  // Entity tags may contain commas inside quotes. Compare the opaque tag
+  // without the optional weak prefix.
+  const opaqueTag = etag.slice(2);
+  return [
+    ...condition.matchAll(/(?:^|,)\s*(?:W\/)?("[^"]*")\s*(?=,|$)/gu),
+  ].some((match) => match[1] === opaqueTag);
+}
+
+const builtinFirewallsGet$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = await set(runnerAuth$, get(authorization$), signal);
+    signal.throwIfAborted();
+    if (!auth) {
+      return unauthorizedAuthenticationRequired;
+    }
+
+    const etag = await get(connectorRunnerFirewallCatalogETag$);
+    signal.throwIfAborted();
+    set(setResHeader$, "Cache-Control", "private, no-cache");
+    if (etag !== undefined) {
+      set(setResHeader$, "ETag", etag);
+    }
+    if (matchesCatalogETag(get(request$).header("If-None-Match"), etag)) {
+      return { status: 304 as const, body: undefined };
+    }
+
+    const catalog = await get(connectorRunnerFirewallCatalog$);
+    signal.throwIfAborted();
+    const firewalls = await catalog.load(undefined);
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        catalogDigest: catalog.catalogDigest,
+        catalogVersion: catalog.catalogVersion,
+        firewalls,
+      },
+    };
+  },
+);
+
 const builtinFirewallsResolveInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = await set(runnerAuth$, get(authorization$), signal);
@@ -401,19 +451,6 @@ const builtinFirewallsResolveInner$ = command(
 
     const names =
       body.data.names === undefined ? undefined : [...new Set(body.data.names)];
-    const validator =
-      names === undefined
-        ? await get(connectorRunnerFirewallCatalogValidator$)
-        : undefined;
-    signal.throwIfAborted();
-    if (
-      validator !== undefined &&
-      get(request$).header(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER) ===
-        validator
-    ) {
-      return { status: 204 as const, body: undefined };
-    }
-
     const catalog = await get(connectorRunnerFirewallCatalog$);
     signal.throwIfAborted();
     const missingNames = (names ?? []).filter((name) => {
@@ -426,10 +463,6 @@ const builtinFirewallsResolveInner$ = command(
     }
     const firewalls = await catalog.load(names);
     signal.throwIfAborted();
-
-    if (validator !== undefined) {
-      set(setResHeader$, BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER, validator);
-    }
 
     return {
       status: 200 as const,
@@ -564,6 +597,10 @@ export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnersConnectorRuntimeSyncContract.sync,
     handler: connectorRuntimeSyncInner$,
+  },
+  {
+    route: runnersBuiltinFirewallsResolveContract.get,
+    handler: builtinFirewallsGet$,
   },
   {
     route: runnersBuiltinFirewallsResolveContract.resolve,

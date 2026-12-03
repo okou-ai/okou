@@ -44,7 +44,6 @@ import {
   GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS,
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
-  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
   CANONICAL_CLAUDE_CONFIG_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_HOME_DIR,
@@ -457,14 +456,6 @@ const expectedBindings = [
     rustConstName: "BUILTIN_FIREWALL_CATALOG_MAX_BYTES",
     value: rustU64(BUILTIN_FIREWALL_CATALOG_MAX_BYTES),
     rustDoc: builtinFirewallCatalogMaxBytesDoc,
-  },
-  {
-    rustModulePath: ["runners"],
-    rustConstName: "BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER",
-    value: rustString(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER),
-    rustDoc: [
-      "Full builtin firewall catalog conditional refresh validator header.",
-    ],
   },
   {
     rustModulePath: ["runners"],

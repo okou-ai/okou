@@ -118,21 +118,20 @@ const connectorRunnerFirewallCatalogPointer$ = computed(async (get) => {
   return captured;
 });
 
-export const connectorRunnerFirewallCatalogValidator$ = computed(
-  async (get) => {
-    const captured = await get(connectorRunnerFirewallCatalogPointer$);
-    const commitSha = normalizeBuildCommitSha(env("GIT_COMMIT_SHA"));
-    if (commitSha === null) {
-      return undefined;
-    }
-    // The API build owns the model-provider rules and connector projection.
-    return createHash("sha256")
-      .update(capturedCatalogKey(captured))
-      .update("\0")
-      .update(commitSha)
-      .digest("hex");
-  },
-);
+export const connectorRunnerFirewallCatalogETag$ = computed(async (get) => {
+  const captured = await get(connectorRunnerFirewallCatalogPointer$);
+  const commitSha = normalizeBuildCommitSha(env("GIT_COMMIT_SHA"));
+  if (commitSha === null) {
+    return undefined;
+  }
+  // The API build owns the model-provider rules and connector projection.
+  const digest = createHash("sha256")
+    .update(capturedCatalogKey(captured))
+    .update("\0")
+    .update(commitSha)
+    .digest("hex");
+  return `W/"${digest}"`;
+});
 
 export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
   const captured = await get(connectorRunnerFirewallCatalogPointer$);

@@ -35,7 +35,7 @@ impl CatalogBodyPeer {
 
             let (mut socket, _) = listener.accept().await?;
             let request = read_http_request(&mut socket).await?;
-            assert!(request.starts_with("POST /api/runners/builtin-firewalls/resolve "));
+            assert!(request.starts_with("GET /api/runners/builtin-firewalls "));
             let headers = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()

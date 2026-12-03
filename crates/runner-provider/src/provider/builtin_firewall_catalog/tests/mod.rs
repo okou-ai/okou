@@ -61,14 +61,15 @@ fn catalog_response_for(catalog: &BuiltinFirewallCatalog) -> Vec<u8> {
 
 #[tokio::test]
 async fn conditional_refresh_keeps_the_same_file_and_recovers_if_it_disappears() {
-    use api_contracts::generated::constants::runners::BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER;
-
-    let validator = "a".repeat(64);
-    let header = format!("{BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER}: {validator}\r\n");
+    let etag = format!("W/\"{}\"", "a".repeat(64));
+    let header = format!("if-none-match: {etag}\r\n");
     let mut initial = catalog_response();
     let header_start = "HTTP/1.1 200 OK\r\n".len();
-    initial.splice(header_start..header_start, header.bytes());
-    let unchanged = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".to_vec();
+    initial.splice(
+        header_start..header_start,
+        format!("ETag: {etag}\r\n").bytes(),
+    );
+    let unchanged = b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n".to_vec();
     let (release, held) = tokio::sync::oneshot::channel();
     let mut server = RawHttpTestServer::spawn(vec![
         RawHttpAction::Respond(initial),
@@ -82,7 +83,7 @@ async fn conditional_refresh_keeps_the_same_file_and_recovers_if_it_disappears()
     .await;
     let fixture = RefreshFixture::new(&server).await;
     let startup = server.next_request("unconditional startup request").await;
-    assert!(!startup.contains(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER));
+    assert!(!startup.contains("if-none-match"));
     let before = CatalogFileIdentity::read(&fixture.cache_path)
         .await
         .unwrap();
@@ -115,7 +116,7 @@ async fn conditional_refresh_keeps_the_same_file_and_recovers_if_it_disappears()
         tokio::fs::remove_file(&fixture.cache_path).await.unwrap();
         release.send(()).unwrap();
         let full = server.next_request("full refresh for missing file").await;
-        assert!(!full.contains(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER));
+        assert!(!full.contains("if-none-match"));
     };
     let (result, ()) = tokio::join!(refresh, replace);
     assert!(result.unwrap().is_none());

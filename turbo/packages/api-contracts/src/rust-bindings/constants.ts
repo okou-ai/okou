@@ -33,7 +33,6 @@ import {
   GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS,
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
-  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
   CANONICAL_CLAUDE_CONFIG_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_HOME_DIR,
@@ -447,14 +446,6 @@ export const rustConstantBindings = [
     rustDoc: [
       "Maximum builtin firewall catalog response and cache size accepted by runners.",
       "This Runner wire and cache boundary is independent of the larger full connector catalog source-ingestion limit.",
-    ],
-  },
-  {
-    rustModulePath: ["runners"],
-    rustConstName: "BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER",
-    value: rustString(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER),
-    rustDoc: [
-      "Full builtin firewall catalog conditional refresh validator header.",
     ],
   },
   {
