@@ -29,7 +29,6 @@
     <string name="conversation_work_hours">%1$d\u00A0h</string>
     <string name="conversation_work_minutes_seconds">%1$d\u00A0min\u00A0%2$d\u00A0s</string>
     <string name="conversation_work_hours_minutes">%1$d\u00A0h\u00A0%2$d\u00A0min</string>
-    <string name="conversation_completed_at">Terminé le %1$s</string>
     <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d étape</item>

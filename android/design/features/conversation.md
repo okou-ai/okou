@@ -229,17 +229,7 @@ while a second reply turns a static row into an expandable one.
 
 ### Completion and follow-ups
 
-Keep the reply header and its overflow menu. For the latest normally
-completed turn, place a static timestamp at the end of the work summary row.
-Use a localized equivalent of `Completed at Dec 2, 12:55 AM` with the app
-language, device time zone and system hour cycle. Use the actual normal
-completion event time even when the next input caps the work duration.
-Omit a missing timestamp. Keep the timestamp visible for a static,
-single-reply summary and outside the expansion action. Use 12/16sp,
-weight 400, `OnSurfaceVariant`, and the font's default numerals for both
-labels. Separate the labels by at least 8dp on the same line. When space
-or text scale prevents a fit, place the timestamp beneath the summary
-and align it with the summary text after the phase icon and gap.
+Keep the reply header and its overflow menu.
 
 Place a centered finish mark after the final reply and results, 20dp
 below the preceding item. Use the official 16dp four-petal Okou mark in
@@ -268,9 +258,7 @@ Verify the inbox draft icon on a finished reply with a text suggestion.
 Verify a finished reply with no suggestion, with a failed suggestion request,
 and with a delayed suggestion while reading or editing.
 Verify the single-reply static summary and the expandable summary
-at regular and narrow widths and at large text sizes. Check a time with
-different device time zones and hour cycles, a missing completion time,
-and a completion whose duration was capped by a later input.
+at regular and narrow widths and at large text sizes.
 
 ## Inline text actions
 
