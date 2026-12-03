@@ -1648,9 +1648,7 @@
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
       "googleDrivePicker": {
         "action": "從 Google Drive 上傳",
-        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
-        "description": "試用 Google 官方檔案選擇器。此示範只會顯示您選取的檔案，不會將檔案匯入聊天。",
-        "selected": "已選取的檔案"
+        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。"
       },
       "imageUnavailable": "[圖片不可用：{{filename}}]",
       "loadingFile": "正在載入 {{filename}}",

@@ -1677,9 +1677,7 @@
       "fileTooLarge": "{{filename}} dépasse la limite de 5 Go",
       "googleDrivePicker": {
         "action": "Importer depuis Google Drive",
-        "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
-        "description": "Essayez le sélecteur de fichiers officiel de Google. Cette démo affiche uniquement votre sélection et n’importe aucun fichier dans votre discussion.",
-        "selected": "Fichiers sélectionnés"
+        "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez."
       },
       "imageUnavailable": "[Image non disponible : {{filename}}]",
       "loadingFile": "Chargement de {{filename}}",

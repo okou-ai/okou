@@ -1,4 +1,3 @@
-import { GoogleDrivePickerStatus } from "./google-drive-picker-status.tsx";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -4259,7 +4258,6 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
-          <GoogleDrivePickerStatus signals={signals.googleDrivePicker} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

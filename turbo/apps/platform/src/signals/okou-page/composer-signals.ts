@@ -638,6 +638,8 @@ export function createComposerSignals(
     threadId: options.threadId,
     connector,
     refreshConnectors$: connectorCompletion.refreshConnectors$,
+    uploadAttachment$: draft.uploadAttachment$,
+    saveDraft$: options.draft.save$,
   });
   return {
     threadId: options.threadId,

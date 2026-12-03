@@ -8,11 +8,17 @@ const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 /** Controllable external Picker callbacks and provider UI, not application UI. */
 export function installGoogleSdk(
   context: TestContext,
-  { loaded = true }: { readonly loaded?: boolean } = {},
+  {
+    loaded = true,
+    files,
+  }: {
+    readonly loaded?: boolean;
+    readonly files?: google.picker.DocumentObject[];
+  } = {},
 ) {
   const picked: google.picker.ResponseObject = {
     action: "picked",
-    docs: [
+    docs: files ?? [
       {
         id: "selected-file",
         name: "Planning brief",
