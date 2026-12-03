@@ -1,3 +1,5 @@
+import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { textContinuityDraft } from "./chat-continuity-test-helpers.ts";
 import {
   chatConnectorAccessContract,
   type ChatConnectorOverviewEntry,
@@ -205,9 +207,12 @@ function findPicker() {
 }
 
 function expectSelectedLink() {
-  expect(screen.getByText(selectedLink)).toHaveAttribute(
-    "data-drive-link-chip",
-  );
+  const chip = screen
+    .getByText("Planning brief")
+    .closest("[data-drive-file-chip]");
+  expect(chip).toHaveTextContent("PDF");
+  expect(chip).toContainElement(screen.getByLabelText("Remove Planning brief"));
+  expect(chip).not.toHaveTextContent(selectedLink);
   expect(screen.queryByText("Selected files")).not.toBeInTheDocument();
 }
 
@@ -242,7 +247,7 @@ test("reusable Connector sessions open Picker directly with revalidated tokens o
   const firstPicker = await findPicker();
   expect(sdk.accessTokens).toStrictEqual(["revalidated-token"]);
   click(await findFastControl("button", "Select Planning brief", firstPicker));
-  await screen.findByText(selectedLink);
+  await screen.findByText("Planning brief");
   expectSelectedLink();
   expect(firstPicker).not.toBeInTheDocument();
   await expect(
@@ -279,9 +284,21 @@ test("a Picker link and a pasted Drive link render as editor chips and are sent 
   await launchPicker();
   const picker = await findPicker();
   click(await findFastControl("button", "Select Planning brief", picker));
-  await screen.findByText(selectedLink);
+  await screen.findByText("Planning brief");
   expectSelectedLink();
   expect(editor).toHaveTextContent("Compare these references");
+  click(screen.getByLabelText("Remove Planning brief"));
+  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
+  expect(editor).toHaveTextContent("Compare these references");
+  await launchPicker();
+  click(
+    await findFastControl(
+      "button",
+      "Select Planning brief",
+      await findPicker(),
+    ),
+  );
+  await screen.findByText("Planning brief");
 
   const pastedLink = "https://docs.google.com/presentation/d/another-file/edit";
   editor.focus();
@@ -292,7 +309,28 @@ test("a Picker link and a pasted Drive link render as editor chips and are sent 
 
   click(await findFastControl("button", "Send"));
   await expect(sent.promise).resolves.toContain(selectedLink);
+  await expect(sent.promise).resolves.not.toContain("Planning brief");
   await expect(sent.promise).resolves.toContain(pastedLink);
+});
+
+test("a saved Drive reference restores the filename chip and can be removed from the draft", async () => {
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
+    return respond(
+      200,
+      textContinuityDraft(
+        `Compare this file\n[Planning brief](<${selectedLink}> "drive:application/pdf")`,
+      ),
+    );
+  });
+  await setupPage({ context, path: RUN_PATH, featureSwitches });
+  const editor = await findComposerEditor();
+  await screen.findByText("Planning brief");
+  expectSelectedLink();
+  click(screen.getByLabelText("Remove Planning brief"));
+  expect(editor).toHaveTextContent("Compare this file");
+  expect(editor).not.toHaveTextContent("Planning brief");
+  expect(editor).not.toHaveTextContent(selectedLink);
 });
 
 test("session preparation and revalidation carry the existing chat thread", async () => {
@@ -306,7 +344,7 @@ test("session preparation and revalidation carry the existing chat thread", asyn
   await launchPicker();
   const picker = await findPicker();
   click(await findFastControl("button", "Select Planning brief", picker));
-  await screen.findByText(selectedLink);
+  await screen.findByText("Planning brief");
   expectSelectedLink();
   expect(picker).not.toBeInTheDocument();
 });
@@ -331,7 +369,7 @@ test.each(["cancel", "failed revalidation"] as const)(
     click(
       await findFastControl("button", "Select Planning brief", initialPicker),
     );
-    await screen.findByText(selectedLink);
+    await screen.findByText("Planning brief");
 
     const nextItem = await sessions.openAddMenu();
     unavailable = outcome === "failed revalidation";
@@ -703,7 +741,7 @@ test("exact-account Drive reconnect starts immediately and resumes Picker for th
   const picker = await findPicker();
   expect(sdk.accessTokens).toStrictEqual(["reconnected-token"]);
   click(await findFastControl("button", "Select Planning brief", picker));
-  await screen.findByText(selectedLink);
+  await screen.findByText("Planning brief");
   expectSelectedLink();
 
   // Without a reload, the next selection uses the reconnected account directly.
@@ -786,7 +824,7 @@ test("dismissing a Fork composer cancels its pending session before a late respo
   expect(
     screen.queryByRole("dialog", { name: "Google file picker" }),
   ).not.toBeInTheDocument();
-  expect(screen.queryByText(selectedLink)).not.toBeInTheDocument();
+  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
 });
 
 test("browser navigation disposes an open Picker and ignores its late selection", async () => {
@@ -806,7 +844,7 @@ test("browser navigation disposes an open Picker and ignores its late selection"
   });
   expect(workflows).toBeInTheDocument();
   expect(location.pathname).toBe("/workflows");
-  expect(screen.queryByText(selectedLink)).not.toBeInTheDocument();
+  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
 });
 
 test("Drive stays selectable while only gapi loads and opens Picker once its module is ready", async () => {
@@ -889,7 +927,7 @@ test.each(["reopening Add", "selecting Drive again"] as const)(
     const picker = await findPicker();
     expect(sdk.accessTokens).toStrictEqual(["connector-access-token"]);
     click(await findFastControl("button", "Select Planning brief", picker));
-    await screen.findByText(selectedLink);
+    await screen.findByText("Planning brief");
     expect(
       screen.queryByRole("dialog", { name: "Google file picker" }),
     ).not.toBeInTheDocument();
@@ -1001,6 +1039,8 @@ test.each(["reopening Add", "selecting Drive"] as const)(
     }
     const picker = await findPicker();
     click(await findFastControl("button", "Select Planning brief", picker));
-    await expect(screen.findByText(selectedLink)).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("Planning brief"),
+    ).resolves.toBeInTheDocument();
   },
 );

@@ -639,7 +639,7 @@ export function createComposerSignals(
     threadId: options.threadId,
     connector,
     refreshConnectors$: connectorCompletion.refreshConnectors$,
-    appendPromptParagraph$: workflowComposer.appendPromptParagraph$,
+    appendDriveReferences$: workflowComposer.appendDriveReferences$,
     openAccountSubmenu$: command(({ set }) => {
       set(ui.addMenu.setSubmenuOpen$, drivePickerMenuItemId, true);
     }),

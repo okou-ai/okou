@@ -11,6 +11,7 @@ import {
   loadGoogleDrivePicker,
   pickGoogleDriveFiles,
   type GoogleDrivePickerConfig,
+  type DriveReference,
 } from "../../lib/google-drive-picker.ts";
 import { apiClient$ } from "../api-client.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
@@ -60,7 +61,7 @@ interface PickerOptions {
   readonly threadId: string | undefined;
   readonly connector: ComposerConnectorSignals;
   readonly refreshConnectors$: Command<void, []>;
-  readonly appendPromptParagraph$: Command<void, [string]>;
+  readonly appendDriveReferences$: Command<void, [readonly DriveReference[]]>;
   readonly openAccountSubmenu$: Command<void, []>;
 }
 
@@ -265,7 +266,7 @@ const selectDefault$ = command(
     prepared: DefaultPickerRoute & { readonly routeWasKnown: boolean },
     task: PreparationTask,
     signal: AbortSignal,
-  ): Promise<readonly string[] | null> => {
+  ): Promise<readonly DriveReference[] | null> => {
     const { config, session, connector, routeWasKnown } = prepared;
     signal.throwIfAborted();
     if (session.kind === "authorize") {
@@ -349,7 +350,7 @@ const selectDefault$ = command(
 
 function createPickerAccountSelection(
   options: PickerOptions,
-  appendLinks$: Command<void, [readonly string[] | null, AbortSignal]>,
+  appendLinks$: Command<void, [readonly DriveReference[] | null, AbortSignal]>,
 ) {
   return command(
     async (
@@ -479,10 +480,14 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     return prepared?.kind === "choose-account" ? prepared.choice : null;
   });
   const appendLinks$ = command(
-    ({ set }, selected: readonly string[] | null, signal: AbortSignal) => {
+    (
+      { set },
+      selected: readonly DriveReference[] | null,
+      signal: AbortSignal,
+    ) => {
       signal.throwIfAborted();
       if (selected?.length) {
-        set(options.appendPromptParagraph$, selected.join(" "));
+        set(options.appendDriveReferences$, selected);
       }
     },
   );

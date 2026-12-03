@@ -25,6 +25,61 @@ export function isGoogleDriveUrl(url: string): boolean {
   return /^https:\/\/(?:drive|docs)\.google\.com\//iu.test(url);
 }
 
+export interface DriveReference {
+  readonly url: string;
+  readonly name: string;
+  readonly mimeType: string;
+}
+
+export const DRIVE_REFERENCE_NODE = "driveReference";
+
+export function driveReferenceFromAttrs(
+  attrs: Record<string, unknown>,
+): DriveReference | null {
+  const { url, name, mimeType } = attrs;
+  return typeof url === "string" &&
+    isGoogleDriveUrl(url) &&
+    typeof name === "string" &&
+    name.length > 0 &&
+    typeof mimeType === "string"
+    ? { url, name, mimeType }
+    : null;
+}
+
+export function driveReferenceDraftText(reference: DriveReference): string {
+  const name = reference.name
+    .replace(/[\r\n]/gu, " ")
+    .replace(/[\\[\]]/gu, String.raw`\$&`);
+  const url = reference.url.replaceAll("<", "%3C").replaceAll(">", "%3E");
+  const mimeType = /^[\w.+-]+\/[\w.+-]+$/u.test(reference.mimeType)
+    ? reference.mimeType
+    : "";
+  return `[${name}](<${url}> "drive:${mimeType}")`;
+}
+
+export function splitDriveReferenceDraftText(text: string) {
+  const content: { type: string; text?: string; attrs?: DriveReference }[] = [];
+  let offset = 0;
+  for (const match of text.matchAll(
+    /\[((?:\\.|[^\[\]\\])+)\]\(<(https:\/\/(?:drive|docs)\.google\.com\/[^<>\s]+)> "drive:([\w./+-]*)"\)/giu,
+  )) {
+    const [token, label, url, mimeType] = match;
+    const start = match.index;
+    if (start > offset) {
+      content.push({ type: "text", text: text.slice(offset, start) });
+    }
+    content.push({
+      type: DRIVE_REFERENCE_NODE,
+      attrs: { url, name: label.replace(/\\(.)/gu, "$1"), mimeType },
+    });
+    offset = start + token.length;
+  }
+  if (offset < text.length) {
+    content.push({ type: "text", text: text.slice(offset) });
+  }
+  return content;
+}
+
 function selectedDriveUrl(file: google.picker.DocumentObject): string {
   const url = new URL(
     file.url && isGoogleDriveUrl(file.url)
@@ -113,9 +168,9 @@ export async function pickGoogleDriveFiles(
   accessToken: string,
   locale: SupportedLocale,
   signal: AbortSignal,
-): Promise<readonly string[] | null> {
+): Promise<readonly DriveReference[] | null> {
   signal.throwIfAborted();
-  const selected = createDeferredPromise<readonly string[] | null>(
+  const selected = createDeferredPromise<readonly DriveReference[] | null>(
     { rejection: "owner" },
     signal,
   );
@@ -136,7 +191,7 @@ export async function pickGoogleDriveFiles(
     );
     cleanup();
   };
-  const finish = (files: readonly string[] | null) => {
+  const finish = (files: readonly DriveReference[] | null) => {
     if (selected.settled()) {
       return;
     }
@@ -170,7 +225,15 @@ export async function pickGoogleDriveFiles(
           fail();
           return;
         }
-        finish(result.docs.map(selectedDriveUrl));
+        finish(
+          result.docs.map((file) => {
+            return {
+              url: selectedDriveUrl(file),
+              name: file.name || file.id,
+              mimeType: file.mimeType ?? "",
+            };
+          }),
+        );
       }
     })
     .build();

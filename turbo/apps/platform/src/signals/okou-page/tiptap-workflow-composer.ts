@@ -48,7 +48,13 @@ import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows
 import { VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS } from "@okouai/api-contracts/validators/voice-io-transcribe";
 import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
-import { isGoogleDriveUrl } from "../../lib/google-drive-picker.ts";
+import { getFilePreviewIconMeta } from "../../views/okou-page/file-preview-icon.tsx";
+import {
+  DRIVE_REFERENCE_NODE,
+  driveReferenceFromAttrs,
+  type DriveReference,
+  isGoogleDriveUrl,
+} from "../../lib/google-drive-picker.ts";
 import { splitPlainTextUrls } from "../../lib/plain-text-urls.ts";
 
 import {
@@ -267,7 +273,7 @@ export interface WorkflowComposerSignals {
   readonly insertWorkflow$: Command<void, [ComposerSlashWorkflow]>;
   readonly insertChatThread$: Command<void, [ComposerChatThreadSuggestion]>;
   readonly insertPromptMarkdown$: Command<void, [string]>;
-  readonly appendPromptParagraph$: Command<void, [string]>;
+  readonly appendDriveReferences$: Command<void, [readonly DriveReference[]]>;
   readonly insertUserMessage$: Command<void, [UserMessageDocument]>;
   readonly insertTemplate$: Command<
     void,
@@ -1304,7 +1310,103 @@ function valueToWorkflowComposerDoc(value: string): JSONContent {
   return { type: "doc", content };
 }
 
+const DriveReferenceNode = Node.create({
+  name: DRIVE_REFERENCE_NODE,
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return {
+      url: { default: "" },
+      name: { default: "" },
+      mimeType: { default: "" },
+    };
+  },
+  renderHTML({ node }) {
+    return ["span", {}, driveReferenceFromAttrs(node.attrs)?.url ?? ""];
+  },
+  renderText({ node }) {
+    return driveReferenceFromAttrs(node.attrs)?.url ?? "";
+  },
+  addNodeView() {
+    return ({ node, editor, getPos }) => {
+      const reference = driveReferenceFromAttrs(node.attrs);
+      const dom = document.createElement("span");
+      dom.contentEditable = "false";
+      dom.dataset.driveFileChip = "";
+      dom.className =
+        "relative mx-0.5 my-1 inline-flex h-7 max-w-[min(calc(100%_-_0.25rem),240px)] items-center gap-1.5 rounded-md border border-foreground/15 bg-background/80 px-1.5 align-middle";
+      if (!reference) {
+        return { dom };
+      }
+
+      const icon = document.createElement("span");
+      const { label, bandClassName } = getFilePreviewIconMeta(
+        reference.name,
+        reference.mimeType,
+      );
+      icon.className =
+        "relative flex h-5 w-5 shrink-0 overflow-hidden rounded-[5px] border border-[#E1DBD5] bg-[#F0EBE5] shadow-sm";
+      icon.setAttribute("aria-hidden", "true");
+      const band = document.createElement("span");
+      band.className = `absolute inset-x-0 bottom-0 flex h-2.5 items-center justify-center px-0.5 text-[5px] font-bold tracking-[0.02em] text-white ${bandClassName}`;
+      band.textContent = label;
+      icon.append(band);
+      const name = document.createElement("span");
+      name.className = "min-w-0 truncate text-xs font-medium";
+      name.textContent = reference.name;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className =
+        "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted hover:bg-destructive hover:text-destructive-foreground transition-colors";
+      const localize = () => {
+        remove.setAttribute(
+          "aria-label",
+          i18n.t(
+            ($) => {
+              return $.artifacts.attachments.remove;
+            },
+            { filename: reference.name },
+          ),
+        );
+      };
+      localize();
+      i18n.on("languageChanged", localize);
+      remove.append(createComposerIcon(9, 1.8, ["M18 6l-12 12", "M6 6l12 12"]));
+      remove.addEventListener("click", () => {
+        const position = getPos();
+        if (typeof position === "number") {
+          editor
+            .chain()
+            .focus()
+            .deleteRange({ from: position, to: position + node.nodeSize })
+            .run();
+        }
+      });
+      dom.append(icon, name, remove);
+      return {
+        dom,
+        stopEvent(event) {
+          return (
+            event.target instanceof globalThis.Node &&
+            remove.contains(event.target)
+          );
+        },
+        ignoreMutation() {
+          return true;
+        },
+        destroy() {
+          i18n.off("languageChanged", localize);
+        },
+      };
+    };
+  },
+});
+
 function composerLeafText(node: ProseMirrorNode): string {
+  if (node.type.name === DRIVE_REFERENCE_NODE) {
+    return driveReferenceFromAttrs(node.attrs)?.url ?? "";
+  }
   if (node.type.name === PROJECT_MENTION_NODE_NAME) {
     return projectMentionText(node);
   }
@@ -1678,6 +1780,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createFeedbackItemNode(runtime),
       createProjectMentionNode(),
       ChatThreadMentionNode,
+      DriveReferenceNode,
       WorkflowHighlight,
       UrlHighlight,
     ],
@@ -2542,8 +2645,36 @@ function createInsertTextCommands(editor: Editor) {
     readVoiceContext$,
     insertText$,
     insertPromptMarkdown$,
+    appendDriveReferences$: createAppendDriveReferences(editor),
     ...createPromptTextCommands(editor),
   };
+}
+
+function createAppendDriveReferences(editor: Editor) {
+  return command((_context, references: readonly DriveReference[]) => {
+    const { doc } = editor.state;
+    const end = doc.content.size;
+    const last = doc.lastChild;
+    const position =
+      last?.type.name === "paragraph" && last.content.size === 0
+        ? { from: end - last.nodeSize, to: end }
+        : end;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(position, {
+        type: "paragraph",
+        content: references.flatMap((reference, index): JSONContent[] => {
+          const chip = {
+            type: DRIVE_REFERENCE_NODE,
+            attrs: { ...reference },
+          };
+          return index === 0 ? [chip] : [{ type: "text", text: " " }, chip];
+        }),
+      })
+      .scrollIntoView()
+      .run();
+  });
 }
 
 function createPromptTextCommands(editor: Editor) {
@@ -2600,25 +2731,6 @@ function createPromptTextCommands(editor: Editor) {
     const content = textblock?.value.trimEnd() ? `\n${text}` : text;
     editor.commands.insertContent(content);
   };
-
-  const appendPromptParagraph$ = command((_context, value: string) => {
-    const { doc } = editor.state;
-    const end = doc.content.size;
-    const last = doc.lastChild;
-    const position =
-      last?.type.name === "paragraph" && last.content.size === 0
-        ? { from: end - last.nodeSize, to: end }
-        : end;
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(position, {
-        type: "paragraph",
-        content: [{ type: "text", text: value }],
-      })
-      .scrollIntoView()
-      .run();
-  });
 
   const selectOrAppendText$ = command((_context, value: string) => {
     if (!selectText(value)) {
@@ -2678,7 +2790,6 @@ function createPromptTextCommands(editor: Editor) {
   });
 
   return {
-    appendPromptParagraph$,
     selectOrAppendText$,
     replacePromptText$,
     clearUnchangedPrompt$,
