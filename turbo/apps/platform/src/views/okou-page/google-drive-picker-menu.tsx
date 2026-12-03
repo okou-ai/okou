@@ -23,7 +23,6 @@ export function useGoogleDrivePickerMenuItem(
   const enabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
   const choice = useGet(signals.googleDrivePicker.accountChoice$);
   const choose = useSet(signals.googleDrivePicker.choose$);
-  const focusAccountMenu = useSet(signals.addMenu.focusAccountMenu$);
   const signal = useGet(pageSignal$);
   if (!enabled) {
     return null;
@@ -47,7 +46,7 @@ export function useGoogleDrivePickerMenuItem(
       ...(choice.selectedId ? { onSelect } : {}),
     },
     submenu: (
-      <DropdownMenuGroup ref={focusAccountMenu}>
+      <DropdownMenuGroup>
         <DropdownMenuRadioGroup value={choice.selectedId ?? ""}>
           {choice.accounts?.map((account) => {
             const label = accountLabel(account);
