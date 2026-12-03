@@ -481,6 +481,16 @@ export const vncProfile$ = computed((get) => {
 export const vncTransport$ = computed((get) => {
   return get(editor$).transport;
 });
+export const vncEndpointDraftRoute$ = computed((get) => {
+  const { transport, sshConnectionId, networkConfigId } = get(editor$);
+  if (transport === "direct") {
+    return transport;
+  }
+  return [
+    transport,
+    transport === "ssh" ? sshConnectionId : networkConfigId,
+  ].join(":");
+});
 export const vncDestinationHost$ = computed((get) => {
   return get(editor$).destinationHost;
 });

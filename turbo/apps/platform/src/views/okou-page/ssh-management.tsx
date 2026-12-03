@@ -47,6 +47,7 @@ import {
   mountSshPrivateKey$,
   mountSshForm$,
   sshConnectionModeEditor$,
+  sshEndpointDraftRoute$,
   chooseSshConnectionMode$,
   usesTailscaleNetwork,
 } from "../../signals/ssh.ts";
@@ -1437,7 +1438,7 @@ function SshHostForm({
   const dismiss = onCancel ?? close;
   const fieldsDisabled = isSaving || uncertain;
   const mountForm = useSet(mountSshForm$);
-  const draftRoute = useGet(sshConnectionModeEditor$).mode;
+  const draftRoute = useGet(sshEndpointDraftRoute$);
   const { title, description } = useDialogCopy(dialog, inline);
   const hostEditor = dialog.kind === "create" || dialog.kind === "edit";
   return (

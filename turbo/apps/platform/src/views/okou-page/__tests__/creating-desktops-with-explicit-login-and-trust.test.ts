@@ -85,7 +85,7 @@ test("vnc-settings-013 Both saved identity and setup explain the unauthenticated
   await fill(field(/^Connection name/), "Public display");
   await press("Continue");
   await screen.findByText("Review and save");
-  await press("Save");
+  await press("Add connection");
   await expect(sent.promise).resolves.toMatchObject({
     host: "open.example.com",
     credential: { type: "none" },
@@ -125,7 +125,7 @@ test("vnc-settings-016 Reselecting a saved SSH gateway preserves the final devic
   await fill(field(/^Connection name/), "Desktop via gateway");
   await press("Continue");
   await fill(field("VNC certificate name"), "desktop.internal.example.com");
-  await press("Save");
+  await press("Add connection");
   await expect(sent.promise).resolves.toMatchObject({
     host: "second.example.com",
     port: 5900,
@@ -154,7 +154,7 @@ test("vnc-settings-024 The QEMU SCRAM desktop preserves password whitespace and 
   await press("Continue");
   await pick(/Server certificate trust/, /Custom/);
   await fill(field(/CA certificates/), pem);
-  await press("Save");
+  await press("Add connection");
   await expect(sent.promise).resolves.toMatchObject({
     credential: {
       create: {

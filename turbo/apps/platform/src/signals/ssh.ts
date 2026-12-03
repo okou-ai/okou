@@ -277,6 +277,16 @@ const connectionModeEditor$ = state<{
 export const sshConnectionModeEditor$ = computed((get) => {
   return get(connectionModeEditor$);
 });
+export const sshEndpointDraftRoute$ = computed((get) => {
+  const { mode, configId, tailscaleConfigId } = get(connectionModeEditor$);
+  if (mode === "direct") {
+    return mode;
+  }
+  return [
+    mode,
+    mode === "cloudflare_access" ? configId : tailscaleConfigId,
+  ].join(":");
+});
 export const chooseSshConnectionMode$ = command(
   ({ get, set }, mode: SshConnectionMode) => {
     set(connectionModeEditor$, (current) => {

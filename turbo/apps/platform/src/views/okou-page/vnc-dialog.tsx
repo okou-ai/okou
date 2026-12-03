@@ -44,6 +44,7 @@ import {
   vncEditor$,
   vncProfile$,
   vncTransport$,
+  vncEndpointDraftRoute$,
   vncNetworkConfigId$,
   vncKdcTransport$,
   vncKdcNetworkConfigId$,
@@ -705,7 +706,7 @@ function VncForm({
   const close = useSet(closeVncDialog$);
   const dismiss = onCancel ?? close;
   const mount = useSet(mountVncForm$);
-  const draftRoute = useGet(vncTransport$);
+  const draftRoute = useGet(vncEndpointDraftRoute$);
   const clearSaveMessage = useSet(clearVncSaveMessage$);
   const { title, description } = useVncPresentation(dialog, inline);
   const update = useSet(updateRemoteSetup$);
