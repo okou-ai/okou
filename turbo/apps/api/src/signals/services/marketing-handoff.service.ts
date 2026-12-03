@@ -9,6 +9,7 @@ import {
   marketingHandoffManifestSchema,
   serializeMarketingHandoff,
   type MarketingHandoffManifest,
+  type MarketingHandoffFile,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
@@ -305,7 +306,11 @@ export const importMarketingFiles$ = command(
     args: {
       bucket: string;
       hash: string;
-      manifest: MarketingHandoffManifest;
+      files: readonly {
+        file: MarketingHandoffFile;
+        index: number;
+        key: string;
+      }[];
       userId: string;
       orgId: string;
       intentId: string;
@@ -313,11 +318,11 @@ export const importMarketingFiles$ = command(
     signal: AbortSignal,
   ) => {
     const files = [];
-    for (const [index, file] of args.manifest.files.entries()) {
+    for (const { file, index, key } of args.files) {
       const content = await get(
         downloadS3BufferWithMaxBytes(
           args.bucket,
-          `files/${file.hash}`,
+          key,
           MARKETING_HANDOFF_MAX_FILE_BYTES,
           signal,
         ),

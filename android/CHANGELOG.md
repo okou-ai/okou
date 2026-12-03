@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.83.5](https://github.com/okou-ai/okou/compare/android-v0.83.4...android-v0.83.5) (2026-12-03)
+
+
+### Refactoring
+
+* **android:** share restored preview loading timing ([#53138](https://github.com/okou-ai/okou/issues/53138)) ([d732311](https://github.com/okou-ai/okou/commit/d732311e49fc5be1411549149cb5a3a3a3e82787))
+
+## [0.83.4](https://github.com/okou-ai/okou/compare/android-v0.83.3...android-v0.83.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** ease chat row swipes into the reveal limit ([#53129](https://github.com/okou-ai/okou/issues/53129)) ([ced2bee](https://github.com/okou-ai/okou/commit/ced2bee4506b31fe33b43209a762a77bd24a4084))
+
+## [0.83.3](https://github.com/okou-ai/okou/compare/android-v0.83.2...android-v0.83.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** align active unread and bulk read with web ([#53111](https://github.com/okou-ai/okou/issues/53111)) ([5b93f41](https://github.com/okou-ai/okou/commit/5b93f417d951dd0ecf3e8badd656938edf14902f))
+
+## [0.83.2](https://github.com/okou-ai/okou/compare/android-v0.83.1...android-v0.83.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** show first-send failures in the shared snackbar ([#53064](https://github.com/okou-ai/okou/issues/53064)) ([4c23d0f](https://github.com/okou-ai/okou/commit/4c23d0f01a87eef8895720deeff3e30dd3893ccb))
+* **android:** show folder-add for pending Project destination ([#53067](https://github.com/okou-ai/okou/issues/53067)) ([3a6b18f](https://github.com/okou-ai/okou/commit/3a6b18ffee2ca4239f00d03aa04f6f1e0af48670))
+
+## [0.83.1](https://github.com/okou-ai/okou/compare/android-v0.83.0...android-v0.83.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** keep one send indicator through automatic confirmation ([#53032](https://github.com/okou-ai/okou/issues/53032)) ([68f6ad8](https://github.com/okou-ai/okou/commit/68f6ad82b4ba7889dbf4c686812fa0f51088ff11))
+* **android:** retry rejected sends from the error icon ([#53054](https://github.com/okou-ai/okou/issues/53054)) ([e39b1f7](https://github.com/okou-ai/okou/commit/e39b1f7d72ffb29b27a5107dcd97e446bc2da686))
+
 ## [0.83.0](https://github.com/okou-ai/okou/compare/android-v0.82.1...android-v0.83.0) (2026-12-02)
 
 

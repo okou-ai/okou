@@ -42,6 +42,8 @@ open class TestChatService : ChatListService {
     override suspend fun markUnread(threadId: String): ai.okou.android.api.generated.ReadState =
         error("Unexpected mark unread")
 
+    override suspend fun markAllRead(): Unit = error("Unexpected mark all read")
+
     override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String): Unit =
         error("Unexpected mute change")
 

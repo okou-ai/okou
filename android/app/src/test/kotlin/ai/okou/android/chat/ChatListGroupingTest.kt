@@ -55,7 +55,7 @@ class ChatListGroupingTest {
                 mapOf(thread.id to IndicatorsThreadsValue.UNREAD),
                 mapOf(thread.id to timestamp),
             )
-        val running = unread.copy(threads = mapOf(thread.id to IndicatorsThreadsValue.ACTIVE))
+        val running = Indicators(mapOf(thread.id to IndicatorsThreadsValue.ACTIVE), emptyMap())
         val markRead = mapOf(thread.id to ChatReadIntent(ChatRowAction.MarkRead, timestamp))
 
         compose.runOnIdle { state.value = state.value.copy(indicators = unread) }
@@ -67,13 +67,10 @@ class ChatListGroupingTest {
             assertSame(inbox, renderedGroups)
             state.value = state.value.copy(filter = ChatListFilter.Unread, readIntents = emptyMap())
         }
-        val unreadGroups = compose.runOnIdle {
-            assertEquals(listOf(thread), renderedGroups.single().threads)
-            renderedGroups
-        }
+        compose.runOnIdle { assertTrue(renderedGroups.single().threads.isEmpty()) }
         compose.runOnIdle { state.value = state.value.copy(indicators = unread) }
         compose.runOnIdle {
-            assertSame(unreadGroups, renderedGroups)
+            assertEquals(listOf(thread), renderedGroups.single().threads)
             state.value = state.value.copy(readIntents = markRead)
         }
         val optimisticGroups = compose.runOnIdle {

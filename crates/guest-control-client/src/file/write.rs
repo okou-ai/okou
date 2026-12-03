@@ -9,7 +9,7 @@ pub use guest_contracts::file_write::{
     WRITE_FILES_BATCH_CONTENT_LIMIT, WRITE_FILES_BATCH_FILE_LIMIT,
 };
 use guest_control_proto::{
-    ExecTermination, MSG_ERROR, MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES_RESULT,
+    ExecTermination, MSG_ERROR, MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES_RESULT, RawMessage,
 };
 use sandbox::FileWriteRequestTiming;
 use shell_quote::quote_shell_arg;
@@ -141,6 +141,28 @@ fn error_is_write_file_guest_error(error: &io::Error) -> bool {
     error
         .get_ref()
         .is_some_and(|error| error.is::<WriteFileGuestError>())
+}
+
+fn decode_write_response(response: &RawMessage, expected_type: u8) -> io::Result<()> {
+    if response.msg_type == MSG_ERROR {
+        let message = guest_control_proto::decode_error(&response.payload)
+            .map_err(protocol_error::invalid_data)?;
+        return Err(write_file_guest_error(message));
+    }
+
+    if response.msg_type != expected_type {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("unexpected response type: 0x{:02X}", response.msg_type),
+        ));
+    }
+
+    let (success, error) = guest_control_proto::decode_write_file_result(&response.payload)
+        .map_err(protocol_error::invalid_data)?;
+    if !success {
+        return Err(write_file_guest_error(error));
+    }
+    Ok(())
 }
 
 struct ChunkedWriteCleanupGuard {
@@ -828,28 +850,7 @@ impl GuestControlClient {
         })?;
 
         let decode_started = timing.as_ref().map(|_| Instant::now());
-        let result = (|| {
-            if resp.msg_type == MSG_ERROR {
-                let msg = guest_control_proto::decode_error(&resp.payload)
-                    .map_err(protocol_error::invalid_data)?;
-                return Err(write_file_guest_error(msg));
-            }
-
-            if resp.msg_type != MSG_WRITE_FILES_RESULT {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("unexpected response type: 0x{:02X}", resp.msg_type),
-                ));
-            }
-
-            let (success, error) = guest_control_proto::decode_write_files_result(&resp.payload)
-                .map_err(protocol_error::invalid_data)?;
-            if !success {
-                return Err(write_file_guest_error(error));
-            }
-
-            Ok(())
-        })();
+        let result = decode_write_response(&resp, MSG_WRITE_FILES_RESULT);
         if let (Some(timing), Some(started)) = (timing, decode_started) {
             timing.host.result_decode = Some(started.elapsed());
         }
@@ -898,27 +899,7 @@ impl GuestControlClient {
         }
         .map_err(|error| annotate_private_write_timeout(error, request.private, &sequence))?;
 
-        if resp.msg_type == MSG_ERROR {
-            let msg = guest_control_proto::decode_error(&resp.payload)
-                .map_err(protocol_error::invalid_data)?;
-            return Err(write_file_guest_error(msg));
-        }
-
-        if resp.msg_type != MSG_WRITE_FILE_RESULT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unexpected response type: 0x{:02X}", resp.msg_type),
-            ));
-        }
-
-        let (success, error) = guest_control_proto::decode_write_file_result(&resp.payload)
-            .map_err(protocol_error::invalid_data)?;
-
-        if !success {
-            return Err(write_file_guest_error(error));
-        }
-
-        Ok(())
+        decode_write_response(&resp, MSG_WRITE_FILE_RESULT)
     }
 }
 

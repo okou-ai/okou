@@ -1676,10 +1676,8 @@
       "attach": "Anexar",
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
       "googleDrivePicker": {
-        "action": "Google Drive (demonstração)",
-        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
-        "description": "Experimente o seletor de arquivos oficial do Google. Esta demonstração apenas exibe os arquivos selecionados, sem importá-los para o chat.",
-        "selected": "Arquivos selecionados"
+        "action": "Fazer upload do Google Drive",
+        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente."
       },
       "imageUnavailable": "[Imagem indisponível: {{filename}}]",
       "loadingFile": "Carregando {{filename}}",
@@ -4672,6 +4670,8 @@
       "promptLabel": "Prompt de onboarding",
       "promptTitle": "Personalize esta tarefa"
     },
+    "prefillSendFailed": "Não foi possível enviar o rascunho. Verifique os arquivos selecionados e tente novamente.",
+    "prefillUnavailable": "Este link expirou ou é inválido. Você pode escrever uma nova solicitação abaixo.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Pesquise na web, encontre pessoas e crie imagens com o Okou. Essas ferramentas vêm ativadas; você pode ajustá-las agora ou depois.",
@@ -6586,8 +6586,12 @@
       },
       "toasts": {
         "deleted": "Espaço de trabalho excluído",
+        "invitationAlreadyAccepted": "Este convite já foi aceito.",
         "invitationRevoked": "Convite revogado",
+        "invitationRevokeRateLimited": "Há muitas solicitações de convite. Tente revogar o convite novamente mais tarde.",
+        "invitationSendRateLimited": "Há muitas solicitações de convite. Tente enviar o convite novamente mais tarde.",
         "invitationSent": "Convite enviado para {{email}}",
+        "invitationUnavailable": "Este convite não está mais disponível.",
         "left": "Você saiu do espaço de trabalho",
         "memberRemoved": "{{email}} removido",
         "membershipRequestAccepted": "Solicitação de entrada aceita",

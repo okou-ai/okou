@@ -1,21 +1,16 @@
 import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
-import { agentRuns } from "./agent-run";
 
-/** Exact packages owned by a successful claim until Runner completion.
- * These references have no revision, lease, timeout or publication role.
- * RESTRICT keeps history deletion from erasing a surviving consumer's retain.
+/**
+ * Retired: runs execute content bundles, so nothing claims attachment packages
+ * and no application code reads or writes this table. Its Run foreign key is
+ * dropped so history deletion no longer needs a guard. The physical table stays
+ * until the API releases that still issue those statements have drained; a
+ * later release drops it.
  */
 export const claimedWorkflowAttachments = pgTable(
   "claimed_workflow_attachments",
   {
-    runId: uuid("run_id")
-      .notNull()
-      .references(
-        () => {
-          return agentRuns.id;
-        },
-        { onDelete: "restrict" },
-      ),
+    runId: uuid("run_id").notNull(),
     orgId: text("org_id").notNull(),
     objectKey: text("object_key").notNull(),
   },

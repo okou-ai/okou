@@ -20,7 +20,6 @@
     <string name="chat_inbox">Caixa de entrada</string>
     <string name="chat_mark_all_read">Marcar tudo como lido</string>
     <string name="chat_mark_all_read_failed">Não foi possível marcar as conversas como lidas.</string>
-    <string name="chat_mark_all_read_partial_failed">Marcadas como lidas: %1$d. Falhas: %2$d.</string>
     <string name="chat_filter">Filtrar</string>
     <string name="chat_back_to_inbox">Voltar para a caixa de entrada</string>
     <string name="chat_more_actions">Mais ações</string>

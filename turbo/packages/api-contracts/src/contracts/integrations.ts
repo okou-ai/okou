@@ -18,6 +18,7 @@ import {
 import { artifactUrlSchema } from "./artifact-references";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { agentPhoneSendRateLimitSchema } from "./integrations-agentphone";
 import { fileDownloadUrlSchema } from "./file-download";
 
 const c = initContract();
@@ -505,6 +506,7 @@ export const integrationsPhoneMessageContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      429: agentPhoneSendRateLimitSchema,
       502: apiErrorSchema,
     },
     summary: "Send a phone message",
@@ -1236,6 +1238,9 @@ export const integrationsPhoneUploadInitContract = c.router({
  * Sends an uploaded file URL to the caller's own linked phone handle through
  * AgentPhone. Requires `phone:write` capability (via OKOU_TOKEN).
  */
+export const PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER =
+  "X-Okou-Phone-Upload-Rate-Limit-Status";
+
 const phoneUploadCompleteBodySchema = object({
   uploadId: string().check(uuid("Upload ID must be a UUID")),
   agentphoneAgentId: string().min(1, "Phone agent ID is required").optional(),
@@ -1287,6 +1292,7 @@ export const integrationsPhoneUploadCompleteContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      429: agentPhoneSendRateLimitSchema,
       502: phoneUploadSendErrorSchema,
     },
     summary: "Finalize phone file upload and send it to a phone handle",
@@ -1302,6 +1308,7 @@ export const integrationsPhoneUploadCompleteContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      429: agentPhoneSendRateLimitSchema,
       502: phoneUploadSendErrorSchema,
     },
     summary: "Send an uploaded file to an iMessage group the caller belongs to",

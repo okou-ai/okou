@@ -65,6 +65,59 @@ describe("okou imessage message send", () => {
     },
   );
 
+  it.each([false, true])(
+    "prints the upstream wait and delivery warning without resending (JSON: %s)",
+    async (json) => {
+      let sends = 0;
+      const message =
+        "Sending is temporarily rate limited. Wait 15 seconds before sending again. Delivery of this part is unconfirmed.";
+      server.use(
+        http.post(PHONE_URL, () => {
+          sends += 1;
+          return HttpResponse.json(
+            {
+              delivery: "unknown",
+              acceptedMessages: [],
+              error: {
+                code: "AGENTPHONE_RATE_LIMITED",
+                message,
+                retryAfterSeconds: 15,
+              },
+            },
+            { status: 429 },
+          );
+        }),
+      );
+      await expect(
+        createPhoneMessageCommand().parseAsync([
+          "node",
+          "okou",
+          "-t",
+          "hello",
+          ...(json ? ["--json"] : []),
+        ]),
+      ).rejects.toThrow("process.exit");
+      if (json) {
+        expect(JSON.parse(output.mock.calls.flat().join("\n"))).toMatchObject({
+          integration: "phone",
+          messages: [],
+          delivery: "unknown",
+          error: {
+            code: "AGENTPHONE_RATE_LIMITED",
+            status: 429,
+            retryAfterSeconds: 15,
+            message,
+          },
+        });
+      } else {
+        expect(errors.mock.calls.flat().join("\n")).toContain(
+          `429: ${message}`,
+        );
+      }
+      expect(sends).toBe(1);
+    },
+  );
+
   it("keeps --to me on the existing phone API", async () => {
     const requests: unknown[] = [];
     server.use(

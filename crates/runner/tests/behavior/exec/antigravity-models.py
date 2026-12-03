@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import socket
 import tempfile
 import threading
 from contextlib import suppress
@@ -373,8 +374,12 @@ async def main():
             await check_resume(server, endpoint)
             await check_tools(server, endpoint)
         finally:
-            server.shutdown()
-            thread.join()
+            try:
+                # Wake the listener so shutdown does not wait for the next poll.
+                server.socket.shutdown(socket.SHUT_RDWR)
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 asyncio.run(main())

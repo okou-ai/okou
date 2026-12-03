@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.10.81](https://github.com/okou-ai/okou/compare/host-worker-v1.10.80...host-worker-v1.10.81) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+    * @okouai/core bumped to 8.905.0
+    * @okouai/ui bumped to 1.23.11
+
+## [1.10.80](https://github.com/okou-ai/okou/compare/host-worker-v1.10.79...host-worker-v1.10.80) (2026-12-03)
+
+
+### Refactoring
+
+* **host:** retire the headerless site delivery lookup ([#53106](https://github.com/okou-ai/okou/issues/53106)) ([624de02](https://github.com/okou-ai/okou/commit/624de0273fb33bf402ba14e4301c3a237cc12c7c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+    * @okouai/core bumped to 8.904.0
+    * @okouai/ui bumped to 1.23.10
+
+## [1.10.79](https://github.com/okou-ai/okou/compare/host-worker-v1.10.78...host-worker-v1.10.79) (2026-12-02)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+    * @okouai/ui bumped to 1.23.9
+
 ## [1.10.78](https://github.com/okou-ai/okou/compare/host-worker-v1.10.77...host-worker-v1.10.78) (2026-12-02)
 
 

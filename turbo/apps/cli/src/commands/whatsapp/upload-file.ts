@@ -87,11 +87,16 @@ On failure, retain the artifact and delivery outcome; never blindly repeat an un
                 code: error.code,
                 message: error.message,
                 status: error.status,
+                ...(error.retryAfterSeconds !== undefined && {
+                  retryAfterSeconds: error.retryAfterSeconds,
+                }),
               },
             }),
           );
         } else {
-          console.error(error.message);
+          console.error(
+            error.status === 429 ? `429: ${error.message}` : error.message,
+          );
           console.error(
             `Uploaded artifact: ${error.file.url} (id: ${error.file.id}); WhatsApp delivery: ${error.delivery}`,
           );

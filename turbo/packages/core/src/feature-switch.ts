@@ -82,6 +82,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Internal cloud-controlled iOS device automation.",
     enabled: false,
   },
+  [FeatureSwitchKey.MarketingPrefill]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Review an editable task from a private Marketing prefill link.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteDevices]: {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote connections and access at the device level.",
@@ -237,6 +244,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Redeem an Atom gift for a selected workspace on the standalone gift page.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    restrictOverridesToAudience: true,
+  },
+  [FeatureSwitchKey.UsagePackGiftCodes]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Redeem a standalone member usage pack without changing the workspace plan.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,

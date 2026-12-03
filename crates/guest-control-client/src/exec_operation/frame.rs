@@ -195,16 +195,6 @@ pub(in crate::exec_operation) fn clear_exec_operation_stream_sender(
     }
 }
 
-pub(in crate::exec_operation) fn remove_pending_exec_control(
-    shared: &Arc<Shared>,
-    request_route_id: RouteId,
-) {
-    let mut guard = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-    if let ConnectionState::Connected { operations, .. } = &mut *guard {
-        operations.remove_pending_control(request_route_id);
-    }
-}
-
 pub(in crate::exec_operation) fn mark_pending_exec_control_possible_guest_write(
     shared: &Arc<Shared>,
     target_route_id: RouteId,

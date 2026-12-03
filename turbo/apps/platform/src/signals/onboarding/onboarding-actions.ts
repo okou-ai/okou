@@ -76,7 +76,7 @@ export function promptHandoffParams(
   return next;
 }
 
-const redeemOnboardingCode$ = command(
+export const redeemOnboardingCode$ = command(
   async (
     { get, set },
     redeemCode: string | null,

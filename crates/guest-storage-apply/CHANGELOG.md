@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.16](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.15...guest-storage-apply-v0.33.16) (2026-12-03)
+
+## [0.33.15](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.14...guest-storage-apply-v0.33.15) (2026-12-02)
+
+
+### Bug Fixes
+
+* **guest-storage:** detect open archive readiness directory removal ([#53052](https://github.com/okou-ai/okou/issues/53052)) ([293daff](https://github.com/okou-ai/okou/commit/293daffb1b2161dd6f093d1de491377db6ad3c4b))
+
 ## [0.33.14](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.13...guest-storage-apply-v0.33.14) (2026-12-02)
 
 

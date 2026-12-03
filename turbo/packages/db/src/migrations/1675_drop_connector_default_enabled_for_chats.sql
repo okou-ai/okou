@@ -1,0 +1,1 @@
+ALTER TABLE "connectors" DROP COLUMN "default_enabled_for_chats";

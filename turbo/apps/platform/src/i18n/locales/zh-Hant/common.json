@@ -1647,10 +1647,8 @@
       "attach": "新增附件",
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
       "googleDrivePicker": {
-        "action": "Google Drive（示範）",
-        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
-        "description": "試用 Google 官方檔案選擇器。此示範只會顯示您選取的檔案，不會將檔案匯入聊天。",
-        "selected": "已選取的檔案"
+        "action": "從 Google Drive 上傳",
+        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。"
       },
       "imageUnavailable": "[圖片不可用：{{filename}}]",
       "loadingFile": "正在載入 {{filename}}",
@@ -4594,6 +4592,8 @@
       "promptLabel": "新手引導提示詞",
       "promptTitle": "依你的需求調整任務"
     },
+    "prefillSendFailed": "草稿傳送失敗。請檢查所選附件並重試。",
+    "prefillUnavailable": "連結已失效。你可以在下方重新輸入。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "用 Okou 查資料、找人、產生圖片。這些工具預設開啟，你可以現在調整，也可以稍後再改。",
@@ -6492,8 +6492,12 @@
       },
       "toasts": {
         "deleted": "工作區已刪除",
+        "invitationAlreadyAccepted": "對方已接受邀請。",
         "invitationRevoked": "邀請已撤銷",
+        "invitationRevokeRateLimited": "邀請操作過於頻繁，這次未能撤銷邀請。請稍後再試。",
+        "invitationSendRateLimited": "邀請操作過於頻繁，這次未能送出邀請。請稍後再試。",
         "invitationSent": "邀請已傳送至{{email}}",
+        "invitationUnavailable": "此邀請已失效。",
         "left": "你已退出該工作區",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已透過加入申請",

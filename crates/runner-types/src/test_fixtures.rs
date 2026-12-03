@@ -32,7 +32,7 @@ pub fn execution_context_for_test(run_id: RunId) -> ExecutionContext {
         is_first_run: None,
         user_timezone: None,
         capture_network_bodies: None,
-        debug_run: None,
+        debug_run: false,
         integration_heartbeat: None,
         firewalls: None,
         network_policies: None,

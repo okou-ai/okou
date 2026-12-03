@@ -614,6 +614,15 @@ export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
 }
 
+export function isClerkInvitationNotPending(error: unknown): boolean {
+  return (
+    isClerkAPIResponseError(error) &&
+    error.status === 404 &&
+    error.errors.length === 1 &&
+    error.errors[0]?.code === "organization_invitation_not_pending"
+  );
+}
+
 export function isClerkInvitationEmailFormatError(error: unknown): boolean {
   return (
     isClerkAPIResponseError(error) &&

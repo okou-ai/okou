@@ -323,7 +323,7 @@ impl super::LocalJobSource for LocalProvider {
             is_first_run: None,
             user_timezone: req.user_timezone,
             capture_network_bodies: None,
-            debug_run: None,
+            debug_run: false,
             integration_heartbeat: None,
             firewalls: None,
             network_policies: None,

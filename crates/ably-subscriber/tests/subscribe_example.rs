@@ -88,6 +88,7 @@ async fn send_protocol(connection: &mut WebSocketStream<TcpStream>, message: Pro
 
 async fn attach(listener: &TcpListener, connection_id: &str) -> WebSocketStream<TcpStream> {
     let (socket, _) = listener.accept().await.unwrap();
+    socket.set_nodelay(true).unwrap();
     let mut connection = tokio_tungstenite::accept_async(socket).await.unwrap();
     send_protocol(
         &mut connection,

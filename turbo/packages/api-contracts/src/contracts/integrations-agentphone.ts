@@ -17,6 +17,16 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
+export const agentPhoneSendRateLimitSchema = object({
+  error: object({
+    code: literal("AGENTPHONE_RATE_LIMITED"),
+    message: string(),
+    retryAfterSeconds: number().int().nonnegative().optional(),
+  }),
+  delivery: literal("unknown"),
+  acceptedMessages: array(object({ id: string() })),
+});
+
 const agentPhoneConnectProofSchema = object({
   phoneHandle: string().min(1),
   agentphoneAgentId: string().min(1),
@@ -222,6 +232,7 @@ export const integrationsAgentPhoneContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      429: agentPhoneSendRateLimitSchema,
       502: apiErrorSchema,
     },
     summary: "Send text to an existing iMessage group containing the caller",

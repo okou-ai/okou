@@ -1453,6 +1453,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "prefills",
+    contracts: ["prefillsContract"],
+    bindings: [],
+  },
+  {
     module: "presentation-templates",
     contracts: ["presentationTemplatesContract"],
     bindings: [],

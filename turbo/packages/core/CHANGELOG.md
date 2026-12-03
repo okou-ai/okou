@@ -1,5 +1,40 @@
 # Changelog
 
+## [8.905.0](https://github.com/okou-ai/okou/compare/core-v8.904.0...core-v8.905.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** redeem standalone member usage packs ([#53116](https://github.com/okou-ai/okou/issues/53116)) ([e60f4f7](https://github.com/okou-ai/okou/commit/e60f4f78bfb84d9cfa4e17593acec6401fa2a812))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+
+## [8.904.0](https://github.com/okou-ai/okou/compare/core-v8.903.0...core-v8.904.0) (2026-12-03)
+
+
+### Features
+
+* review private marketing prefills before sending ([#52936](https://github.com/okou-ai/okou/issues/52936)) ([65374d2](https://github.com/okou-ai/okou/commit/65374d2f960208d93113f6ff27eb23d0796242db))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+
+## [8.903.0](https://github.com/okou-ai/okou/compare/core-v8.902.0...core-v8.903.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
 ## [8.902.0](https://github.com/okou-ai/okou/compare/core-v8.901.0...core-v8.902.0) (2026-12-02)
 
 

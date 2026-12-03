@@ -4,7 +4,6 @@ import { agentRuns } from "../runtime/agent-run";
 import { usageEvent } from "../runtime/usage-event";
 import { agentRunCallbacks } from "../schema/agent-run-callback";
 import { blobs } from "../schema/blob";
-import { claimedWorkflowAttachments } from "../schema/claimed-workflow-attachment";
 
 /** One admitted threadless Run owns at most one historical blob reference. */
 export const threadlessRunDeletionOutcomeSchema = object({
@@ -43,10 +42,6 @@ export function deleteThreadlessRunHistorySql(input: {
         AND cancellation_recovery_completed IS NOT DISTINCT FROM
           ${sql.param(input.cancellationRecoveryCompleted, agentRuns.cancellationRecoveryCompleted)}
         AND trigger_source IS NOT NULL AND chat_thread_id IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM ${claimedWorkflowAttachments}
-          WHERE ${claimedWorkflowAttachments.runId} = locked_run.id
-        )
         AND NOT EXISTS (
           SELECT 1 FROM ${agentRunCallbacks}
           WHERE ${agentRunCallbacks.runId} = locked_run.id

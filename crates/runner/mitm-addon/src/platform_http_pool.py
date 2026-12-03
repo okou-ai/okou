@@ -127,14 +127,12 @@ class PoolGeneration:
                 connection.close(self.loop)
                 raise
             error = connection.stream.reader.exception()
-            if is_connection_reset(error) or (
+            reset = is_connection_reset(error) or (
                 isinstance(outcome, BaseException) and is_connection_reset(outcome)
-            ):
-                connection.close(self.loop)
-                self.retire()
-                return None
+            )
             if (
-                isinstance(outcome, asyncio.CancelledError)
+                not reset
+                and isinstance(outcome, asyncio.CancelledError)
                 and error is None
                 and not connection.stream.reader.at_eof()
                 and not connection.stream.writer.is_closing()
@@ -146,11 +144,11 @@ class PoolGeneration:
                 if not probe.done():
                     return connection
                 error = None if probe.cancelled() else probe.exception()
-                if is_connection_reset(error):
-                    connection.close(self.loop)
-                    self.retire()
-                    return None
+                reset = is_connection_reset(error)
             connection.close(self.loop)
+            if reset:
+                self.retire()
+                return None
         return None
 
     def release(self, key: Hashable, connection: HttpConnection) -> bool:

@@ -16,7 +16,6 @@ use super::diagnostics::{
     ExecOperationCloseSnapshot, ExecOperationDiagnostic, ExecTerminalLogLifecycle,
     exec_terminal_log_lifecycle,
 };
-use super::frame::remove_pending_exec_control;
 use super::types::{
     ExecControlOutcome, ExecOperationResult, ExecOutputEvent, SupervisedExecStartTiming,
 };
@@ -477,11 +476,6 @@ pub(in crate::exec_operation) struct ExecOperationRegistrationGuard {
     pub(in crate::exec_operation) disarmed: bool,
 }
 
-pub(in crate::exec_operation) struct PendingExecControlGuard {
-    pub(in crate::exec_operation) shared: Arc<Shared>,
-    pub(in crate::exec_operation) request_route_id: RouteId,
-}
-
 impl ExecOperationRegistrationGuard {
     pub(in crate::exec_operation) fn new(shared: Arc<Shared>, route_id: RouteId) -> Self {
         Self {
@@ -501,21 +495,6 @@ impl Drop for ExecOperationRegistrationGuard {
         if !self.disarmed {
             self.shared.remove_operation(self.route_id);
         }
-    }
-}
-
-impl PendingExecControlGuard {
-    pub(in crate::exec_operation) fn new(shared: Arc<Shared>, request_route_id: RouteId) -> Self {
-        Self {
-            shared,
-            request_route_id,
-        }
-    }
-}
-
-impl Drop for PendingExecControlGuard {
-    fn drop(&mut self) {
-        remove_pending_exec_control(&self.shared, self.request_route_id);
     }
 }
 

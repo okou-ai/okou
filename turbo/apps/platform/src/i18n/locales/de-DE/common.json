@@ -1651,10 +1651,8 @@
       "attach": "Anhängen",
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
       "googleDrivePicker": {
-        "action": "Google Drive (Demo)",
-        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
-        "description": "Probiere die offizielle Dateiauswahl von Google aus. Diese Demo zeigt nur deine Auswahl an; sie importiert keine Dateien in deinen Chat.",
-        "selected": "Ausgewählte Dateien"
+        "action": "Aus Google Drive hochladen",
+        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut."
       },
       "imageUnavailable": "[Bild nicht verfügbar: {{filename}}]",
       "loadingFile": "{{filename}} wird geladen",
@@ -4613,6 +4611,8 @@
       "promptLabel": "Onboarding-Eingabeaufforderung",
       "promptTitle": "Passe diese Aufgabe an"
     },
+    "prefillSendFailed": "Der Entwurf konnte nicht gesendet werden. Prüfe die ausgewählten Dateien und versuche es erneut.",
+    "prefillUnavailable": "Dieser Link ist abgelaufen oder ungültig. Du kannst unten eine neue Anfrage eingeben.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Recherchiere im Web, finde Personen und erstelle Bilder mit Okou. Diese Tools sind standardmäßig aktiviert; du kannst sie jetzt oder später anpassen.",
@@ -6515,8 +6515,12 @@
       },
       "toasts": {
         "deleted": "Arbeitsbereich gelöscht",
+        "invitationAlreadyAccepted": "Diese Einladung wurde bereits angenommen.",
         "invitationRevoked": "Einladung widerrufen",
+        "invitationRevokeRateLimited": "Zu viele Einladungsanfragen. Versuche später erneut, die Einladung zurückzuziehen.",
+        "invitationSendRateLimited": "Zu viele Einladungsanfragen. Versuche später erneut, die Einladung zu senden.",
         "invitationSent": "Einladung gesendet an {{email}}",
+        "invitationUnavailable": "Diese Einladung ist nicht mehr verfügbar.",
         "left": "Sie haben den Arbeitsbereich verlassen",
         "memberRemoved": "{{email}} entfernt",
         "membershipRequestAccepted": "Mitgliedsantrag angenommen",

@@ -2937,6 +2937,10 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
       webFilesContract,
     );
     return {
+      actor,
+      threadId: run.threadId,
+      runId: run.runId,
+      fileId: prepared.id,
       upload: (
         mode: GoogleDriveUploadMode,
         statuses: readonly (200 | 400 | 403)[] = [200],
@@ -2996,6 +3000,35 @@ describe("CHAT-03 thread artifacts and google drive status", () => {
       `bytes 0-${String(bytes.byteLength - 1)}/${String(bytes.byteLength)}`,
     ]);
     await expect(fixture.sourceBytes()).resolves.toStrictEqual(bytes);
+  }, 120_000);
+
+  it("excludes historical unfinished Slides copies from Drive sync status", async () => {
+    const { actor, threadId, runId, fileId } =
+      await publicOfficeConversionSource(officeSource("pptx"));
+    const lookup = mockGoogleDriveFilesList(() => {
+      return {
+        status: 200,
+        files: [
+          {
+            id: "unfinished-slides-copy",
+            name: "deck",
+            mimeType: GOOGLE_WORKSPACE_MIME_TYPES.presentation,
+            appProperties: {
+              vm0Artifact: "true",
+              vm0ThreadId: threadId,
+              vm0RunId: runId,
+              vm0FileId: fileId,
+              okouTextImport: "pending-v1",
+            },
+          },
+        ],
+      };
+    });
+
+    await expectDriveStatusForFiles(actor, threadId, [fileId], {
+      status: "not_synced",
+    });
+    expect(lookup.queries).toContainEqual(expect.stringContaining(fileId));
   }, 120_000);
 
   function useNodeAdapterGlobals() {

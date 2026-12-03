@@ -27,21 +27,10 @@
     <string name="conversation_work_hours">%1$d 小时</string>
     <string name="conversation_work_minutes_seconds">%1$d 分钟 %2$d 秒</string>
     <string name="conversation_work_hours_minutes">%1$d 小时 %2$d 分钟</string>
-    <string name="conversation_followup_continue">继续</string>
     <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d 个步骤</item>
     </plurals>
-    <string-array name="conversation_completion_phrases">
-        <item>已收尾</item>
-        <item>全部搞定</item>
-        <item>交付完成</item>
-        <item>已完工，随时待命</item>
-        <item>顺利收官</item>
-        <item>任务完成</item>
-        <item>收工</item>
-        <item>大功告成</item>
-    </string-array>
     <string name="conversation_reply_actions">回复操作</string>
     <string name="conversation_copy_reply">复制回复</string>
     <string name="conversation_reply_copied">已复制回复</string>

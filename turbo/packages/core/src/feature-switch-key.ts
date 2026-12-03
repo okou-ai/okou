@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  MarketingPrefill = "marketingPrefill",
   IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
@@ -47,6 +48,7 @@ export enum FeatureSwitchKey {
   PresentationConvert = "presentationConvert",
   GoogleDrivePicker = "googleDrivePicker",
   GiftRedemptionPage = "giftRedemptionPage",
+  UsagePackGiftCodes = "usagePackGiftCodes",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   FollowupPlaceholder = "followupPlaceholder",

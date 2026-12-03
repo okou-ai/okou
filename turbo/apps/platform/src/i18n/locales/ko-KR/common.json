@@ -1647,10 +1647,8 @@
       "attach": "첨부",
       "fileTooLarge": "{{filename}} 파일이 5GB 제한을 초과했습니다",
       "googleDrivePicker": {
-        "action": "Google Drive(데모)",
-        "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
-        "description": "Google 공식 파일 선택기를 사용해 보세요. 이 데모는 선택한 파일만 표시하며, 채팅으로 파일을 가져오지는 않습니다.",
-        "selected": "선택한 파일"
+        "action": "Google Drive에서 업로드",
+        "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요."
       },
       "imageUnavailable": "[이미지 없음: {{filename}}]",
       "loadingFile": "{{filename}} 불러오는 중",
@@ -4594,6 +4592,8 @@
       "promptLabel": "온보딩 프롬프트",
       "promptTitle": "필요에 맞게 작업 조정하기"
     },
+    "prefillSendFailed": "초안을 보내지 못했습니다. 선택한 파일을 확인하고 다시 시도하세요.",
+    "prefillUnavailable": "링크가 만료되었거나 유효하지 않습니다. 아래에 새 요청을 입력하세요.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Okou로 웹을 조사하고, 사람을 찾고, 이미지를 만드세요. 이 도구들은 기본으로 켜져 있으며, 지금이나 나중에 변경할 수 있습니다.",
@@ -6492,8 +6492,12 @@
       },
       "toasts": {
         "deleted": "워크스페이스가 삭제되었습니다",
+        "invitationAlreadyAccepted": "이미 수락한 초대입니다.",
         "invitationRevoked": "초대가 취소되었습니다",
+        "invitationRevokeRateLimited": "초대 요청이 너무 많습니다. 잠시 후 초대 취소를 다시 시도해 주세요.",
+        "invitationSendRateLimited": "초대 요청이 너무 많습니다. 잠시 후 초대를 다시 보내 주세요.",
         "invitationSent": "{{email}} 님께 초대장이 전송되었습니다",
+        "invitationUnavailable": "더 이상 사용할 수 없는 초대입니다.",
         "left": "워크스페이스를 나갔습니다",
         "memberRemoved": "{{email}} 님이 제거되었습니다",
         "membershipRequestAccepted": "멤버십 요청이 승인되었습니다",

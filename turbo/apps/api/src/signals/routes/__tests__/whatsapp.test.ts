@@ -459,6 +459,39 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     expect(other.sends).toHaveLength(0);
   });
 
+  it("keeps the uploaded file and exposes the wait when delivery is rate limited", async () => {
+    const setup = await configure();
+    await connect(setup);
+    const { file } = await uploadedWhatsappFile(setup);
+    let attempts = 0;
+    server.use(
+      http.post(`${providerUrl}/v1/messages`, () => {
+        attempts += 1;
+        return new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "25" },
+        });
+      }),
+    );
+    const response = await accept(
+      client().sendUploadedFile({
+        headers: headers(setup.actor),
+        body: { fileId: file.id },
+      }),
+      [429],
+    );
+    expect(response.headers.get("Retry-After")).toBe("25");
+    expect(response.body).toMatchObject({
+      delivery: "unknown",
+      file: { id: file.id, url: file.url },
+      error: { code: "AGENTPHONE_RATE_LIMITED", retryAfterSeconds: 25 },
+    });
+    expect(response.body.error.message).not.toMatch(
+      /file type|service window/iu,
+    );
+    expect(attempts).toBe(1);
+  });
+
   it.each(["rejected", "unknown", "server-error"])(
     "preserves the uploaded artifact when file delivery is %s without retrying",
     async (outcome) => {
@@ -977,6 +1010,7 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     "open",
     "closed",
     "other-rejection",
+    "rate-limited",
     "lost",
     "unconfirmed",
     "template-lost",
@@ -1015,6 +1049,9 @@ describe("WhatsApp through the shared AgentPhone number", () => {
               },
               { status: 409 },
             );
+          }
+          if (scenario === "rate-limited") {
+            return new HttpResponse(null, { status: 429 });
           }
           if (scenario === "partial-closed" && requests.length === 1) {
             return HttpResponse.json({
@@ -1062,7 +1099,7 @@ describe("WhatsApp through the shared AgentPhone number", () => {
             taskCompleted: true,
           },
         }),
-        [200, 400, 502],
+        [200, 400, 429, 502],
       );
       if (scenario === "open") {
         expect(response.status).toBe(200);
@@ -1103,6 +1140,14 @@ describe("WhatsApp through the shared AgentPhone number", () => {
             variables: ["Meeting plan", resultUrl],
           },
         });
+      } else if (scenario === "rate-limited") {
+        expect(response.status).toBe(429);
+        expect(response.body).toMatchObject({
+          delivery: "unknown",
+          acceptedMessages: [],
+          error: { code: "AGENTPHONE_RATE_LIMITED" },
+        });
+        expect(requests).toHaveLength(1);
       } else {
         const unknown = ["lost", "unconfirmed", "template-lost"].includes(
           scenario,
@@ -1477,7 +1522,7 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     ).toBeTruthy();
   });
 
-  it.each(["lost", "server-error"])(
+  it.each(["lost", "server-error", "rate-limited"])(
     "preserves accepted part receipts when the next send has an uncertain outcome (%s)",
     async (outcome) => {
       const setup = await configure();
@@ -1496,7 +1541,7 @@ describe("WhatsApp through the shared AgentPhone number", () => {
               ? HttpResponse.error()
               : HttpResponse.json(
                   { error: { code: "INTERNAL_ERROR" } },
-                  { status: 500 },
+                  { status: outcome === "rate-limited" ? 429 : 500 },
                 );
         }),
       );
@@ -1505,8 +1550,9 @@ describe("WhatsApp through the shared AgentPhone number", () => {
           headers: headers(setup.actor),
           body: { text: "x".repeat(4100) },
         }),
-        [502],
+        [502, 429],
       );
+      expect(response.status).toBe(outcome === "rate-limited" ? 429 : 502);
       expect(response.body).toMatchObject({
         acceptedMessages: [{ id: "accepted-part" }],
         delivery: "unknown",

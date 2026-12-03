@@ -623,6 +623,10 @@ export const clientDescriptorManifest = [
     contracts: ["posthogSurveysContract"],
   },
   {
+    module: "prefills",
+    contracts: ["prefillsContract"],
+  },
+  {
     module: "presentation-templates",
     contracts: ["presentationTemplatesContract"],
   },

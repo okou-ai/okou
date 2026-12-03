@@ -13888,6 +13888,8 @@ object HistoryCatchUpRequestItemSerializer : KSerializer<HistoryCatchUpRequestIt
 
 typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
 
+@Serializable data object MarkAllReadRequest
+
 @Serializable data object RealtimeTokenRequest
 
 @Serializable

@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
@@ -547,7 +548,10 @@ class ForYouRootTest {
         awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
         fixture.composer.disconnectSend = false
-        compose.onNodeWithText(label(R.string.retry)).performClick()
+        val retry = compose.onNodeWithText(label(R.string.retry))
+        val destination = compose.onNodeWithTag("composer_destination").getUnclippedBoundsInRoot()
+        assertTrue(retry.getUnclippedBoundsInRoot().bottom <= destination.top)
+        retry.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val send = fixture.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
@@ -979,7 +983,11 @@ class ForYouRootTest {
             )
         compose.waitUntil(10_000) { editor.fetchSemanticsNodeOrNull() != null }
         editor.assertIsDisplayed()
-        compose.onNodeWithTag("composer_destination", useUnmergedTree = true).assertIsDisplayed()
+        compose
+            .onNodeWithTag("composer_destination")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
     }
 
     private fun awaitText(text: String) {

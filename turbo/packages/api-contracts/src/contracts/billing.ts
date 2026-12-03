@@ -158,7 +158,7 @@ const checkoutCompleteResponseSchema = object({
 });
 
 export const giftReceiptSchema = object({
-  planId: zEnum(["pro", "team"]),
+  planId: zEnum(["pro", "team"]).nullable(),
   creditAmount: number().int().positive(),
   subscriptionDurationMonths: number().int().positive().optional(),
   subscriptionDurationDays: number().int().positive().optional(),
@@ -1300,7 +1300,7 @@ export const billingRedeemCodeContract = c.router({
       500: apiErrorSchema,
       503: apiErrorSchema,
     },
-    summary: "Redeem a billing code for a free workspace",
+    summary: "Redeem a billing gift for the selected workspace",
   },
 });
 

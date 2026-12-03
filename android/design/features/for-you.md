@@ -87,19 +87,31 @@ This transition is the send success feedback.
 `Write your own direction` opens and focuses the shared composer under the
 card while keeping its title and reason. Use the prompt
 `What do you have in mind?`. Above the input use the
-[Send to overlay](composer.md#project-target) background, shape,
-and 6dp bottom gap. Show `Send to`, a 16dp `chat_bubble` or `edit_square`,
-and the existing chat name or `New chat` in one line. Ellipsize the long name
-and announce it in full. Use a separate trailing Close icon button to
-collapse the editor. The overlay and close action follow IME insets.
-Keep the body scrollable and the input above the IME in compact height.
+[Send to overlay](composer.md#project-target) with the default selected
+`InputChip` appearance. Use a leading `chat_bubble` for an existing chat
+or `edit_square` for `New chat`. Show `Send to` with the destination name
+on one line with ellipsis. The chip is read-only and uses the selected
+appearance throughout editing and submission. The input announces the
+full destination. A separate trailing Close icon button collapses the
+editor. Keep the chip and Close control clear of each other when the
+overlay follows IME insets. In compact height keep the body scrollable
+and the input above the IME. When an inline retry is needed, place it
+above the destination and Close row so it stays visible and reachable.
 
-Use the specified accessible chat if it still exists. Use a new chat at
-send when no source is specified or the old source is confirmed removed.
-An unverified target keeps the edit and shows feedback. Include the card's
-context and current attachments. Collapsing preserves the card draft.
-Confirmation clears that draft and advances the feed in place. Failure keeps
-the card, input and applicable actions.
+Show the specified chat while editing when it is accessible. With no
+specified source, show `New chat` from the start and send there. Before the
+first submission, recheck any specified chat. Send to it if it is still
+accessible. If the check confirms the chat is gone, including after
+deletion during editing, change the destination to `New chat` and send on
+the same tap without a second confirmation. If the check cannot establish
+the destination, keep the draft and attachments,
+show action failure feedback, and leave the direction unsent. This fallback
+applies to custom directions. An unavailable [Project target](composer.md#project-target)
+requires the user to select a destination again.
+
+Include the card's context and current attachments. Collapsing preserves
+the card draft. Confirmation clears that draft and advances the feed in
+place. Failure keeps the card, input and applicable actions.
 
 ## Feedback
 
@@ -162,9 +174,16 @@ or the whole card when the card itself becomes inaccessible.
   badge text, alignment at large font and scrolling with the Inbox row.
 - Compare first open with cache, no-cache skeleton, empty, and terminal
   failure. Retain Back and exercise the business-triggered recovery.
-- Compose with an accessible source and without one. Verify the single-line
-  floating destination and IME behavior, collapse and reopen the draft,
-  then compare failed and confirmed sends.
+- Compose with an accessible source and without one. Verify the selected
+  read-only chip in light and dark, the single-line name at large text sizes,
+  and the full destination in the input's accessible name. In a short window
+  with the IME open, verify Close is independently reachable. Collapse and
+  reopen the draft. Send to the accessible source, then repeat with no
+  source and verify the send goes to `New chat`. Delete a displayed source
+  before Send and verify one send to `New chat` without a second
+  confirmation. With a temporary failure to check the source, verify the
+  draft and attachments remain, feedback appears, and the direction stays
+  unsent.
 - Open Feedback and verify the native list row against the panel surface.
   Try paging while the panel or editor is active. Fail and resubmit from
   the original row. Repeat credit acknowledgement failure and recovery
