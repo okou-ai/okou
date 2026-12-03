@@ -320,11 +320,11 @@ describe("POST /api/uploads/complete public run", () => {
     },
   );
   it(
-    "pf-315 (2/4) publishes a staff member's deck while delivery actions are off by default",
+    "pf-315 (2/4) publishes a staff member's deck with one delivery action receipt by default",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { delivery } = await publishDeck("staff", undefined, false);
-      expect(delivery).toStrictEqual([]);
+      const { delivery, receipt } = await publishDeck("staff", undefined, true);
+      expect(delivery).toStrictEqual([receipt]);
     },
   );
   it(

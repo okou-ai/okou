@@ -1067,7 +1067,10 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         "Honor the user's explicitly requested delivery format.",
       );
       expect(prompt).toContain(
-        "use Markdown for text-focused documents and reports, and HTML for visual or interactive deliverables.",
+        "Otherwise, choose the format based on how the user will use the result. Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation.",
+      );
+      expect(prompt).toContain(
+        "Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient.",
       );
       expect(prompt).toContain(
         "Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
