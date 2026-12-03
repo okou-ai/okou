@@ -100,6 +100,9 @@ class ScreenshotScenario {
         val requested = CountDownLatch(1)
         val oldZone = TimeZone.getDefault()
         val oldFontScale = device.executeShellCommand("settings get system font_scale").trim()
+        val oldHardwareKeyboard = device.executeShellCommand(
+            "settings get secure show_ime_with_hard_keyboard",
+        ).trim()
         val oldHourCycle = device.executeShellCommand("settings get system time_12_24").trim()
         val oldNight = device.executeShellCommand("cmd uimode night").substringAfter(':').trim()
         fun originalOverride(which: String): String =
@@ -120,20 +123,37 @@ class ScreenshotScenario {
                 "```bash\ngit status --short\n```"
         } else Reply
         api.chats.setHistoryEvents(CHAT_PERSONAL, buildList {
-            add(historyEventWire(input, 1, type = "input.prompt",
+            if (state != State.Complete) {
+                // The visual gap is measurable only when the transcript fills the viewport.
+                val priorRun = "88888888-2222-4888-8888-000000000001"
+                val priorReply = (1..15).joinToString("\n\n") {
+                    "Release note $it describes a reviewed change in the Android or API build. " +
+                        "The latest checklist is recorded in the next message."
+                }
+                add(historyEventWire("88888888-2222-4888-8888-000000000002", 1, type = "input.prompt",
+                    payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Review the release notes."}]}}""",
+                    run = priorRun, createdAt = "2026-12-01T16:50:06Z"))
+                add(historyEventWire("88888888-2222-4888-8888-000000000003", 2,
+                    payload = """{"content":${JsonPrimitive(priorReply)}}""",
+                    run = priorRun, createdAt = "2026-12-01T16:51:00Z"))
+                add(historyEventWire("88888888-2222-4888-8888-000000000004", 3,
+                    type = "run.completed", payload = "null",
+                    run = priorRun, createdAt = "2026-12-01T16:51:01Z"))
+            }
+            add(historyEventWire(input, 4, type = "input.prompt",
                 payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Can we ship the release?"}]}}""",
                 run = if (state == State.Queued) null else ai.okou.android.HISTORY_RUN,
                 createdAt = "2026-12-01T16:54:06Z"))
             if (state == State.Complete || state == State.Replying || state == State.Stopped) {
-                add(historyEventWire("88888888-1111-4888-8888-000000000002", 2,
+                add(historyEventWire("88888888-1111-4888-8888-000000000002", 5,
                     payload = """{"content":${JsonPrimitive(reply)}}""", createdAt = "2026-12-01T16:54:53Z"))
             }
             when (state) {
                 State.Complete, State.Stopped ->
-                    add(historyEventWire("88888888-1111-4888-8888-000000000003", 3,
+                    add(historyEventWire("88888888-1111-4888-8888-000000000003", 6,
                         type = if (state == State.Complete) "run.completed" else "run.cancelled",
                         payload = "null", createdAt = "2026-12-01T16:55:00Z"))
-                State.Failed -> add(RecoveryApiFixture.failure(reason = "unknown"))
+                State.Failed -> add(RecoveryApiFixture.failure(reason = "unknown", seq = 5))
                 else -> Unit
             }
         })
@@ -144,6 +164,7 @@ class ScreenshotScenario {
         var activity: ActivityScenario<MainActivity>? = null
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+            device.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
             device.executeShellCommand("settings put system time_12_24 ${if (largeText) 12 else 24}")
             device.executeShellCommand("settings put system font_scale ${if (largeText) 2.0 else 1.0}")
             device.executeShellCommand("wm density 160")
@@ -183,8 +204,24 @@ class ScreenshotScenario {
                 State.Failed -> visible("This run couldn")
             }
             ScreenshotCapture.capture(file)
+            if (state == State.Working) {
+                val h = device.displayHeight
+                val x = device.displayWidth / 2
+                assertTrue(device.swipe(x, h / 4, x, h * 3 / 4, 24))
+                assertTrue("Stop did not move to the top bar", device.wait(
+                    object : Condition<UiDevice, Boolean> {
+                        override fun apply(device: UiDevice): Boolean =
+                            (device.findObject(stop)?.visibleBounds?.bottom ?: h) < h / 5
+                    },
+                    5_000,
+                ))
+                ScreenshotCapture.capture("13-toolbar-stop.png")
+            }
             if (keyboard) {
-                checkNotNull(device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))).click()
+                val editorSelector = By.pkg(app.packageName).clazz("android.widget.EditText")
+                val editor = checkNotNull(device.findObject(editorSelector))
+                editor.click()
+                editor.text = "First line"
                 assertTrue("Keyboard did not open", device.wait(
                     object : Condition<UiDevice, Boolean> {
                         override fun apply(device: UiDevice): Boolean {
@@ -200,7 +237,7 @@ class ScreenshotScenario {
                 ))
                 ScreenshotCapture.capture("02-keyboard.png")
                 val draft = "First line\nSecond line"
-                checkNotNull(device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))).text = draft
+                checkNotNull(device.findObject(editorSelector)).text = draft
                 visible("Second line")
                 ScreenshotCapture.capture("11-multiline-input.png")
             }
@@ -222,10 +259,11 @@ class ScreenshotScenario {
                 device.executeShellCommand("wm size $oldSize")
                 device.executeShellCommand("wm density $oldDensity")
                 device.executeShellCommand("cmd uimode night $oldNight")
-                fun restore(setting: String, previous: String) {
-                    if (previous == "null") device.executeShellCommand("settings delete system $setting")
-                    else device.executeShellCommand("settings put system $setting $previous")
+                fun restore(setting: String, previous: String, namespace: String = "system") {
+                    if (previous == "null") device.executeShellCommand("settings delete $namespace $setting")
+                    else device.executeShellCommand("settings put $namespace $setting $previous")
                 }
+                restore("show_ime_with_hard_keyboard", oldHardwareKeyboard, namespace = "secure")
                 restore("font_scale", oldFontScale)
                 restore("time_12_24", oldHourCycle)
             }
