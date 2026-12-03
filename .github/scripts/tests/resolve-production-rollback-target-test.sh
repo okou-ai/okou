@@ -2739,7 +2739,7 @@ for member_connector_policy_case in \
   "MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE=0|Cannot read the member Connector account policy rollback floor from main" \
   "MOCK_MEMBER_CONNECTOR_POLICY_COMMIT=invalid|Missing or invalid member Connector account policy rollback floor" \
   "MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN=0|Member Connector account policy rollback floor is not on main" \
-  "MOCK_MEMBER_CONNECTOR_POLICY_VALID=0|Rollback target predates member Connector account policy"; do
+  "MOCK_MEMBER_CONNECTOR_POLICY_VALID=0|Rollback target predates the column-independent Connector account API"; do
   : >"${tmp_dir}/boundaries.log"
   assert_failure "${member_connector_policy_case#*|}" \
     run_resolver "${tmp_dir}/member-connector-policy.output" "${member_connector_policy_case%%|*}"
