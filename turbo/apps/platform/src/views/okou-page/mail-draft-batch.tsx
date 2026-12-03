@@ -35,6 +35,7 @@ import type {
 import type { ThreadMailFilter } from "../../signals/chat-page/thread-mail.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
   MailDraftDetails,
@@ -66,9 +67,6 @@ export function MailDraftBatchPanel({
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">
           {signals.title}
         </h1>
-        <span className="text-xs text-muted-foreground">
-          {signals.mailDraftIds.length}
-        </span>
         {onClose && showCloseButton ? (
           <Button
             type="button"
@@ -110,7 +108,7 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
     {
       value: "draft",
       label: t(($) => {
-        return $.chat.mail.manager.draft;
+        return $.chat.mail.manager.drafts;
       }),
     },
     {
@@ -132,7 +130,7 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
           setFilter(next);
         }
       }}
-      className="shrink-0 gap-1 px-4 py-3"
+      className="shrink-0 gap-1 px-4 py-2"
     >
       {filters.map(({ value, label }) => {
         return (
@@ -183,30 +181,35 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
     values.every((row) => {
       return expanded.has(row.mailDraftId);
     });
+  if (values.length === 0) {
+    return null;
+  }
+  const selectAllLabel = t(($) => {
+    return $.chat.mail.batch.selectReady;
+  });
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-y border-border/60 px-4 py-2">
-      <Checkbox
-        checked={allSelected}
-        indeterminate={someSelected && !allSelected}
-        disabled={pending !== null || eligible.length === 0}
-        aria-label={t(($) => {
-          return $.chat.mail.batch.selectReady;
-        })}
-        onCheckedChange={(checked) => {
-          detach(selectAll(checked, signal), Reason.DomCallback);
-        }}
-      />
-      <span className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.mail.batch.selectReady;
-        })}
-      </span>
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-y border-border/60 px-4 py-1">
+      {eligible.length > 0 ? (
+        <>
+          <Checkbox
+            checked={allSelected}
+            indeterminate={someSelected && !allSelected}
+            disabled={pending !== null}
+            aria-label={selectAllLabel}
+            onCheckedChange={(checked) => {
+              detach(selectAll(checked, signal), Reason.DomCallback);
+            }}
+          />
+          <span className="text-xs text-muted-foreground">
+            {selectAllLabel}
+          </span>
+        </>
+      ) : null}
       <Button
         type="button"
         variant="quiet"
         size="sm"
         className="ml-auto"
-        disabled={values.length === 0}
         onClick={() => {
           detach(expandAll(!allExpanded, signal), Reason.DomCallback);
         }}
@@ -226,6 +229,14 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
 function MailDraftBatchRows({ signals }: BatchProps) {
   const { t } = useTranslation();
   const rows = useLastLoadable(signals.filtered$);
+  const allRows = useLastLoadable(signals.rows$);
+  const filter = useGet(signals.filter$);
+  const noDraftsLeft =
+    filter === "draft" &&
+    allRows.state === "hasData" &&
+    allRows.data.every((row) => {
+      return row.status === "sent" || row.status === "deleted";
+    });
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
       {rows.state === "loading" ? (
@@ -243,7 +254,9 @@ function MailDraftBatchRows({ signals }: BatchProps) {
       ) : rows.data.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">
           {t(($) => {
-            return $.chat.mail.manager.noMatches;
+            return noDraftsLeft
+              ? $.chat.mail.batch.noDrafts
+              : $.chat.mail.manager.noMatches;
           })}
         </p>
       ) : (
@@ -304,13 +317,17 @@ function MailDraftBatchEmailStatus({
 }) {
   const { t } = useTranslation();
   const { draft, sent, discarded, unknown, attempt, outcome } = state;
-  let status = t(($) => {
-    return $.chat.mail.status.draft;
-  });
+  let status: string;
   if (sent) {
-    status = t(($) => {
-      return $.chat.mail.status.sent;
-    });
+    return (
+      <span className="flex min-w-0 max-w-[40%]" role="status">
+        <MailDraftStatusBadge status="sent">
+          {t(($) => {
+            return $.chat.mail.status.sent;
+          })}
+        </MailDraftStatusBadge>
+      </span>
+    );
   } else if (discarded) {
     status = t(($) => {
       return $.chat.mail.batch.discarded;
@@ -343,10 +360,12 @@ function MailDraftBatchEmailStatus({
     status = t(($) => {
       return $.chat.mail.unavailable;
     });
+  } else {
+    return null;
   }
   return (
     <span
-      className="mt-1 max-w-[40%] rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground"
+      className="max-w-[40%] rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"
       role="status"
     >
       {status}
@@ -364,46 +383,59 @@ function MailDraftBatchEmailHeader({
   const selected = useGet(signals.selected$);
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
-  const { draft, ready } = state;
+  const { draft, ready, sent, discarded } = state;
   const subject =
     draft?.subject ||
     t(($) => {
       return $.chat.mail.noSubject;
     });
+  const recipients = draft
+    ? [...draft.to, ...draft.cc, ...draft.bcc].join(", ")
+    : "";
+  const rowTitle = recipients || subject;
+  const accessibleTitle =
+    recipients && subject !== signals.title
+      ? `${rowTitle} · ${subject}`
+      : rowTitle;
   return (
-    <div className="flex items-start gap-2">
-      <Checkbox
-        checked={ready && selected.has(row.mailDraftId)}
-        disabled={!ready || pending !== null}
-        aria-label={t(
-          ($) => {
-            return $.chat.mail.batch.selectEmail;
-          },
-          { subject },
-        )}
-        onCheckedChange={(checked) => {
-          select(row.mailDraftId, checked);
-        }}
-        className="mt-2"
-      />
+    <div className="flex items-center gap-2">
+      {sent || discarded ? (
+        <span className="size-4 shrink-0" aria-hidden="true" />
+      ) : (
+        <Checkbox
+          checked={ready && selected.has(row.mailDraftId)}
+          disabled={!ready || pending !== null}
+          aria-description={recipients || undefined}
+          aria-label={t(
+            ($) => {
+              return $.chat.mail.batch.selectEmail;
+            },
+            { subject },
+          )}
+          onCheckedChange={(checked) => {
+            select(row.mailDraftId, checked);
+          }}
+        />
+      )}
       <Collapsible.Trigger
         render={<Button variant="quiet" />}
+        disabled={discarded}
         aria-label={
           expanded
             ? t(
                 ($) => {
                   return $.chat.mail.batch.collapseEmail;
                 },
-                { subject },
+                { subject: accessibleTitle },
               )
             : t(
                 ($) => {
                   return $.chat.mail.batch.expandEmail;
                 },
-                { subject },
+                { subject: accessibleTitle },
               )
         }
-        className="h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1 text-left"
+        className="h-auto min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 py-1 text-left text-foreground"
       >
         {expanded ? (
           <ChevronDown size={15} className="shrink-0" />
@@ -411,18 +443,18 @@ function MailDraftBatchEmailHeader({
           <ChevronRight size={15} className="shrink-0" />
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{subject}</span>
-          {draft ? (
-            <span className="mt-1 block truncate text-xs font-normal text-muted-foreground">
-              {draft.provider === "gmail"
-                ? t(($) => {
-                    return $.works.email.sourceGmail;
-                  })
-                : t(($) => {
-                    return $.works.email.sourceOutlook;
-                  })}
-              {" · "}
-              {draft.from}
+          <span
+            className={
+              expanded
+                ? "block break-words text-sm font-medium whitespace-normal"
+                : "block truncate text-sm font-medium"
+            }
+          >
+            {rowTitle}
+          </span>
+          {recipients && subject !== signals.title ? (
+            <span className="block truncate text-xs font-normal text-muted-foreground">
+              {subject}
             </span>
           ) : null}
         </span>
@@ -445,52 +477,56 @@ function MailDraftBatchEmailActions({
   const { draft, unknown, discarded, sent, discardable, ready } = state;
   const providerUrl = draft ? getMailDraftProviderUrl(draft) : undefined;
   return (
-    <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-      {unknown || draft?.status === "sending" ? (
-        <Button type="button" variant="quiet" size="sm" onClick={refresh}>
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      {!sent && !discarded ? (
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          className="text-destructive hover:text-destructive"
+          disabled={!discardable || pending !== null}
+          onClick={() => {
+            detach(
+              prepare("delete", row.mailDraftId, signal),
+              Reason.DomCallback,
+            );
+          }}
+        >
+          <Trash size={14} />
           {t(($) => {
-            return $.chat.mail.refreshStatus;
+            return $.chat.mail.batch.discard;
           })}
         </Button>
       ) : null}
-      {providerUrl && !discarded ? (
-        <a
-          href={providerUrl}
-          target="_blank"
-          rel="noreferrer"
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          <ExternalLink size={14} />
-          {t(
-            ($) => {
-              return $.chat.mail.openInProvider;
-            },
-            { provider: draft?.provider === "gmail" ? "Gmail" : "Outlook" },
-          )}
-        </a>
-      ) : null}
-      {!sent && !discarded ? (
-        <>
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            disabled={!discardable || pending !== null}
-            onClick={() => {
-              detach(
-                prepare("delete", row.mailDraftId, signal),
-                Reason.DomCallback,
-              );
-            }}
-          >
-            <Trash size={14} />
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {unknown || draft?.status === "sending" ? (
+          <Button type="button" variant="quiet" size="sm" onClick={refresh}>
             {t(($) => {
-              return $.chat.mail.batch.discard;
+              return $.chat.mail.refreshStatus;
             })}
           </Button>
+        ) : null}
+        {providerUrl && !discarded ? (
+          <a
+            href={providerUrl}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <ExternalLink size={14} />
+            {t(
+              ($) => {
+                return $.chat.mail.openInProvider;
+              },
+              { provider: draft?.provider === "gmail" ? "Gmail" : "Outlook" },
+            )}
+          </a>
+        ) : null}
+        {!sent && !discarded ? (
           <Button
             type="button"
             size="sm"
+            variant="outline"
             disabled={!ready || pending !== null}
             onClick={() => {
               detach(
@@ -504,7 +540,64 @@ function MailDraftBatchEmailActions({
               return $.chat.actions.send;
             })}
           </Button>
-        </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function BatchRecipientLines({ draft }: { readonly draft: MailDraft }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {draft.to.length > 0 ? (
+        <span className="block">
+          {t(
+            ($) => {
+              return $.chat.mail.toRecipients;
+            },
+            { recipients: draft.to.join(", ") },
+          )}
+        </span>
+      ) : null}
+      {draft.cc.length > 0 ? (
+        <span className="block">
+          {t(($) => {
+            return $.chat.mail.cc;
+          })}{" "}
+          {draft.cc.join(", ")}
+        </span>
+      ) : null}
+      {draft.bcc.length > 0 ? (
+        <span className="block">
+          {t(($) => {
+            return $.chat.mail.bcc;
+          })}{" "}
+          {draft.bcc.join(", ")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
+  const { t } = useTranslation();
+  return (
+    <div className="break-words text-xs leading-5 text-muted-foreground">
+      <div>
+        {t(
+          ($) => {
+            return $.chat.mail.batch.fromSender;
+          },
+          {
+            sender: draft.fromName
+              ? `${draft.fromName} <${draft.from}>`
+              : draft.from,
+          },
+        )}
+      </div>
+      {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
+        <BatchRecipientLines draft={draft} />
       ) : null}
     </div>
   );
@@ -513,19 +606,19 @@ function MailDraftBatchEmailActions({
 function MailDraftBatchEmailDetails({
   row,
   state,
-  expanded,
 }: {
   readonly row: MailDraftBatchRow;
   readonly state: BatchEmailState;
-  readonly expanded: boolean;
 }) {
-  const { draft, discarded } = state;
-  if (!expanded || discarded) {
-    return null;
-  }
+  const { draft } = state;
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
-      <MailDraftDetails close={undefined} draft={draft} signals={row.signals} />
+      <MailDraftDetails
+        close={undefined}
+        compactHeader={<BatchMessageHeader draft={draft} />}
+        draft={draft}
+        signals={row.signals}
+      />
     );
   }
   return <BatchUnavailableDetails draft={draft} readFailed={row.readFailed} />;
@@ -544,7 +637,7 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
       }}
       data-testid="mail-draft-batch-row"
       data-mail-draft-id={row.mailDraftId}
-      className="border-b border-border/60 py-3 last:border-b-0"
+      className="border-b border-border/60 py-1.5 last:border-b-0"
     >
       <MailDraftBatchEmailHeader
         row={row}
@@ -559,13 +652,17 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
           })}
         </p>
       ) : null}
-      <MailDraftBatchEmailActions row={row} signals={signals} state={state} />
       <Collapsible.Panel>
-        <MailDraftBatchEmailDetails
-          row={row}
-          state={state}
-          expanded={expanded}
-        />
+        {expanded && !state.discarded ? (
+          <div className="pb-2 pl-14">
+            <MailDraftBatchEmailDetails row={row} state={state} />
+            <MailDraftBatchEmailActions
+              row={row}
+              signals={signals}
+              state={state}
+            />
+          </div>
+        ) : null}
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -607,13 +704,14 @@ function MailDraftBatchFooter({ signals }: BatchProps) {
   const prepare = useSet(signals.prepare$);
   const signal = useGet(pageSignal$);
   const count = selected.state === "hasData" ? selected.data.length : 0;
-  const readyCount =
-    rows.state === "hasData"
-      ? rows.data.filter((row) => {
-          return row.status === "draft" && row.ready;
-        }).length
-      : 0;
-  const allSelected = count > 0 && count === readyCount;
+  if (
+    rows.state === "hasData" &&
+    rows.data.every((row) => {
+      return row.status !== "draft" && row.status !== "sending";
+    })
+  ) {
+    return null;
+  }
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
       <span className="mr-auto text-xs text-muted-foreground">
@@ -633,18 +731,15 @@ function MailDraftBatchFooter({ signals }: BatchProps) {
         }}
       >
         <Send size={15} />
-        {allSelected
-          ? t(
-              ($) => {
-                return $.chat.mail.batch.sendAllReady;
-              },
-              { quantity: count },
-            )
+        {count === 0
+          ? t(($) => {
+              return $.chat.actions.send;
+            })
           : t(
               ($) => {
-                return $.chat.mail.batch.sendSelected;
+                return $.chat.mail.batch.sendEmails;
               },
-              { quantity: count },
+              { count },
             )}
       </Button>
     </footer>
@@ -660,6 +755,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
   const busy = confirmation.state === "loading" || pending?.confirmed === true;
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;
+  const singleDraft = quantity === 1 ? pending?.mails[0]?.draft : undefined;
   return (
     <Dialog
       open={pending !== null}
@@ -687,7 +783,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
                   ($) => {
                     return $.chat.mail.batch.sendTitle;
                   },
-                  { quantity },
+                  { count: quantity },
                 )
               : t(
                   ($) => {
@@ -696,20 +792,23 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
                   { quantity },
                 )}
           </DialogTitle>
-          <DialogDescription>
-            {sending
-              ? t(
-                  ($) => {
-                    return $.chat.mail.manager.sendDescription;
-                  },
-                  { quantity },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.mail.manager.deleteDescription;
-                  },
-                  { quantity },
-                )}
+          <DialogDescription className="break-words">
+            {sending ? (
+              singleDraft ? (
+                <BatchRecipientLines draft={singleDraft} />
+              ) : (
+                t(($) => {
+                  return $.chat.mail.batch.separateEmails;
+                })
+              )
+            ) : (
+              t(
+                ($) => {
+                  return $.chat.mail.manager.deleteDescription;
+                },
+                { quantity },
+              )
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

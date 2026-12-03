@@ -3,6 +3,7 @@ import {
   connectorAccountTargetKey,
 } from "@okouai/api-contracts/validators/connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
+import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type {
   ConnectorAccountConnection,
@@ -11,14 +12,17 @@ import type {
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 
-import { runConnectorAccountsContract } from "@okouai/api-contracts/client/run-connector-accounts";
-
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
+import {
+  builtinConnectorAccountProjectionVersion$,
+  customConnectorAccountProjectionVersion$,
+  invalidateConnectorAccountProjection$,
+} from "../okou-page/connector-account-projection.ts";
 import type { ComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import {
@@ -59,13 +63,17 @@ export type ConnectorAccountActionStatus =
   | {
       readonly kind: "ready";
       readonly account: ConnectorAccountConnection;
-      readonly selected: boolean;
+      readonly allowed: boolean;
     };
 
 export interface ConnectorAccountActionSignals {
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
-  readonly confirm$: Command<Promise<void>, [AbortSignal]>;
+  readonly continued$: Computed<boolean>;
+  readonly confirm$: Command<
+    Promise<void>,
+    [grantConfirmed: boolean, signal: AbortSignal]
+  >;
 }
 
 type ConnectorAccountActionCardSignalsRegistry = CardSignalsRegistry<
@@ -144,7 +152,7 @@ export function parseConnectorAccountActionUrl(
     status: "valid",
     descriptor: {
       selection,
-      memberApprovalRequestId: requestId.data,
+      memberApprovalRequestId: requestId.data.toLowerCase(),
       originalUrl: value,
       callbackPrompt: callback.callbackPrompt,
       threadId: callback.threadId,
@@ -178,71 +186,30 @@ function customActionConnector(
   });
 }
 
-function createConnectorAccountConfirmSignal(
-  descriptor: ConnectorAccountActionDescriptor,
-  status$: ConnectorAccountActionSignals["status$"],
-  reload$: Command<void, []>,
-): ConnectorAccountActionSignals["confirm$"] {
-  return command(async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const status = await get(status$);
-    signal.throwIfAborted();
-    if (status.kind !== "ready" || status.selected) {
-      return;
-    }
-    const callbackIds = {
-      clientEventId: crypto.randomUUID(),
-      chatThreadSortEventId: crypto.randomUUID(),
-    };
-
-    signal.throwIfAborted();
-    const client = get(apiClient$)(runConnectorAccountsContract);
-    await accept(
-      client.approveMember({
-        params: { threadId: descriptor.threadId },
-        body: descriptor.selection,
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-    );
-    set(reload$);
-    await set(
-      runChatActionCallback$,
-      {
-        threadId: descriptor.threadId,
-        callbackPrompt: descriptor.callbackPrompt,
-        callbackIds,
-      },
-      signal,
-    );
-  });
-}
-
 export function createConnectorAccountActionSignals(
   descriptor: ConnectorAccountActionDescriptor,
   connector?: ComposerConnectorSignals,
 ): ConnectorAccountActionSignals {
   const target = descriptor.selection.target;
+  const { threadId, memberApprovalRequestId: requestId } = descriptor;
   const connector$ =
     target.kind === "builtin"
       ? builtinActionConnector(target.connectorSlug)
       : customActionConnector(target.customConnectorId);
-  const revision$ = state(0);
+  const continued$ = state(false);
+  const statusRevision$ = state(0);
   const accessRevision$ = connector?.chatAccess.targetRevision(target);
-  const reload$ =
-    connector?.chatAccess.reload$ ??
-    command(({ set }) => {
-      set(revision$, (revision) => {
-        return revision + 1;
-      });
-    });
   const status$ = computed(
     async (get): Promise<ConnectorAccountActionStatus> => {
+      get(statusRevision$);
       if (accessRevision$) {
         get(accessRevision$);
-      } else {
-        get(revision$);
       }
+      get(
+        target.kind === "builtin"
+          ? builtinConnectorAccountProjectionVersion$
+          : customConnectorAccountProjectionVersion$,
+      );
       const client = get(apiClient$);
       const [account, access] = await Promise.all([
         accept(
@@ -253,8 +220,7 @@ export function createConnectorAccountActionSignals(
           [200, 404],
         ),
         accept(
-          client(chatConnectorAccessContract).getThread({
-            params: { threadId: descriptor.threadId },
+          client(chatConnectorAccessContract).accountPolicies({
             query: target,
           }),
           [200, 404],
@@ -263,18 +229,89 @@ export function createConnectorAccountActionSignals(
       if (account.status === 404 || access.status === 404) {
         return { kind: "unavailable" };
       }
+      const policy = access.body.find(({ connectionId }) => {
+        return connectionId === account.body.id;
+      });
+      if (!policy) {
+        return { kind: "unavailable" };
+      }
       return {
         kind: "ready",
         account: account.body,
-        selected: access.body.currentConnectionId === account.body.id,
+        allowed: policy.enabled,
       };
     },
   );
 
+  const confirm$ = command(
+    async (
+      { get, set },
+      grantConfirmed: boolean,
+      signal: AbortSignal,
+    ): Promise<void> => {
+      if (get(continued$)) {
+        return;
+      }
+      const client = get(apiClient$);
+      const receipt = await accept(
+        client(chatInputStatusContract).get({
+          params: { threadId, eventId: requestId },
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (receipt.body.status !== "unavailable") {
+        set(continued$, true);
+        return;
+      }
+      set(statusRevision$, (revision) => {
+        return revision + 1;
+      });
+      const status = await get(status$);
+      signal.throwIfAborted();
+      if (status.kind !== "ready" || get(continued$)) {
+        return;
+      }
+      const { connectionId } = descriptor.selection;
+      if (!status.allowed) {
+        if (!grantConfirmed) {
+          return;
+        }
+        await accept(
+          client(chatConnectorAccessContract).approveAccount({
+            params: { connectionId },
+            body: { target },
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        );
+        set(invalidateConnectorAccountProjection$, target);
+      }
+      await set(
+        runChatActionCallback$,
+        {
+          threadId,
+          callbackPrompt: `Before using the approved connector account, run okou connector account switch ${connectorAccountTargetKey(target)} --connection-id ${connectionId}. Then continue: ${descriptor.callbackPrompt}`,
+          callbackIds: {
+            clientEventId: requestId,
+            chatThreadSortEventId: requestId,
+          },
+        },
+        signal,
+      );
+      set(continued$, true);
+    },
+  );
   return {
     status$,
     connector$,
-    confirm$: createConnectorAccountConfirmSignal(descriptor, status$, reload$),
+    confirm$,
+    continued$: computed((get) => {
+      return get(continued$);
+    }),
   };
 }
 

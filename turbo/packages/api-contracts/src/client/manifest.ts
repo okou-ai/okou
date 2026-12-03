@@ -39,6 +39,10 @@ export const clientDescriptorManifest = [
     contracts: ["artifactLibraryPreviewsContract"],
   },
   {
+    module: "artifact-mention-candidates",
+    contracts: ["artifactMentionCandidatesContract"],
+  },
+  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
   },
@@ -619,6 +623,10 @@ export const clientDescriptorManifest = [
     contracts: ["posthogSurveysContract"],
   },
   {
+    module: "prefills",
+    contracts: ["prefillsContract"],
+  },
+  {
     module: "presentation-templates",
     contracts: ["presentationTemplatesContract"],
   },
@@ -697,7 +705,7 @@ export const clientDescriptorManifest = [
   {
     module: "runners",
     contracts: [
-      "runnersBuiltinFirewallsResolveContract",
+      "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",
       "runnersHeartbeatContract",

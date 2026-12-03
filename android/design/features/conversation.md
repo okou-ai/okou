@@ -54,6 +54,30 @@ visible attachment or reference. When all are absent show the source
 alone. Localize recognized complete fixed templates and preserve other
 content. Ordinary chat references remain inline.
 
+## Read-only artifact references
+
+In received chat messages and feedback notes, show each artifact title verbatim
+as selectable plain text. Keep each reference in its original position in the
+message. In feedback, show the quote first and keep the note content in its
+original order.
+
+Keep a message visible when it contains only artifact references. Display titles
+that look like URLs or Markdown literally. References are non-clickable and have
+no action to open the artifact.
+
+### Artifact reference acceptance
+
+- Read a message with text, artifact references, and another reference. Verify
+  that the content stays in order and the full, original titles can be selected.
+- Read a message containing only artifact references. Verify that the message
+  and its titles are visible.
+- Read feedback with a quote and several artifact references. Verify that the
+  quote appears first and the original titles appear in note order as selectable
+  plain text.
+- Check URL-like and Markdown-like titles in chat and feedback. Verify that they
+  appear literally, have no clickable target, and offer no action to open the
+  artifact.
+
 ## Reading and live history
 
 Store the last message ID and viewport offset by local account,
@@ -229,31 +253,45 @@ while a second reply turns a static row into an expandable one.
 
 ### Completion and follow-ups
 
-Use the most recent normally completed turn. Show a divider after its
-last reply and results. Display `Keep going · time` with suggestions, `Keep going`
-without time, or a stable choice from Web's localized completion copy
-with time separated by “ · ” when there are no suggestions. Use app
-language, device zone and system hour-cycle for date and minute. Omit an
-unknown time. Preserve the same phrase on reopen.
+Keep the reply header and its overflow menu.
 
-Align with body edges, 20dp below the preceding item. Use 14/20sp
-italic supporting text, weight 400, and tabular time digits. Leave 8dp
-to the 1dp `OutlineVariant` line, which is at least 8dp long. Wrap
-long copy. Show up to three ordered suggestions beginning 8dp below,
-using full-width inline text actions, 14/20sp up to two lines, and
-16dp `chat_bubble`, `inventory_2` or `account_tree` glyph for follow-up,
-artifact or workflow. Use chat glyph for unknown intent. Align to the
-first text line and expose the full suggestion.
+Center the finish row after the final reply and results, 20dp below the
+preceding item. From start to end, show a short line, the official 16dp
+four-petal Okou mark, the normal completion event's local date and time,
+and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
+and a minimum row height of 24dp. Render the decorative mark in
+`OnSurface` at 60% opacity. Vertically center all items in the row.
+
+Use 12/16sp regular `OnSurfaceVariant` text, the app locale, device time
+zone, and system hour cycle. Allow the timestamp to wrap within its slot
+at narrow widths or large text sizes. Omit the timestamp when the
+completion event has no time. Keep the work summary in its existing layout.
+
+Render zero or one suggestion from the nullable `followup` result,
+beginning 4dp below the finish row. Use the full-width inline text action with
+14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
+Use the inbox draft icon (`edit_note`) for talk, `inventory_2` for
+generation, `account_tree` for workflows and `mail` for email.
+Align the icon to the first line.
+Show up to two lines and expose the full suggestion to accessibility.
 
 On tap insert the full suggestion into the draft, append on a new
 line if needed, or select the same complete line if already there.
 Preserve attachments and references, focus input, and wait for send.
-The divider appears with the result. Add late suggestions in place
-only to the eligible turn, once, preserving the count, anchor, focus,
-and expansion. Keep the divider while waiting or when generation
-fails. Remove the divider and suggestions on the next in-progress
-send, queued message or new turn. Stop, failure and confirmation use
-their own feedback.
+The mark appears as soon as the turn normally completes. Add a late
+suggestion beneath the same mark, preserving the reading anchor, input
+focus, draft and expansion. Keep the finish mark and any timestamp while
+waiting, when there is no suggestion, or when generation fails. Remove
+the footer on the next in-progress send, queued message or new turn.
+Stop, failure and confirmation use their own feedback.
+
+Verify the inbox draft icon on a finished reply with a text suggestion.
+Verify a finished reply with no suggestion, with a failed suggestion request,
+and with a delayed suggestion while reading or editing.
+Verify the single-reply static summary and the expandable summary
+at regular and narrow widths and at large text sizes.
+Verify the order and centering of the finish row at regular and narrow
+widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 

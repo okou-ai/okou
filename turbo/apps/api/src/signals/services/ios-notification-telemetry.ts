@@ -26,7 +26,7 @@ export function recordIosNotificationFact(
       ]);
       // APNs can finish after its callback response. This observer owns its flush.
       if (queued) {
-        await flushAxiom({ client: "telemetry" });
+        await flushAxiom();
       }
     }),
   );

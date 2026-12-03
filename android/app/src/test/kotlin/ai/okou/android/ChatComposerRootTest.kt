@@ -37,6 +37,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOff
@@ -1163,32 +1164,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun rejectedFirstSendRestoresTheDraftAndLeavesNoChat() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        app.fixture.rejectSend = true
-        compose.onNodeWithText("New chat").performClick()
-        captureOwners()
-        awaitConversation { editor?.uiState?.value?.journal != null }
-        val prompt = "Keep my rejected first input"
-        val input = compose.onNodeWithTag("message_input")
-        input.performTextInput(prompt)
-        compose.onNodeWithContentDescription("Send").performClick()
-        awaitConversation {
-            app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
-        }
-        val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-        messageText(pending.eventId, prompt).assertIsDisplayed()
-        app.sendGate.countDown()
-        compose.waitUntilExactlyOneExists(hasText("Couldn’t send. Your draft is kept."), 10_000)
-        input.assertTextContains(prompt)
-        messageText(pending.eventId, prompt).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Send").assertIsEnabled()
-        assertTrue(app.fixture.created.isEmpty())
-        assertTrue(app.fixture.inputs.isEmpty())
-    }
-
-    @Test
     fun firstInputKeepsItsEditorWhenTheChatRowAndHistoryArriveBeforeTheReceipt() {
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
@@ -1285,7 +1260,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 // Drain the actual native owner as journal/HTTP completions return to Main.
                 compose.onNodeWithTag("message_input").fetchSemanticsNode()
                 app.fixture.inputs.size == 1 ||
-                    editor?.uiState?.value?.failed?.isNotEmpty() == true ||
                     editor?.uiState?.value?.persistence ==
                         ai.okou.android.chat.ComposerPersistence.Failed
             }
@@ -1296,7 +1270,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             )
             app.contextGate.countDown()
             val event = app.fixture.inputs.keys.single()
-            messageText(event, "Original **message** 👋").assertIsDisplayed()
+            compose.waitUntil("the original submitted message is displayed", 10_000) {
+                messageText(event, "Original **message** 👋").isDisplayed()
+            }
             compose.onNodeWithTag("message_input").performTextInput("Newer draft 你好")
             app.sendGate.countDown()
             awaitConversation { checkStarted.count == 0L }

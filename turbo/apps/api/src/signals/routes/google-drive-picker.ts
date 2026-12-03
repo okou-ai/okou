@@ -66,7 +66,8 @@ const session$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       orgId: auth.orgId,
       userId: auth.userId,
-      ...body.data,
+      chatThreadId: body.data.chatThreadId,
+      requestedConnectionId: body.data.connectionId,
       clientId: config.body.clientId,
       featureSwitchContext,
     },

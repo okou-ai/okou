@@ -1,6 +1,5 @@
 import { readPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -11,7 +10,6 @@ import {
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
@@ -47,10 +45,6 @@ async function start() {
     }),
     [200],
   );
-  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.PresentationOutputFormat]: true,
-  });
-  owner.ownsFeatureSwitches();
 
   async function update(presentationFormat: "pptx" | "html") {
     const saved = await accept(

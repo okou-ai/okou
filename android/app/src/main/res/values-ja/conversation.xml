@@ -27,21 +27,10 @@
     <string name="conversation_work_hours">%1$d時間</string>
     <string name="conversation_work_minutes_seconds">%1$d分%2$d秒</string>
     <string name="conversation_work_hours_minutes">%1$d時間%2$d分</string>
-    <string name="conversation_followup_continue">続ける</string>
     <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%dステップ</item>
     </plurals>
-    <string-array name="conversation_completion_phrases">
-        <item>終了</item>
-        <item>すべて完了</item>
-        <item>配信済み</item>
-        <item>終了しました。ご対応ください</item>
-        <item>これで終わりです</item>
-        <item>ミッション完了</item>
-        <item>サインオフ</item>
-        <item>無事完了</item>
-    </string-array>
     <string name="conversation_reply_actions">返信の操作</string>
     <string name="conversation_copy_reply">返信をコピー</string>
     <string name="conversation_reply_copied">返信をコピーしました</string>

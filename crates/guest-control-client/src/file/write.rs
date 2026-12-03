@@ -9,7 +9,7 @@ pub use guest_contracts::file_write::{
     WRITE_FILES_BATCH_CONTENT_LIMIT, WRITE_FILES_BATCH_FILE_LIMIT,
 };
 use guest_control_proto::{
-    ExecTermination, MSG_ERROR, MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES_RESULT,
+    ExecTermination, MSG_ERROR, MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES_RESULT, RawMessage,
 };
 use sandbox::FileWriteRequestTiming;
 use shell_quote::quote_shell_arg;
@@ -143,6 +143,28 @@ fn error_is_write_file_guest_error(error: &io::Error) -> bool {
         .is_some_and(|error| error.is::<WriteFileGuestError>())
 }
 
+fn decode_write_response(response: &RawMessage, expected_type: u8) -> io::Result<()> {
+    if response.msg_type == MSG_ERROR {
+        let message = guest_control_proto::decode_error(&response.payload)
+            .map_err(protocol_error::invalid_data)?;
+        return Err(write_file_guest_error(message));
+    }
+
+    if response.msg_type != expected_type {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("unexpected response type: 0x{:02X}", response.msg_type),
+        ));
+    }
+
+    let (success, error) = guest_control_proto::decode_write_file_result(&response.payload)
+        .map_err(protocol_error::invalid_data)?;
+    if !success {
+        return Err(write_file_guest_error(error));
+    }
+    Ok(())
+}
+
 struct ChunkedWriteCleanupGuard {
     shared: Option<Arc<Shared>>,
     command: String,
@@ -192,7 +214,6 @@ impl ChunkedWriteCleanupGuard {
                     normal_operation,
                     self.write_observer.clone(),
                 ),
-                CLEANUP_EXEC_TIMEOUT_MS,
             )
             .await
             .and_then(validate_cleanup_result)
@@ -207,29 +228,22 @@ impl ChunkedWriteCleanupGuard {
     }
 }
 
-async fn cleanup_outcome_timeout<F>(
-    cleanup: F,
-    timeout_ms: u32,
-) -> ExecOperationWaitOutcome<ExecOperationResult>
+async fn cleanup_outcome_timeout<F>(cleanup: F) -> ExecOperationWaitOutcome<ExecOperationResult>
 where
     F: Future<Output = ExecOperationWaitOutcome<ExecOperationResult>>,
 {
-    match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), cleanup).await {
+    match tokio::time::timeout(
+        Duration::from_millis(u64::from(CLEANUP_EXEC_TIMEOUT_MS)),
+        cleanup,
+    )
+    .await
+    {
         Ok(outcome) => outcome,
         Err(_) => ExecOperationWaitOutcome::unproven(io::Error::new(
             io::ErrorKind::TimedOut,
             "cleanup command timed out",
         )),
     }
-}
-
-async fn cleanup_timeout<F>(cleanup: F, timeout_ms: u32) -> io::Result<ExecOperationResult>
-where
-    F: Future<Output = io::Result<ExecOperationResult>>,
-{
-    tokio::time::timeout(Duration::from_millis(timeout_ms as u64), cleanup)
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "cleanup command timed out"))?
 }
 
 fn write_helper_exec_output(
@@ -315,8 +329,8 @@ impl Drop for ChunkedWriteCleanupGuard {
         let write_observer = FrameWriteObserver::default();
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
-                let _ = cleanup_timeout(
-                    exec_operation::exec_operation_cleanup_untracked_on_shared_with_write_observer(
+                let _ = cleanup_outcome_timeout(
+                    exec_operation::exec_operation_cleanup_untracked_with_outcome(
                         &shared,
                         &command,
                         CLEANUP_EXEC_TIMEOUT_MS,
@@ -324,7 +338,6 @@ impl Drop for ChunkedWriteCleanupGuard {
                         sudo,
                         write_observer,
                     ),
-                    CLEANUP_EXEC_TIMEOUT_MS,
                 )
                 .await;
             });
@@ -828,28 +841,7 @@ impl GuestControlClient {
         })?;
 
         let decode_started = timing.as_ref().map(|_| Instant::now());
-        let result = (|| {
-            if resp.msg_type == MSG_ERROR {
-                let msg = guest_control_proto::decode_error(&resp.payload)
-                    .map_err(protocol_error::invalid_data)?;
-                return Err(write_file_guest_error(msg));
-            }
-
-            if resp.msg_type != MSG_WRITE_FILES_RESULT {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("unexpected response type: 0x{:02X}", resp.msg_type),
-                ));
-            }
-
-            let (success, error) = guest_control_proto::decode_write_files_result(&resp.payload)
-                .map_err(protocol_error::invalid_data)?;
-            if !success {
-                return Err(write_file_guest_error(error));
-            }
-
-            Ok(())
-        })();
+        let result = decode_write_response(&resp, MSG_WRITE_FILES_RESULT);
         if let (Some(timing), Some(started)) = (timing, decode_started) {
             timing.host.result_decode = Some(started.elapsed());
         }
@@ -898,27 +890,7 @@ impl GuestControlClient {
         }
         .map_err(|error| annotate_private_write_timeout(error, request.private, &sequence))?;
 
-        if resp.msg_type == MSG_ERROR {
-            let msg = guest_control_proto::decode_error(&resp.payload)
-                .map_err(protocol_error::invalid_data)?;
-            return Err(write_file_guest_error(msg));
-        }
-
-        if resp.msg_type != MSG_WRITE_FILE_RESULT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unexpected response type: 0x{:02X}", resp.msg_type),
-            ));
-        }
-
-        let (success, error) = guest_control_proto::decode_write_file_result(&resp.payload)
-            .map_err(protocol_error::invalid_data)?;
-
-        if !success {
-            return Err(write_file_guest_error(error));
-        }
-
-        Ok(())
+        decode_write_response(&resp, MSG_WRITE_FILE_RESULT)
     }
 }
 

@@ -324,7 +324,6 @@ class AssistantRecoveryModelTest {
                 frozen.selection,
                 f.composer.uiState.value.recoveryFailures[target.key],
             )
-            assertFalse(target.key in f.composer.uiState.value.failed)
             assertTrue(f.remote.inputs.isEmpty())
             assertEquals(
                 frozen,

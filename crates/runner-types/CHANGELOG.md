@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.9](https://github.com/okou-ai/okou/compare/runner-types-v0.22.8...runner-types-v0.22.9) (2026-12-03)
+
+## [0.22.8](https://github.com/okou-ai/okou/compare/runner-types-v0.22.7...runner-types-v0.22.8) (2026-12-03)
+
+## [0.22.7](https://github.com/okou-ai/okou/compare/runner-types-v0.22.6...runner-types-v0.22.7) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
+## [0.22.6](https://github.com/okou-ai/okou/compare/runner-types-v0.22.5...runner-types-v0.22.6) (2026-12-02)
+
 ## [0.22.5](https://github.com/okou-ai/okou/compare/runner-types-v0.22.4...runner-types-v0.22.5) (2026-12-02)
 
 ## [0.22.4](https://github.com/okou-ai/okou/compare/runner-types-v0.22.3...runner-types-v0.22.4) (2026-12-02)

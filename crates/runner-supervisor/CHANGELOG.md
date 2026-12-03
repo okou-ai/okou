@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.31.16](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.15...runner-supervisor-v0.31.16) (2026-12-03)
+
+## [0.31.15](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.14...runner-supervisor-v0.31.15) (2026-12-03)
+
+## [0.31.14](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.13...runner-supervisor-v0.31.14) (2026-12-03)
+
+## [0.31.13](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.12...runner-supervisor-v0.31.13) (2026-12-03)
+
+## [0.31.12](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.11...runner-supervisor-v0.31.12) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
+## [0.31.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.10...runner-supervisor-v0.31.11) (2026-12-03)
+
+## [0.31.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.9...runner-supervisor-v0.31.10) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-contracts:** retire the claude zero-turn no-history failure class ([#53018](https://github.com/okou-ai/okou/issues/53018)) ([13f57b9](https://github.com/okou-ai/okou/commit/13f57b9ee5dc882c428bf0f4bc204069495e0e1b))
+* **runner:** reuse the committed home cache projection in heartbeats ([#53022](https://github.com/okou-ai/okou/issues/53022)) ([417008e](https://github.com/okou-ai/okou/commit/417008ee982dbf91c4ad94a7271b2c3182c0f238))
+
 ## [0.31.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.8...runner-supervisor-v0.31.9) (2026-12-02)
 
 ## [0.31.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.7...runner-supervisor-v0.31.8) (2026-12-02)

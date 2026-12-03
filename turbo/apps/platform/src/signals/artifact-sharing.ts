@@ -1,10 +1,15 @@
-import { createSharePeopleSignals } from "./share-people.ts";
+import {
+  audienceOf,
+  createSharePeopleSignals,
+  type ArtifactAudienceChoice,
+} from "./share-people.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
 import type {
   ArtifactVisibilityResponse,
+  ArtifactShareRole,
   ArtifactVisibilityValue,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ArtifactShareTarget } from "@okouai/api-contracts/contracts/artifact-shares";
@@ -44,6 +49,7 @@ export interface ArtifactShareSource {
   >;
 }
 export interface ArtifactShareStatus {
+  readonly audienceRole?: ArtifactShareRole;
   readonly ownerUrl: string;
   readonly shareId: string | null;
   readonly audience: ArtifactVisibilityValue;
@@ -65,6 +71,7 @@ function visibilityToShareStatus(
     ownerUrl: response.ownerUrl,
     shareId: null,
     audience: response.visibility,
+    audienceRole: response.audienceRole,
     organization: response.organization,
     selectedTarget: response.visibility === "private" ? null : target,
     selectedVersion: null,
@@ -218,7 +225,13 @@ function createAudienceSignals(source: ArtifactShareSource) {
   const pending$ = state<Audience | null>(null);
   // Permission selection comes from server details, not submitted arguments.
   const persist$ = command(
-    async ({ get, set }, audience: Audience, signal: AbortSignal) => {
+    async (
+      { get, set },
+      choice: ArtifactAudienceChoice,
+      signal: AbortSignal,
+    ) => {
+      const audience = audienceOf(choice);
+      const role = typeof choice === "string" ? undefined : choice.role;
       const initialRead = get(initialRead$);
       const details = await get(details$);
       signal.throwIfAborted();
@@ -226,6 +239,7 @@ function createAudienceSignals(source: ArtifactShareSource) {
         return;
       }
       if (
+        (!role || role === details.status.audienceRole) &&
         details.audience === audience &&
         (audience === "private" ||
           details.status.selectedTarget?.id === details.target.id)
@@ -235,7 +249,12 @@ function createAudienceSignals(source: ArtifactShareSource) {
       const updated = await accept(
         get(apiClient$)(artifactAccessContract).updateVisibility({
           params: { artifactId: details.artifactId },
-          body: { visibility: audience },
+          body: {
+            visibility: audience,
+            ...(details.status.audienceRole
+              ? { expectedVisibility: details.audience, audienceRole: role }
+              : {}),
+          },
           fetchOptions: { signal },
         }),
         [200],
@@ -273,8 +292,10 @@ function createArtifactShareSession(source: ArtifactShareSource) {
   const open$ = state(false);
   const peopleTarget$ = computed(async (get) => {
     const details = await get(details$);
-    return details?.status && details.target.kind === "file"
-      ? { artifactId: details.artifactId }
+    return details?.status &&
+      details.target.kind === "file" &&
+      !(details.status.audienceRole && details.audience === "public")
+      ? { artifactId: details.artifactId, roles: !!details.status.audienceRole }
       : null;
   });
   const people = createSharePeopleSignals(peopleTarget$);
@@ -307,7 +328,7 @@ function createArtifactShareSession(source: ArtifactShareSource) {
     }
   });
   const throttledChange$ = throttleCommand(
-    command(({ set }, choice: Audience, signal: AbortSignal) => {
+    command(({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
       set(linkCopy.clear$);
       return set(persist$, choice, signal);
     }),
@@ -315,10 +336,12 @@ function createArtifactShareSession(source: ArtifactShareSource) {
   );
   // Records the choice before throttling, so a click queued behind an
   // in-flight save is what the control shows.
-  const change$ = command(({ set }, choice: Audience, signal: AbortSignal) => {
-    set(pendingAudience$, choice);
-    return set(throttledChange$, choice, signal);
-  });
+  const change$ = command(
+    ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
+      set(pendingAudience$, audienceOf(choice));
+      return set(throttledChange$, choice, signal);
+    },
+  );
   return {
     source,
     initialize$,

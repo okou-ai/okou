@@ -1400,8 +1400,8 @@ if ! git merge-base --is-ancestor "$connector_skill_view_floor" "$TARGET_COMMIT"
   fail "Rollback target predates direct Custom Connector Skill publication reads: ${connector_skill_view_floor}."
 fi
 
-# #52321 stopped reading and writing Chat-specific connector access overrides.
-# Earlier artifacts cannot use the contracted account storage.
+# #52940 removed default_enabled_for_chats from connector account SQL and
+# includes #52321's removal of Chat-specific override reads and writes.
 member_connector_policy_floor_path=.github/rollback-floors/member-connector-account-policy
 if ! member_connector_policy_floor=$(git show "origin/main:${member_connector_policy_floor_path}"); then
   fail "Cannot read the member Connector account policy rollback floor from main."
@@ -1413,7 +1413,7 @@ if ! git merge-base --is-ancestor "$member_connector_policy_floor" origin/main; 
   fail "Member Connector account policy rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$member_connector_policy_floor" "$TARGET_COMMIT"; then
-  fail "Rollback target predates member Connector account policy: ${member_connector_policy_floor}."
+  fail "Rollback target predates the column-independent Connector account API: ${member_connector_policy_floor}."
 fi
 
 # Runner promotion precedes API promotion during rollback. Both artifacts must
@@ -1437,6 +1437,18 @@ if [[ ! "$run_events_columns_independent_api" =~ ^[0-9a-f]{40}$ ]] || ! git merg
 fi
 if ! git merge-base --is-ancestor "$run_events_columns_independent_api" "$TARGET_COMMIT"; then
   fail "Rollback API target predates the Run events column-independent API: ${run_events_columns_independent_api}."
+fi
+
+# Current Runners require the full catalog GET, including while a paired
+# rollback is switching the Runner and API independently.
+if ! catalog_get_floor=$(git show "origin/main:.github/rollback-floors/runner-firewall-catalog-get"); then
+  fail "Cannot read the Runner firewall catalog GET rollback floor from main."
+fi
+if [[ ! "$catalog_get_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$catalog_get_floor" origin/main; then
+  fail "Invalid Runner firewall catalog GET rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$catalog_get_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi
 
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
@@ -1472,6 +1484,9 @@ runner_tag=$(runner_image_release_tag "$runner_version")
 runner_tag_commit=$(git rev-list -n 1 "$runner_tag" || true)
 if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
+fi
+if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi
 runner_direct_debug_axiom_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$RUNNER_DIRECT_DEBUG_AXIOM_PATH" | sed -n '1p')

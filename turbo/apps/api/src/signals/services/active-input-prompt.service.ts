@@ -41,6 +41,11 @@ import {
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { PresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
+import {
+  artifactMentionPrompt,
+  artifactMentionResourcesQuery,
+  materializeArtifactMentionRows,
+} from "./artifact-mention.service";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
@@ -299,6 +304,23 @@ const materializeActiveInputPrompt$ = command(
       );
     }
     const projection = projectUserMessage(userMessage);
+    const artifactRows =
+      projection.artifacts.length > 0
+        ? await get(db$)
+            .select()
+            .from(
+              artifactMentionResourcesQuery({
+                orgId: args.orgId,
+                userId: args.userId,
+                document: userMessage,
+                destination: { threadId: args.event.chatThreadId },
+              }).as("artifact_mention_resources"),
+            )
+        : [];
+    signal.throwIfAborted();
+    const artifactPrompt = artifactMentionPrompt(
+      materializeArtifactMentionRows(projection.artifacts, artifactRows),
+    );
     const [disabledImageGeneration] =
       projection.templates.length === 0
         ? []
@@ -346,6 +368,7 @@ const materializeActiveInputPrompt$ = command(
         args.previousPresentationPreference,
       ),
       prompt,
+      artifactPrompt,
     ].filter((part) => {
       return part.length > 0;
     });

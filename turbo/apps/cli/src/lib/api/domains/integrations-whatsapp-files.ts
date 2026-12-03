@@ -1,3 +1,4 @@
+import { readAgentPhoneRateLimit } from "./agentphone-rate-limit";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   integrationsWhatsappContract,
@@ -12,6 +13,7 @@ export class WhatsappFileSendError extends ApiRequestError {
     status: number,
     readonly file: WhatsappFile,
     readonly delivery: "failed" | "unknown",
+    readonly retryAfterSeconds?: number,
   ) {
     super(message, code, status);
   }
@@ -32,6 +34,23 @@ export async function sendWhatsappFile(
     });
     if (response.status === 200) {
       return response.body;
+    }
+    if (response.status === 429) {
+      const parsed =
+        integrationsWhatsappContract.sendUploadedFile.responses[429].safeParse(
+          response.body,
+        );
+      const outcome = parsed.success
+        ? parsed.data
+        : readAgentPhoneRateLimit(response.body);
+      throw new WhatsappFileSendError(
+        outcome.error.message,
+        outcome.error.code,
+        response.status,
+        parsed.success ? parsed.data.file : file,
+        outcome.delivery,
+        outcome.error.retryAfterSeconds,
+      );
     }
     const details =
       response.status === 400 || response.status === 502 ? response.body : null;

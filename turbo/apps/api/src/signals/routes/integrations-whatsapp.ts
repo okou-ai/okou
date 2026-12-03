@@ -1,3 +1,4 @@
+import { agentPhoneRateLimitResponse$ } from "./agentphone-send-rate-limit";
 import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
 import {
@@ -16,7 +17,7 @@ import { bodyResultOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
   isAgentPhoneApiError,
-  sendAgentPhoneMessage,
+  sendAgentPhoneMessage$,
 } from "../external/agentphone-client";
 import {
   materializeUploadedArtifact$,
@@ -38,7 +39,7 @@ import { switchAgentPhoneIdentity$ } from "../services/agentphone-link.service";
 import { connectWhatsappIdentity$ } from "../services/whatsapp-link.service";
 import {
   loadWhatsappCompletedTask$,
-  sendWhatsappTextWithTaskFallback,
+  sendWhatsappTextWithTaskFallback$,
   type WhatsappCompletedTask,
 } from "../services/whatsapp-task-notification.service";
 import type {
@@ -300,7 +301,8 @@ const sendMessageParts$ = command(
     let template: "okou_task_completed" | undefined;
     for (const body of agentPhoneReplyChunks(args.text, "whatsapp")) {
       const sent = await settle(
-        sendWhatsappTextWithTaskFallback(
+        set(
+          sendWhatsappTextWithTaskFallback$,
           {
             agentphoneAgentId: args.agentphoneAgentId,
             toNumber: args.link.phoneHandle,
@@ -313,6 +315,10 @@ const sendMessageParts$ = command(
         signal,
       );
       if (!sent.ok) {
+        const limited = set(agentPhoneRateLimitResponse$, sent.error, messages);
+        if (limited) {
+          return limited;
+        }
         const providerError = isAgentPhoneApiError(sent.error)
           ? sent.error
           : null;
@@ -523,7 +529,8 @@ const sendUploadedFile$ = command(async ({ get, set }, signal: AbortSignal) => {
     1024,
   );
   const sent = await settle(
-    sendAgentPhoneMessage(
+    set(
+      sendAgentPhoneMessage$,
       {
         agentphoneAgentId,
         toNumber: link.phoneHandle,
@@ -536,6 +543,10 @@ const sendUploadedFile$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (!sent.ok) {
+    const limited = set(agentPhoneRateLimitResponse$, sent.error);
+    if (limited) {
+      return { ...limited, body: { ...limited.body, file } };
+    }
     return whatsappFileSendFailure(sent.error, file);
   }
   // Archive the accepted effect before cancellation can hide its receipt.

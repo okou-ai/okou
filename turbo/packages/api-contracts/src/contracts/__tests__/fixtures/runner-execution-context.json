@@ -27,6 +27,7 @@
     }
   },
   "cliAgentType": "codex",
+  "debugRun": false,
   "realAgentInPreview": false,
   "captureNetworkBodies": true,
   "apiStartTime": 1700000000000,

@@ -1,5 +1,6 @@
+import { artifactEditorAccess } from "./artifact-editor-access";
 import { command } from "ccstate";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { uuid } from "zod";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 import { files as filesTable } from "@okouai/db/schema/file";
@@ -31,6 +32,8 @@ function buildLibraryPreviews(
   targets: readonly ({
     readonly artifactId: string;
     readonly fileId: string;
+    readonly userId: string;
+    readonly orgId: string;
   } | null)[],
   owned: readonly NonNullable<ReturnType<typeof privateArtifactFromRow>>[],
   signed: ReadonlyMap<
@@ -45,7 +48,12 @@ function buildLibraryPreviews(
   );
   return targets.flatMap((target) => {
     const file = target && byId.get(target.fileId);
-    if (!target || !file) {
+    if (
+      !target ||
+      !file ||
+      target.orgId !== file.orgId ||
+      target.userId !== file.userId
+    ) {
       return [];
     }
     const preview = signed.get(
@@ -82,6 +90,9 @@ export const resolveArtifactLibraryPreviews$ = command(
     const rows = await db
       .select({
         id: artifacts.id,
+        orgId: artifacts.orgId,
+        userId: artifacts.authorUserId,
+        currentFileId: artifacts.currentFileId,
         kind: artifacts.kind,
         entityId: artifacts.entityId,
         logicalKey: artifacts.logicalKey,
@@ -100,11 +111,16 @@ export const resolveArtifactLibraryPreviews$ = command(
       .where(
         and(
           inArray(artifacts.id, args.artifactIds),
-          eq(artifacts.orgId, args.orgId),
-          inArray(artifacts.authorUserId, [
-            args.userId,
-            sharedThreadArtifactAuthorUserId(args.userId),
-          ]),
+          or(
+            artifactEditorAccess(args, true),
+            and(
+              eq(artifacts.orgId, args.orgId),
+              inArray(artifacts.authorUserId, [
+                args.userId,
+                sharedThreadArtifactAuthorUserId(args.userId),
+              ]),
+            ),
+          ),
           isNull(artifacts.deletedAt),
         ),
       );
@@ -116,7 +132,7 @@ export const resolveArtifactLibraryPreviews$ = command(
         if (!row.thumbnail) {
           return null;
         }
-        const directFileId = directArtifactFileId(row);
+        const directFileId = row.currentFileId ?? directArtifactFileId(row);
         const fileId =
           row.thumbnail.url === row.sourceUrl && directFileId
             ? directFileId
@@ -129,7 +145,15 @@ export const resolveArtifactLibraryPreviews$ = command(
               )?.id;
         signal.throwIfAborted();
         return fileId && uuid().safeParse(fileId).success
-          ? { artifactId: row.id, fileId }
+          ? {
+              artifactId: row.id,
+              fileId,
+              orgId: row.orgId,
+              userId:
+                row.userId === sharedThreadArtifactAuthorUserId(args.userId)
+                  ? args.userId
+                  : row.userId,
+            }
           : null;
       }),
     );
@@ -150,8 +174,6 @@ export const resolveArtifactLibraryPreviews$ = command(
       .where(
         and(
           inArray(filesTable.id, fileIds),
-          eq(filesTable.orgId, args.orgId),
-          eq(filesTable.ownerUserId, args.userId),
           isNull(filesTable.deletedAt),
           isNotNull(filesTable.sizeBytes),
         ),

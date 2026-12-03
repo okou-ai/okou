@@ -16,7 +16,6 @@ export const pruneStoragePresignedUrlCache$ = command(
       return prunedByScope.get(scope) ?? 0;
     };
     return {
-      system: { pruned: pruned("system_storage") },
       readOnly: { pruned: pruned("readonly_storage") },
       presentationTemplatePreview: {
         pruned: pruned("presentation_template_preview"),

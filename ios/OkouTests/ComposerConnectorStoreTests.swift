@@ -11,12 +11,12 @@ import XCTest
 final class ComposerConnectorStoreTests: XCTestCase {
 
   func testTransportCancellationRecoversConnectorAndRemoteReadsWithoutManualRefresh() async throws {
-    let cancelledPaths = Mutex(Set(["/api/chat-connector-overview", "/api/vnc/connections"]))
+    let cancelledPaths = Mutex(Set(["/api/connector-account-access", "/api/vnc/connections"]))
     let fixture = ChatHTTPFixture { request in
       if cancelledPaths.withLock({ $0.remove(request.url!.path) != nil }) {
         throw URLError(.cancelled)
       }
-      if request.url!.path == "/api/chat-connector-overview" {
+      if request.url!.path == "/api/connector-account-access" {
         return ChatHTTPResponse(body: FixtureData.composerOverview())
       }
       if request.url!.path == "/api/remotes/overview" {
@@ -44,7 +44,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
     _ = try await connectedValue(store)
     _ = try await remoteValue(store)
     XCTAssertEqual(store.connectors.first?.label, "Slack")
-    XCTAssertEqual(store.connectors.first?.access.currentConnectionId, FixtureData.accountID)
+    XCTAssertEqual(store.connectors.first?.access.accounts.first?.id, FixtureData.accountID)
     XCTAssertEqual(store.hosts(.ssh).first?.connectionId, FixtureData.accountID)
     XCTAssertEqual(store.vncConnections.first?.id, FixtureData.accountID)
   }
@@ -180,7 +180,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
     }
     let server = Mutex(Server())
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path == "/api/chat-connector-overview" {
+      if request.url!.path == "/api/connector-account-access" {
         server.withLock { $0.connectedReads += 1 }
       }
       if request.url!.path == "/api/remotes/overview" {
@@ -225,7 +225,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
     let connectedResponse = ConnectorResponseGate()
     let remoteResponse = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path == "/api/chat-connector-overview" {
+      if request.url!.path == "/api/connector-account-access" {
         connectedStarted.fulfill()
         await connectedResponse.wait()
       }
@@ -266,12 +266,12 @@ final class ComposerConnectorStoreTests: XCTestCase {
     let remoteResponse = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
-      let isOverview = ["/api/chat-connector-overview", "/api/remotes/overview"].contains(path)
+      let isOverview = ["/api/connector-account-access", "/api/remotes/overview"].contains(path)
       let isOld = old.withLock { $0 }
       if isOverview, isOld {
         await withTaskCancellationHandler {
           started.fulfill()
-          if path == "/api/chat-connector-overview" {
+          if path == "/api/connector-account-access" {
             await connectedResponse.wait()
           } else {
             await remoteResponse.wait()
@@ -280,7 +280,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
           cancelled.fulfill()
         }
       }
-      if path == "/api/chat-connector-overview" {
+      if path == "/api/connector-account-access" {
         return ChatHTTPResponse(
           body: FixtureData.composerOverview(label: isOld ? "Old service" : "New service"))
       }
@@ -707,7 +707,7 @@ extension XCTestCase {
 private func composerResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
   typealias FixtureData = ConnectorHTTPFixtures
   switch request.url!.path {
-  case "/api/chat-connector-overview":
+  case "/api/connector-account-access":
     return ChatHTTPResponse(body: "[]")
   case "/api/remotes/overview":
     return ChatHTTPResponse(

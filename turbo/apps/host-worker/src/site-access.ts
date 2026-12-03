@@ -326,24 +326,16 @@ async function resolveDecision(
   token: string | undefined,
   delivery: boolean,
 ) {
-  // A headerless delivery API needs an anonymous lookup to distinguish missing
-  // targets from denied viewers. Remove that lookup after headerless APIs have
-  // drained and are excluded from production rollback (#52928).
-  const credentialed =
-    token && delivery ? await decision(endpoint, signal, token) : undefined;
-  if (
-    credentialed?.viewer === "anonymous" ||
-    credentialed?.viewer === "session"
-  )
-    return {
-      body: credentialed.body,
-      session: credentialed.viewer === "session",
-    };
+  if (delivery && token) {
+    const { body, viewer } = await decision(endpoint, signal, token);
+    if (viewer !== "anonymous" && viewer !== "session")
+      throw new Error("Hosted site authority returned an invalid viewer");
+    return { body, session: viewer === "session" };
+  }
   const anonymous = await decision(endpoint, signal);
   if (!token || anonymous.body.decision !== "authenticate")
     return { body: anonymous.body, session: false };
-  const authenticated =
-    credentialed ?? (await decision(endpoint, signal, token));
+  const authenticated = await decision(endpoint, signal, token);
   return { body: authenticated.body, session: true };
 }
 

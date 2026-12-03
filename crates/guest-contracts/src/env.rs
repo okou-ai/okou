@@ -52,9 +52,7 @@ pub const CANONICAL_API_START_TIME_ENV: &str = "OKOU_API_START_TIME";
 
 /// Static per-run debug-streaming flag forwarded from the API's launch context.
 ///
-/// The runner emits `"1"` when `debugRun` is `true`, `"0"` when `debugRun` is
-/// `false`, and omits the variable when the API omitted `debugRun` (allowing
-/// Release 1 rollback compatibility with an older API).
+/// The Runner sets `"1"` for debug runs and `"0"` for ordinary runs.
 pub const CANONICAL_DEBUG_RUN_ENV: &str = "OKOU_DEBUG_RUN";
 
 /// Optional JSON-encoded external channel typing heartbeat configuration

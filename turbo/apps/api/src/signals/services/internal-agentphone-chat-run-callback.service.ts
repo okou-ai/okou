@@ -10,9 +10,12 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { logger } from "../../lib/log";
-import { sendAgentPhoneMessage } from "../external/agentphone-client";
 import {
-  sendWhatsappTextWithTaskFallback,
+  sendAgentPhoneMessage$,
+  type AgentPhoneSentMessage,
+} from "../external/agentphone-client";
+import {
+  sendWhatsappTextWithTaskFallback$,
   type WhatsappCompletedTask,
   loadWhatsappCompletedTask$,
 } from "./whatsapp-task-notification.service";
@@ -43,7 +46,6 @@ import {
 } from "./canonical-chat-event-read.service";
 
 const L = logger("InternalCallbacksAgentPhoneChat");
-type AgentPhoneSendResult = Awaited<ReturnType<typeof sendAgentPhoneMessage>>;
 
 const AGENTPHONE_ACCOUNT_SWITCH_GUIDANCE =
   "Or switch to a different Okou account or workspace: send /switch.";
@@ -301,7 +303,7 @@ const loadAgentPhoneChatDeliveryContext$ = command(
 
 interface AgentPhoneChatSendResult {
   readonly messages: readonly {
-    readonly message: AgentPhoneSendResult;
+    readonly message: AgentPhoneSentMessage;
     readonly body: string;
   }[];
   readonly visibilityRecipients: readonly AgentPhoneMessageVisibilityRecipient[];
@@ -335,11 +337,12 @@ const sendAgentPhoneReply$ = command(
       : [];
     signal.throwIfAborted();
 
-    const messages: { message: AgentPhoneSendResult; body: string }[] = [];
+    const messages: { message: AgentPhoneSentMessage; body: string }[] = [];
     for (const body of agentPhoneReplyChunks(args.body, args.target.channel)) {
       const part =
         args.target.channel === "whatsapp"
-          ? await sendWhatsappTextWithTaskFallback(
+          ? await set(
+              sendWhatsappTextWithTaskFallback$,
               {
                 agentphoneAgentId: args.target.agentphoneAgentId,
                 toNumber,
@@ -351,7 +354,8 @@ const sendAgentPhoneReply$ = command(
               signal,
             )
           : {
-              message: await sendAgentPhoneMessage(
+              message: await set(
+                sendAgentPhoneMessage$,
                 {
                   agentphoneAgentId: args.target.agentphoneAgentId,
                   toNumber,
@@ -400,7 +404,7 @@ const sendAgentPhoneReply$ = command(
 function outboundAgentPhoneDeliveryValues(args: {
   readonly target: AgentPhoneDeliveryTarget;
   readonly sent: {
-    readonly message: AgentPhoneSendResult;
+    readonly message: AgentPhoneSentMessage;
     readonly visibilityRecipients: AgentPhoneChatSendResult["visibilityRecipients"];
   };
   readonly body: string;

@@ -4,7 +4,6 @@ import {
   OFFICIAL_TELEGRAM_BOT_ID,
   integrationsTelegramContract,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +11,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
@@ -21,7 +19,6 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsHeartbeatRoutes } from "../integrations-heartbeat";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
-import { createBillingMediaApi } from "./helpers/api-bdd-billing-media";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -246,87 +243,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           status: "completed",
         });
       });
-    },
-  );
-
-  it(
-    "pf-314 honors static debugRun on /run/events batches for Axiom debug ingest",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const owned = await publicChatActor(context);
-      owned.ownsFeatureSwitches();
-
-      let axiomCalls = 0;
-      server.use(
-        http.post(
-          "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-          () => {
-            axiomCalls += 1;
-            return HttpResponse.json({
-              ingested: 1,
-              failed: 0,
-              failures: [],
-              processedBytes: 1,
-            });
-          },
-        ),
-      );
-
-      const standardRun = await owned.sendChatRun(owned.actor, {
-        prompt: "verify debugRun=false skips Axiom ingest",
-      });
-      const { sandboxHeaders, execution } = await owned.runExecution(
-        standardRun.runId,
-      );
-      expect(execution.debugRun).toBeFalsy();
-      expect(execution.integrationHeartbeat).toBeNull();
-
-      await owned.run(async () => {
-        await webhooks.requestAgentEvents(
-          {
-            runId: standardRun.runId,
-            events: [
-              {
-                type: "usage",
-                sequenceNumber: 1,
-                usage: { input_tokens: 10 },
-              },
-            ],
-          },
-          sandboxHeaders,
-          [200],
-        );
-        await flushWaitUntilForTest();
-      });
-      expect(axiomCalls).toBe(0);
-
-      await createBillingMediaApi(context).updateFeatureSwitches(owned.actor, {
-        [FeatureSwitchKey.OkouDebug]: true,
-      });
-      const debugRun = await owned.sendChatRun(owned.actor, {
-        prompt: "verify static debugRun=true forwards to Axiom",
-      });
-      const debugExec = await owned.runExecution(debugRun.runId);
-      expect(debugExec.execution.debugRun).toBeTruthy();
-
-      await owned.run(async () => {
-        await webhooks.requestAgentEvents(
-          {
-            runId: debugRun.runId,
-            events: [
-              {
-                type: "usage",
-                sequenceNumber: 1,
-                usage: { input_tokens: 42 },
-              },
-            ],
-          },
-          debugExec.sandboxHeaders,
-          [200],
-        );
-        await flushWaitUntilForTest();
-      });
-      expect(axiomCalls).toBe(1);
     },
   );
 });

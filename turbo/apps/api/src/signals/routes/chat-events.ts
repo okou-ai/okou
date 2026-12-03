@@ -1,6 +1,9 @@
 /** Canonical ChatEvent route adapter. */
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import type { AuthContext } from "../../types/auth";
 import { command } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   CHAT_SEND_SCOPES,
   chatEventsContract,
@@ -29,7 +32,16 @@ import {
   chatEnqueueTiming$,
   startNormalSendBootstrap$,
 } from "../services/chat-events.command";
-import { captureProjectReferences } from "../services/project-reference.service";
+import {
+  canAccessPersonalProjects,
+  captureProjectReferences,
+} from "../services/project-reference.service";
+import { userMessageReferences } from "../services/chat-user-message.service";
+import {
+  artifactMentionResourcesAvailable$,
+  canUseArtifactLibraryReferences,
+  type ArtifactMentionInput,
+} from "../services/artifact-mention.service";
 import {
   projectDestinationUnavailable,
   readProjectFirstInputReceipt$,
@@ -79,45 +91,85 @@ const prepareSuggestionSend$ = command(
   },
 );
 
+interface ValidatedChatEventInput {
+  readonly data: ChatEventSendBody;
+  readonly projectId?: string;
+  readonly firstInputDestination?: ProjectFirstInputDestination;
+  readonly requireVisibleThread?: boolean;
+}
+
+function hasSendScopes(auth: AuthContext, data: ChatEventSendBody): boolean {
+  const requiredScopes =
+    typeof data.prompt === "string" ? CHAT_SEND_SCOPES : ["okou:run:cancel"];
+  return (
+    auth.tokenType !== "oauth" ||
+    requiredScopes.every((scope) => {
+      return auth.scopes.includes(scope);
+    })
+  );
+}
+
+function referencedProject({
+  projectId,
+  firstInputDestination,
+}: ValidatedChatEventInput) {
+  return firstInputDestination?.kind === "project"
+    ? { kind: "destination" as const, id: firstInputDestination.projectId }
+    : projectId
+      ? { kind: "bound" as const, id: projectId }
+      : undefined;
+}
+
+function prepareArtifactMentions(
+  auth: AuthContext & { readonly orgId: string },
+  { data, projectId, firstInputDestination }: ValidatedChatEventInput,
+  hasBootstrap: boolean,
+) {
+  const document = data.userMessage;
+  if (!document) {
+    return null;
+  }
+  const references = userMessageReferences(document).artifacts;
+  if (references.length === 0) {
+    return null;
+  }
+  if (
+    !hasBootstrap ||
+    firstInputDestination?.kind === "new_project" ||
+    !canAccessPersonalProjects(auth) ||
+    (auth.tokenType === "agent" && !auth.capabilities.includes("artifact:read"))
+  ) {
+    return resourceUnavailable("Artifact reference is unavailable");
+  }
+  const destination = data.threadId
+    ? { threadId: data.threadId }
+    : {
+        projectId:
+          firstInputDestination?.kind === "project"
+            ? firstInputDestination.projectId
+            : (projectId ?? null),
+      };
+  const input: ArtifactMentionInput = {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    document,
+    destination,
+  };
+  return { references, input };
+}
+
 export const sendValidatedChatEvent$ = command(
-  async (
-    { get, set },
-    {
-      data,
-      projectId,
-      firstInputDestination,
-      requireVisibleThread,
-    }: {
-      readonly data: ChatEventSendBody;
-      readonly projectId?: string;
-      readonly firstInputDestination?: ProjectFirstInputDestination;
-      readonly requireVisibleThread?: boolean;
-    },
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, input: ValidatedChatEventInput, signal: AbortSignal) => {
+    const { data, projectId, firstInputDestination, requireVisibleThread } =
+      input;
     signal.throwIfAborted();
     const auth = get(organizationAuthContext$);
-    const requiredScopes =
-      typeof data.prompt === "string" ? CHAT_SEND_SCOPES : ["okou:run:cancel"];
-    if (
-      auth.tokenType === "oauth" &&
-      !requiredScopes.every((scope) => {
-        return auth.scopes.includes(scope);
-      })
-    ) {
+    if (!hasSendScopes(auth, data)) {
       return resourceUnavailable("Insufficient scope");
     }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {
-      const project =
-        firstInputDestination?.kind === "project"
-          ? {
-              kind: "destination" as const,
-              id: firstInputDestination.projectId,
-            }
-          : projectId
-            ? { kind: "bound" as const, id: projectId }
-            : undefined;
+      const project = referencedProject(input);
       return get(captureProjectReferences(auth, data.userMessage, project));
     });
     const bootstrap = set(
@@ -160,6 +212,36 @@ export const sendValidatedChatEvent$ = command(
       const suggestion = checkedSuggestion?.value;
       if (suggestion && "status" in suggestion) {
         return suggestion;
+      }
+      const mentions = prepareArtifactMentions(auth, input, !!bootstrap);
+      if (mentions && "status" in mentions) {
+        return mentions;
+      }
+      if (mentions && bootstrap) {
+        const featureContext = await get(bootstrap.context.featureSwitches$);
+        signal.throwIfAborted();
+        const libraryReferences = canUseArtifactLibraryReferences(
+          auth.tokenType === "session",
+          featureContext,
+        );
+        if (
+          !libraryReferences &&
+          !isFeatureEnabled(
+            FeatureSwitchKey.ProjectArtifactMentions,
+            featureContext,
+          )
+        ) {
+          return resourceUnavailable("Artifact reference is unavailable");
+        }
+        const available = await set(
+          artifactMentionResourcesAvailable$,
+          { ...mentions.input, allowStandalone: libraryReferences },
+          mentions.references,
+          signal,
+        );
+        if (!available) {
+          return resourceUnavailable("Artifact reference is unavailable");
+        }
       }
       let acceptedDocument = suggestion?.acceptedDocument;
       const result = await set(

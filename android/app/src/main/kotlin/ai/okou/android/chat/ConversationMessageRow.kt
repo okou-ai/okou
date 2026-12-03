@@ -9,6 +9,7 @@ import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +68,9 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +106,7 @@ internal data class ConversationMessage(
 internal fun ConversationMessageRow(
     entry: ConversationMessage,
     artifactActions: ChatArtifactActions? = null,
+    retryRejectedSend: (() -> Unit)? = null,
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
@@ -129,7 +133,13 @@ internal fun ConversationMessageRow(
                 ) {
                     message.trigger?.let { ConversationTriggerSource(message.id, it.origin, links) }
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
-                    OutgoingMessageBubble(entry, attachments, artifactActions, findHighlight)
+                    OutgoingMessageBubble(
+                        entry,
+                        attachments,
+                        artifactActions,
+                        findHighlight,
+                        retryRejectedSend,
+                    )
                 }
             }
         message.hasReplyBody() ->
@@ -222,6 +232,7 @@ private fun OutgoingMessageBubble(
     attachments: List<ChatAttachmentReference>,
     artifactActions: ChatArtifactActions?,
     findHighlight: ConversationFindHighlight?,
+    retryRejectedSend: (() -> Unit)?,
 ) {
     val message = entry.message
     val colors = MaterialTheme.colorScheme
@@ -278,6 +289,7 @@ private fun OutgoingMessageBubble(
             DeliveryIndicator(
                 message.rejected,
                 Modifier.align(Alignment.CenterStart).offset(x = (-24).dp),
+                retryRejectedSend,
             )
         }
     }
@@ -760,9 +772,17 @@ private fun LegacyFailureCard(message: HistoryMessage) {
 }
 
 @Composable
-private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier) {
+private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() -> Unit)?) {
+    val interaction =
+        if (retry == null) Modifier.clearAndSetSemantics {}
+        else {
+            val label = stringResource(R.string.composer_retry)
+            Modifier.clickable(role = Role.Button, onClick = retry).semantics {
+                contentDescription = label
+            }
+        }
     Box(
-        modifier.size(16.dp).testTag("message_delivery_indicator").clearAndSetSemantics {},
+        modifier.size(16.dp).testTag("message_delivery_indicator").then(interaction),
         contentAlignment = Alignment.Center,
     ) {
         if (rejected)

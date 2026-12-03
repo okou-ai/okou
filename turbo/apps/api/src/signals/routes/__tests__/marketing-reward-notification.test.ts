@@ -29,7 +29,7 @@ import {
   marketingRewardConsumer,
   settleMarketingRequest,
 } from "./helpers/marketing-reward-consumer";
-import { captureRewardProjectionPublications } from "./helpers/reward-projection-publications";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -47,7 +47,7 @@ function configureProjection(ctx: TestContext) {
   const secret = `projection-${randomUUID()}`;
   mockEnv("MARKETING_REWARDS_PROJECTION_SECRET", secret);
   return {
-    publications: captureRewardProjectionPublications(ctx),
+    publications: captureAblyPublications(ctx),
     headers: { authorization: `Bearer ${secret}` },
   };
 }

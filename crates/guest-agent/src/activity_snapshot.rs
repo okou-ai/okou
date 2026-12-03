@@ -1,8 +1,8 @@
 //! Local bounded activity snapshot maintained by the guest agent.
 //!
-//! Mirrors `turbo/apps/api/src/lib/run-activity.ts` so the Runner can serve
-//! live run activity evidence on demand via vsock without streaming tool/result
-//! events through `POST /api/webhooks/run/events` on non-debug runs.
+//! Mirrors `turbo/apps/api/src/lib/run-activity.ts` so the Runner can serve live
+//! run activity on demand over vsock. Every run uses the same allowlist for HTTP
+//! event delivery. Debug runs also send diagnostic events to the Runner over RPC.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

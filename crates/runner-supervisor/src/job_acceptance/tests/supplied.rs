@@ -46,7 +46,7 @@ async fn existing_run_registration_guards_supplied_work_without_http_history() {
     };
     let context = serde_json::from_value(serde_json::json!({
         "runId": run_id, "sandboxToken": "run-token", "firewallToken": "firewall-token", "prompt": "hello",
-        "cliAgentType": "", "platformEnvironment": {}, "connectorRuntimeTargets": []
+        "debugRun": false, "cliAgentType": "", "platformEnvironment": {}, "connectorRuntimeTargets": []
     }))
     .unwrap();
     let pool_holder = pool.lock().await;

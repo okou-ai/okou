@@ -20,7 +20,6 @@
     <string name="chat_inbox">Kotak masuk</string>
     <string name="chat_mark_all_read">Tandai semua sebagai telah dibaca</string>
     <string name="chat_mark_all_read_failed">Chat tidak dapat ditandai sudah dibaca.</string>
-    <string name="chat_mark_all_read_partial_failed">Ditandai sudah dibaca: %1$d. Gagal: %2$d.</string>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Kembali ke Kotak Masuk</string>
     <string name="chat_more_actions">Tindakan lainnya</string>

@@ -45,8 +45,6 @@ import {
   withoutPresentationPreferenceContext,
   type PresentationPreferenceContext,
 } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   CodexServiceTier,
   UserMessageDocument,
@@ -1497,20 +1495,18 @@ function assertOfficialSourceClaim(
 function normalSendUserMessage(
   args: NormalSendArgs,
   chatRunSource: ChatRunSourceAnnotation | null,
-  presentationPreference: PresentationPreferenceContext | undefined,
+  presentationPreference: PresentationPreferenceContext,
 ): UserMessageDocument {
   const document = withoutPresentationPreferenceContext(
     repairUserMessageText(args.body.userMessage),
   );
-  const userMessage: UserMessageDocument = presentationPreference
-    ? {
-        ...document,
-        parts: [
-          ...document.parts,
-          presentationPreferenceContextPart(presentationPreference),
-        ],
-      }
-    : document;
+  const userMessage: UserMessageDocument = {
+    ...document,
+    parts: [
+      ...document.parts,
+      presentationPreferenceContextPart(presentationPreference),
+    ],
+  };
   if (chatRunSource !== null) {
     return withChatRunSourceAnnotation(userMessage, chatRunSource);
   }
@@ -2579,24 +2575,14 @@ function preparedNormalSendEvent(
   },
 ) {
   const { inputId, modelBootstrap } = prepared;
-  const presentationPreference = isFeatureEnabled(
-    FeatureSwitchKey.PresentationOutputFormat,
-    modelBootstrap.featureSwitchContext,
-  )
-    ? {
-        format:
-          modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
-      }
-    : undefined;
   return normalSendEvent({
     modelSelection,
     id: inputId,
     threadId: threadId,
-    userMessage: normalSendUserMessage(
-      args,
-      chatRunSource,
-      presentationPreference,
-    ),
+    userMessage: normalSendUserMessage(args, chatRunSource, {
+      format:
+        modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
+    }),
     triggerSource: normalSendTriggerSource(args.auth),
     chatRunSource,
     requiredOfficialWorkflowIds: args.requiredOfficialWorkflowIds,

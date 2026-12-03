@@ -272,6 +272,7 @@ export async function replaceSlackEphemeral(
       response_type: "ephemeral",
       replace_original: true,
       text,
+      blocks: [],
     }),
     redirect: "error",
     signal,

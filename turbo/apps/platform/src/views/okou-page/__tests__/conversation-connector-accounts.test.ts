@@ -1,7 +1,4 @@
-import {
-  chatConnectorAccessContract,
-  type ChatConnectorAccess,
-} from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
@@ -38,23 +35,6 @@ async function openChat(
       isDefault: true,
     }),
   ];
-  function access(): ChatConnectorAccess {
-    return {
-      target,
-      accounts: accounts.map((a) => {
-        return {
-          connectionId: a.id,
-          displayName: a.displayName,
-          defaultEnabled: true,
-          isDefault: a.isDefault,
-          overrideEnabled: null,
-          enabled: true,
-        };
-      }),
-      currentConnectionId: work,
-      available: true,
-    };
-  }
   createComposerConnectorHelpers(context).installComposerConnectorFixture({
     threadId: SCOUT_THREAD_ID,
     threads: [
@@ -69,16 +49,18 @@ async function openChat(
       target,
       label: "GitHub",
       accounts,
-      access: access(),
     });
   };
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [overview()]);
-  });
   context.mocks.api(
-    chatConnectorAccessContract.overviewTarget,
+    chatConnectorAccessContract.memberOverview,
     ({ respond }) => {
-      return respond(200, { connector: overview() });
+      return respond(200, [overview()]);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    ({ respond }) => {
+      return respond(200, [overview()]);
     },
   );
   context.mocks.api(

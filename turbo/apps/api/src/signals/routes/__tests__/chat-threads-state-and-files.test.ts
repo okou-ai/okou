@@ -44,7 +44,7 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
+import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";

@@ -22,7 +22,7 @@ pub(crate) struct Readiness {
     #[cfg(target_os = "linux")]
     deadline: Instant,
     #[cfg(target_os = "linux")]
-    events: std::fs::File,
+    events: watch::Events,
 }
 
 struct State {
@@ -79,8 +79,11 @@ impl Readiness {
         let runtime = runtime.ok_or_else(|| invalid("missing private runtime"))?;
         let directory = descriptor.directory(runtime);
         runtime_paths::ensure_dir(&directory)?;
+        let (parent, name) = CleanupDirectory::open_parent(&directory)?;
+        #[cfg(target_os = "linux")]
+        let events = watch::Events::arm_parent(&parent, directory)?;
         let state = Arc::new(State {
-            directory: CleanupDirectory::open(&directory)?,
+            directory: parent.open_child(&name)?,
             sources: descriptor
                 .sources
                 .iter()
@@ -90,7 +93,7 @@ impl Readiness {
         // Watch before scanning so publication between the scan and the first
         // wait is retained by the kernel rather than lost.
         #[cfg(target_os = "linux")]
-        let events = watch::arm(&state.directory.proc_path())?;
+        events.watch_directory(&state.directory)?;
         state.scan()?;
         Ok(Some(Self {
             state,
@@ -178,8 +181,7 @@ impl State {
     }
 
     fn scan(&self) -> io::Result<bool> {
-        // An open directory fd delays IN_DELETE_SELF until its last close.
-        // IN_ATTRIB still wakes us when unlink drops the directory's link count.
+        // The final scan can detect removal even after the watcher has stopped.
         if self.directory.metadata()?.nlink() == 0 {
             return Err(invalid("archive notification directory was removed"));
         }

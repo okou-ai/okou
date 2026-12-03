@@ -27,7 +27,6 @@ import { joinAll, settle } from "../utils";
 const L = logger("StoragePresignedUrlCache");
 
 type StoragePresignedUrlCacheScope =
-  | "system_storage"
   | "readonly_storage"
   | "presentation_template_preview"
   | "private_artifact_preview"
@@ -99,7 +98,6 @@ export interface StoragePresignedUrlCacheWrite {
   readonly ttlSeconds: number;
   readonly presignedUrl: string;
   readonly expiresAt: Date;
-  readonly lastRequestedAt: Date;
   readonly updatedAt: Date;
 }
 
@@ -232,7 +230,6 @@ interface StoragePresignedUrlSigningRequest {
 
 interface CacheSigningRequest extends StoragePresignedUrlSigningRequest {
   readonly issuedAt: Date;
-  readonly lastRequestedAt: Date;
 }
 
 function cacheSigningOptions(args: CacheSigningRequest) {
@@ -275,7 +272,6 @@ function signedCacheValue(
     ttlSeconds: args.ttlSeconds,
     presignedUrl,
     expiresAt,
-    lastRequestedAt: args.lastRequestedAt,
     updatedAt: args.issuedAt,
   };
 }
@@ -312,7 +308,6 @@ function storagePresignedUrlCacheValues(
         ttlSeconds: value.ttlSeconds,
         presignedUrl: value.presignedUrl,
         expiresAt: value.expiresAt,
-        lastRequestedAt: value.lastRequestedAt,
         updatedAt: value.updatedAt,
       };
     });
@@ -329,7 +324,6 @@ function storagePresignedUrlCacheConflictSet() {
     ttlSeconds: sql`excluded.ttl_seconds`,
     presignedUrl: sql`excluded.presigned_url`,
     expiresAt: sql`excluded.expires_at`,
-    lastRequestedAt: sql`excluded.last_requested_at`,
     updatedAt: sql`excluded.updated_at`,
   };
 }
@@ -542,7 +536,6 @@ export async function signStoragePresignedUrls(args: {
         ...entry,
         sign: args.sign,
         issuedAt,
-        lastRequestedAt: issuedAt,
       });
     }),
   );
@@ -618,7 +611,6 @@ export const resolvePresentationTemplatePreviewPresignedUrls$ = command(
           ...entry,
           ttlSeconds: PRESIGNED_URL_TTL_SECONDS,
           issuedAt: requests.issuedAt,
-          lastRequestedAt: requests.issuedAt,
         });
       }),
     );
@@ -703,7 +695,6 @@ export const resolvePrivateArtifactPreviewPresignedUrls$ = command(
           ),
           ttlSeconds: PRESIGNED_URL_TTL_SECONDS,
           issuedAt,
-          lastRequestedAt: issuedAt,
         });
       }),
     );

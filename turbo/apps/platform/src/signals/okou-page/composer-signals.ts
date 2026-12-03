@@ -41,6 +41,7 @@ import {
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
+import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -137,6 +138,7 @@ type ComposerSuggestionSignals = Pick<
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
+  readonly chatThreadSuggestionScopeKey$: Computed<string>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
     [HTMLElement | null, (event: KeyboardEvent) => boolean]
@@ -418,7 +420,22 @@ function composerWorkflowSignals(
 
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
+  artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
 ): ComposerSuggestionSignals {
+  const chatThreadSuggestions$ = computed(async (get) => {
+    const scopeKey = get(artifacts.scopeKey$);
+    const range = get(composer.activeChatThreadSuggestionRange$);
+    const legacy = await get(composer.chatThreadSuggestions$);
+    if (!range) {
+      return { ...legacy, scopeKey };
+    }
+    const candidates = await get(artifacts.suggestions$);
+    return {
+      query: range.query,
+      scopeKey,
+      chatThreads: [...candidates, ...legacy.chatThreads],
+    };
+  });
   const sessionActive$ = computed((get) => {
     return (
       get(composer.activeSlashRange$) !== null ||
@@ -454,7 +471,8 @@ function composerSuggestionSignals(
     attachSessionKeyDown$,
     activeSlashRange$: composer.activeSlashRange$,
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
-    chatThreadSuggestions$: composer.chatThreadSuggestions$,
+    chatThreadSuggestions$,
+    chatThreadSuggestionScopeKey$: artifacts.scopeKey$,
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
     previewSuggestionIndex$: composer.previewSuggestionIndex$,
@@ -603,10 +621,15 @@ export function createComposerSignals(
   const eventSignals = createComposerChatEventSignals(options.eventSignals);
   const draft = options.draft.signals;
   const ui = createComposerUiSignals();
+  const artifactSuggestions = createComposerArtifactSuggestions(
+    options.threadId,
+    options.project?.projectId,
+  );
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
       autoFocus: true,
+      onMentionQueryChange$: artifactSuggestions.queryChanged$,
       ...(options.forwardComposer
         ? { feedbackPlaceholder: forwardFeedbackPlaceholder }
         : {}),
@@ -635,9 +658,8 @@ export function createComposerSignals(
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const connectorCompletion = createComposerConnectorCompletion(connector);
   const googleDrivePicker = createGoogleDrivePickerSignals({
-    threadId: options.threadId,
-    connector,
-    refreshConnectors$: connectorCompletion.refreshConnectors$,
+    uploadAttachment$: draft.uploadAttachment$,
+    saveDraft$: options.draft.save$,
   });
   return {
     threadId: options.threadId,
@@ -658,7 +680,10 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer),
-    suggestion: composerSuggestionSignals(workflowComposer),
+    suggestion: composerSuggestionSignals(
+      workflowComposer,
+      artifactSuggestions,
+    ),
     connector,
     connectorCompletion,
     draft: draftSignals,

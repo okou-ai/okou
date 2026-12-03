@@ -44,7 +44,7 @@ async fn finish(
         Some("test-catalog")
     );
     let request = server.next_request("initial catalog readiness").await;
-    assert!(request.starts_with("POST /api/runners/builtin-firewalls/resolve "));
+    assert!(request.starts_with("GET /api/runners/builtin-firewalls "));
     server.assert_finished().await;
     Ok(())
 }

@@ -20,7 +20,6 @@
     <string name="chat_inbox">受信トレイ</string>
     <string name="chat_mark_all_read">すべて既読にする</string>
     <string name="chat_mark_all_read_failed">チャットを既読にできませんでした。</string>
-    <string name="chat_mark_all_read_partial_failed">既読にしたチャット: %1$d件、更新できなかったチャット: %2$d件</string>
     <string name="chat_filter">フィルター</string>
     <string name="chat_back_to_inbox">受信トレイに戻る</string>
     <string name="chat_more_actions">その他の操作</string>

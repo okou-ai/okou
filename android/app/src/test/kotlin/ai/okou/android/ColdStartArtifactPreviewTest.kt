@@ -60,6 +60,7 @@ class ColdStartArtifactPreviewTest {
     fun restoredSearchPreviewCanCloseWhileWaitingForTheWorkspace() {
         var closed = false
         var recovering by mutableStateOf(false)
+        var selected by mutableStateOf("restored-artifact")
         compose.setContent {
             OkouTheme(false) {
                 ArtifactsRoute(
@@ -68,7 +69,7 @@ class ColdStartArtifactPreviewTest {
                     listWidth = null,
                     onClose = { closed = true },
                     onSource = {},
-                    searchArtifactId = "restored-artifact",
+                    searchArtifactId = selected,
                     startupRecovery = if (recovering) ({ Text("Retry workspace") }) else null,
                 )
             }
@@ -86,8 +87,19 @@ class ColdStartArtifactPreviewTest {
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
         compose.onNodeWithTag("artifact_catalog").assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { Snapshot.withMutableSnapshot { selected = "replacement-artifact" } }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+            compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         compose.runOnIdle { recovering = true }
         compose.onNodeWithText("Retry workspace").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
         scope.assertTextEquals("Search results")
         assertEquals(originalScope, scope.getUnclippedBoundsInRoot())
         close.performClick()

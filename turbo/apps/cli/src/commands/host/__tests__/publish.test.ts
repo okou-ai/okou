@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_HOSTED_SITE_ROBOTS_TXT } from "../../../lib/host/static-site";
 import { server } from "../../../mocks/server";
-import { hostCommand } from "../index";
+import { createHostCommand, hostCommand } from "../index";
 
 const PREPARE_URL = "http://localhost:3000/api/host/deployments/prepare";
 const COMPLETE_URL =
@@ -75,6 +75,122 @@ describe("okou host publish command", () => {
       "--title is required",
     );
     expect(mockConsoleLog.mock.calls).toHaveLength(0);
+  });
+
+  it("publishes a shared site with its cloned revision and every signed upload header", async () => {
+    const baseDeploymentId = "00000000-0000-4000-8000-000000000021";
+    const deploymentId = "00000000-0000-4000-8000-000000000022";
+    const siteId = "00000000-0000-4000-8000-000000000023";
+    const url = "https://shared-site.okou.app";
+    writeFileSync(join(tempDir, "index.html"), "<h1>Edited</h1>");
+    const uploads: string[] = [];
+    let published = false;
+    server.use(
+      http.post(PREPARE_URL, async ({ request }) => {
+        const input = hostedSitePrepareRequestSchema.parse(
+          await request.json(),
+        );
+        expect(input).toMatchObject({ site: "shared-site", baseDeploymentId });
+        expect(input.title).toBeUndefined();
+        return HttpResponse.json({
+          siteId,
+          deploymentId,
+          baseDeploymentId,
+          publicSlug: "shared-site",
+          url,
+          title: "Original title",
+          visibility: "private",
+          uploads: input.files.map((file) => {
+            return {
+              path: file.path,
+              uploadUrl: `https://uploads.example.com${file.path}`,
+              headers: {
+                "content-type": file.contentType,
+                "if-none-match": "*",
+                "x-amz-checksum-sha256": Buffer.from(
+                  file.sha256,
+                  "hex",
+                ).toString("base64"),
+              },
+            };
+          }),
+        });
+      }),
+      http.put(
+        "https://uploads.example.com/:file",
+        async ({ request, params }) => {
+          const bytes = Buffer.from(await request.arrayBuffer());
+          expect(request.headers.get("if-none-match")).toBe("*");
+          expect(request.headers.get("x-amz-checksum-sha256")).toBe(
+            createHash("sha256").update(bytes).digest("base64"),
+          );
+          uploads.push(String(params.file));
+          return new HttpResponse(null, { status: 200 });
+        },
+      ),
+      http.post(COMPLETE_URL, ({ params }) => {
+        expect(params.deploymentId).toBe(deploymentId);
+        expect(uploads).toEqual(["index.html"]);
+        published = true;
+        return HttpResponse.json({
+          siteId,
+          deploymentId,
+          publicSlug: "shared-site",
+          url,
+          status: "ready",
+          isActive: true,
+        });
+      }),
+    );
+    await createHostCommand().parseAsync([
+      "node",
+      "cli",
+      tempDir,
+      "--site",
+      "shared-site",
+      "--base-deployment",
+      baseDeploymentId,
+      "--json",
+    ]);
+    expect(published).toBe(true);
+    expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(url);
+  });
+
+  it("stops before uploading when the API does not acknowledge the cloned revision", async () => {
+    writeFileSync(join(tempDir, "index.html"), "<h1>Edited</h1>");
+    const upload = vi.fn();
+    server.use(
+      http.post(PREPARE_URL, () => {
+        return HttpResponse.json({
+          siteId: "00000000-0000-4000-8000-000000000023",
+          deploymentId: "00000000-0000-4000-8000-000000000022",
+          publicSlug: "shared-site",
+          url: "https://shared-site.okou.app",
+          title: "Original title",
+          visibility: "private",
+          uploads: [{ path: "/index.html", uploadUrl: INDEX_UPLOAD_URL }],
+        });
+      }),
+      http.put(INDEX_UPLOAD_URL, () => {
+        upload();
+        return new HttpResponse(null, { status: 200 });
+      }),
+    );
+    await expect(
+      createHostCommand().parseAsync([
+        "node",
+        "cli",
+        tempDir,
+        "--site",
+        "shared-site",
+        "--base-deployment",
+        "00000000-0000-4000-8000-000000000021",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+      "did not confirm the source deployment",
+    );
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it.each([

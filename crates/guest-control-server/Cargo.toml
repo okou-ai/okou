@@ -1,6 +1,6 @@
 [package]
 name = "guest-control-server"
-version = "0.25.5"
+version = "0.25.9"
 edition.workspace = true
 
 [dependencies]

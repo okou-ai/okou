@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { runnersBuiltinFirewallsResolveContract } from "@okouai/api-contracts/contracts/runners";
+import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -21,7 +21,7 @@ test("preview-connector-catalog.catalog-generation-001 serves the active catalog
     connectorCatalogContract,
   );
   const firewalls = setupApp({ context, routes: runnersRoutes })(
-    runnersBuiltinFirewallsResolveContract,
+    runnersBuiltinFirewallCatalogContract,
   );
 
   const list = await accept(catalog.list({ headers }), [200]);
@@ -34,11 +34,10 @@ test("preview-connector-catalog.catalog-generation-001 serves the active catalog
     [200],
   );
   const resolved = await accept(
-    firewalls.resolve({
+    firewalls.get({
       headers: {
         authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
       },
-      body: { names: ["github", "gitlab"] },
     }),
     [200],
   );
@@ -58,8 +57,7 @@ test("preview-connector-catalog.catalog-generation-001 serves the active catalog
       return connector.slug;
     }),
   ).toContain("gitlab");
-  expect(Object.keys(resolved.body.firewalls).sort()).toStrictEqual([
-    "github",
-    "gitlab",
-  ]);
+  expect(Object.keys(resolved.body.firewalls)).toStrictEqual(
+    expect.arrayContaining(["github", "gitlab"]),
+  );
 });

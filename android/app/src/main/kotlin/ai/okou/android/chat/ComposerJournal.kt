@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import java.io.File
+import kotlin.time.Duration.Companion.days
 import kotlin.time.TimeMark
 import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
@@ -89,6 +90,7 @@ data class ComposerMessagePreview(
     val sequence: Long? = null,
     val attachments: List<ChatAttachmentReference> = emptyList(),
     val attachmentFiles: Map<String, File> = emptyMap(),
+    internal val rejectedSend: PendingText? = null,
 )
 
 @Serializable
@@ -232,7 +234,6 @@ data class ComposerState(
     val checking: Set<String> = emptySet(),
     val recovering: Map<RecoverySelection, RecoveryOperationPhase> = emptyMap(),
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
-    val failed: Set<String> = emptySet(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
@@ -277,11 +278,35 @@ data class ComposerState(
         get() = journal?.entries?.values?.any { it.pending?.firstInput != null } == true
 
     internal fun messagesFor(threadId: String): List<ComposerMessagePreview> = buildList {
-        receiptMessages.values.filterTo(this) { it.threadId == threadId }
+        receiptMessages.values
+            .filter { it.threadId == threadId }
+            .forEach { preview ->
+                add(
+                    if (
+                        preview.rejectedSend != null &&
+                            !canRetryRejectedSend(threadId, preview.eventId)
+                    )
+                        preview.copy(rejectedSend = null)
+                    else preview,
+                )
+            }
         journal?.entries?.forEach { (key, entry) ->
             val pending = entry.pending?.takeIf { it.threadId == threadId } ?: return@forEach
-            add(pending.preview(sending = key in busy))
+            val preview = pending.preview(sending = key in busy)
+            val index = indexOfFirst { it.eventId == pending.eventId }
+            if (index < 0) add(preview) else set(index, preview)
         }
+    }
+
+    internal fun canRetryRejectedSend(threadId: String, eventId: String): Boolean {
+        val key = ComposerTarget(threadId).key
+        return journal != null &&
+            journal.entries[key]?.pending == null &&
+            (key !in busy || key in checking) &&
+            receiptMessages[eventId]
+                ?.rejectedSend
+                ?.takeIf { it.threadId == threadId }
+                ?.canReplayExistingSend() == true
     }
 
     internal fun pendingNewChat(threadId: String): ComposerTarget? =
@@ -322,6 +347,10 @@ data class ComposerState(
 
 internal val PendingText.displayText: String
     get() = send.prompt.takeUnless { send.hasTextContent == false }.orEmpty()
+
+// The retention sweep may remove the write's deduplication evidence at 30 days.
+internal fun PendingText.canReplayExistingSend(): Boolean =
+    started?.elapsedNow()?.let { it < 30.days } == true
 
 internal fun PendingText.preview(
     disposition: TextDisposition? = null,

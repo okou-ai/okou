@@ -18,6 +18,7 @@ use guest_contracts::diagnostics::{
     HttpCompletedAttemptDiagnostic,
 };
 use guest_telemetry::{log_info, log_warn};
+use runner_rpc_proto::debug_events::MAX_BATCH_BYTES;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -180,8 +181,20 @@ impl EventDeliverySender {
             crate::env::Framework::Pi => super::bounded_event_delivery::Framework::Pi,
             crate::env::Framework::Codex => super::bounded_event_delivery::Framework::Codex,
         };
-        let envelope_bytes = self.payload_envelope.singleton_bytes(0);
-        let budget = EVENT_DELIVERY_MAX_REQUEST_BYTES.saturating_sub(envelope_bytes);
+        let (transport, framing_bytes, max_request_bytes) = if send_http {
+            (
+                "HTTP",
+                self.payload_envelope.singleton_bytes(0),
+                EVENT_DELIVERY_MAX_REQUEST_BYTES,
+            )
+        } else {
+            (
+                "RPC",
+                super::debug_events::EVENT_SEPARATOR.len(),
+                MAX_BATCH_BYTES,
+            )
+        };
+        let budget = max_request_bytes.saturating_sub(framing_bytes);
         let prepared =
             match super::bounded_event_delivery::prepare_for_delivery(event, budget, framework) {
                 Ok(prepared) => prepared,
@@ -196,7 +209,7 @@ impl EventDeliverySender {
         else {
             log_warn!(
                 LOG_TAG,
-                "Discarding oversized {} event at sequence {sequence}: no safe representation fits the {EVENT_DELIVERY_MAX_REQUEST_BYTES}-byte request limit",
+                "Discarding oversized {} event at sequence {sequence}: no safe representation fits the {max_request_bytes}-byte {transport} limit",
                 framework.label(),
             );
             return Ok(());
@@ -211,15 +224,15 @@ impl EventDeliverySender {
         if let Some(reduction) = reduction {
             log_info!(
                 LOG_TAG,
-                "{} event reduced for delivery: seq={} event_type={} item_type={} original_event_bytes={} delivered_event_bytes={} original_request_bytes={} delivered_request_bytes={} fields={} fallback={}",
+                "{} event reduced for delivery: seq={} event_type={} item_type={} original_event_bytes={} delivered_event_bytes={} original_request_bytes={} delivered_request_bytes={} fields={} fallback={} transport={transport}",
                 framework.label(),
                 sequence,
                 labels.event_type,
                 labels.item_type,
                 reduction.original_bytes,
                 reduction.delivered_bytes,
-                envelope_bytes.saturating_add(reduction.original_bytes),
-                envelope_bytes.saturating_add(reduction.delivered_bytes),
+                framing_bytes.saturating_add(reduction.original_bytes),
+                framing_bytes.saturating_add(reduction.delivered_bytes),
                 reduction.fields.join(","),
                 reduction.fallback,
             );

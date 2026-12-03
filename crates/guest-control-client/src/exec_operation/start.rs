@@ -655,15 +655,15 @@ pub(crate) async fn exec_operation_stream_with_composite_on_shared_and_observer(
     .await
 }
 
-pub(crate) async fn exec_operation_cleanup_untracked_on_shared_with_write_observer(
+pub(crate) async fn exec_operation_cleanup_untracked_with_outcome(
     shared: &Arc<Shared>,
     command: &str,
     timeout_ms: u32,
     env: &[(&str, &str)],
     sudo: bool,
     write_observer: FrameWriteObserver,
-) -> io::Result<ExecOperationResult> {
-    exec_operation_cleanup_on_shared_with_tracking(
+) -> ExecOperationWaitOutcome<ExecOperationResult> {
+    exec_operation_cleanup_on_shared_with_tracking_outcome(
         shared,
         command,
         timeout_ms,
@@ -673,28 +673,6 @@ pub(crate) async fn exec_operation_cleanup_untracked_on_shared_with_write_observ
         write_observer,
     )
     .await
-}
-
-async fn exec_operation_cleanup_on_shared_with_tracking(
-    shared: &Arc<Shared>,
-    command: &str,
-    timeout_ms: u32,
-    env: &[(&str, &str)],
-    sudo: bool,
-    tracking: ExecOperationTracking<'_>,
-    write_observer: FrameWriteObserver,
-) -> io::Result<ExecOperationResult> {
-    exec_operation_cleanup_on_shared_with_tracking_outcome(
-        shared,
-        command,
-        timeout_ms,
-        env,
-        sudo,
-        tracking,
-        write_observer,
-    )
-    .await
-    .into_result()
 }
 
 async fn exec_operation_cleanup_on_shared_with_tracking_outcome(

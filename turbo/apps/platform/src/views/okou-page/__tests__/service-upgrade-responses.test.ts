@@ -1,23 +1,31 @@
-import { screen } from "@testing-library/react";
-import { ChatDatabaseHttpError } from "../../../signals/chat-database/http-error.ts";
+// @vitest-environment-options {"url":"https://app.okou.ai"}
+import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
+import { initSentry } from "../../../lib/sentry.ts";
 import {
   click,
   fill,
   setupPage,
   startPage,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import {
   findButton,
   RUN_THREAD_ID,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
+
 const context = testContext();
+
 function upgrade() {
   return HttpResponse.json(
     {
@@ -29,12 +37,15 @@ function upgrade() {
     { status: 426 },
   );
 }
+
 const updateDialog = { name: "Update required" } as const;
-test("fetch-003 Searching the connector catalog reveals a required client refresh after delivery", async () => {
+
+test("fetch-003 Searching the connector catalog reloads on a required client upgrade after delivery", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   await setupPage({ context, path: "/connectors" });
   const search = await screen.findByPlaceholderText("Find connectors");
   await findButton("Connect GitHub");
-  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
   const request = context.mocks.deferred<void>();
   const reply = context.mocks.deferred<void>();
   context.mocks.http.get(
@@ -47,13 +58,17 @@ test("fetch-003 Searching the connector catalog reveals a required client refres
   );
   await fill(search, "quarterly ledger");
   await request.promise;
-  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
   reply.resolve();
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toHaveTextContent("Refresh to get the latest version.");
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
 });
-test("shared-database-browser-005 The indicator service requires the member to update", async () => {
+
+test("shared-database-browser-005 The indicator service reloads the page when an update is required", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   const received = context.mocks.deferred<void>();
   const reply = context.mocks.deferred<void>();
   context.mocks.http.get(
@@ -71,13 +86,21 @@ test("shared-database-browser-005 The indicator service requires the member to u
   await opening.content;
   click(await findButton("Open chat list menu"));
   await received.promise;
-  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
   reply.resolve();
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toHaveTextContent("Refresh to get the latest version.");
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
 });
-test("worker-runtime-001 A chat database catch-up failure propagates its HTTP status and offers an update", async () => {
+
+test("worker-runtime-001 A chat database catch-up 426 aborts and reloads without reporting to Sentry", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.http.get("https://api.instatus.com/issues", () => {
+    return HttpResponse.json({});
+  });
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
   const body = context.mocks.deferred<void>();
   const received = context.mocks.deferred<void>();
@@ -92,16 +115,23 @@ test("worker-runtime-001 A chat database catch-up failure propagates its HTTP st
   const page = await startPage({
     context,
     path: RUN_PATH,
+    host: "app.okou.ai",
   });
   await received.promise;
   body.resolve();
-  await expect(page.ready).rejects.toMatchObject({ status: 426 });
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toBeVisible();
+  await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(sentry.reports).toStrictEqual([]);
 });
 
-test("message-port-017 the workspace snapshot rejects startup with its chat database HTTP status", async () => {
+test("message-port-017 A workspace snapshot 426 aborts and reloads without reporting to Sentry", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.http.get("https://api.instatus.com/issues", () => {
+    return HttpResponse.json({});
+  });
   const arrived = context.mocks.deferred<void>();
   const deliver = context.mocks.deferred<void>();
   context.mocks.http.get("*" + chatThreadsContract.snapshot.path, async () => {
@@ -114,12 +144,114 @@ test("message-port-017 the workspace snapshot rejects startup with its chat data
   const page = await startPage({
     context,
     path: "/workflows",
+    host: "app.okou.ai",
   });
   await arrived.promise;
   deliver.resolve();
-  await expect(page.ready).rejects.toBeInstanceOf(ChatDatabaseHttpError);
-  await expect(page.ready).rejects.toMatchObject({ status: 426 });
+  await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(sentry.reports).toStrictEqual([]);
+});
+
+test("realtime-token-001 Ably token renewal 426 aborts, closes realtime, reloads, and skips Sentry", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  const sentry = context.mocks.sentry();
+  initSentry();
+  context.mocks.http.get("https://api.instatus.com/issues", () => {
+    return HttpResponse.json({});
+  });
+  await setupPage({
+    context,
+    path: "/workflows",
+    host: "app.okou.ai",
+  });
+  await waitFor(() => {
+    expect(context.mocks.ably.hasChannelSubscription()).toBeTruthy();
+  });
+
+  const renewalRequested = context.mocks.deferred<void>();
+  context.mocks.http.post(
+    "*" + platformRealtimeTokenContract.create.path,
+    () => {
+      if (!renewalRequested.settled()) {
+        renewalRequested.resolve();
+      }
+      return upgrade();
+    },
+  );
+
+  const reauth = context.mocks.ably.triggerReauth(window._okou?.rootSignal);
+  await renewalRequested.promise;
+  await expect(reauth).rejects.toMatchObject({ name: "AbortError" });
+
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(context.mocks.ably.hasChannelSubscription()).toBeFalsy();
+  expect(sentry.reports).toStrictEqual([]);
+});
+
+test("force-upgrade-001 A repeat 426 for the same version within 30s falls back to the static refresh prompt instead of looping", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+
+  const first = createTestRuntime(context);
+  installPlatformLifecycle(first.signal);
+  await setupPage({ context: first, path: "/connectors" });
+  const firstSearch = await screen.findByPlaceholderText("Find connectors");
+  await findButton("Connect GitHub");
+  context.mocks.http.get("*" + connectorCatalogContract.discovery.path, () => {
+    return upgrade();
+  });
+  await fill(firstSearch, "quarterly ledger");
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  first.dispose();
+
+  const second = createTestRuntime(context);
+  installPlatformLifecycle(second.signal);
   await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toBeVisible();
+    setupPage({ context: second, path: "/connectors" }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  const dialog = await screen.findByRole("dialog", updateDialog);
+  expect(dialog).toBeVisible();
+  expect(dialog).toHaveTextContent("Refresh to get the latest version.");
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(reload).toHaveBeenCalledTimes(1);
+  click(await findButton("Refresh"));
+  expect(reload).toHaveBeenCalledTimes(2);
+});
+
+test("force-upgrade-002 Unavailable sessionStorage fails safe to the static refresh prompt without auto-reloading", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+
+  await setupPage({ context, path: "/connectors" });
+  const search = await screen.findByPlaceholderText("Find connectors");
+  await findButton("Connect GitHub");
+  context.mocks.http.get("*" + connectorCatalogContract.discovery.path, () => {
+    return upgrade();
+  });
+
+  const unavailableStorage = vi
+    .spyOn(window, "sessionStorage", "get")
+    .mockImplementation(() => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    });
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      unavailableStorage.mockRestore();
+    },
+    { once: true },
+  );
+
+  await fill(search, "quarterly ledger");
+
+  const dialog = await screen.findByRole("dialog", updateDialog);
+  expect(dialog).toBeVisible();
+  expect(dialog).toHaveTextContent("Refresh to get the latest version.");
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(reload).not.toHaveBeenCalled();
+  click(await findButton("Refresh"));
+  expect(reload).toHaveBeenCalledTimes(1);
 });

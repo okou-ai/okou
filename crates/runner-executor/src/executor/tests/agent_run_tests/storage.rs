@@ -196,6 +196,108 @@ async fn run_in_sandbox_inlines_warm_archives_with_artifact_for_fresh_home() {
 }
 
 #[tokio::test]
+async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let version = "next";
+    let url = "https://r2.example/archive";
+    let cases = [
+        ("isolated", "/home/user/artifact", 1024 * 1024, true),
+        ("custom", "/mnt/custom", 1024 * 1024, false),
+        ("small", "/home/user/artifact", 1024 * 1024 - 1, false),
+    ];
+    for (name, mount, size, inline) in cases {
+        let mut archive = extracted_archive();
+        archive.resize(size, 0);
+        let cache = config.home.storage_cache_dir(name, version);
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("archive.tar.gz"), &archive).unwrap();
+        drop(runner_host::lock::open_lock_file(&config.home.storage_lock(name, version)).unwrap());
+
+        let old = StorageManifest {
+            storages: vec![],
+            artifacts: vec![api_artifact(name, mount, "artifact-id", "old", url)],
+        };
+        let previous = StorageFingerprints::from_manifest(&old);
+        let mut ctx = minimal_context();
+        ctx.storage_manifest = Some(StorageManifest {
+            storages: vec![],
+            artifacts: vec![api_artifact(name, mount, "artifact-id", version, url)],
+        });
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+        let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+        let mut telemetry = test_telemetry(&config, &ctx);
+        let mut controls = RunControls::new(tokio_util::sync::CancellationToken::new(), None);
+        controls.prepared_storage = crate::executor::sandbox_run::prepare_storage(
+            &ctx,
+            Some(&previous),
+            &config,
+            &controls.cancel,
+            &mut telemetry,
+        )
+        .await
+        .unwrap();
+        assert!(controls.prepared_storage.is_some());
+        run_in_sandbox(
+            sandbox.as_ref(),
+            &ctx,
+            &config,
+            RunStart {
+                sandbox_startup_path: SandboxStartupPath::Home,
+                restore_guest_state: false,
+                reuse_result: SandboxReuseResult::PoolMiss,
+                home_reuse_result: HomeReuseResult::Reused,
+                prev_storage: Some(&previous),
+            },
+            &mut telemetry,
+            controls,
+        )
+        .await
+        .unwrap();
+
+        let calls = overrides.storage_manifest_calls();
+        let [submitted] = calls.as_slice() else {
+            panic!("expected one Storage apply");
+        };
+        let (json, sources) = if inline {
+            let (json, payload) = storage_files::split_input(&submitted.manifest_json).unwrap();
+            (
+                json,
+                storage_files::inline_archives::decode(payload).unwrap(),
+            )
+        } else {
+            (submitted.manifest_json.as_slice(), HashMap::new())
+        };
+        let manifest: Manifest = serde_json::from_slice(json).unwrap();
+        assert_eq!(manifest.cleanup_paths, [mount]);
+        let [artifact] = manifest.artifacts.as_slice() else {
+            panic!("expected one replacement Artifact");
+        };
+        assert_eq!(artifact.vas_version_id.as_deref(), Some(version));
+        let source = artifact
+            .archive_url
+            .as_deref()
+            .unwrap()
+            .strip_prefix("file://")
+            .unwrap();
+        if inline {
+            assert_eq!(sources.len(), 1);
+            assert_eq!(sources.get(source), Some(&archive.as_slice()));
+            assert!(overrides.write_files_calls().is_empty());
+        } else {
+            let writes = overrides.write_files_calls();
+            assert_eq!(writes.len(), 1);
+            assert_eq!(writes[0].files.len(), 1);
+            assert_eq!(writes[0].files[0].path, source);
+            assert_eq!(writes[0].files[0].content, archive);
+        }
+        assert_eq!(overrides.start_agent_process_calls().len(), 1);
+    }
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
+}
+
+#[tokio::test]
 async fn prepared_blank_applies_a_small_fresh_artifact_inline_or_stages_it_for_a_custom_mount() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;

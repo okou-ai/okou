@@ -31,7 +31,7 @@
 //! the resolved plan is finally converted to the guest manifest for execution.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
@@ -358,6 +358,24 @@ pub fn build_storage_plan(
 }
 
 impl StoragePlan {
+    /// A reused Home may keep one replacement archive off the staging
+    /// filesystem if the Guest will clean its complete destination first.
+    pub fn can_inline_home_artifact_replacement(&self) -> bool {
+        let [artifact] = self.artifacts.as_slice() else {
+            return false;
+        };
+        matches!(artifact.action, ArtifactAction::Download { .. })
+            && self
+                .storages
+                .iter()
+                .all(|entry| matches!(entry.action, StorageAction::ReuseExisting))
+            && is_isolated_home_artifact_cleanup(
+                &artifact.mount_path,
+                &self.cleanup_paths,
+                self.storages.iter().map(|entry| entry.mount_path.as_str()),
+            )
+    }
+
     fn preserved_mounts(&self) -> impl Iterator<Item = PathBuf> + '_ {
         self.storages
             .iter()
@@ -795,6 +813,30 @@ impl StoragePlan {
             ArchiveSource::Remote(url) | ArchiveSource::GuestStaged(url) => url,
         })
     }
+}
+
+pub(crate) fn is_isolated_home_artifact_cleanup<'a>(
+    target: &str,
+    cleanup_paths: &[String],
+    mut retained: impl Iterator<Item = &'a str>,
+) -> bool {
+    if !matches!(cleanup_paths, [path] if path == target) {
+        return false;
+    }
+    let target = Path::new(target);
+    let home = Path::new("/home/user");
+    target.starts_with(home)
+        && target != home
+        && !target.as_os_str().as_encoded_bytes().contains(&0)
+        && normalize_path(target).as_os_str() == target.as_os_str()
+        && retained.all(|mount| {
+            let path = Path::new(mount);
+            path.starts_with(home)
+                && !path.as_os_str().as_encoded_bytes().contains(&0)
+                && !path.components().any(|part| part == Component::ParentDir)
+                && !target.starts_with(path)
+                && !path.starts_with(target)
+        })
 }
 
 fn record_removed_mounts<'a>(

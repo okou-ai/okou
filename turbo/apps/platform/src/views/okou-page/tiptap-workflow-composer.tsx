@@ -528,10 +528,12 @@ function useComposerMentionSuggestions(
   const chatThreadResult = useLastResolved(
     composer.suggestion.chatThreadSuggestions$,
   );
+  const scopeKey = useGet(composer.suggestion.chatThreadSuggestionScopeKey$);
   const result =
     chatThreadRange &&
     chatThreadResult &&
-    chatThreadResult.query === chatThreadRange.query
+    chatThreadResult.query === chatThreadRange.query &&
+    chatThreadResult.scopeKey === scopeKey
       ? chatThreadResult
       : null;
   const chatThreads = result?.chatThreads ?? [];

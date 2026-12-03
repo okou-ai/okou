@@ -123,9 +123,12 @@ class ConversationTurnsTest {
         val completed = row(3, "run.completed", time = "10:00:46")
         assertNull(transcript(input, reply).followupKey)
         val finished = checkNotNull(content(input, reply, completed).completion)
-        assertEquals(completed.id, finished.eventId)
         assertEquals(reply.id, finished.anchorKey)
         assertEquals(input.id, finished.followupKey)
+        assertEquals(
+            java.time.Instant.parse("2026-11-24T10:00:46Z").toEpochMilli(),
+            finished.completedAtMillis,
+        )
         assertEquals(
             46_000L,
             content(input, reply, completed).messages.last().summary?.elapsedMillis(0),

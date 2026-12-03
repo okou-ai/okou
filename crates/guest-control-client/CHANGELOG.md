@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.24.11](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.10...guest-control-client-v0.24.11) (2026-12-03)
+
+## [0.24.10](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.9...guest-control-client-v0.24.10) (2026-12-03)
+
+## [0.24.9](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.8...guest-control-client-v0.24.9) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** share file result stderr validation ([#53148](https://github.com/okou-ai/okou/issues/53148)) ([40a93bc](https://github.com/okou-ai/okou/commit/40a93bc46ad88b01139a6eb3f126d52602467891))
+
+## [0.24.8](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.7...guest-control-client-v0.24.8) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** share file write response decoding ([#53109](https://github.com/okou-ai/okou/issues/53109)) ([f05fd3c](https://github.com/okou-ai/okou/commit/f05fd3cc34dbed8273cd14b6282e5bd1097f9aa9))
+
+## [0.24.7](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.6...guest-control-client-v0.24.7) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** bind file write locks to path reservations ([#53082](https://github.com/okou-ai/okou/issues/53082)) ([142c43e](https://github.com/okou-ai/okou/commit/142c43e5e8b4af1cd051f8d8183bcac023c6aeb1))
+* **guest-control-client:** make fenced exec ownership complete ([#53075](https://github.com/okou-ai/okou/issues/53075)) ([d44d3ca](https://github.com/okou-ai/okou/commit/d44d3ca5204edf489a3f6c215216a2267df650bb))
+
+## [0.24.6](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.5...guest-control-client-v0.24.6) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-control-client:** bind pending control routes to their cleanup owner ([#53073](https://github.com/okou-ai/okou/issues/53073)) ([866498a](https://github.com/okou-ai/okou/commit/866498a4c8d540be5eaf7e6a1d174bbc3f482c00))
+
 ## [0.24.5](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.4...guest-control-client-v0.24.5) (2026-12-02)
 
 ## [0.24.4](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.3...guest-control-client-v0.24.4) (2026-12-02)

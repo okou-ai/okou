@@ -129,12 +129,6 @@ async function guideFixtures(engine: Engine, deckFormat?: "pptx" | "html") {
         body: {
           switches: {
             [FeatureSwitchKey.CodexExecution]: engine === "codex",
-            ...(deckFormat
-              ? {
-                  [FeatureSwitchKey.PresentationOutputFormat]: true,
-                  [FeatureSwitchKey.PresentationConvert]: deckFormat === "pptx",
-                }
-              : {}),
           },
         },
       }),

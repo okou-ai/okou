@@ -80,7 +80,7 @@ function selectMail(panel: HTMLElement, number: number): void {
 
 async function sendConfirmation(quantity: number): Promise<HTMLElement> {
   return await screen.findByRole("dialog", {
-    name: `Send ${String(quantity)} emails?`,
+    name: `Send ${String(quantity)} ${quantity === 1 ? "email" : "emails"}?`,
   });
 }
 
@@ -126,6 +126,8 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
   expect(mailbox.sends).toStrictEqual([]);
 
+  await within(card).findByText("2 emails");
+  await within(card).findByText("Draft");
   const panel = await openBatch(card);
   expect(panel).toHaveAttribute("aria-label", "Partner review");
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
@@ -133,10 +135,10 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   const outlook = batchRow(panel, second);
   expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(2);
   expect(within(panel).queryByText("Proposal 99")).toBeNull();
-  expect(gmail).toHaveTextContent("studio@example.com");
-  expect(outlook).toHaveTextContent("sales@example.com");
-  expect(gmail).toHaveTextContent("Gmail");
-  expect(outlook).toHaveTextContent("Outlook");
+  expect(gmail).toHaveTextContent("reviewer@example.com");
+  expect(outlook).toHaveTextContent("partner@example.com");
+  expect(gmail).not.toHaveTextContent("studio@example.com");
+  expect(outlook).not.toHaveTextContent("sales@example.com");
   expect(
     within(gmail).getByRole("checkbox", { name: "Select Proposal 1" }),
   ).toBeChecked();
@@ -166,10 +168,12 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
 
-  await expect(findBatchSendButton(panel, "Send all 2")).resolves.toBeEnabled();
+  await expect(
+    findBatchSendButton(panel, "Send 2 emails"),
+  ).resolves.toBeEnabled();
   // Ready members start selected; leave only the Outlook member selected.
   selectMail(panel, 1);
-  click(await findBatchSendButton(panel, "Send 1 selected"));
+  click(await findBatchSendButton(panel, "Send 1 email"));
 
   const cancelled = await sendConfirmation(1);
   expect(mailbox.sends).toStrictEqual([]);
@@ -179,7 +183,7 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   });
   expect(mailbox.sends).toStrictEqual([]);
 
-  click(await findBatchSendButton(panel, "Send 1 selected"));
+  click(await findBatchSendButton(panel, "Send 1 email"));
   const confirmation = await sendConfirmation(1);
   expect(mailbox.sends).toStrictEqual([]);
   click(await findMailButton("Send", confirmation));
@@ -188,6 +192,8 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   await waitFor(() => {
     expect(confirmation).not.toBeInTheDocument();
   });
+  await within(card).findByText("2 emails · 1 sent");
+  await within(card).findByText("1 draft");
   expect(mailbox.sends).toStrictEqual([second]);
   expect(
     within(batchRow(panel, first)).getByRole("checkbox", {
@@ -216,7 +222,7 @@ test("CC-only and BCC-only drafts are ready and sendable in the same batch", asy
   });
   await readyChat();
   const panel = await openBatch();
-  const send = await findBatchSendButton(panel, "Send all 2");
+  const send = await findBatchSendButton(panel, "Send 2 emails");
   expect(send).toBeEnabled();
   click(send);
   const confirmation = await sendConfirmation(2);
@@ -279,7 +285,7 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
   expectSelectionBlocked(batchRow(panel, sentId), "Proposal 3");
 
-  click(await findBatchSendButton(panel, "Send all 2"));
+  click(await findBatchSendButton(panel, "Send 2 emails"));
 
   const dialog = await sendConfirmation(2);
   expect(mailbox.sends).toStrictEqual([]);
@@ -313,9 +319,10 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     expect(mailbox.sends).toStrictEqual([first, second]);
     expectSelectionBlocked(batchRow(panel, first), "Proposal 2");
     expectSelectionBlocked(batchRow(panel, second), "Proposal 1");
-    await expect(
-      findBatchSendButton(panel, "Send 0 selected"),
-    ).resolves.toBeDisabled();
+    click(await findMailButton("Drafts", panel));
+    await within(panel).findByText("No drafts left");
+    expect(mailButton("Expand all", panel)).toBeNull();
+    expect(panel.querySelector("footer")).toBeNull();
   } finally {
     if (!releaseFirst.settled()) {
       releaseFirst.resolve();
@@ -370,7 +377,7 @@ test("A partial send keeps a 409 outcome unknown across close, reopen, and a rea
   let panel = await openBatch();
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
   selectMail(panel, 3);
-  click(await findBatchSendButton(panel, "Send 2 selected"));
+  click(await findBatchSendButton(panel, "Send 2 emails"));
   const dialog = await sendConfirmation(2);
   click(await findMailButton("Send", dialog));
 
@@ -385,7 +392,7 @@ test("A partial send keeps a 409 outcome unknown across close, reopen, and a rea
   await findBatchStatus(panel, uncertain, "Outcome unknown");
   let row = batchRow(panel, uncertain);
   expectSelectionBlocked(row, "Proposal 2");
-  click(await findMailButton("Expand Proposal 2", row));
+  click(await findMailButton("Expand partner@example.com · Proposal 2", row));
   await within(row).findByText("Message contents 2");
   expectMailActionBlocked("Send", row);
   expect(
@@ -424,7 +431,7 @@ test("A partial send keeps a 409 outcome unknown across close, reopen, and a rea
   });
   expectSelectionBlocked(batchRow(panel, first), "Proposal 1");
   expectSelectionBlocked(row, "Proposal 2");
-  click(await findBatchSendButton(panel, "Send all 1"));
+  click(await findBatchSendButton(panel, "Send 1 email"));
   const remainingDialog = await sendConfirmation(1);
   click(await findMailButton("Send", remainingDialog));
 
@@ -466,7 +473,7 @@ test("A sent member is shared by the batch and the existing single email card an
   const panel = await openBatch();
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
   selectMail(panel, 2);
-  click(await findBatchSendButton(panel, "Send 1 selected"));
+  click(await findBatchSendButton(panel, "Send 1 email"));
   const confirmation = await sendConfirmation(1);
   click(await findMailButton("Send", confirmation));
 
@@ -515,7 +522,7 @@ test("An unknown batch member also blocks the existing single email sidebar afte
   await readyChat();
   const panel = await openBatch();
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
-  click(await findBatchSendButton(panel, "Send all 1"));
+  click(await findBatchSendButton(panel, "Send 1 email"));
   const confirmation = await sendConfirmation(1);
   click(await findMailButton("Send", confirmation));
 
@@ -543,9 +550,7 @@ test("An unknown batch member also blocks the existing single email sidebar afte
 
   await findBatchStatus(reopened, id, "Outcome unknown");
   expectSelectionBlocked(batchRow(reopened, id), "Proposal 1");
-  await expect(
-    findBatchSendButton(reopened, "Send 0 selected"),
-  ).resolves.toBeDisabled();
+  await expect(findBatchSendButton(reopened, "Send")).resolves.toBeDisabled();
   expect(mailbox.sends).toStrictEqual([id]);
 });
 
@@ -743,22 +748,9 @@ test("With MailBatchSend off the batch stays a portable plain link and legacy si
   expect(mailbox.sends).toStrictEqual([]);
 });
 
-test.each([
-  {
-    name: "staff",
-    userId: "test-user-123",
-    orgId: MAIL_BATCH_STAFF_ORG_ID,
-    view: "batch",
-  },
-  {
-    name: "customer",
-    userId: "customer-mail-user",
-    orgId: "org_customer",
-    view: "detail",
-  },
-])(
-  "An unauthorized $name with a stored true override cannot load batch markdown or a direct thread URL",
-  async ({ userId, orgId, view }) => {
+test.each(["batch", "detail"] as const)(
+  "A customer with a stored true override cannot load batch markdown or a direct %s URL",
+  async (view) => {
     const id = batchMailId(1);
     const url = batchMailUrl([id], "Private review");
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
@@ -779,7 +771,7 @@ test.each([
       context,
       path: `${RUN_PATH}?${params.toString()}`,
       host: "app.okou.ai",
-      ...batchMailPageFixture(true, userId, orgId),
+      ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
     });
 
     const transcript = await readyChat();

@@ -8,8 +8,12 @@ chats. Keep input visible while history loads. Apply
 actions. Within a ready workspace, `+` opens Chat Options from the first
 frame and Send follows draft and attachment eligibility.
 
-Use an end-to-end composer container up to 768dp wide with
-`SurfaceContainerLow`, 20dp corners and 1dp `Outline`. On input focus
+Center the shared `ChatComposerField` in its available pane. Cap the
+composer layout at 768dp before applying its side insets. Use the same
+horizontal frame bounds and base appearance in new chats, existing chats,
+and [For You](for-you.md#directions-and-send-outcomes) at the same pre-IME
+window size and available pane width. Use `SurfaceContainerLow`, 20dp corners
+and 1dp `Outline` for the input frame. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use 16/26sp
 `OnSurface` text. For empty text show `Message` with the same size, spacing
 and line height in supporting color. Align the empty cursor and hint
@@ -40,13 +44,18 @@ with a 48 × 48dp attachment-count entry. Use an 18dp
 96dp image area, and bottom `Done`.
 
 Follow the union of keyboard and navigation insets with the platform
-animation. Preserve composer mode and cap when the keyboard opens.
+animation. Preserve the horizontal frame bounds when the keyboard opens.
+In chats, preserve the composer mode and text height cap.
 In very low remaining space allow the input region to scroll to
 attachments and Send. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
 Stop and jump placement follow [reading and live history](conversation.md#reading-and-live-history).
 Use the compact full-screen panel with scrollable body and accessible Back
 and submit for tool, task review and share details.
+
+The For You direction editor uses the shared width and mode rules with a
+[vertical layout exception](for-you.md#low-space-above-the-keyboard)
+when space above the keyboard is limited.
 
 ## Draft persistence
 
@@ -76,20 +85,26 @@ scroll and keyboard across resize, Back and returns from other surfaces.
 
 ## Project target
 
-On the new-chat screen, align a single-line `Send to` overlay to the input
-start, 6dp above the frame. Use `SurfaceContainerLow`, 12dp corners,
-8dp horizontal and 3dp vertical padding and a 6dp item gap. Use a
-supporting-color prefix and 16dp icon, and `OnSurface` `labelLarge` target.
-With an actionable target selector, show a trailing down chevron, use
-the default pressed and focus treatment, and keep a 48dp minimum target.
-Ellipsize long names and announce the full destination and role.
-Position it as an overlay that follows the input and IME.
+Show the floating `Send to` destination in a selected Material 3
+`InputChip`. Use the component defaults for color, shape, border, label,
+padding and interaction feedback. The enabled selected container uses
+`SecondaryContainer`. Put the destination icon, when present, in the
+leading slot, followed by a single-line label containing `Send to` and the
+destination name. Ellipsize long labels. Use the trailing slot for a down
+chevron when the chip has a destination picker.
 
-| Destination      | Label and selector                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------- |
-| Outside Project  | `Send to Outside Projects` with chevron. This is the Home default.                             |
-| Existing Project | `Send to`, folder icon and Project name. This is the default when started inside that Project. |
-| Pending Project  | `Send to`, folder-add icon and chosen name. Keep it in the draft until first send.             |
+In new chat, expose the chip as a button with the full `Send to` label and
+keep the platform minimum touch target.
+
+Align the chip's visible start with the input start, 6dp above the frame.
+The overlay follows the input and IME without resizing the input or
+moving surrounding content when the chip appears or leaves.
+
+| Destination      | Leading icon                             | Single-line label                       | Notes                                        |
+| ---------------- | ---------------------------------------- | --------------------------------------- | -------------------------------------------- |
+| Outside Projects | None                                     | `Send to Outside Projects`              | Home default.                                |
+| Existing Project | `folder`                                 | `Send to` followed by the Project name. | Default when started inside the Project.     |
+| Pending Project  | `create_new_folder` (folder with a plus) | `Send to` followed by the chosen name.  | Keep the name in the draft until first send. |
 
 Open the [shared selection panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 titled `Send to`. Show `Outside Projects`, then available Projects in list
@@ -103,9 +118,9 @@ Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, references and cursor or selection
 on every change. Restore focus and the previous keyboard state.
 
-Freeze the target on Send. Keep the overlay and its target visible and
-disabled while confirming the attempt. Existing Project or outside
-uses normal first send. The pending-Project operation covers Project, chat
+Freeze the target on Send. Keep the chip and chevron visible with the default
+disabled selected appearance while confirming the attempt. Existing Project or
+outside uses normal first send. The pending-Project operation covers Project, chat
 and first message as one submission. Publish the new Project and its
 chat together after confirming receipt. From that point the chat bar
 shows its Project. Fade out the overlay in place for 150ms with exit
@@ -115,8 +130,10 @@ reading position stable throughout.
 On an unknown result, use [first-send confirmation](#first-send-confirmation)
 for the original Project, chat, and message as one submission. Keep the
 original target locked and show only confirmed membership in Inbox. On
-confirmed failure restore the name, draft, attachments and target selector.
-If the target is invalid, explain in place and let the user choose again.
+definitive rejection keep the restored destination visible in `Send to` and
+re-enable the selector. If the selected Project is unavailable, keep Send
+disabled until the user selects a destination again, including after the
+failure Snackbar disappears.
 
 ## Chat Options and references
 
@@ -135,7 +152,6 @@ aligned to the leading icon and 4dp above the first row.
 | Template                 | Search by name and preview. Insert a reference chip into the draft and save template use for send.                                                                                                                                                           |
 | Chat                     | Search accessible chats by name. Insert a reference chip and open its info to reach the original chat or message. If invalid, explain `Source unavailable`.                                                                                                  |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry once the available set is only Auto and current choice is Auto. Retain the entry for a specific saved model so Auto remains selectable. |
-| Cloud Browser            | New chat shows the local default and permits an explicit choice. Existing chat changes immediately and saves in the background. Enabling Cloud Browser replaces another computer access mode. Failure uses the confirmed option and in-panel reason.         |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) with account availability and default policy.                                                                                                                                              |
 
 Capture the cursor on open. Insert after a selected range, otherwise at
@@ -157,15 +173,25 @@ restores cursor and configured keyboard.
 ### Per-chat settings
 
 For new chats use the member's model and advanced defaults. Carry explicit
-draft model and computer-access overrides at creation. Existing chat
-model, reasoning effort, fast mode and computer-access settings apply
-optimistically and save in order. Send can proceed while those saves
-are pending, using the server settings saved when the submission is
-processed. An already running task and delivered follow-ups keep its
-launch settings. Existing connector account writes hold Send in place
-with a reason until settled. Execution uses confirmed access and current
-authorization. Roll back only the failed/unknown change while retaining
-newer valid settings, draft, attachments, panel and focus.
+draft model overrides at creation. For computer access, member Settings
+exposes the [Cloud Browser default](settings.md#preference-defaults-and-scope)
+for new chats.
+
+In an existing chat, display changes to model, reasoning effort and fast
+mode immediately and save them in order in the background. Keep Send
+available during these saves when the message is otherwise ready. The
+server takes the model, reasoning effort and fast mode from the chat
+settings saved when it processes the Android submission. The next turn
+can use the previous setting even when the composer shows the new
+selection. For computer access chosen on another client, the server uses
+the chat setting saved when it prepares a new run. An already running task
+and its delivered follow-ups keep the task's launch settings.
+
+Existing connector account writes hold Send in place with a reason until
+settled. Execution uses confirmed access and current authorization. Keep
+unconfirmed model changes in the model panel's check flow. On rejection,
+roll back only the rejected change while retaining newer valid settings,
+draft, attachments, panel and focus.
 
 ## Slash workflow suggestions
 
@@ -307,7 +333,13 @@ a terminal rejection, loss of access, or the end of the app process.
   history. On definitive rejection, keep the original bubble and replace
   its progress with the centered 14dp Material Symbols Outlined `error`
   icon in the same slot. Use `Error` and announce the `Not sent` state on
-  the bubble. Keep the bubble's content and position.
+  the bubble. Keep the bubble's content and position. When the send request
+  was definitively rejected and the original submission remains safely
+  replayable in memory, the icon is a button labeled `Retry this same message`.
+  Tap it to retry the frozen submission with its original identifiers.
+  Return the same bubble and slot to `Sending…`. Keep any newer draft and
+  allow only one send at a time for the chat. Another definitive rejection
+  restores the retry button while the submission remains eligible.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress
   immediately and keep the confirmed bubble visible before history
   arrives. Merge the same message in place when it does. Queue status
@@ -337,8 +369,17 @@ Keep the destination label visible and its selection locked until the attempt
 settles. Use the same bubble and progress indicator for all first-send
 destinations. When acceptance remains unknown and the original IDs are no
 longer safe to resend, continue checking those IDs with the shared backoff
-for the lifetime of the active attempt. On a definitive rejection, restore
-the editable draft and destination and show the existing failure feedback.
+for the lifetime of the active attempt.
+
+On definitive rejection, return to the new-chat editor and restore the
+submitted draft, attachments, references and destination. Keep edits made
+while sending. Show the [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
+once for each rejection in the originating detail pane. Use
+`Couldn’t send. Your draft is kept.` for an ordinary rejection and
+`This project is unavailable. Choose another destination.` when the
+selected Project becomes unavailable. Place the Snackbar above `Send to`
+with an 8dp gap and leave the chooser reachable. The Snackbar takes no
+layout space and follows the shared timeout and accessibility behavior.
 
 ### Queue and Stop
 
@@ -389,26 +430,51 @@ and gesture context and return once.
 
 ## Acceptance scenarios
 
+- Compare the input frame's left and right edges in new chat, existing
+  chat, and For You. Repeat on a phone, in a wide detail pane including
+  one where the 768dp cap applies, and in compact height with the IME open.
+  Include the [For You low-space scenarios](for-you.md#acceptance-scenarios).
 - Verify ordinary mode at 520dp with IME shrinking the remaining height:
   text cap is 156dp at baseline, attachments remain inline. At 479dp
   keep one line and count entry across IME, then resize to 480dp and
   retain draft, cursor, upload and reading position. At 200% text in
   short landscape, exercise full-screen review with both actions reachable.
 - Open outside Project, existing Project, and pending-name destinations.
+  Verify the label starts the chip for Outside Projects. For an existing
+  Project or pending name, verify the plain folder or folder with a plus
+  appears before the label. Check the trailing down chevron for all three
+  destinations, including while the first send is pending and after rejection.
   Check one-line clipped label, focus, IME and no content displacement,
   including the post-send fade. Lose the first-send receipt and verify
   automatic retries retain the original input and destination. Accept a
   late receipt and verify one result per submission, including one Project,
   one chat and one first message for a new Project. Keep newer edits.
-  Verify confirmed failure preserves the pending name and attachments.
+  Verify rejection preserves the pending name, attachments and newer edits.
+- Check the selected destination chip in light and dark, including a long
+  name at large text size in a short window. Verify the full accessible name
+  and default disabled appearance during send.
 - Hold an existing-chat write and each first-send destination through a slow
   response, unknown result, status check and backoff. Verify one original
   bubble and one `Sending…` indicator with the same geometry and semantics
   throughout, including the static arc at reduced motion. Verify late
   acceptance removes progress in place. On a definitive rejection in an
   existing chat, verify the same slot shows the error icon and the bubble
-  announces `Not sent`. On a first-send rejection, verify the restored
-  draft and destination. Check the destination while confirmation is pending.
+  announces `Not sent`. Check the destination while confirmation is pending.
+- Reject a first send outside Projects, to an existing Project and with a
+  pending Project. Verify the restored editor shows one shared Snackbar above
+  `Send to` without moving the input. Reject a retry while that notice is
+  visible. When it expires, verify the new failure appears once. Leave the
+  originating pane and verify its notice disappears. Settle another rejection
+  off-pane and verify the draft is restored without displaying the notice on
+  the other pane or on return.
+- Reject a first send because its Project is unavailable. Verify the
+  unavailable-Project Snackbar and the retained destination. Let it expire,
+  verify Send is still disabled, and select a destination to re-enable Send.
+- Tap the eligible error icon after a definitive existing-chat send rejection.
+  Verify that the original bubble returns to sending in place, the request
+  keeps its original identifiers and content, and newer draft edits survive.
+  Verify that repeated taps cannot create a second send and that acceptance
+  removes progress in place.
 - For an existing chat, new chat, and new chat with a new Project, use a test
   clock to cover both a write that never arrived and an accepted write whose
   receipt was lost. Within the safe resend window verify every write uses
@@ -425,6 +491,13 @@ and gesture context and return once.
 - Fail one of several uploads through retry exhaustion. Try original
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.
+- Hold a save for an existing chat's model, reasoning effort, or fast
+  mode. Verify the new selection appears immediately and Send remains
+  available. Compare submissions that start new runs before and after
+  the save reaches the server. Verify each uses the setting saved when
+  the server processes the submission. Check that an active task keeps
+  its launch settings. For a computer-access change made on another
+  client, compare new runs prepared before and after that change is saved.
 - Hold a send receipt, deliver queue state first, and then release
   receipt and history. Verify one bubble and scoped count. Withdraw
   or skip and fail it with the panel open and closed. Confirm no

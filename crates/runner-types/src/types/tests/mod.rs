@@ -43,6 +43,7 @@ fn execution_context_deserializes_pi_sandbox_resources() {
         "sandboxToken": "tok",
         "firewallToken": "host-firewall",
         "cliAgentType": "pi",
+        "debugRun": false,
         "piSessionId": "22222222-2222-4222-8222-222222222222",
         "piLaunchConfig": { "schemaVersion": 2 },
         "piModelConfig": {
@@ -101,6 +102,7 @@ fn execution_context_preserves_optional_first_run_context() {
             "sandboxToken": "tok",
             "firewallToken": "host-firewall",
             "cliAgentType": "claude-code",
+            "debugRun": false,
             "platformEnvironment": {},
             "connectorRuntimeTargets": []
         });
@@ -120,6 +122,7 @@ fn execution_context_rejects_legacy_expanded_firewall_entry() {
         "sandboxToken": "tok",
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
+        "debugRun": false,
         "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
@@ -147,6 +150,7 @@ fn execution_context_rejects_unknown_firewall_kind() {
         "sandboxToken": "tok",
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
+        "debugRun": false,
         "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
@@ -528,6 +532,7 @@ fn cli_agent_session_id_returns_none_without_supplied_id() {
         "sandboxToken": "tok",
         "firewallToken": "host-firewall",
         "cliAgentType": "claude_code",
+        "debugRun": false,
         "billableFirewalls": [],
         "platformEnvironment": {},
         "connectorRuntimeTargets": []
@@ -545,6 +550,7 @@ fn execution_context_requires_custom_connector_routing_values() {
             "sandboxToken": "tok",
             "firewallToken": "host-firewall",
             "cliAgentType": "claude_code",
+            "debugRun": false,
             "billableFirewalls": [],
             "platformEnvironment": {},
             "connectorRuntimeTargets": [target]
@@ -594,7 +600,7 @@ fn execution_context_requires_custom_connector_routing_values() {
 #[test]
 fn cli_agent_session_identity_uses_native_intent_and_local_submission() {
     let mut context: ExecutionContext = serde_json::from_value(json!({
-            "runId": "550e8400-e29b-41d4-a716-446655440000", "prompt": "hello", "sandboxToken": "tok", "firewallToken": "host-firewall", "cliAgentType": "claude-code", "platformEnvironment": {},
+            "runId": "550e8400-e29b-41d4-a716-446655440000", "prompt": "hello", "sandboxToken": "tok", "firewallToken": "host-firewall", "debugRun": false, "cliAgentType": "claude-code", "platformEnvironment": {},
             "connectorRuntimeTargets": [],
             "nativeContinuation": { "sessionId": "native-session", "generationRunId": "550e8400-e29b-41d4-a716-446655440001", "recoveryPrompt": null }
         })).unwrap();

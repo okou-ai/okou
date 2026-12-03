@@ -14,6 +14,135 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1221.0](https://github.com/okou-ai/okou/compare/app-v0.1220.0...app-v0.1221.0) (2026-12-03)
+
+
+### Features
+
+* **app:** show like and dislike inline on chat responses ([#53245](https://github.com/okou-ai/okou/issues/53245)) ([275a861](https://github.com/okou-ai/okou/commit/275a861b7d66214c74643c1527cc95dff04a48c1))
+
+
+### Bug Fixes
+
+* **app:** restore google drive picker account switching ([#53228](https://github.com/okou-ai/okou/issues/53228)) ([b81c76f](https://github.com/okou-ai/okou/commit/b81c76f3d028c37bf3ecaeed3eed383569295c9b))
+* remove edit-original shortcuts from artifacts ([#53241](https://github.com/okou-ai/okou/issues/53241)) ([b1d9c58](https://github.com/okou-ai/okou/commit/b1d9c58d0628b01b3519518969afda014ec95423))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.1
+    * @okouai/core bumped to 8.906.1
+    * @okouai/ui bumped to 1.24.1
+
+## [0.1220.0](https://github.com/okou-ai/okou/compare/app-v0.1219.1...app-v0.1220.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+* **mail:** enable batch draft review for staff workspaces ([#53166](https://github.com/okou-ai/okou/issues/53166)) ([e82273f](https://github.com/okou-ai/okou/commit/e82273f842f45238941091cd6cabadfefd9e47d7))
+
+
+### Bug Fixes
+
+* **app:** prevent PPTX follow-up buttons from flickering ([#53156](https://github.com/okou-ai/okou/issues/53156)) ([b864511](https://github.com/okou-ai/okou/commit/b8645112c54d2cf0b6303c9c52539b9671320614))
+* **mail:** refine web batch review ([#53159](https://github.com/okou-ai/okou/issues/53159)) ([f1103c2](https://github.com/okou-ai/okou/commit/f1103c2f420621011e3099af4858a1e44ff65c66))
+
+
+### Refactoring
+
+* remove the presentation convert feature switch ([#53167](https://github.com/okou-ai/okou/issues/53167)) ([c553383](https://github.com/okou-ai/okou/commit/c55338386f3fa3d72e17eb3ea64cae087aecfb81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.0
+    * @okouai/core bumped to 8.906.0
+    * @okouai/ui bumped to 1.24.0
+
+## [0.1219.1](https://github.com/okou-ai/okou/compare/app-v0.1219.0...app-v0.1219.1) (2026-12-03)
+
+
+### Refactoring
+
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.1
+    * @okouai/core bumped to 8.905.1
+    * @okouai/ui bumped to 1.23.12
+
+## [0.1219.0](https://github.com/okou-ai/okou/compare/app-v0.1218.0...app-v0.1219.0) (2026-12-03)
+
+
+### Features
+
+* add account selection to the google drive picker ([#53103](https://github.com/okou-ai/okou/issues/53103)) ([413f7c1](https://github.com/okou-ai/okou/commit/413f7c17f3d0f287afd26b305085d3f34339524a))
+
+
+### Bug Fixes
+
+* **platform:** put the artifacts scope switch, search and view controls on one row ([#53122](https://github.com/okou-ai/okou/issues/53122)) ([28e9bbe](https://github.com/okou-ai/okou/commit/28e9bbe7a15f5c3e55ff73aac041143c344ffbe8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+    * @okouai/core bumped to 8.905.0
+    * @okouai/ui bumped to 1.23.11
+
+## [0.1218.0](https://github.com/okou-ai/okou/compare/app-v0.1217.0...app-v0.1218.0) (2026-12-03)
+
+
+### Features
+
+* review private marketing prefills before sending ([#52936](https://github.com/okou-ai/okou/issues/52936)) ([65374d2](https://github.com/okou-ai/okou/commit/65374d2f960208d93113f6ff27eb23d0796242db))
+
+
+### Bug Fixes
+
+* **app:** match response feedback icon tone to toolbar ([#53102](https://github.com/okou-ai/okou/issues/53102)) ([1b0b6f6](https://github.com/okou-ai/okou/commit/1b0b6f6d01f51a4a245ce1803e17401eea14529a))
+* show retry guidance for rate-limited workspace invitations ([#53114](https://github.com/okou-ai/okou/issues/53114)) ([9310643](https://github.com/okou-ai/okou/commit/9310643aeb97191e27acb828491ef24babba3251))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+    * @okouai/core bumped to 8.904.0
+    * @okouai/ui bumped to 1.23.10
+
+## [0.1217.0](https://github.com/okou-ai/okou/compare/app-v0.1216.0...app-v0.1217.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+
+### Bug Fixes
+
+* **app:** preserve neutral initial feedback menu focus ([#53045](https://github.com/okou-ai/okou/issues/53045)) ([0da96e1](https://github.com/okou-ai/okou/commit/0da96e1605152606a884be7d355e6c7fec529460))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.903.0
+    * @okouai/ui bumped to 1.23.9
+
 ## [0.1216.0](https://github.com/okou-ai/okou/compare/app-v0.1215.0...app-v0.1216.0) (2026-12-02)
 
 

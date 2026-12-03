@@ -31,10 +31,7 @@ final class ChatConnectorAccessStoreTests: XCTestCase {
         let permissions = try await store.service.permissions(slug: "slack")
         XCTAssertEqual(
           permissions.metadata.policy(for: "read", grants: permissions.grants, at: .now), .allow)
-        let access = try await store.service.connectorAccess(
-          target: .builtin("slack"), threadID: FixtureData.threadID)
-        XCTAssertFalse(access.available)
-        XCTAssertNil(access.currentConnectionId)
+        XCTAssertFalse(connector.access.available)
       }
     }
   }

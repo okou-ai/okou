@@ -5,7 +5,6 @@ import { accept } from "../lib/accept.ts";
 import { searchParams$ } from "./route.ts";
 import { agentChatPageActive$ } from "./active-route.ts";
 import { appContentReady$ } from "./app-skeleton.ts";
-import { forceUpgradeDialogOpen$ } from "./force-upgrade.ts";
 import { settingsDialogOpen$ } from "./okou-page/settings/settings-dialog.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
@@ -95,7 +94,6 @@ export const featureGuideReady$ = computed((get) => {
   return (
     get(agentChatPageActive$) &&
     !get(settingsDialogOpen$) &&
-    !get(forceUpgradeDialogOpen$) &&
     !get(draft.input$).trim() &&
     get(draft.attachments$).length === 0
   );

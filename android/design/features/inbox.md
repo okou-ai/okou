@@ -35,12 +35,12 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 ## Filters and bulk read
 
-| Filter     | Content                                                                     |
-| ---------- | --------------------------------------------------------------------------- |
-| `Inbox`    | Default. Unarchived chats and applicable Projects.                          |
-| `Unread`   | Unmuted unread chats, including running and individually archived chats.    |
-| `Archived` | Archived chats and Projects. See [Project management](#project-management). |
-| `Muted`    | Muted chats, including those independently archived.                        |
+| Filter     | Content                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------- |
+| `Inbox`    | Default. Unarchived chats and applicable Projects.                                      |
+| `Unread`   | Unmuted unread chats, including individually archived chats. Running chats are omitted. |
+| `Archived` | Archived chats and Projects. See [Project management](#project-management).             |
+| `Muted`    | Muted chats, including those independently archived.                                    |
 
 Filters affect the list pane only. Keep each filter's own scroll position.
 Inbox leaves the filter header out. For other filters, show a header on the
@@ -59,11 +59,12 @@ with matching alignment. After filter selection return focus to Filter or
 More, whichever opened the menu. System Back in the Filter submenu returns
 to its item in More. Toolbar actions have identical chrome across filters.
 
-Enable Mark all read when this workspace has eligible unread chats.
-Include eligible chats inside collapsed Projects. Project the triggered
-set as read immediately while retaining list interactions, filling
-`No unread chats` under the header when the last eligible result disappears.
-Use the [bulk write settlement](#list-writes-and-undo) below.
+Enable Mark all read when the current indicators show an eligible unread
+chat in the workspace, including inside a collapsed Project. The action
+applies to the workspace, and the server selects the chats to acknowledge.
+Disable the action during submission and keep the list usable. Refresh the
+indicators after the request and show `No unread chats` under the header if
+the refreshed Unread filter is empty.
 
 ## Chat and Project rows
 
@@ -79,15 +80,15 @@ row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
 where an unread dot is visible. Use the selected theme treatment for the
 current two-pane chat independently of its placement or state.
 
-| Slot or state     | Specification                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Leading           | Project folder and draft `edit_note` are 18dp in supporting color, 8dp from the title. Without a draft, start title at the normal inset. Project expansion chevron is 16dp with 6dp gap to the name.                                                               |
-| Project children  | Indent the start by 24dp with a 1dp decorative `OutlineVariant` line. Use the same end alignment as chats outside a Project.                                                                                                                                       |
-| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid theme dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                                            |
-| Chat state        | At most one symbol, in priority order muted, running, unread. Running plus unread remains eligible for all unread operations and announces both states. A draft icon may coexist with any end state. Queue-only delivery keeps the ordinary muted or unread state. |
-| Muting            | Exclude a muted chat from Unread and bulk read, and omit its read toggle shortcut. Runs continue. Unmute marks the latest message at that time as read, with subsequent messages following the ordinary rule.                                                      |
-| Collapsed Project | Count unmuted unread and running children within the current filter and announce nonzero counts. A child can contribute to both. Show unread first, then running, otherwise an empty slot.                                                                         |
-| Expanded Project  | Use regular Project text and individual child indicators. Keep focus on the toggled header. Animate just the child-list height over 250ms standard easing, or reflow immediately at reduced motion.                                                                |
+| Slot or state     | Specification                                                                                                                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Leading           | Project folder and draft `edit_note` are 18dp in supporting color, 8dp from the title. Without a draft, start title at the normal inset. Project expansion chevron is 16dp with 6dp gap to the name.                                                      |
+| Project children  | Indent the start by 24dp with a 1dp decorative `OutlineVariant` line. Use the same end alignment as chats outside a Project.                                                                                                                              |
+| Trailing          | Reserve a centered 16 × 16dp slot 8dp after the label even if the slot is empty. Unread is an 8dp solid theme dot. Muted is a 16dp supporting-color bell. Running uses the pulse below.                                                                   |
+| Chat state        | At most one symbol, in priority order muted, running, unread. A running chat hides any unread indicator until the next eligible server result. A draft icon may coexist with any end state. Queue-only delivery keeps the ordinary muted or unread state. |
+| Muting            | Exclude a muted chat from Unread and bulk read, and omit its read toggle shortcut. Runs continue. Unmute marks the latest message at that time as read, with subsequent messages following the ordinary rule.                                             |
+| Collapsed Project | Count unmuted unread and running children within the current filter and announce nonzero counts. Show unread first, then running, otherwise an empty slot.                                                                                                |
+| Expanded Project  | Use regular Project text and individual child indicators. Keep focus on the toggled header. Animate just the child-list height over 250ms standard easing, or reflow immediately at reduced motion.                                                       |
 
 Keep chat rows at the same measured height for a given font even when the
 draft icon is added or removed. Restore focus by surviving item, and check
@@ -116,17 +117,27 @@ Project actions include new chat inside, rename, archive or restore, order
 and delete as availability allows.
 
 In a left-to-right list, swipe right for read/unread and left for
-archive/restore. Keep screen-edge gestures for Android. Clip the moving
-row and reveal to its full-pill outline. Reveal up to 112dp. Use the
-selected theme pair before the threshold. From either outer edge use
-12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all clipped
-to their visible portions. At 72dp horizontal distance, at least 1.5
-times vertical movement and on an enabled side, change to the accent
-pair and scale the icon to 112% over 150ms standard easing. Threshold
-entry can use `GestureThresholdActivate` haptics. Dragging back restores
-the earlier appearance. Release while eligible to commit and clear the
-reveal. A short or cancelled gesture returns in 200ms standard easing.
-At reduced motion use immediate state changes and return. The menu
+archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
+gestures for Android and vertical drags for list scrolling. Clip the moving
+row and reveal to its full-pill outline.
+
+The row follows horizontal finger displacement 1:1 through 72dp. From
+72dp to 152dp of finger displacement, the row moves progressively less per
+dp, with the rate decreasing linearly from 1 to 0. At 112dp of finger
+displacement the row has moved 102dp. At 152dp and beyond the reveal holds
+at 112dp. Both sides follow the same curve when dragging out or back.
+
+Use the selected theme pair before the threshold. From either outer edge
+use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
+clipped to their visible portions. A swipe is ready when the finger's
+horizontal displacement is at least 72dp and at least 1.5 times its vertical
+displacement, on an enabled side. Change to the accent pair and scale the
+icon to 112% over 150ms standard easing. Threshold entry can use
+`GestureThresholdActivate` haptics. Dragging back out of the ready state
+restores the earlier appearance. Commit only on release while the finger
+still meets those conditions and the held side matches the release. Clear
+the reveal on commit. A short or cancelled gesture returns in 200ms standard
+easing. At reduced motion use immediate state changes and return. The menu
 provides the same actions.
 
 ## New chat action and list bottom
@@ -199,15 +210,21 @@ Use the latest toggle if recovery finishes after the user has changed it.
   submission with `Project name must be 120 characters or fewer` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
   and returns to More.
-- Create freezes the name and disables repeated submission and close
-  with `Creating…` in the original action. An unknown result checks the
-  same creation with `Checking…`. Safe replay belongs to the same
-  attempt. On exhaustion or confirmed failure reenable editing and show
-  `Couldn’t create the project. The name has been kept.` under the field. On confirmation close the
-  panel and show one expanded new Project at its server order. Switch
-  to Inbox from other filters, scroll into view if needed, and focus
-  the new row. Keep the detail pane's chat, position and draft. An
-  expanded empty Project offers `New chat in this Project`.
+- For standalone creation, Create freezes the name and disables repeated
+  submission and close with `Creating…` in the original action. An unknown
+  result checks the same creation with `Checking…`. On rejection or if the
+  check ends without confirmation, reenable editing and show
+  `Couldn’t create the project. The name has been kept.` under the field.
+  After an inconclusive check the Project may already exist. While the
+  result is unconfirmed, submitting the same trimmed name from the retained
+  editor checks the original creation again. A matching result confirms it.
+  Any safe replay uses the original request and Project identity. A
+  different name starts a new creation. On confirmation close the panel
+  and show one expanded new Project at its server order. Switch to Inbox
+  from other filters, scroll into view if needed, and focus the new row.
+  Keep the detail pane's chat, position and draft. An expanded empty
+  Project offers `New chat in this Project`. Creating a Project with a
+  new chat uses [first-send confirmation](composer.md#first-send-confirmation).
 - Rename Project uses the same naming panel. Rename Chat shows current
   name in the field with accessibility name `New name`. Saving uses
   `Saving…` in place. Confirmation closes the form and updates list,
@@ -237,10 +254,8 @@ Undo. On manual read within Unread show `Chat marked as read` with Undo after
 confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
-Bulk read settles each item independently. Partial failure restores
-failed entries and gives one Snackbar with success and failure counts.
-Complete failure restores the affected set and reports
-`Could not mark chats as read.`.
+Bulk read uses confirmed indicator refresh to update the list after the
+workspace write. A failed request reports `Could not mark chats as read.`
 
 Start Move from the row or conversation menu. A sole destination can appear
 directly. For multiple destinations use the shared selection panel,
@@ -300,17 +315,27 @@ position and focus.
 ## Acceptance scenarios
 
 - Exercise all filters during loading, empty, and content. Verify shared
-  status priority, persisted expansion, leading draft icon, selection,
-  and Mark all read's per-item confirmed and partial-failure outcomes.
+  status priority, persisted expansion, leading draft icon, and selection.
+- Start a Run in a chat with an unread result. Verify the running chat
+  leaves Unread and can reappear when the next eligible result arrives.
+- Use Mark all read with an eligible unread chat in a collapsed Project.
+  Verify a single workspace submission, an updated list after refresh,
+  and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
   search baselines, tool orientation, and both New Chat placements.
-- Cross the swipe threshold, drag back, cancel, and commit in each
-  available direction. Check clipping, focus, delayed action, confirmed
-  Undo and rollback to a concurrently updated list.
+- Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
+  Hold a long swipe through 152dp and check that the row eases into a 112dp
+  reveal. Drag back along the same curve and release inside 72dp to cancel.
+  Exercise each available direction and check clipping, focus, delayed action,
+  confirmed Undo and rollback to a concurrently updated list.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Check Project deletion
   preserves children and pending drafts, and that a failed operation
-  recovers the latest confirmed membership and order.
+  recovers the latest confirmed membership and order. Lose the standalone
+  creation receipt and exhaust the checks. Verify the failure message and
+  retained name. Resubmit that name in the same editor. Cover both a check
+  that finds the created Project and a safe replay of the original request.
+  Verify one Project in each case.
 - Search with local and remote results, a failed group and no results.
   Navigate to chat, highlighted message, workflow and artifact, and
   verify the source route, focus and scroll on Back.

@@ -18,6 +18,7 @@ const messageSourceKinds = new Set<string>([
 ]);
 
 const notePartTypes = {
+  artifact: true,
   text: true,
   chat_thread: true,
   project: true,

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.12.68](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.67...runner-storage-v0.12.68) (2026-12-03)
+
+## [0.12.67](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.66...runner-storage-v0.12.67) (2026-12-03)
+
+
+### Performance Improvements
+
+* **runner-storage:** read cached archives in one blocking task ([#53147](https://github.com/okou-ai/okou/issues/53147)) ([7094411](https://github.com/okou-ai/okou/commit/7094411d75e0a21801b6cc37fbbd87383a629e9b))
+
+## [0.12.66](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.65...runner-storage-v0.12.66) (2026-12-03)
+
+## [0.12.65](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.64...runner-storage-v0.12.65) (2026-12-03)
+
+
+### Performance Improvements
+
+* **runner:** inline isolated artifact replacements on reused home ([#53100](https://github.com/okou-ai/okou/issues/53100)) ([3713611](https://github.com/okou-ai/okou/commit/3713611d3d0a56f7928c1e9858bd9ee514d09648))
+
+## [0.12.64](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.63...runner-storage-v0.12.64) (2026-12-02)
+
 ## [0.12.63](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.62...runner-storage-v0.12.63) (2026-12-02)
 
 ## [0.12.62](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.61...runner-storage-v0.12.62) (2026-12-02)

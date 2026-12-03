@@ -21,7 +21,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
-import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
+import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";

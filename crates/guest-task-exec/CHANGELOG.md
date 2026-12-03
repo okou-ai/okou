@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.131](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.130...guest-task-exec-v0.2.131) (2026-12-03)
+
+## [0.2.130](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.129...guest-task-exec-v0.2.130) (2026-12-03)
+
+## [0.2.129](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.128...guest-task-exec-v0.2.129) (2026-12-03)
+
+## [0.2.128](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.127...guest-task-exec-v0.2.128) (2026-12-02)
+
 ## [0.2.127](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.126...guest-task-exec-v0.2.127) (2026-12-02)
 
 ## [0.2.126](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.125...guest-task-exec-v0.2.126) (2026-12-02)

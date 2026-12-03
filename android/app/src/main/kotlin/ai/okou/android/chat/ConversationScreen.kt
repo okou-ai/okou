@@ -616,9 +616,15 @@ internal fun ConversationRoute(
         LaunchedEffect(visit, displayedConfirmation) {
             displayedConfirmation?.let { visit?.confirmDisplayed(it) }
         }
+        var waitingFollowupKey by remember(position) { mutableStateOf<String?>(null) }
         SideEffect {
+            val lateFollowup =
+                followupResult?.followup != null && waitingFollowupKey == followupResult.key
             if (readingReady) {
-                if (!atEnd) position.keepMessageWhenStatusMoves(timeline)
+                // At the end, the reverse list stays anchored as the completion row grows.
+                if (!atEnd) {
+                    position.keepMessageWhenStatusMoves(timeline, keepOffset = lateFollowup)
+                }
                 if (visible && latestAtReadingEdge) {
                     hasSeenLatest = true
                     newReply = false
@@ -630,6 +636,7 @@ internal fun ConversationRoute(
                     newReply = true
                 }
             }
+            waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
         LaunchedEffect(model, thread?.id, position, readingReady, visible, density) {
@@ -781,12 +788,12 @@ internal fun ConversationRoute(
                         when (entry) {
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
-                                    entry,
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
                                     trackSize.padding(top = 20.dp),
-                                    onFollowup,
+                                    completedAtMillis = entry.completedAtMillis,
+                                    onFollowup = onFollowup,
                                 )
                             is ConversationActivityRow ->
                                 Column(
@@ -844,6 +851,17 @@ internal fun ConversationRoute(
                                     ConversationMessageRow(
                                         entry,
                                         artifactActions = visibleArtifacts,
+                                        retryRejectedSend =
+                                            composer
+                                                ?.takeIf { entry.preview?.rejectedSend != null }
+                                                ?.let {
+                                                    {
+                                                        it.retryRejectedSend(
+                                                            threadId,
+                                                            entry.message.id,
+                                                        )
+                                                    }
+                                                },
                                         findHighlight = highlight,
                                         links = links,
                                         code = code,
@@ -1043,12 +1061,17 @@ private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     return layoutInfo.visibleItemsInfo.any { it.index == index && it.key in TimelineFixedKeys }
 }
 
-private fun LazyListState.keepMessageWhenStatusMoves(timeline: List<ConversationTimelineRow>) {
+private fun LazyListState.keepMessageWhenStatusMoves(
+    timeline: List<ConversationTimelineRow>,
+    keepOffset: Boolean,
+) {
     if (isScrollInProgress || !firstVisibleRowIsStatus()) return
     val message = firstVisibleMessage() ?: return
     val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
-    // Compose would otherwise anchor to the status row while it moves to a different message.
-    if (newIndex > 0 && newIndex != message.index) requestScrollToItem(newIndex, -message.offset)
+    // Preserve the message edge when the status moves or grows because a suggestion arrives.
+    if (newIndex > 0 && (keepOffset || newIndex != message.index)) {
+        requestScrollToItem(newIndex, -message.offset)
+    }
 }
 
 private fun LazyListState.pastEnd(

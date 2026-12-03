@@ -63,7 +63,6 @@ function newOrg() {
 }
 
 const antigravity = FeatureSwitchKey.GeminiAntigravity;
-const presentation = FeatureSwitchKey.PresentationOutputFormat;
 const lark = FeatureSwitchKey.LarkIntegration;
 const realAgent = FeatureSwitchKey.RealAgentInPreview;
 const dummy = FeatureSwitchKey.Dummy;
@@ -107,46 +106,6 @@ describe("/api/feature-switches", () => {
     expect(body.effectiveSwitches[antigravity]).toBeFalsy();
   });
 
-  it("feature-switches-003 enables presentation format for staff with personal opt-out overrides", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
-    const memberId = newUser();
-    signIn(memberId, orgId);
-
-    await expect(effective(presentation)).resolves.toBeTruthy();
-    expect(
-      (await update({ [presentation]: false })).effectiveSwitches[presentation],
-    ).toBeFalsy();
-    await expect(effective(presentation)).resolves.toBeFalsy();
-    signIn(newUser(), orgId);
-    await expect(effective(presentation)).resolves.toBeTruthy();
-    signIn(memberId, orgId);
-    await reset();
-    await expect(effective(presentation)).resolves.toBeTruthy();
-  });
-
-  it("feature-switches-004 enables presentation format for ordinary members and keeps a member's override personal", async () => {
-    const orgId = newOrg();
-    const memberId = newUser();
-    signIn(memberId, orgId);
-
-    await expect(effective(presentation)).resolves.toBeTruthy();
-    const optedOut = await update({ [presentation]: false });
-    expect(optedOut.switches[presentation]).toBeFalsy();
-    expect(optedOut.effectiveSwitches[presentation]).toBeFalsy();
-    await expect(effective(presentation)).resolves.toBeFalsy();
-    signIn(newUser(), orgId);
-    await expect(effective(presentation)).resolves.toBeTruthy();
-    signIn(memberId, orgId);
-    await update({ [presentation]: true });
-    await expect(effective(presentation)).resolves.toBeTruthy();
-    await update({ [presentation]: false });
-    await reset();
-    const afterReset = await read();
-
-    expect(afterReset.switches).not.toHaveProperty(presentation);
-    expect(afterReset.effectiveSwitches[presentation]).toBeTruthy();
-  });
-
   it("feature-switches-010 shares larkIntegration overrides only within the same organization", async () => {
     const orgId = newOrg();
     const memberId = newUser();
@@ -188,6 +147,7 @@ describe("/api/feature-switches", () => {
       batchConnectorPermissions: true,
       memberConnectorAccountAccess: true,
       hostedSiteCustomDomains: true,
+      presentationOutputFormat: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
@@ -195,6 +155,7 @@ describe("/api/feature-switches", () => {
         "batchConnectorPermissions",
         "memberConnectorAccountAccess",
         "hostedSiteCustomDomains",
+        "presentationOutputFormat",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
@@ -257,7 +218,7 @@ describe("/api/feature-switches", () => {
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
   });
 
-  it("pf-357 gates mailBatchSend overrides to its rollout owner and rejects other callers without persisting overrides", async () => {
+  it("pf-357 gates mailBatchSend overrides to staff and rollout owner while rejecting external callers without persisting overrides", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
     signIn(mailBatchSendOwnerId, staffOrgId, "org:member");
 
@@ -273,25 +234,28 @@ describe("/api/feature-switches", () => {
     await reset();
     await expect(effective(mailBatchSend)).resolves.toBeTruthy();
 
-    for (const [callerId, callerOrgId, role] of [
-      [newUser(), staffOrgId, "org:member"],
-      [newUser(), newOrg(), "org:admin"],
-    ] as const) {
-      signIn(callerId, callerOrgId, role);
-      await expect(effective(mailBatchSend)).resolves.toBeFalsy();
-      const denied = await accept(
-        api().update({
-          headers,
-          body: { switches: { [mailBatchSend]: true, [dummy]: true } },
-        }),
-        [403],
-      );
-      expect(denied.body.error.code).toBe("FORBIDDEN");
+    signIn(newUser(), staffOrgId, "org:member");
+    await expect(effective(mailBatchSend)).resolves.toBeTruthy();
+    expect(
+      (await update({ [mailBatchSend]: false })).effectiveSwitches[
+        mailBatchSend
+      ],
+    ).toBeFalsy();
 
-      const afterDenied = await read();
-      expect(afterDenied.switches).not.toHaveProperty(mailBatchSend);
-      expect(afterDenied.switches).not.toHaveProperty(dummy);
-      expect(afterDenied.effectiveSwitches[mailBatchSend]).toBeFalsy();
-    }
+    signIn(newUser(), newOrg(), "org:admin");
+    await expect(effective(mailBatchSend)).resolves.toBeFalsy();
+    const denied = await accept(
+      api().update({
+        headers,
+        body: { switches: { [mailBatchSend]: true, [dummy]: true } },
+      }),
+      [403],
+    );
+    expect(denied.body.error.code).toBe("FORBIDDEN");
+
+    const afterDenied = await read();
+    expect(afterDenied.switches).not.toHaveProperty(mailBatchSend);
+    expect(afterDenied.switches).not.toHaveProperty(dummy);
+    expect(afterDenied.effectiveSwitches[mailBatchSend]).toBeFalsy();
   });
 });

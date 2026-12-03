@@ -19,6 +19,7 @@ connector_resource_split_floor=$(<"${repo_root}/.github/rollback-floors/connecto
 retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-billing-issuance")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
+runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
@@ -145,6 +146,12 @@ case "${1:-}" in
       fi
     elif [ "${3:-}" = "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API" ]; then
       [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR" ]; then
+      case "${4:-}" in
+        origin/main) exit 0 ;;
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
+        *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
+      esac
     elif [ "${3:-}" = "$MOCK_RUN_EVENTS_FLOOR" ]; then
       case "${4:-}" in
         origin/main) exit 0 ;;
@@ -675,6 +682,10 @@ case "${1:-}" in
       printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
       exit 0
     fi
+    if [ "${2:-}" = "origin/main:.github/rollback-floors/runner-firewall-catalog-get" ]; then
+      printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
+      exit 0
+    fi
     if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-release-1" ]; then
       printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
       exit 0
@@ -806,6 +817,7 @@ run_resolver() {
     MOCK_RETIRED_BILLING_ISSUANCE_FLOOR="$retired_billing_issuance_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
+    MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
@@ -1252,6 +1264,22 @@ assert_failure "predates the Run events column-independent API" \
 [ ! -s "${tmp_dir}/run-events-columns-independent-api.output" ] || fail "column-dependent API must not publish rollback outputs"
 if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
   fail "column-dependent API must fail before deployment or host access"
+fi
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "predates Runner firewall catalog GET" \
+  run_resolver "${tmp_dir}/runner-firewall-catalog-get.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID=0
+[ ! -s "${tmp_dir}/runner-firewall-catalog-get.output" ] || fail "pre-GET API must not publish rollback outputs"
+if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
+  fail "pre-GET API must fail before deployment or host access"
+fi
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" \
+  run_resolver "${tmp_dir}/runner-firewall-catalog-get-runner.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
+[ ! -s "${tmp_dir}/runner-firewall-catalog-get-runner.output" ] || fail "pre-GET Runner must not publish rollback outputs"
+if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
+  fail "pre-GET Runner must fail before Runner artifact or host access"
 fi
 
 for component in API RUNNER; do
@@ -2739,7 +2767,7 @@ for member_connector_policy_case in \
   "MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE=0|Cannot read the member Connector account policy rollback floor from main" \
   "MOCK_MEMBER_CONNECTOR_POLICY_COMMIT=invalid|Missing or invalid member Connector account policy rollback floor" \
   "MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN=0|Member Connector account policy rollback floor is not on main" \
-  "MOCK_MEMBER_CONNECTOR_POLICY_VALID=0|Rollback target predates member Connector account policy"; do
+  "MOCK_MEMBER_CONNECTOR_POLICY_VALID=0|Rollback target predates the column-independent Connector account API"; do
   : >"${tmp_dir}/boundaries.log"
   assert_failure "${member_connector_policy_case#*|}" \
     run_resolver "${tmp_dir}/member-connector-policy.output" "${member_connector_policy_case%%|*}"

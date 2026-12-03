@@ -642,6 +642,7 @@
       "video": "视频"
     },
     "library": {
+      "addToChat": "添加到对话",
       "categories": {
         "all": "全部",
         "audio": "音频",
@@ -679,15 +680,21 @@
     "people": {
       "accounts": "匹配的工作区成员",
       "anyone": "任何人",
+      "canEdit": "可编辑",
+      "canView": "可查看",
       "invitationProcessed": "分享邀请已处理",
+      "invitePeople": "单独邀请",
+      "inviteRole": "邀请权限",
       "label": "分享给指定用户",
       "noAccounts": "未找到匹配的工作区成员。请输入完整邮箱邀请。",
       "owner": "所有者",
       "placeholder": "姓名或邮箱地址",
       "remove": "移除 {{email}} 的访问权限",
+      "removeAccess": "移除权限",
       "removed": "已移除访问权限",
       "restricted": "受邀人员",
       "restrictedDescription": "仅你和受邀人员",
+      "scope": "分享范围",
       "searching": "正在搜索工作区成员…",
       "searchUnavailable": "成员搜索暂时不可用，请稍后重试。",
       "share": "邀请",
@@ -696,6 +703,8 @@
       "workspace": "工作区",
       "workspaceDescription": "{{organization}} 成员和受邀人员",
       "workspaceDescriptionUnnamed": "工作区成员和受邀人员",
+      "workspaceInherited": "工作区成员仍可通过工作区权限编辑。",
+      "workspaceMembers": "{{organization}} 工作区成员",
       "you": "{{name}}（你）"
     },
     "preview": {
@@ -1647,10 +1656,10 @@
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
       "googleDrivePicker": {
-        "action": "Google Drive（演示）",
+        "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。",
-        "description": "体验 Google 官方文件选择器。本演示仅显示所选文件，不会将文件导入聊天。",
-        "selected": "已选文件"
+        "otherAccount": "使用其他 Google 账号",
+        "switchAccount": "切换账号"
       },
       "imageUnavailable": "[图片不可用：{{filename}}]",
       "loadingFile": "正在加载 {{filename}}",
@@ -2060,17 +2069,19 @@
       "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac",
       "yourComputer": "你的电脑"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "连接器账户",
-      "actionFailed": "账户切换失败。",
+      "actionFailed": "无法确认账号权限。",
+      "allowed": "已允许使用 {{account}}",
       "allowForHour": "允许 1 小时",
+      "continuationSent": "已发送继续请求",
+      "continue": "继续",
+      "continuing": "正在继续…",
       "customConnector": "自定义连接器",
       "loadFailed": "无法加载这个连接器账户。",
-      "memberScope": "允许在你的所有聊天中使用，并在此聊天中选择此账号。",
+      "memberScope": "允许在你的所有对话中使用。",
       "reconnectRequired": "需要重新连接。之后的运行可能会继续使用现有的备用账户。",
-      "selected": "已切换到 {{account}}",
-      "switching": "正在切换…",
-      "title": "切换到 {{account}}？",
+      "title": "允许使用 {{account}}？",
       "unavailableDescription": "这个账户不存在，或者在这个连接器下不可用。",
       "unavailableTitle": "账户不可用"
     },
@@ -2319,16 +2330,20 @@
         "discarded": "已丢弃",
         "discarding": "正在丢弃…",
         "discardTitle": "丢弃 {{quantity}} 封草稿？",
+        "draftCount_other": "{{count}} 封草稿",
+        "emailCount_other": "{{count}} 封邮件",
         "expandAll": "全部展开",
         "expandEmail": "展开 {{subject}}",
         "failed": "失败",
+        "fromSender": "发件人：{{sender}}",
+        "noDrafts": "没有剩余草稿",
         "review": "查看批量邮件",
         "selectEmail": "选择 {{subject}}",
         "selectReady": "选择所有可发送邮件",
-        "sendAllReady": "发送全部 {{quantity}} 封邮件",
-        "sendSelected": "发送所选 {{quantity}} 封邮件",
-        "sendTitle": "发送 {{quantity}} 封邮件？",
-        "summary": "{{quantity}} 封邮件 · {{drafts}} 封草稿 · {{sent}} 封已发送",
+        "sendEmails_other": "发送 {{count}} 封邮件",
+        "sendTitle_other": "发送 {{count}} 封邮件？",
+        "sentCount_other": "已发送 {{count}} 封",
+        "separateEmails": "每封草稿将单独发送。",
         "unknown": "结果未知",
         "unknownDescription": "请先在邮件服务中确认状态，再决定是否重试。此邮件不会自动重新发送。"
       },
@@ -2550,10 +2565,8 @@
       "commentLabel": "补充反馈（可选）",
       "commentPlaceholder": "说说你期望的结果（可选）",
       "description": "可以选择原因或补充留言，也可以直接提交",
-      "dislike": "点踩回复",
       "goodResponse": "回复优秀",
       "label": "回复反馈",
-      "like": "点赞回复",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "结果不准确",
@@ -2563,8 +2576,6 @@
         "slow": "太慢或卡住"
       },
       "reasonsLabel": "原因（可选）",
-      "removeDislike": "取消点踩",
-      "removeLike": "取消点赞",
       "submit": "提交反馈",
       "submitFailed": "反馈提交失败，请重试",
       "thanks": "谢谢你的反馈",
@@ -4594,6 +4605,8 @@
       "promptLabel": "新手引导提示词",
       "promptTitle": "按你的需要调整任务"
     },
+    "prefillSendFailed": "草稿发送失败。请检查所选附件并重试。",
+    "prefillUnavailable": "链接已失效。你可以在下方重新输入。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "用 Okou 查资料、找人、生成图片。这些工具默认开启，你可以现在调整，也可以稍后再改。",
@@ -6492,8 +6505,12 @@
       },
       "toasts": {
         "deleted": "工作区已删除",
+        "invitationAlreadyAccepted": "对方已接受邀请。",
         "invitationRevoked": "邀请已撤销",
+        "invitationRevokeRateLimited": "邀请操作过于频繁，本次邀请未撤销。请稍后再试。",
+        "invitationSendRateLimited": "邀请操作过于频繁，本次邀请未发送。请稍后再试。",
         "invitationSent": "邀请已发送至{{email}}",
+        "invitationUnavailable": "此邀请已失效。",
         "left": "你已退出该工作区",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已通过加入申请",
@@ -6534,10 +6551,6 @@
       "description": "再试一次，或者联系我们",
       "help": "我们随时为你提供帮助",
       "title": "哎呀，出了点小问题"
-    },
-    "forceUpgrade": {
-      "description": "{{brandName}} 上线了新功能，刷新即可使用最新版本。",
-      "title": "需要更新"
     },
     "mermaid": {
       "diagramLabel": "图表",

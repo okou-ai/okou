@@ -1,4 +1,4 @@
-import { GoogleDrivePickerStatus } from "./google-drive-picker-status.tsx";
+import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -94,7 +94,6 @@ import {
   AlertTriangle,
   ArrowUp,
   AudioLines,
-  FolderOpen,
   Bolt,
   Check,
   Download,
@@ -2834,12 +2833,7 @@ function useComposerAddMenuGroups(
   const { t } = useTranslation();
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
-  const googleDrivePickerEnabled =
-    useLastResolved(googleDrivePickerEnabled$) ?? false;
-  const pickerReady = useLoadable(signals.googleDrivePicker.ready$);
-  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
-  const chooseGoogleDriveFiles = useSet(signals.googleDrivePicker.choose$);
-  const pageSignal = useGet(pageSignal$);
+  const drivePicker = useGoogleDrivePickerMenuItem(signals);
   const project = useComposerProjectMenuItem(signals);
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
@@ -2864,28 +2858,7 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
-      ...(googleDrivePickerEnabled
-        ? [
-            {
-              id: "google-drive-picker",
-              Icon: FolderOpen,
-              label: t(($) => {
-                return $.chat.attachments.googleDrivePicker.action;
-              }),
-              onSelect: () => {
-                // Selection waits for a running preparation and retries a
-                // failed or missing one instead of being disabled meanwhile.
-                if (
-                  pickerReady.state === "hasError" ||
-                  (pickerReady.state === "hasData" && !pickerReady.data)
-                ) {
-                  detach(preparePicker(pageSignal), Reason.DomCallback);
-                }
-                detach(chooseGoogleDriveFiles(pageSignal), Reason.DomCallback);
-              },
-            },
-          ]
-        : []),
+      ...(drivePicker ? [drivePicker] : []),
       ...(project ? [project] : []),
     ],
     [
@@ -2919,9 +2892,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         signals={signals.addMenu}
         groups={groups}
         onOpen={() => {
-          // Resolve the account before the item click so any required
-          // Connector authorization can open with browser user activation.
-          // A running preparation is kept: a selection may be waiting on it.
+          // Preload Google SDKs so the item click can open authorization.
           if (pickerEnabled && pickerPreparation !== "loading") {
             detach(preparePicker(pageSignal), Reason.DomCallback);
           }
@@ -3009,6 +2980,7 @@ function restoreChatClipboardPayload({
     return (
       part.type === "text" ||
       part.type === "chat_thread" ||
+      part.type === "artifact" ||
       part.type === "feedback" ||
       part.type === "template"
     );
@@ -4259,7 +4231,6 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
-          <GoogleDrivePickerStatus signals={signals.googleDrivePicker} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

@@ -28,6 +28,11 @@ assert template_rust, "sandbox template must pin an exact Rust release"
 assert toolchain == docker_rust[1] == template_rust[1], \
     f"Rust selections differ: local={toolchain}, Docker={docker_rust[1]}, sandbox={template_rust[1]}"
 
+workspace_pnpm = json.loads((root / "turbo/package.json").read_text())["packageManager"]
+docker_pnpm = re.findall(r"(?<!\S)pnpm@\S+", dockerfile)
+assert docker_pnpm == [workspace_pnpm], \
+    f"pnpm selections differ: workspace={workspace_pnpm}, Docker={docker_pnpm}"
+
 dev = json.loads((root / ".devcontainer/devcontainer.json").read_text())
 release = re.fullmatch(r"ghcr\.io/okou-ai/vm0-dev:([0-9]{8})", dev["image"])
 assert release, "devcontainer must use a fixed published development release"

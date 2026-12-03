@@ -103,7 +103,12 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const query = get(queryOf(artifactFavoritesContract.list));
   const result = await set(
     listArtifactFavorites$,
-    { orgId: auth.orgId, userId: auth.userId, ...query },
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      includeChatReferences: auth.tokenType === "session",
+      ...query,
+    },
     signal,
   );
   signal.throwIfAborted();

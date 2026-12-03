@@ -425,6 +425,13 @@ const userMessageChatThreadPartSchema = object({
   titleSnapshot: string().min(1),
 }).strict();
 
+export const artifactMentionSchema = object({
+  type: literal("artifact"),
+  /** Catalog row identity, not the backing file, site or shared-thread ID. */
+  artifactId: uuid(),
+  titleSnapshot: string().min(1),
+}).strict();
+
 export const projectMentionSchema = object({
   type: literal("project"),
   projectId: uuid(),
@@ -442,6 +449,7 @@ export const feedbackNotePartSchema = discriminatedUnion("type", [
   userMessageChatThreadPartSchema,
   userMessageTemplatePartSchema,
   projectMentionSchema,
+  artifactMentionSchema,
 ]);
 
 const feedbackRangeSchema = object({
@@ -483,7 +491,7 @@ const userMessageSourcePartSchema = discriminatedUnion("kind", [
   userMessageMcpSourcePartSchema,
 ]);
 
-export const userMessageInputPartSchema = discriminatedUnion("type", [
+const baseUserMessagePartSchemas = [
   userMessageTextPartSchema,
   userMessageChatThreadPartSchema.extend({ runId: uuid().optional() }),
   userMessageTemplatePartSchema,
@@ -543,6 +551,12 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
       },
     ),
   userMessageVoicePartSchema,
+] as const;
+
+// Append the artifact part in both schemas so Kotlin keeps its existing variant names.
+export const userMessageInputPartSchema = discriminatedUnion("type", [
+  ...baseUserMessagePartSchemas,
+  artifactMentionSchema,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -552,8 +566,9 @@ const userMessageModelPartSchema = object({
 }).strict();
 
 export const userMessagePartSchema = discriminatedUnion("type", [
-  ...userMessageInputPartSchema.options,
+  ...baseUserMessagePartSchemas,
   userMessageModelPartSchema,
+  artifactMentionSchema,
 ]);
 
 export const userMessageDocumentSchema = object({

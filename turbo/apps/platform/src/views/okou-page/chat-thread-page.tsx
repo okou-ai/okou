@@ -100,6 +100,7 @@ import {
 } from "lucide-react";
 import {
   cn,
+  inlineReferenceVariants,
   getShortcutLabel,
   getShortcutParts,
   Button,
@@ -3960,12 +3961,15 @@ function PresentationSuggestions({
 }: {
   readonly thread: ChatPanelSignals;
   readonly eventId: string;
-  readonly actions: readonly PresentationDeliveryAction[];
+  readonly actions: readonly PresentationDeliveryAction[] | undefined;
 }) {
   const { t } = useTranslation();
   const selectOrAppendComposerText = useSet(
     thread.composer.editor.selectOrAppendText$,
   );
+  if (actions === undefined) {
+    return <div aria-hidden="true" className="h-8" />;
+  }
   const icons = { animation: Sparkles, notes: StickyNote, video: Play };
   const labels = {
     animation: t(($) => {
@@ -4313,11 +4317,12 @@ function FinishedStatusRow({
   const presentationActionsLoadable = useLoadable(
     showPresentationActions ? presentationActions$ : emptyPresentationActions$,
   );
-  // Advisory buttons remain usable while loading or failed; the loadable keeps the error.
   const presentationActions =
     presentationActionsLoadable.state === "hasData"
       ? presentationActionsLoadable.data
-      : defaultPresentationActions;
+      : presentationActionsLoadable.state === "hasError"
+        ? defaultPresentationActions
+        : undefined;
   return (
     // Completed content also mounts when reopening a historical thread. Keep it
     // opaque so the PWA page-transition snapshot and the live page agree.
@@ -4348,7 +4353,7 @@ function FinishedRunRow({
   thread: ChatPanelSignals;
   source: RecommendedFollowupSource | null;
   presentationEventId: string | undefined;
-  presentationActions: readonly PresentationDeliveryAction[];
+  presentationActions: readonly PresentationDeliveryAction[] | undefined;
 }) {
   const { t } = useTranslation();
   const donePhrase =
@@ -7042,6 +7047,16 @@ function UserMessageFileReference({
   );
 }
 
+function UserMessageArtifactReference({
+  part,
+}: {
+  part: Extract<UserMessagePart, { type: "artifact" }>;
+}) {
+  return (
+    <span className={inlineReferenceVariants()}>{part.titleSnapshot}</span>
+  );
+}
+
 function UserMessageFeedbackNote({
   note,
 }: {
@@ -7062,6 +7077,11 @@ function UserMessageFeedbackNote({
               threadId={renderPart.part.threadId}
               title={renderPart.part.titleSnapshot}
             />
+          );
+        }
+        if (renderPart.type === "artifact") {
+          return (
+            <UserMessageArtifactReference key={key} part={renderPart.part} />
           );
         }
         if (renderPart.type === "project") {
@@ -7256,6 +7276,9 @@ function UserMessagePartView({
         title={renderPart.part.titleSnapshot}
       />
     );
+  }
+  if (renderPart.type === "artifact") {
+    return <UserMessageArtifactReference part={renderPart.part} />;
   }
   if (renderPart.type === "project") {
     return (

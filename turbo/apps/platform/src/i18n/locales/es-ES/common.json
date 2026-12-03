@@ -659,6 +659,7 @@
       "video": "Vídeo"
     },
     "library": {
+      "addToChat": "Añadir al chat",
       "categories": {
         "all": "Todos",
         "audio": "Audio",
@@ -696,15 +697,21 @@
     "people": {
       "accounts": "Miembros coincidentes del espacio de trabajo",
       "anyone": "Cualquiera",
+      "canEdit": "Puede editar",
+      "canView": "Puede ver",
       "invitationProcessed": "Invitación para compartir procesada",
+      "invitePeople": "Invitar a personas",
+      "inviteRole": "Rol de la invitación",
       "label": "Compartir con personas",
       "noAccounts": "No hay miembros que coincidan. Introduce un correo completo para invitar.",
       "owner": "Propietario",
       "placeholder": "Nombre o correo electrónico",
       "remove": "Quitar acceso a {{email}}",
+      "removeAccess": "Quitar acceso",
       "removed": "Acceso eliminado",
       "restricted": "Personas invitadas",
       "restrictedDescription": "Solo tú y las personas invitadas",
+      "scope": "Compartir con",
       "searching": "Buscando miembros del espacio de trabajo…",
       "searchUnavailable": "La búsqueda de miembros no está disponible temporalmente. Inténtalo de nuevo en unos momentos.",
       "share": "Invitar",
@@ -713,6 +720,8 @@
       "workspace": "Espacio de trabajo",
       "workspaceDescription": "Miembros de {{organization}} y personas invitadas",
       "workspaceDescriptionUnnamed": "Miembros del espacio de trabajo y personas invitadas",
+      "workspaceInherited": "Los miembros del espacio de trabajo aún pueden editar.",
+      "workspaceMembers": "Miembros de {{organization}}",
       "you": "{{name}} (tú)"
     },
     "preview": {
@@ -1676,10 +1685,10 @@
       "attach": "Adjuntar",
       "fileTooLarge": "{{filename}} supera el límite de 5 GB",
       "googleDrivePicker": {
-        "action": "Google Drive (demostración)",
+        "action": "Subir desde Google Drive",
         "authorizationError": "No se pudo abrir Google Drive. Revisa los permisos de las ventanas emergentes y la configuración de orígenes permitidos en Google Cloud y vuelve a intentarlo.",
-        "description": "Prueba el selector de archivos oficial de Google. Esta demostración solo muestra tu selección; no importa archivos a tu chat.",
-        "selected": "Archivos seleccionados"
+        "otherAccount": "Usar otra cuenta de Google",
+        "switchAccount": "Cambiar de cuenta"
       },
       "imageUnavailable": "[Imagen no disponible: {{filename}}]",
       "loadingFile": "Cargando {{filename}}",
@@ -2096,17 +2105,19 @@
       "unsupportedIntelMac": "Requiere un Mac Apple Silicon",
       "yourComputer": "Tu ordenador"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Cuenta del conector",
-      "actionFailed": "No se pudo cambiar de cuenta.",
+      "actionFailed": "No se pudo confirmar el acceso a la cuenta.",
+      "allowed": "Acceso a {{account}} permitido",
       "allowForHour": "Permitir durante 1 h",
+      "continuationSent": "Solicitud para continuar enviada",
+      "continue": "Continuar",
+      "continuing": "Continuando…",
       "customConnector": "Conector personalizado",
       "loadFailed": "No se pudo cargar esta cuenta del conector.",
-      "memberScope": "Permite el acceso en todos tus chats. Selecciona esta cuenta aquí.",
+      "memberScope": "Permite el acceso en todos tus chats.",
       "reconnectRequired": "Es necesario volver a conectar. Es posible que las ejecuciones posteriores usen la alternativa existente.",
-      "selected": "Se cambió a {{account}}",
-      "switching": "Cambiando...",
-      "title": "¿Cambiar a {{account}}?",
+      "title": "¿Permitir el acceso a {{account}}?",
       "unavailableDescription": "Esta cuenta no existe o no está disponible para este conector.",
       "unavailableTitle": "Cuenta no disponible"
     },
@@ -2364,16 +2375,30 @@
         "discarded": "Descartado",
         "discarding": "Descartando…",
         "discardTitle": "¿Descartar {{quantity}} borradores?",
+        "draftCount_one": "{{count}} borrador",
+        "draftCount_many": "{{count}} borradores",
+        "draftCount_other": "{{count}} borradores",
+        "emailCount_one": "{{count}} correo",
+        "emailCount_many": "{{count}} correos",
+        "emailCount_other": "{{count}} correos",
         "expandAll": "Expandir todo",
         "expandEmail": "Expandir {{subject}}",
         "failed": "Error",
+        "fromSender": "De: {{sender}}",
+        "noDrafts": "No quedan borradores",
         "review": "Revisar lote de correos",
         "selectEmail": "Seleccionar {{subject}}",
         "selectReady": "Seleccionar todos los correos listos",
-        "sendAllReady": "Enviar todos: {{quantity}}",
-        "sendSelected": "Enviar {{quantity}} seleccionados",
-        "sendTitle": "¿Enviar {{quantity}} correos?",
-        "summary": "{{quantity}} correos · {{drafts}} borradores · {{sent}} enviados",
+        "sendEmails_one": "Enviar {{count}} correo",
+        "sendEmails_many": "Enviar {{count}} correos",
+        "sendEmails_other": "Enviar {{count}} correos",
+        "sendTitle_one": "¿Enviar {{count}} correo?",
+        "sendTitle_many": "¿Enviar {{count}} correos?",
+        "sendTitle_other": "¿Enviar {{count}} correos?",
+        "sentCount_one": "{{count}} enviado",
+        "sentCount_many": "{{count}} enviados",
+        "sentCount_other": "{{count}} enviados",
+        "separateEmails": "Cada borrador se enviará por separado.",
         "unknown": "Resultado desconocido",
         "unknownDescription": "Comprueba el estado en el proveedor antes de volver a intentarlo. Este correo no se reenviará automáticamente."
       },
@@ -2601,10 +2626,8 @@
       "commentLabel": "Comentario adicional (opcional)",
       "commentPlaceholder": "Cuéntanos qué esperabas (opcional)",
       "description": "Puedes elegir un motivo, añadir un comentario o enviar sin completar nada.",
-      "dislike": "No me gusta la respuesta",
       "goodResponse": "Buena respuesta",
       "label": "Valorar respuesta",
-      "like": "Me gusta la respuesta",
       "reasons": {
         "formatting": "Formato deficiente",
         "inaccurate": "Resultado incorrecto",
@@ -2614,8 +2637,6 @@
         "slow": "Demasiado lento o bloqueado"
       },
       "reasonsLabel": "Motivos (opcionales)",
-      "removeDislike": "Quitar «No me gusta»",
-      "removeLike": "Quitar «Me gusta»",
       "submit": "Enviar comentarios",
       "submitFailed": "No se pudieron enviar tus comentarios. Inténtalo de nuevo.",
       "thanks": "Gracias por tus comentarios",
@@ -4672,6 +4693,8 @@
       "promptLabel": "Prompt de incorporación",
       "promptTitle": "Haz tuya esta tarea"
     },
+    "prefillSendFailed": "No se pudo enviar el borrador. Revisa los archivos seleccionados e inténtalo de nuevo.",
+    "prefillUnavailable": "El enlace ha caducado o no es válido. Puedes escribir una nueva solicitud abajo.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Investiga en la web, encuentra personas y crea imágenes con Okou. Estas herramientas están activadas por defecto; puedes ajustarlas ahora o más adelante.",
@@ -6586,8 +6609,12 @@
       },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
+        "invitationAlreadyAccepted": "Esta invitación ya se ha aceptado.",
         "invitationRevoked": "Invitación revocada",
+        "invitationRevokeRateLimited": "Hay demasiadas solicitudes de invitación. Vuelve a intentar revocar la invitación más tarde.",
+        "invitationSendRateLimited": "Hay demasiadas solicitudes de invitación. Vuelve a intentar enviar la invitación más tarde.",
         "invitationSent": "Invitación enviada a {{email}}",
+        "invitationUnavailable": "Esta invitación ya no está disponible.",
         "left": "Has salido del espacio de trabajo",
         "memberRemoved": "Eliminado {{email}}",
         "membershipRequestAccepted": "Solicitud de membresía aceptada",
@@ -6628,10 +6655,6 @@
       "description": "Inténtalo de nuevo o contacta",
       "help": "Estamos aquí para ayudarte",
       "title": "¡Ups! Algo salió mal"
-    },
-    "forceUpgrade": {
-      "description": "Hemos lanzado nuevas funciones en {{brandName}}. Actualiza para usar la versión más reciente.",
-      "title": "Se requiere actualización"
     },
     "mermaid": {
       "diagramLabel": "Diagrama",

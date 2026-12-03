@@ -10,6 +10,7 @@ const MAX_VISIBLE_CHAT_THREAD_SUGGESTIONS = 25;
 
 export interface ComposerChatThreadSuggestionResult {
   readonly query: string | null;
+  readonly scopeKey?: string;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
 }
 

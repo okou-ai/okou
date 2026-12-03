@@ -21,7 +21,7 @@ import {
 } from "../decode-paths";
 
 const expectedBindings = [
-  "runners::builtin_firewalls::resolve::RESPONSE",
+  "runners::builtin_firewalls::RESPONSE",
   "runners::execution_publication::CONTEXT",
   "runners::realtime::token::RESPONSE",
   "runners::runs::by_run_id::cancellation::RESPONSE",

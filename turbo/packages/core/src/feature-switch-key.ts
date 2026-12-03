@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  MarketingPrefill = "marketingPrefill",
   IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
@@ -13,7 +14,6 @@ export enum FeatureSwitchKey {
   EmailIntegration = "emailIntegration",
   MailBatchSend = "mailBatchSend",
   PresentationDeliveryActions = "presentationDeliveryActions",
-  PresentationOutputFormat = "presentationOutputFormat",
   ChatThreadFork = "chatThreadFork",
   ChatResponseFeedback = "chatResponseFeedback",
   HideEmptyForYou = "hideEmptyForYou",
@@ -34,7 +34,9 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
+  ArtifactSharingRoles = "artifactSharingRoles",
   ArtifactLibrary = "artifactLibrary",
+  ProjectArtifactMentions = "projectArtifactMentions",
   LarkOfficialBot = "larkOfficialBot",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
@@ -43,9 +45,9 @@ export enum FeatureSwitchKey {
   CodexExecution = "_codexExecution",
   GeminiAntigravity = "_geminiAntigravity",
   CodexSubscriptionUltrafast = "codexSubscriptionUltrafast",
-  PresentationConvert = "presentationConvert",
   GoogleDrivePicker = "googleDrivePicker",
   GiftRedemptionPage = "giftRedemptionPage",
+  UsagePackGiftCodes = "usagePackGiftCodes",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   FollowupPlaceholder = "followupPlaceholder",

@@ -20,7 +20,6 @@
     <string name="chat_inbox">Bandeja de entrada</string>
     <string name="chat_mark_all_read">Marcar todo como leído</string>
     <string name="chat_mark_all_read_failed">No se pudieron marcar los chats como leídos.</string>
-    <string name="chat_mark_all_read_partial_failed">Marcados como leídos: %1$d. Fallidos: %2$d.</string>
     <string name="chat_filter">Filtrar</string>
     <string name="chat_back_to_inbox">Volver a la bandeja de entrada</string>
     <string name="chat_more_actions">Más acciones</string>

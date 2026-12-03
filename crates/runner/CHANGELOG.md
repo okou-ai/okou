@@ -1,5 +1,71 @@
 # Changelog
 
+## [0.255.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.18...runner-rs-v0.255.19) (2026-12-03)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.17...runner-rs-v0.255.18) (2026-12-03)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.16...runner-rs-v0.255.17) (2026-12-03)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.15...runner-rs-v0.255.16) (2026-12-03)
+
+## [0.255.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.14...runner-rs-v0.255.15) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share metadata truth test traversal ([#53139](https://github.com/okou-ai/okou/issues/53139)) ([956cbe8](https://github.com/okou-ai/okou/commit/956cbe876d2b8d93931067c5a2485cde2e02f0a8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.13...runner-rs-v0.255.14) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share finally transfer for metadata loop exits ([#53094](https://github.com/okou-ai/okou/issues/53094)) ([8d5e83d](https://github.com/okou-ai/okou/commit/8d5e83ddcc5470b501fd024fd4ada62fa4b1cf31))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.12...runner-rs-v0.255.13) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share metadata assignment expression target scope ([#53080](https://github.com/okou-ai/okou/issues/53080)) ([ef9bc1b](https://github.com/okou-ai/okou/commit/ef9bc1b4ec047f3046055fd5985da016c16794b8))
+* **python:** unify rejected idle connection cleanup ([#53062](https://github.com/okou-ai/okou/issues/53062)) ([461f120](https://github.com/okou-ai/okou/commit/461f120d93f5b3943e7387826b29d8485a183ef2))
+
+## [0.255.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.11...runner-rs-v0.255.12) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** unblock local submit exit when active input is disabled ([#53020](https://github.com/okou-ai/okou/issues/53020)) ([079facb](https://github.com/okou-ai/okou/commit/079facbd5df0f0a3534d37a5ae7eae35bb090a84))
+
+
+### Refactoring
+
+* **python:** restore metadata definition expression shadows on exit ([#53033](https://github.com/okou-ai/okou/issues/53033)) ([0aafce6](https://github.com/okou-ai/okou/commit/0aafce698785a6ff21af2e528a0af1fb4c140eaa))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.10...runner-rs-v0.255.11) (2026-12-02)
 
 

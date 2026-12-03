@@ -218,18 +218,14 @@ internal fun ChatComposerField(
                                     ?: stringResource(R.string.chat_project_name)
                     ComposerDestination(
                         name,
-                        if (projectId == null && selectedDestination.projectName == null) null
-                        else R.drawable.ic_folder,
+                        when {
+                            selectedDestination.projectName != null ->
+                                R.drawable.ic_create_new_folder
+                            projectId != null -> R.drawable.ic_folder
+                            else -> null
+                        },
                         onSelect = openDestination,
                         selectionEnabled = !workspaceSendPending && state.journal != null,
-                        notice =
-                            when {
-                                entry.destinationUnavailable ->
-                                    stringResource(R.string.composer_project_target_unavailable)
-                                entry.pending == null && target.key in state.failed ->
-                                    stringResource(R.string.composer_first_send_rejected)
-                                else -> null
-                            },
                     )
                 }
     if (sendProjects != null && choosingDestination && !workspaceSendPending) {

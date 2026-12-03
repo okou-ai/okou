@@ -529,19 +529,17 @@ const ALL_ACTIONS = Object.freeze([
 ]);
 
 describe("Slack artifact channel sharing", () => {
-  it("slack-artifact-channel-sharing-016 rejects a sharing button after it expires", async () => {
+  it("slack-artifact-channel-sharing-016 accepts an unchanged sharing button after 16 minutes", async () => {
     const w = await workspace();
     const file = await uploadFile(w.owner, "private");
-    w.emailMember();
+    await w.workspaceEmailMember();
     await w.postLink(file.url);
     mockNow(now() + 16 * 60_000);
-    const response = object({ response_type: string(), text: string() }).parse(
-      await w.click("artifact_share_channel"),
+    await w.click("artifact_share_channel");
+    await expect(w.shareEmails(file)).resolves.toHaveLength(1);
+    expect(w.callbacks.at(-1)).toContain(
+      "Access granted or invitations created",
     );
-    expect(response.response_type).toBe("ephemeral");
-    expect(response.text).toContain("expired");
-    await expect(w.shareEmails(file)).resolves.toStrictEqual([]);
-    expect(w.callbacks).toStrictEqual([]);
   });
 
   it("slack-artifact-channel-sharing-004 does not prompt when every channel member already has workspace access", async () => {
@@ -648,7 +646,7 @@ describe("Slack artifact channel sharing", () => {
     await expect(w.shareEmails(file)).resolves.toHaveLength(1);
     expect(context.mocks.resend.send).toHaveBeenCalledTimes(1);
     expect(w.callbacks.at(-1)).toContain(
-      "already have access or an invitation",
+      "All current channel members already have access.",
     );
   });
 

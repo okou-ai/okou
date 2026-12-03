@@ -1,3 +1,4 @@
+import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
 import { command, computed } from "ccstate";
 import { createElement } from "react";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
@@ -65,6 +66,7 @@ const resolveSharedArtifact$ = command(
       ...result.body.preview,
       url: result.body.url,
       expiresAt: result.body.expiresAt,
+      editorArtifactId: result.body.editorArtifactId,
       sharedThreadSnapshot: result.body.sharedThreadSnapshot,
     };
   },
@@ -90,6 +92,23 @@ export const setupSharedArtifact$ = command(
       Boolean(clerk.user),
       signal,
     );
+    if (
+      clerk.user &&
+      clerk.organization &&
+      content?.editorArtifactId &&
+      !content.sharedThreadSnapshot
+    ) {
+      await accept(
+        get(apiClient$)(artifactAccessContract).visitEditorLink({
+          params: { artifactId: content.editorArtifactId },
+          body: undefined,
+          fetchOptions: { signal },
+        }),
+        [200, 401, 403, 404],
+        signal,
+      );
+      signal.throwIfAborted();
+    }
     const referenceUrl = new URL(
       `/artifacts/${encodeURIComponent(id)}`,
       location.origin,

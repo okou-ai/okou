@@ -8,7 +8,7 @@ import {
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { setupPage, fill } from "../../../__tests__/page-helper.ts";
 import {
   createTestRuntime,
@@ -130,26 +130,37 @@ test("marketing-handoff-recovery-010 an unavailable task returns an administrato
   ).resolves.toBeInTheDocument();
   expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
 });
-test.each([
-  ["016", 401],
-  ["017", 426],
-] as const)(
-  "marketing-handoff-recovery-%s a protected-entry response %i keeps the original handoff link",
-  async (_id, status) => {
-    priorDraft();
-    context.mocks.http.post("*/api/marketing-handoffs/:hash/resolve", () => {
-      return HttpResponse.json(
-        { error: { code: "ACCESS", message: "Entry stopped" } },
-        { status },
-      );
-    });
-    await expect(setupPage({ context, path })).rejects.toMatchObject({
-      status,
-    });
-    expect(new URL(location.href).searchParams.get("handoff")).toBe(hash);
-    expect(screen.queryByText(notice)).toBeNull();
-  },
-);
+test("marketing-handoff-recovery-016 a protected-entry response 401 keeps the original handoff link", async () => {
+  priorDraft();
+  context.mocks.http.post("*/api/marketing-handoffs/:hash/resolve", () => {
+    return HttpResponse.json(
+      { error: { code: "ACCESS", message: "Entry stopped" } },
+      { status: 401 },
+    );
+  });
+  await expect(setupPage({ context, path })).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(new URL(location.href).searchParams.get("handoff")).toBe(hash);
+  expect(screen.queryByText(notice)).toBeNull();
+});
+test("marketing-handoff-recovery-017 a required-upgrade response 426 aborts startup, reloads, and keeps the original handoff link", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+  priorDraft();
+  context.mocks.http.post("*/api/marketing-handoffs/:hash/resolve", () => {
+    return HttpResponse.json(
+      { error: { code: "ACCESS", message: "Entry stopped" } },
+      { status: 426 },
+    );
+  });
+  await expect(setupPage({ context, path })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(new URL(location.href).searchParams.get("handoff")).toBe(hash);
+  expect(screen.queryByText(notice)).toBeNull();
+});
 test("marketing-handoff-recovery-015 failed attachment lookup leaves the member's prior agent draft editable", async () => {
   priorDraft();
   manifest();

@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.R
+import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -115,8 +116,7 @@ internal fun ChatArtifactResources(
         }
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
-    val refreshSnackbar =
-        rememberArtifactRefreshFeedback(model, query, state.takeIf { unavailable == null })
+    val refreshAnnouncements = remember(model) { ReadFailureAnnouncement() }
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
@@ -197,6 +197,7 @@ internal fun ChatArtifactResources(
         }
         return
     }
+    val refreshSnackbar = rememberArtifactRefreshFeedback(model, query, state, refreshAnnouncements)
     val result = state.page.takeIf { matchesQuery }
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }

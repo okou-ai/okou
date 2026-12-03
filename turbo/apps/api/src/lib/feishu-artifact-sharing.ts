@@ -1,14 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { literal, number, object, string, uuid, url, enum as zEnum } from "zod";
-import { env } from "./env";
-import { now } from "./time";
-import { safeJsonParse } from "../signals/utils";
+import { object, string, uuid, url, enum as zEnum } from "zod";
+import { channelSharingCardTokens } from "./channel-sharing-card-token";
 
 export const FEISHU_ARTIFACT_SHARE_ACTION = "artifact_channel_share";
 const stateSchema = object({
-  version: literal(1),
-  environment: string(),
-  issuedAt: number().int(),
   installationId: uuid(),
   tenantKey: string().min(1),
   openId: string().min(1),
@@ -21,55 +15,12 @@ const stateSchema = object({
   userId: string().min(1),
   orgId: string().min(1),
 });
-export type FeishuArtifactShareState = Omit<
-  ReturnType<typeof stateSchema.parse>,
-  "version" | "environment" | "issuedAt"
->;
+export type FeishuArtifactShareState = ReturnType<typeof stateSchema.parse>;
 
-function signature(payload: string): Buffer {
-  return createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
-    .update(`feishu-artifact-sharing-v1:${payload}`)
-    .digest();
-}
-
-export function signFeishuArtifactShare(
-  state: FeishuArtifactShareState,
-): string {
-  const data = stateSchema.parse({
-    ...state,
-    version: 1,
-    environment: env("ENV"),
-    issuedAt: now(),
-  });
-  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
-  return `${payload}.${signature(payload).toString("base64url")}`;
-}
-
-export function verifyFeishuArtifactShare(
-  token: string,
-): FeishuArtifactShareState | null {
-  const [payload, signed, extra] = token.split(".");
-  if (!payload || !signed || extra !== undefined) {
-    return null;
-  }
-  const actual = Buffer.from(signed, "base64url");
-  const expected = signature(payload);
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return null;
-  }
-  const state = stateSchema.safeParse(
-    safeJsonParse(Buffer.from(payload, "base64url").toString()),
-  );
-  if (
-    !state.success ||
-    state.data.environment !== env("ENV") ||
-    state.data.issuedAt > now() ||
-    now() - state.data.issuedAt > 15 * 60_000
-  ) {
-    return null;
-  }
-  return state.data;
-}
+export const {
+  sign: signFeishuArtifactShare,
+  verify: verifyFeishuArtifactShare,
+} = channelSharingCardTokens("feishu-artifact-sharing-v1", stateSchema);
 
 export function feishuArtifactCard(args: {
   readonly title: string;

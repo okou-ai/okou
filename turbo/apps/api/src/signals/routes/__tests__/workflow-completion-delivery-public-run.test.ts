@@ -13,7 +13,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
+import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import {
   marketingRewardEventHash,
   marketingRewardSourceEventSchema,

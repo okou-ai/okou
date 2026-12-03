@@ -4,17 +4,14 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   type UpdateUserPreferencesRequest,
   USER_PREFERENCES_UNINITIALIZED,
   userPreferencesContract,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { cliAuthRoutes } from "../cli-auth";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -26,21 +23,13 @@ interface AuthHeaders {
 const session: AuthHeaders = Object.freeze({
   authorization: "Bearer clerk-session",
 });
-const presentation = FeatureSwitchKey.PresentationOutputFormat;
 
 const app = setupApp({
   context,
-  routes: [
-    ...userPreferencesRoutes,
-    ...featureSwitchesRoutes,
-    ...cliAuthRoutes,
-  ],
+  routes: [...userPreferencesRoutes, ...cliAuthRoutes],
 });
 const prefs = () => {
   return app(userPreferencesContract);
-};
-const switches = () => {
-  return app(featureSwitchesContract);
 };
 
 function newUser() {
@@ -83,17 +72,6 @@ async function rejectSave(
 ) {
   const response = await accept(prefs().update({ headers, body }), [400]);
   return JSON.stringify(response.body);
-}
-
-async function setPresentation(enabled: boolean) {
-  const response = await accept(
-    switches().update({
-      headers: session,
-      body: { switches: { [presentation]: enabled } },
-    }),
-    [200],
-  );
-  return response.body.effectiveSwitches[presentation];
 }
 
 async function issueCliToken(userId: string, orgId: string) {
@@ -207,37 +185,9 @@ describe("/api/user-preferences", () => {
     });
   });
 
-  it("user-preferences-009 hides presentation preferences while opted out and restores them after opting back in", async () => {
-    signIn(newUser(), newOrg());
-    await initialize({ timezone: "UTC", locale: "en-US" });
-    expect(
-      (await save({ presentationFormat: "pptx" })).presentationFormat,
-    ).toBe("pptx");
-
-    await expect(setPresentation(false)).resolves.toBeFalsy();
-    await expect(read()).resolves.not.toHaveProperty("presentationFormat");
-    await expect(rejectSave({ presentationFormat: "html" })).resolves.toContain(
-      "At least one preference must be provided",
-    );
-    const mixed = await save({ theme: "dark", presentationFormat: "html" });
-    expect(mixed.theme).toBe("dark");
-    expect(mixed).not.toHaveProperty("presentationFormat");
-    await expect(
-      initialize({ timezone: "UTC", locale: "en-US" }),
-    ).resolves.not.toHaveProperty("presentationFormat");
-
-    await expect(setPresentation(true)).resolves.toBeTruthy();
-    await expect(read()).resolves.toMatchObject({
-      presentationFormat: "pptx",
-      theme: "dark",
-    });
-  });
-
-  it("user-preferences-011 lets an ordinary member save HTML then PPTX presentations with the format on by default", async () => {
+  it("user-preferences-011 lets an ordinary member save HTML then PPTX presentations by default", async () => {
     signIn(newUser(), newOrg(), "org:member");
 
-    const initial = await accept(switches().get({ headers: session }), [200]);
-    expect(initial.body.effectiveSwitches[presentation]).toBeTruthy();
     await expect(
       initialize({ timezone: "UTC", locale: "en-US" }),
     ).resolves.toMatchObject({ presentationFormat: null });
@@ -270,24 +220,6 @@ describe("/api/user-preferences", () => {
     );
     await expect(save({ locale: "en-US" }, cli)).resolves.toMatchObject({
       theme: "dark",
-      presentationFormat: null,
-    });
-
-    signIn(userId, orgId);
-    await expect(setPresentation(false)).resolves.toBeFalsy();
-    const mixed = await save(
-      { theme: "light", presentationFormat: "pptx" },
-      cli,
-    );
-    expect(mixed.theme).toBe("light");
-    expect(mixed).not.toHaveProperty("presentationFormat");
-    await expect(
-      rejectSave({ presentationFormat: "pptx" }, cli),
-    ).resolves.toContain("At least one preference must be provided");
-
-    await expect(setPresentation(true)).resolves.toBeTruthy();
-    await expect(save({ locale: "en-US" }, cli)).resolves.toMatchObject({
-      theme: "light",
       presentationFormat: null,
     });
   });

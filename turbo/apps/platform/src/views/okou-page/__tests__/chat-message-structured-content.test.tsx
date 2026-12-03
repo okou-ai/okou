@@ -156,6 +156,38 @@ test("chat-message-structured-content-004 keeps both attributed quotations betwe
   );
 });
 
+test("history displays artifact-only messages and nested catalog references by title without inventing file links", async () => {
+  const artifact = {
+    type: "artifact",
+    artifactId: "e534c539-693e-4efb-9b2d-3317970610c1",
+    titleSnapshot: "Planning deck",
+  } as const;
+  await openReview([
+    entry([
+      { type: "text", text: "Compare the release plan" },
+      artifact,
+      { type: "feedback", quote: "Delivery milestones", note: [artifact] },
+    ]),
+    entry([
+      {
+        type: "artifact",
+        artifactId: "cb6966ec-f544-4474-81be-6af5231a45f5",
+        titleSnapshot: "Budget table",
+      },
+    ]),
+  ]);
+  const turn = await messageAt("Compare the release plan");
+  const references = within(turn).getAllByText(artifact.titleSnapshot, {
+    exact: true,
+  });
+  expect(references).toHaveLength(2);
+  for (const reference of references) {
+    expect(reference.closest("a")).toBeNull();
+  }
+  const artifactOnly = await messageAt("Budget table");
+  expect(within(artifactOnly).getByText("Budget table")).toBeInTheDocument();
+});
+
 test("chat-message-structured-content-008 keeps the original file and source in their chat while opening a companion", async () => {
   const file = "receipts-august.txt";
   const sourceRun = "382e6021-e0d9-4438-8828-f9f5fec471f3";

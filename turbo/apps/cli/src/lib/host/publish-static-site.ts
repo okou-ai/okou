@@ -44,8 +44,9 @@ interface PublishStaticSiteOptions {
   readonly emails?: readonly string[];
   readonly dir: string;
   readonly site: string;
-  readonly title: string;
+  readonly title?: string;
   readonly slugSuffix?: string;
+  readonly baseDeploymentId?: string;
   readonly artifactKind?: HostedArtifactKind;
   readonly spaFallback?: boolean;
   readonly preview?: string;
@@ -57,10 +58,11 @@ async function uploadHostedFile(
   contentType: string,
   bytes: Uint8Array,
   label: string,
+  headers?: Readonly<Record<string, string>>,
 ): Promise<void> {
   const response = await fetch(uploadUrl, {
     method: "PUT",
-    headers: { "Content-Type": contentType },
+    headers: headers ?? { "Content-Type": contentType },
     body: new Uint8Array(bytes),
   });
   if (!response.ok) {
@@ -84,18 +86,25 @@ async function applyEmailVisibility(
   return { shares: sharing.shares };
 }
 
-export async function publishStaticSite(
-  options: PublishStaticSiteOptions,
-): Promise<PublishStaticSiteResult> {
+async function prepareStaticSitePublication(options: PublishStaticSiteOptions) {
+  if (
+    options.baseDeploymentId &&
+    (options.visibility !== undefined ||
+      options.emails?.length ||
+      options.slugSuffix !== undefined)
+  ) {
+    throw new Error(
+      "Publish a cloned revision without visibility, email, or slug suffix options.",
+    );
+  }
   const emails = hostedSiteEmailRecipients(options.visibility, options.emails);
   const artifactKind = options.artifactKind ?? "hosted-site";
   const scan = await scanStaticSite(
     options.dir,
-    artifactKind === "hosted-site" ? { defaultRobots: "disallow-all" } : {},
+    artifactKind === "hosted-site" && !options.baseDeploymentId
+      ? { defaultRobots: "disallow-all" }
+      : {},
   );
-  const totalSize = scan.files.reduce((sum, file) => {
-    return sum + file.size;
-  }, 0);
   const preview = options.preview
     ? await readHostedPreview(
         options.preview,
@@ -111,6 +120,9 @@ export async function publishStaticSite(
 
   const prepared = await prepareHostedSite({
     site: options.site,
+    ...(options.baseDeploymentId && {
+      baseDeploymentId: options.baseDeploymentId,
+    }),
     title: options.title,
     ...(options.visibility === undefined
       ? {}
@@ -130,6 +142,14 @@ export async function publishStaticSite(
     }),
   });
 
+  if (
+    options.baseDeploymentId &&
+    prepared.baseDeploymentId !== options.baseDeploymentId
+  ) {
+    throw new Error(
+      "The API did not confirm the source deployment. The site was not published.",
+    );
+  }
   if (preview && prepared.preview?.sha256 !== preview.metadata.sha256) {
     throw new Error(
       "The API did not acknowledge the supplied preview; no files were uploaded or activated",
@@ -141,20 +161,37 @@ export async function publishStaticSite(
     prepared.visibility,
   );
 
+  return { scan, preview, prepared, visibility, emails };
+}
+
+export async function publishStaticSite(
+  options: PublishStaticSiteOptions,
+): Promise<PublishStaticSiteResult> {
+  const { scan, preview, prepared, visibility, emails } =
+    await prepareStaticSitePublication(options);
+  const totalSize = scan.files.reduce((sum, file) => {
+    return sum + file.size;
+  }, 0);
   const uploadByPath = new Map(
     prepared.uploads.map((upload) => {
-      return [upload.path, upload.uploadUrl];
+      return [upload.path, upload];
     }),
   );
 
   for (const file of scan.files) {
-    const uploadUrl = uploadByPath.get(file.path);
-    if (!uploadUrl) {
+    const upload = uploadByPath.get(file.path);
+    if (!upload) {
       throw new Error(`Missing upload URL for ${file.path}`);
     }
     options.onProgress?.({ phase: "uploading", path: file.path });
     const bytes = await readStaticSiteFile(file);
-    await uploadHostedFile(uploadUrl, file.contentType, bytes, file.path);
+    await uploadHostedFile(
+      upload.uploadUrl,
+      file.contentType,
+      bytes,
+      file.path,
+      upload.headers,
+    );
   }
 
   if (preview && prepared.preview) {

@@ -1240,10 +1240,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
     async () => {
       const setup = await setupNativeRunMember({
         orgId: STAFF_ORG_ID_012,
-        featureSwitches: {
-          [FeatureSwitchKey.PresentationOutputFormat]: true,
-          [FeatureSwitchKey.PresentationConvert]: true,
-        },
       });
 
       const requestText = "Create a new Schoolhouse deck in HTML this time.";
@@ -1335,10 +1331,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
     async () => {
       const setup = await setupNativeRunMember({
         orgId: STAFF_ORG_ID_013,
-        featureSwitches: {
-          [FeatureSwitchKey.PresentationOutputFormat]: true,
-          [FeatureSwitchKey.PresentationConvert]: false,
-        },
       });
 
       const requestText = "Create a new Schoolhouse deck in PPTX this time.";
@@ -1420,7 +1412,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
-      expect(capabilities).not.toContain("presentation-convert:write");
+      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 

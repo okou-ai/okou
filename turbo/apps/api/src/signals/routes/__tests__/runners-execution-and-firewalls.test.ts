@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "@okouai/api-contracts/contracts/model-provider-firewalls";
-import { runnersBuiltinFirewallsResolveContract } from "@okouai/api-contracts/contracts/runners";
+import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";
 import {
@@ -53,7 +53,7 @@ describe("Runner execution and builtin firewalls", () => {
   const builtinFirewallsApi = setupAppWithRoutes({
     context,
     routes: runnersRoutes,
-  })(runnersBuiltinFirewallsResolveContract);
+  })(runnersBuiltinFirewallCatalogContract);
 
   async function dispatchChatRun(args: {
     readonly actor: ApiTestUser;
@@ -139,62 +139,24 @@ describe("Runner execution and builtin firewalls", () => {
     return { actor, owner, runnerGroup, firstRun: first };
   }
 
-  describe("Runner builtin firewall resolver", () => {
-    it("runners-builtin-firewalls-002 rejects unknown builtin firewall names and preserves subsequent valid resolution", async () => {
-      const headers = officialRunnerAuthHeaders();
-      const expectedCatalog = expectedRunnerFirewallCatalog();
-
-      const rejected = await accept(
-        builtinFirewallsApi.resolve({
-          headers,
-          body: { names: ["github", "not-a-builtin-firewall"] },
-        }),
-        [400],
-      );
-      expect(rejected.body.error.message).toBe(
-        "Unknown builtin firewall: not-a-builtin-firewall",
-      );
-
-      const resolved = await accept(
-        builtinFirewallsApi.resolve({
-          headers,
-          body: { names: ["github"] },
-        }),
-        [200],
-      );
-      expect(resolved.body).toStrictEqual({
-        catalogDigest: expectedCatalog.catalogDigest,
-        catalogVersion: expectedCatalog.catalogVersion,
-        firewalls: {
-          github: expectedCatalog.firewalls.github,
-        },
-      });
-    });
-
-    it("runners-builtin-firewalls-003 resolves connector and model-provider builtin firewalls", async () => {
+  describe("Runner builtin firewall catalog", () => {
+    it("runners-builtin-firewalls-003 publishes connector and model-provider builtin firewalls", async () => {
       const headers = officialRunnerAuthHeaders();
       const expectedCatalog = expectedRunnerFirewallCatalog();
 
       const resolved = await accept(
-        builtinFirewallsApi.resolve({
-          headers,
-          body: {
-            names: [
-              "github",
-              "github",
-              "model-provider:claude-code-oauth-token",
-            ],
-          },
-        }),
+        builtinFirewallsApi.get({ headers }),
         [200],
       );
 
       expect(resolved.body.catalogDigest).toBe(expectedCatalog.catalogDigest);
       expect(resolved.body.catalogVersion).toBe(expectedCatalog.catalogVersion);
-      expect(Object.keys(resolved.body.firewalls).sort()).toStrictEqual([
-        "github",
-        "model-provider:claude-code-oauth-token",
-      ]);
+      expect(Object.keys(resolved.body.firewalls)).toStrictEqual(
+        expect.arrayContaining([
+          "github",
+          "model-provider:claude-code-oauth-token",
+        ]),
+      );
       expect(resolved.body.firewalls.github?.name).toBe("github");
       expect(
         resolved.body.firewalls["model-provider:claude-code-oauth-token"]
@@ -212,9 +174,8 @@ describe("Runner execution and builtin firewalls", () => {
 
     it("runners-builtin-firewalls-004 publishes the Codex OAuth backend API firewall to Runner", async () => {
       const resolved = await accept(
-        builtinFirewallsApi.resolve({
+        builtinFirewallsApi.get({
           headers: officialRunnerAuthHeaders(),
-          body: { names: ["model-provider:codex-oauth-token"] },
         }),
         [200],
       );
@@ -245,18 +206,17 @@ describe("Runner execution and builtin firewalls", () => {
       ]);
     });
 
-    it("runners-builtin-firewalls-008 resolves the full generated builtin firewall catalog when names are omitted", async () => {
+    it("runners-builtin-firewalls-008 serves the full generated builtin firewall catalog and supports ETag 304", async () => {
       const expectedCatalog = expectedRunnerFirewallCatalog();
       const resolved = await accept(
-        builtinFirewallsApi.resolve({
+        builtinFirewallsApi.get({
           headers: officialRunnerAuthHeaders(),
-          body: {},
         }),
         [200],
       );
 
       const parsed =
-        runnersBuiltinFirewallsResolveContract.resolve.responses[200].parse(
+        runnersBuiltinFirewallCatalogContract.get.responses[200].parse(
           resolved.body,
         );
       expect(parsed.catalogDigest).toBe(expectedCatalog.catalogDigest);
@@ -276,20 +236,24 @@ describe("Runner execution and builtin firewalls", () => {
         },
         permissions: [],
       });
+
+      const etag = resolved.headers.get("etag");
+      expect(etag).toBeTruthy();
+      await accept(
+        builtinFirewallsApi.get({
+          headers: {
+            ...officialRunnerAuthHeaders(),
+            "if-none-match": etag ?? "",
+          },
+        }),
+        [304],
+      );
     });
 
     it("pf-170 publishes source-specific placeholders for authenticated MCP firewalls and omits them for public MCP", async () => {
       const resolved = await accept(
-        builtinFirewallsApi.resolve({
+        builtinFirewallsApi.get({
           headers: officialRunnerAuthHeaders(),
-          body: {
-            names: [
-              "automatic-mcp-oauth",
-              "automatic-mcp-query",
-              "manual-mcp",
-              "public-mcp",
-            ],
-          },
         }),
         [200],
       );

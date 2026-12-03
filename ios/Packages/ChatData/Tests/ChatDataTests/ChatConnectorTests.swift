@@ -69,7 +69,10 @@ final class ChatConnectorTests: XCTestCase {
     XCTAssertEqual(
       ChatConnectorAction.parse(
         valid, webURL: webURL, threadID: FixtureData.threadID)?
-        .kind, .select(target: .custom(FixtureData.customID), connectionID: FixtureData.accountID))
+        .kind,
+      .memberApproval(
+        target: .custom(FixtureData.customID), connectionID: FixtureData.accountID,
+        requestID: FixtureData.attemptID))
     for suffix in [
       "?kind=builtin&connectorSlug=slack",
       "?kind=custom&customConnectorId=\(FixtureData.customID)&connectorSlug=slack&threadId=\(FixtureData.threadID)&requestId=\(FixtureData.attemptID)&callbackPrompt=Continue"

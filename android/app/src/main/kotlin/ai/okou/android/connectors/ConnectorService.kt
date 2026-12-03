@@ -204,7 +204,7 @@ class ConnectorService(private val api: ApiClient) {
     }
 
     internal suspend fun connected(): Map<String, ConnectedService> =
-        api.read { connectorOverview(it) }
+        api.read { memberConnectorOverview(it) }
             .mapNotNull { entry ->
                 val target = entry.target as? ConnectorOverviewItemTargetVariant1
                 if (target == null || entry.accounts.isEmpty()) return@mapNotNull null
@@ -228,8 +228,8 @@ class ConnectorService(private val api: ApiClient) {
             }
             .toMap()
 
-    internal suspend fun chatOverview(threadId: String?): List<ChatConnectorSummary> =
-        api.read { connectorOverview(it, threadId) }
+    internal suspend fun chatOverview(): List<ChatConnectorSummary> =
+        api.read { memberConnectorOverview(it) }
             .mapNotNull { entry ->
                 val target = entry.target as? ConnectorOverviewItemTargetVariant1
                 if (target == null || entry.accounts.isEmpty()) null
