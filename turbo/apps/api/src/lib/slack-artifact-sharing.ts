@@ -33,12 +33,10 @@ export function slackArtifactSharingBlocks(args: {
   readonly url: string;
   readonly title: string;
   readonly audience: "private" | "organization";
-  readonly notice?: string;
   readonly missing: number;
   readonly unknown: number;
 }): SlackKnownBlock[] {
   const text = [
-    ...(args.notice ? [args.notice] : []),
     ...(args.missing > 0
       ? [
           `${args.missing} channel ${args.missing === 1 ? "member needs" : "members need"} access to this artifact.`,

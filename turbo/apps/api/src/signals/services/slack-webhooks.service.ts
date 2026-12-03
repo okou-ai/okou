@@ -1251,7 +1251,7 @@ const processSlackArtifactSharingAction$ = command(
   ) => {
     await replaceSlackEphemeral(
       input.responseUrl,
-      { text: "Checking current sharing settings…" },
+      "Checking current sharing settings…",
       signal,
     );
     const applied = await settle(
@@ -1261,30 +1261,28 @@ const processSlackArtifactSharingAction$ = command(
     if (!applied.ok) {
       await replaceSlackEphemeral(
         input.responseUrl,
-        {
-          text: "Sharing could not finish. Share the link again to check the current settings.",
-        },
+        "Sharing could not finish. Share the link again to check the current settings.",
         signal,
       );
       throw applied.error;
     }
     const result = applied.value;
-    await replaceSlackEphemeral(input.responseUrl, result, signal);
+    await replaceSlackEphemeral(input.responseUrl, result.text, signal);
     if (result.refresh) {
       await set(
         unfurlSlackArtifactLinks$,
         {
-          workspaceId: result.refresh.workspaceId,
+          workspaceId: input.state.workspaceId,
           event: {
             type: "link_shared",
-            channel: result.refresh.channelId,
-            message_ts: result.refresh.messageTs,
-            links: [{ url: result.refresh.url }],
+            channel: input.state.channelId,
+            message_ts: input.state.messageTs,
+            links: [{ url: input.state.url }],
           },
         },
         signal,
       );
-      await set(refreshSlackArtifactChannelPreview$, result.refresh, signal);
+      await set(refreshSlackArtifactChannelPreview$, input.state, signal);
     }
     await set(deliverChannelSharingInvitations$, result.outboxIds, signal);
   },

@@ -251,10 +251,7 @@ export async function unfurlSlackLinks(
 /** Replace only the ephemeral message associated with a verified interaction. */
 export async function replaceSlackEphemeral(
   responseUrl: string,
-  message: {
-    readonly text: string;
-    readonly blocks?: readonly SlackKnownBlock[];
-  },
+  text: string,
   signal: AbortSignal,
 ): Promise<void> {
   const url = new URL(responseUrl);
@@ -274,8 +271,8 @@ export async function replaceSlackEphemeral(
     body: JSON.stringify({
       response_type: "ephemeral",
       replace_original: true,
-      text: message.text,
-      blocks: message.blocks ?? [],
+      text,
+      blocks: [],
     }),
     redirect: "error",
     signal,

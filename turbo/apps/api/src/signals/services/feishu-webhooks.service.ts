@@ -473,14 +473,12 @@ const processFeishuArtifactAction$ = command(
       credentials,
       {
         token: input.updateToken,
-        card:
-          (applied.ok ? applied.value.card : undefined) ??
-          feishuArtifactCard({
-            title: "Artifact sharing",
-            text: applied.ok
-              ? applied.value.text
-              : "Sharing could not finish. Share the link again to check the current settings.",
-          }),
+        card: feishuArtifactCard({
+          title: "Artifact sharing",
+          text: applied.ok
+            ? applied.value.text
+            : "Sharing could not finish. Share the link again to check the current settings.",
+        }),
       },
       signal,
     );

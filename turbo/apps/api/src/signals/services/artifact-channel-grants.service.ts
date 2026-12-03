@@ -1,9 +1,19 @@
 import { command } from "ccstate";
 import type { ArtifactShareAccount } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ArtifactChannelRecipient } from "./artifact-channel-access.service";
+import type {
+  ChannelSharingQuota,
+  ChannelSharingResult,
+} from "./artifact-channel-policy";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
-import { addArtifactShares$ } from "./artifact-access.service";
-import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
+import {
+  addArtifactShares$,
+  updateArtifactVisibility$,
+} from "./artifact-access.service";
+import {
+  consumeHostedSiteSharingQuota$,
+  type SharingQuotaRequest,
+} from "./hosted-site-sharing-quota.service";
 import { settle } from "../utils";
 import { sendEmailOutboxItem$ } from "./email-common.service";
 import { logger } from "../../lib/log";
@@ -11,12 +21,78 @@ import { ArtifactStorageAuthorizationError } from "../external/s3";
 
 const L = logger("ArtifactChannelGrants");
 
+export const shareArtifactWithAudience$ = command(
+  async (
+    { set },
+    resource: ChannelSharingResource,
+    audience: "organization" | "public",
+    signal: AbortSignal,
+  ): Promise<ChannelSharingResult | "conflict"> => {
+    const changed = await set(
+      updateArtifactVisibility$,
+      {
+        artifactId: resource.artifactId,
+        userId: resource.userId,
+        orgId: resource.orgId,
+        visibility: audience,
+        expectedPolicy: resource,
+      },
+      signal,
+    );
+    if (changed.status === "conflict") {
+      return "conflict";
+    }
+    const success = changed.status === "ok";
+    return {
+      text: success
+        ? audience === "public"
+          ? "This artifact is now public. Anyone with the link can view it."
+          : "This artifact is now visible to its Okou workspace. People outside that workspace may still need invitations."
+        : "Visibility could not be changed. Check the current settings and share the link again.",
+      outboxIds: [],
+      refresh: success,
+    };
+  },
+);
+
+const admitChannelShare$ = command(
+  async (
+    { set },
+    args: {
+      readonly resource: ChannelSharingResource;
+      readonly quota: ChannelSharingQuota;
+      readonly email: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { resource, quota, email } = args;
+    const previous = quota.get(email);
+    if (previous !== undefined) {
+      return previous;
+    }
+    const { userId, orgId } = resource;
+    const request: SharingQuotaRequest =
+      email === null
+        ? { kind: "channel-share", userId, orgId }
+        : { kind: "channel-recipient", userId, orgId, email };
+    const retryAfter = await set(
+      consumeHostedSiteSharingQuota$,
+      request,
+      signal,
+    );
+    const admitted = retryAfter === null;
+    quota.set(email, admitted);
+    return admitted;
+  },
+);
+
 export const grantArtifactChannelMembers$ = command(
   async (
     { set },
     args: {
       readonly resource: ChannelSharingResource;
       readonly recipients: readonly ArtifactChannelRecipient[];
+      readonly quota: ChannelSharingQuota;
       readonly unresolved: readonly string[];
     },
     signal: AbortSignal,
@@ -28,15 +104,11 @@ export const grantArtifactChannelMembers$ = command(
     let remaining = 0;
     let limited =
       args.recipients.length > 0 &&
-      (await set(
-        consumeHostedSiteSharingQuota$,
-        {
-          userId: args.resource.userId,
-          orgId: args.resource.orgId,
-          kind: "channel-share",
-        },
+      !(await set(
+        admitChannelShare$,
+        { resource: args.resource, quota: args.quota, email: null },
         signal,
-      )) !== null;
+      ));
     const unresolved = [...args.unresolved];
 
     for (const recipient of args.recipients) {
@@ -48,17 +120,17 @@ export const grantArtifactChannelMembers$ = command(
         unresolved.push(recipient.memberId);
         continue;
       }
-      const retryAfter = await set(
-        consumeHostedSiteSharingQuota$,
-        {
-          userId: args.resource.userId,
-          orgId: args.resource.orgId,
-          kind: "channel-recipient",
-          email: recipient.email,
-        },
-        signal,
-      );
-      if (retryAfter !== null) {
+      if (
+        !(await set(
+          admitChannelShare$,
+          {
+            resource: args.resource,
+            quota: args.quota,
+            email: recipient.email,
+          },
+          signal,
+        ))
+      ) {
         limited = true;
         remaining++;
         continue;

@@ -16,7 +16,6 @@ import { createDeferredPromise } from "../../utils";
 import { artifactAccessRoutes } from "../artifact-access";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { uploadsCompleteRoutes } from "../uploads-complete";
-import { legacyChannelSharingToken } from "./helpers/legacy-channel-sharing-card";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import {
@@ -320,11 +319,7 @@ async function preview(
   return body;
 }
 
-function shareValue(
-  f: Fixture,
-  audience = "channel",
-  source: unknown = f.prompts.at(-1),
-) {
+function shareValue(f: Fixture, audience = "channel") {
   const card = object({
     card: object({
       body: object({
@@ -344,7 +339,7 @@ function shareValue(
         ),
       }),
     }),
-  }).parse(source);
+  }).parse(f.prompts.at(-1));
   const value = card.card.body.elements
     .flatMap((element) => {
       return element.behaviors ?? [];
@@ -362,22 +357,16 @@ async function click(
   f: Fixture,
   options: {
     readonly audience?: string;
-    readonly source?: unknown;
-    readonly legacy?: boolean;
     readonly openId?: string;
     readonly chatId?: string;
   } = {},
 ) {
-  const value = shareValue(f, options.audience, options.source);
+  const value = shareValue(f, options.audience);
   const response = await f.event("card.action.trigger", {
     operator: { open_id: options.openId ?? f.ownerOpenId },
     context: { open_chat_id: options.chatId ?? f.chatId },
     token: "card_update_token",
-    action: {
-      value: options.legacy
-        ? { ...value, token: legacyChannelSharingToken("feishu", value.token) }
-        : value,
-    },
+    action: { value },
   });
   const body: unknown = await response.json();
   await flushWaitUntilForTest();
@@ -572,27 +561,10 @@ test.each(["feishu", "lark"] as const)(
 );
 
 test.each(["feishu", "lark"] as const)(
-  "%s replaces a legacy card without granting access",
+  "%s applies the chosen audience with one click after a web change",
   async (platform) => {
     const f = await fixture(platform);
     await member(f);
-    await preview(f);
-    await click(f, { legacy: true });
-    expect(JSON.stringify(f.updates.at(-1))).toContain("refreshed");
-    await expect(shares(f)).resolves.toMatchObject({ shares: [] });
-    await click(f, { source: f.updates.at(-1) });
-    await expect(shares(f)).resolves.toMatchObject({
-      shares: [expect.any(Object)],
-    });
-  },
-);
-
-test.each(["feishu", "lark"] as const)(
-  "%s replaces stale choices after the owner changes permissions on the web",
-  async (platform) => {
-    const f = await fixture(platform);
-    await member(f);
-    f.members.push("ou_unbound");
     await preview(f);
     await accept(
       app(f.owner)(artifactAccessContract).updateVisibility({
@@ -602,25 +574,13 @@ test.each(["feishu", "lark"] as const)(
       }),
       [200],
     );
-    await click(f, { audience: "public" });
-    const current = f.updates.at(-1);
-    expect(JSON.stringify(current)).toContain("visible to its Okou workspace");
-    expect(JSON.stringify(current)).not.toContain("Share with workspace");
-    expect(JSON.stringify(current)).toContain("could not be confirmed for 1");
-    await expect(shares(f)).resolves.toMatchObject({ shares: [] });
-    const before = await accept(
-      app(f.owner)(artifactAccessContract).getVisibility({
-        headers,
-        params: { artifactId: f.resource.id },
-      }),
-      [200],
-    );
-    expect(before.body.visibility).toBe("organization");
-    await click(f, { source: current, audience: "public" });
+
     await click(f, { audience: "organization" });
-    const terminal = JSON.stringify(f.updates.at(-1));
-    expect(terminal).toContain("already public");
-    expect(terminal).not.toContain("button");
+    expect(JSON.stringify(f.updates.at(-1))).toContain(
+      "already visible to its Okou workspace",
+    );
+    await click(f, { audience: "public" });
+    expect(JSON.stringify(f.updates.at(-1))).toContain("now public");
     const status = await accept(
       app(f.owner)(artifactAccessContract).getVisibility({
         headers,
@@ -629,6 +589,50 @@ test.each(["feishu", "lark"] as const)(
       [200],
     );
     expect(status.body.visibility).toBe("public");
+    await click(f, { audience: "organization" });
+    expect(JSON.stringify(f.updates.at(-1))).toContain("already public");
+    const after = await accept(
+      app(f.owner)(artifactAccessContract).getVisibility({
+        headers,
+        params: { artifactId: f.resource.id },
+      }),
+      [200],
+    );
+    expect(after.body.visibility).toBe("public");
+  },
+);
+
+test.each(["feishu", "lark"] as const)(
+  "%s shares with the remaining chat member on the first click after an individual grant",
+  async (platform) => {
+    const f = await fixture(platform);
+    const first = await member(f);
+    const second = await member(f);
+    directory([f.owner, first, second]);
+    await preview(f);
+    await accept(
+      app(f.owner)(artifactAccessContract).addShare({
+        headers,
+        params: { artifactId: f.resource.id },
+        body: { userId: first.userId },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    await click(f);
+    const current = await shares(f);
+    expect(
+      current.shares
+        .map((share) => {
+          return share.email;
+        })
+        .sort(),
+    ).toStrictEqual([first.email, second.email].sort());
+    expect(JSON.stringify(f.updates.at(-1))).toContain(
+      "for 1 current chat member",
+    );
+    expect(context.mocks.resend.send).toHaveBeenCalledTimes(2);
   },
 );
 

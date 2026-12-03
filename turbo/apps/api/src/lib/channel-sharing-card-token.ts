@@ -9,6 +9,7 @@ import {
 } from "zod";
 import { safeJsonParse } from "../signals/utils";
 import { env } from "./env";
+import { now } from "./time";
 
 const envelope = discriminatedUnion("version", [
   object({
@@ -23,7 +24,7 @@ const envelope = discriminatedUnion("version", [
   }),
 ]);
 
-/** V1 cards lack a policy revision and can only refresh. Both versions retain the platform-specific signature. */
+/** Keep the shipped wire format. The callback checks live access for every action. */
 export function channelSharingCardTokens<State extends object>(
   purpose: string,
   schema: ZodType<State>,
@@ -34,13 +35,13 @@ export function channelSharingCardTokens<State extends object>(
       .digest();
   }
   return {
-    sign(state: State, accessRevision: string): string {
+    sign(state: State): string {
       const payload = Buffer.from(
         JSON.stringify({
           ...schema.parse(state),
-          version: 2,
+          version: 1,
           environment: env("ENV"),
-          accessRevision,
+          issuedAt: now(),
         }),
       ).toString("base64url");
       return `${payload}.${signature(payload).toString("base64url")}`;
@@ -64,17 +65,12 @@ export function channelSharingCardTokens<State extends object>(
       if (
         !state.success ||
         !metadata.success ||
-        metadata.data.environment !== env("ENV")
+        metadata.data.environment !== env("ENV") ||
+        (metadata.data.version === 1 && metadata.data.issuedAt > now())
       ) {
         return null;
       }
-      return {
-        ...state.data,
-        accessRevision:
-          metadata.data.version === 2
-            ? metadata.data.accessRevision
-            : undefined,
-      };
+      return state.data;
     },
   };
 }
