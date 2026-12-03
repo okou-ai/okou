@@ -41,11 +41,23 @@ export function createCatalogPreviewSessionsRefresh$(
       return;
     }
     const url = artifactDetailPreview(detail).url;
-    const page = await get(catalog.catalog$);
+    const entries = await get(catalog.artifacts$);
     signal.throwIfAborted();
-    const card = page.artifacts.find((artifact) => {
-      return artifact.id === detail.id;
+    const entry = entries.find(({ id }) => {
+      return id === detail.id;
     });
+    // Reuse a settled card status. The preview's own resolver handles a
+    // pending or failed card request without delaying the preview session.
+    const [status] = await Promise.allSettled([
+      entry
+        ? Promise.race([get(entry.favorited$), Promise.resolve(undefined)])
+        : Promise.resolve(undefined),
+    ]);
+    signal.throwIfAborted();
+    if (ownerSignal.aborted || set(readOwner$) !== ownerSignal) {
+      return;
+    }
+    const favorited = status.status === "fulfilled" ? status.value : undefined;
     set(
       selectArtifactPreviewSessions$,
       "sidebar",
@@ -57,9 +69,9 @@ export function createCatalogPreviewSessionsRefresh$(
           detail.accessRole !== "editor" &&
           (!("isOwner" in detail) || detail.isOwner !== false),
         favoriteTarget:
-          card?.favorited === undefined
+          favorited === undefined
             ? undefined
-            : { artifactId: detail.id, favorited: card.favorited },
+            : { artifactId: detail.id, favorited },
         fileId: "file" in detail ? detail.file.id : undefined,
       },
       ownerSignal,
