@@ -703,6 +703,12 @@ Show ordinary first-page, top bar, and paging feedback. Preview failure
 belongs in the preview. Show full empty only when every section is
 confirmed empty, and `No artifacts yet` when only the artifact section is
 empty. Remove affected records on revocation.
+When a section refresh fails with confirmed results, including an empty
+result or one confirmed Related Chats direction, keep its content in place.
+Use the Resources Snackbar to announce these failures in completion order.
+Dismiss the displayed notice when the list leaves. Announce a still-current
+failure that arrives while covered when the list returns. Keep first-read
+failures and access-loss feedback in their own sections.
 
 Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
 spacing. Use shared Material 3 `ListItem` with a 40dp leading area
@@ -748,3 +754,8 @@ are reached through Find.
   past the previous viewport. Repeat with the refresh completing
   after Back, with the opening row removed, and with a manual focus
   move while a refresh is pending.
+- Fail refreshes with cached workflows and confirmed empty or partial
+  Related Chats. Verify the Snackbar order and retained content.
+  Cover the list with a preview, fail another section, and verify that
+  Back announces only current, undisplayed feedback. Refresh successfully
+  to clear the notice.

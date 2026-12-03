@@ -4,8 +4,8 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -118,7 +118,7 @@ internal fun ChatArtifactResources(
         }
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
-    val refreshAnnouncements = remember(model) { ReadFailureAnnouncement() }
+    val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
@@ -200,12 +200,18 @@ internal fun ChatArtifactResources(
         }
         return
     }
-    val refreshSnackbar = rememberArtifactRefreshFeedback(model, query, state, refreshAnnouncements)
     val result = state.page.takeIf { matchesQuery }
     val artifacts = result?.items.orEmpty()
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
+    val refreshSnackbar =
+        rememberResourcesRefreshFeedback(
+            state.refreshFailure.takeIf { matchesQuery },
+            workflows?.refreshFailure,
+            related?.refreshFailure,
+            refreshAnnouncements,
+        )
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
     val showWorkflowSkeleton =
         rememberContentReadSkeleton(
