@@ -586,17 +586,9 @@
       "title": "¿Eliminar {{title}}?"
     },
     "editor": {
-      "conflict": "Hay una versión más reciente. Copia tu borrador antes de volver a cargar el original.",
-      "content": "Contenido",
       "edit": "Editar el original",
-      "failed": "No se pudo guardar. Tu borrador sigue aquí.",
-      "original": "Ver el original",
-      "replacement": "Archivo de reemplazo",
-      "revoked": "El permiso de edición ha cambiado. Tu borrador sigue aquí.",
-      "save": "Guardar cambios",
-      "saved": "Cambios guardados en el original.",
+      "filePrompt": "Ayúdame a editar el archivo original. Descárgalo, aplica mis cambios en el formato original y guárdalo en el mismo artefacto.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "Ayúdame a editar el sitio original {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "No se pudo cargar el texto original. Aún puedes seleccionar un reemplazo.",
       "unavailable": "Este artefacto no está disponible para editar."
     },
     "favorites": {

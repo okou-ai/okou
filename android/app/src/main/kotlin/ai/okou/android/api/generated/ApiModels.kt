@@ -17590,6 +17590,7 @@ enum class ResolveArtifactReferenceQueryKind {
     @SerialName("file") FILE,
     @SerialName("html") HTML,
     @SerialName("artifact") ARTIFACT,
+    @SerialName("editable-file") EDITABLE_FILE,
 }
 
 @Serializable

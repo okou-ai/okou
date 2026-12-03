@@ -586,17 +586,9 @@
       "title": "Supprimer {{title}} ?"
     },
     "editor": {
-      "conflict": "Une version plus récente est disponible. Copiez votre brouillon avant de recharger l’original.",
-      "content": "Contenu",
       "edit": "Modifier l’original",
-      "failed": "Échec de l’enregistrement. Votre brouillon est conservé ici.",
-      "original": "Afficher l’original",
-      "replacement": "Fichier de remplacement",
-      "revoked": "Le droit de modification a changé. Votre brouillon est conservé ici.",
-      "save": "Enregistrer les modifications",
-      "saved": "Modifications enregistrées dans l’original.",
+      "filePrompt": "Aide-moi à modifier le fichier original. Télécharge-le, applique mes modifications en conservant son format et enregistre-le dans le même artefact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "Aide-moi à modifier le site d’origine {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "Le texte d’origine n’a pas pu être chargé. Vous pouvez toujours choisir un fichier de remplacement.",
       "unavailable": "La modification de cet artefact est indisponible."
     },
     "favorites": {

@@ -128,7 +128,7 @@ const editableContentSchema = union([
     filename: string(),
     contentType: string(),
     size: number().nonnegative().optional(),
-    url: url(),
+    downloadUrl: url().optional(),
   }),
   object({
     ...editorIdentity,
@@ -147,8 +147,14 @@ export const artifactAccessContract = c.router({
   getEditableContent: {
     method: "GET",
     path: "/api/artifacts/:artifactId/editable-content",
+    headers: authHeadersSchema,
     pathParams: artifactIdPathParamsSchema,
-    responses: { 200: editableContentSchema, ...baseErrors },
+    query: object({ source: literal("download").optional() }),
+    responses: {
+      200: editableContentSchema,
+      402: apiErrorSchema,
+      ...baseErrors,
+    },
     summary: "Open the current content of an editable artifact",
   },
   visitEditorLink: {
@@ -164,6 +170,7 @@ export const artifactAccessContract = c.router({
   prepareContentEdit: {
     method: "POST",
     path: "/api/artifacts/:artifactId/content-edits",
+    headers: authHeadersSchema,
     pathParams: artifactIdPathParamsSchema,
     body: prepareArtifactEditSchema,
     responses: {
@@ -186,6 +193,7 @@ export const artifactAccessContract = c.router({
   commitContentEdit: {
     method: "POST",
     path: "/api/artifacts/:artifactId/content-edits/:editId/commit",
+    headers: authHeadersSchema,
     pathParams: artifactIdPathParamsSchema.extend({ editId: uuid() }),
     body: c.noBody(),
     responses: {

@@ -1,7 +1,7 @@
 import { command, type Command } from "ccstate";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
-import { authorization$, setResHeader$ } from "../context/hono";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { setResHeader$ } from "../context/hono";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import {
@@ -14,22 +14,17 @@ import type { ArtifactEditorIdentity } from "../services/artifact-editor-access"
 import type { RouteEntry } from "../route-entry";
 
 function editorRoute<T>(
-  handler: Command<T, [ArtifactEditorIdentity | null, AbortSignal]>,
+  handler: Command<T, [ArtifactEditorIdentity, AbortSignal]>,
   capability: "artifact:read" | "artifact:write",
 ) {
-  const authenticated = authRoute(
+  return authRoute(
     { requiredCapability: capability },
     command(({ get, set }, signal: AbortSignal) => {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      set(setResHeader$, "Referrer-Policy", "no-referrer");
       return set(handler, get(authContext$), signal);
     }),
   );
-  return command(({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    set(setResHeader$, "Referrer-Policy", "no-referrer");
-    return get(authorization$)
-      ? set(authenticated, signal)
-      : set(handler, null, signal);
-  });
 }
 
 export const artifactContentEditRoutes: readonly RouteEntry[] = [
@@ -39,13 +34,22 @@ export const artifactContentEditRoutes: readonly RouteEntry[] = [
       command(
         (
           { get, set },
-          identity: ArtifactEditorIdentity | null,
+          identity: ArtifactEditorIdentity,
           signal: AbortSignal,
         ) => {
           const { artifactId } = get(
             pathParamsOf(artifactAccessContract.getEditableContent),
           );
-          return set(getEditableArtifactContent$, artifactId, identity, signal);
+          const { source } = get(
+            queryOf(artifactAccessContract.getEditableContent),
+          );
+          return set(
+            getEditableArtifactContent$,
+            artifactId,
+            identity,
+            source,
+            signal,
+          );
         },
       ),
       "artifact:read",
@@ -57,7 +61,7 @@ export const artifactContentEditRoutes: readonly RouteEntry[] = [
       command(
         async (
           { get, set },
-          identity: ArtifactEditorIdentity | null,
+          identity: ArtifactEditorIdentity,
           signal: AbortSignal,
         ) => {
           const { artifactId } = get(
@@ -87,7 +91,7 @@ export const artifactContentEditRoutes: readonly RouteEntry[] = [
       command(
         (
           { get, set },
-          identity: ArtifactEditorIdentity | null,
+          identity: ArtifactEditorIdentity,
           signal: AbortSignal,
         ) => {
           const { artifactId, editId } = get(

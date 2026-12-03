@@ -570,17 +570,9 @@
       "title": "Hapus {{title}}?"
     },
     "editor": {
-      "conflict": "Versi yang lebih baru tersedia. Salin draf Anda sebelum memuat ulang versi asli.",
-      "content": "Konten",
       "edit": "Edit versi asli",
-      "failed": "Gagal menyimpan. Draf Anda masih ada di sini.",
-      "original": "Lihat versi asli",
-      "replacement": "File pengganti",
-      "revoked": "Akses edit berubah. Draf Anda masih ada di sini.",
-      "save": "Simpan perubahan",
-      "saved": "Perubahan tersimpan pada versi asli.",
+      "filePrompt": "Bantu saya mengedit file asli. Unduh file, terapkan perubahan saya dalam format aslinya, lalu simpan kembali ke artefak yang sama.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "Bantu saya mengedit situs asli {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "Teks asli tidak dapat dimuat. Anda tetap dapat memilih berkas pengganti.",
       "unavailable": "Artefak ini tidak dapat diedit."
     },
     "favorites": {

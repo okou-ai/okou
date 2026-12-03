@@ -571,17 +571,9 @@
       "title": "{{title}} löschen?"
     },
     "editor": {
-      "conflict": "Eine neuere Version ist verfügbar. Kopiere deinen Entwurf, bevor du das Original neu lädst.",
-      "content": "Inhalt",
       "edit": "Original bearbeiten",
-      "failed": "Speichern fehlgeschlagen. Dein Entwurf ist noch hier.",
-      "original": "Original ansehen",
-      "replacement": "Ersatzdatei",
-      "revoked": "Dein Bearbeitungszugriff hat sich geändert. Dein Entwurf ist noch hier.",
-      "save": "Änderungen speichern",
-      "saved": "Im Original gespeichert.",
+      "filePrompt": "Hilf mir, die Originaldatei zu bearbeiten. Lade sie herunter, nimm meine Änderungen im ursprünglichen Format vor und speichere sie im selben Artefakt.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "Hilf mir, die ursprüngliche Website {{site}} zu bearbeiten.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "Der Originaltext konnte nicht geladen werden. Du kannst weiterhin Ersatzdateien auswählen.",
       "unavailable": "Dieses Artefakt kann derzeit nicht bearbeitet werden."
     },
     "favorites": {

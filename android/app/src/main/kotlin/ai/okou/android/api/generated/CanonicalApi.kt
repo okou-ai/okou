@@ -1265,7 +1265,7 @@ internal fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, Stri
                         value["kind"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content in setOf("file", "html", "artifact"))
+                                field.content in setOf("file", "html", "artifact", "editable-file"))
                         })),
             )
             .count { it } == 1,

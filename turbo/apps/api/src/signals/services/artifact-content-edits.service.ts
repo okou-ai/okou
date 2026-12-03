@@ -26,7 +26,11 @@ import {
   privateArtifactRecord$,
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
-import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
+import {
+  appDownloadPaywalled$,
+  artifactPaywallRequired,
+} from "./artifact-paywall.service";
+import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
 import { rejectSuspendedOrg$ } from "./org-suspension.service";
 
@@ -43,7 +47,7 @@ export const editableFileArtifactId$ = command(
   async (
     { get },
     fileId: string,
-    identity: ArtifactEditorIdentity | null,
+    identity: ArtifactEditorIdentity,
     signal: AbortSignal,
   ) => {
     const [row] = await get(db$)
@@ -114,7 +118,7 @@ const editableTarget$ = command(
   async (
     { get, set },
     artifactId: string,
-    identity: ArtifactEditorIdentity | null,
+    identity: ArtifactEditorIdentity,
     signal: AbortSignal,
   ) => {
     const db = get(db$);
@@ -212,7 +216,8 @@ export const getEditableArtifactContent$ = command(
   async (
     { set },
     artifactId: string,
-    identity: ArtifactEditorIdentity | null,
+    identity: ArtifactEditorIdentity,
+    source: "download" | undefined,
     signal: AbortSignal,
   ) => {
     const target = await set(editableTarget$, artifactId, identity, signal);
@@ -237,11 +242,9 @@ export const getEditableArtifactContent$ = command(
       };
     }
     const { file } = target;
-    const preview = await set(
-      resolveArtifactPreviewUrl$,
-      { bucket: file.bucket, key: file.key, signingDate: nowDate() },
-      signal,
-    );
+    if (source && (await set(appDownloadPaywalled$, signal))) {
+      return artifactPaywallRequired("Downloading artifacts");
+    }
     const viewUrl =
       target.a.sourceUrl ??
       (await set(
@@ -257,7 +260,11 @@ export const getEditableArtifactContent$ = command(
         filename: file.filename,
         contentType: file.contentType,
         size: file.sizeBytes ?? undefined,
-        url: preview.url,
+        ...(source
+          ? {
+              downloadUrl: await set(resolveArtifactDownloadUrl$, file, signal),
+            }
+          : {}),
         viewUrl,
       },
     };
@@ -276,7 +283,7 @@ export const prepareArtifactContentEdit$ = command(
   async (
     { get, set },
     artifactId: string,
-    identity: ArtifactEditorIdentity | null,
+    identity: ArtifactEditorIdentity,
     input: PrepareArtifactEdit,
     signal: AbortSignal,
   ) => {
@@ -296,7 +303,7 @@ export const prepareArtifactContentEdit$ = command(
       {
         kind: "content-edit",
         orgId: target.a.orgId,
-        userId: identity?.userId ?? "anonymous",
+        userId: identity.userId,
         artifactId,
       },
       signal,
@@ -316,6 +323,7 @@ export const prepareArtifactContentEdit$ = command(
     if (size > MAX_ATTACHMENT_UPLOAD_BYTES) {
       return badRequestMessage("File is too large");
     }
+    await set(recordArtifactEditorVisit$, artifactId, identity, signal);
     const { file } = target;
     const staged = await set(
       allocatePrivateArtifact$,
@@ -349,7 +357,7 @@ export const prepareArtifactContentEdit$ = command(
       .values({
         artifactId,
         baseRevision: target.revision,
-        editorUserId: identity?.userId ?? null,
+        editorUserId: identity.userId,
         targetId: staged.id,
         sizeBytes: size,
         checksum: sha256,
@@ -368,7 +376,7 @@ export const commitArtifactContentEdit$ = command(
     { get, set },
     artifactId: string,
     editId: string,
-    identity: ArtifactEditorIdentity | null,
+    identity: ArtifactEditorIdentity,
     signal: AbortSignal,
   ) => {
     const target = await set(editableTarget$, artifactId, identity, signal);
@@ -379,9 +387,7 @@ export const commitArtifactContentEdit$ = command(
     const editKey = and(
       eq(artifactContentEdits.id, editId),
       eq(artifactContentEdits.artifactId, artifactId),
-      identity
-        ? eq(artifactContentEdits.editorUserId, identity.userId)
-        : isNull(artifactContentEdits.editorUserId),
+      eq(artifactContentEdits.editorUserId, identity.userId),
     );
     const [edit] = await db
       .select()

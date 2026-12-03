@@ -571,17 +571,9 @@
       "title": "Delete {{title}}?"
     },
     "editor": {
-      "conflict": "A newer version is available. Copy your draft before reloading the original.",
-      "content": "Content",
       "edit": "Edit original",
-      "failed": "Could not save. Your draft is still here.",
-      "original": "View original",
-      "replacement": "Replacement file",
-      "revoked": "Edit access has changed. Your draft is still here.",
-      "save": "Save changes",
-      "saved": "Saved to the original.",
+      "filePrompt": "Help me edit the original file. Download it, make my changes in the original format, and save back to the same artifact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "Help me edit the original site {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "Could not load the original text. You can still choose a replacement.",
       "unavailable": "Editing is unavailable for this artifact."
     },
     "favorites": {

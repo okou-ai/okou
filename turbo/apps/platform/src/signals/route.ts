@@ -510,6 +510,7 @@ export const setupAuthPageWrapper = (
         {
           redirectUrl:
             isIntegrationAuthContinuation(new URL(location.href)) ||
+            match(ROUTES.artifactContentEditor)(pathname()) ||
             (pathname() === ROUTES.onboarding &&
               new URLSearchParams(search()).has("prefill"))
               ? location.href

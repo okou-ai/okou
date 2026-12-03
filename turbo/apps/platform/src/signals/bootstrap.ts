@@ -207,7 +207,7 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 const ROUTE_CONFIG = [
   {
     path: ROUTES.artifactContentEditor,
-    setup: setupPageWrapper(setupArtifactContentEditor$),
+    setup: setupAuthPageWrapper(setupArtifactContentEditor$),
     analytics: false,
   },
   {

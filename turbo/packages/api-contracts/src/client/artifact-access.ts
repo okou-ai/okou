@@ -14,6 +14,7 @@ export const artifactAccessContract: ClientDescriptor<
       200: true,
       400: true,
       401: true,
+      402: true,
       403: true,
       404: true,
       500: true,

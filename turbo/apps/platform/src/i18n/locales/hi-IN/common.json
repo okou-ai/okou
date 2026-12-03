@@ -571,17 +571,9 @@
       "title": "{{title}} हटाएँ?"
     },
     "editor": {
-      "conflict": "नया संस्करण उपलब्ध है। मूल फ़ाइल फिर से लोड करने से पहले अपना ड्राफ़्ट कॉपी करें।",
-      "content": "सामग्री",
       "edit": "मूल फ़ाइल संपादित करें",
-      "failed": "सेव नहीं हुआ। आपका ड्राफ़्ट अभी इसी पेज पर है।",
-      "original": "मूल फ़ाइल देखें",
-      "replacement": "नई फ़ाइल",
-      "revoked": "संपादन की अनुमति बदल गई है। आपका ड्राफ़्ट अभी इसी पेज पर है।",
-      "save": "बदलाव सेव करें",
-      "saved": "मूल फ़ाइल में सेव हुआ।",
+      "filePrompt": "मूल फ़ाइल संपादित करने में मेरी मदद करें। इसे डाउनलोड करें, मेरे बताए बदलाव मूल फ़ॉर्मैट में करें और उसी आर्टिफ़ैक्ट में सेव करें।\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "मूल साइट {{site}} को संपादित करने में मेरी मदद करें।\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "मूल टेक्स्ट लोड नहीं हो सका। आप फिर भी उसे बदलने के लिए फ़ाइल चुन सकते हैं।",
       "unavailable": "इस आर्टिफ़ैक्ट का संपादन उपलब्ध नहीं है।"
     },
     "favorites": {

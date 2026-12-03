@@ -333,7 +333,7 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { reference } = get(pathParamsOf(artifactReferencesContract.resolve));
   const resolved = await set(
     resolveReference$,
-    { reference, ownerKind: kind },
+    { reference, ownerKind: kind === "editable-file" ? undefined : kind },
     signal,
   );
   if (resolved.status !== 200) {
@@ -350,6 +350,9 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
           signal,
         )
       : undefined;
+  if (kind === "editable-file" && !editorArtifactId) {
+    return notFound("File editing is unavailable");
+  }
   const body = {
     ...resolved.body,
     ...(editorArtifactId ? { editorArtifactId } : {}),
@@ -573,7 +576,7 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
           ? authorizedFileResolve$
           : kind === "html"
             ? authorizedHostedResolve$
-            : kind === "artifact"
+            : kind === "artifact" || kind === "editable-file"
               ? authorizedArtifactResolve$
               : authorizedResolve$,
         signal,

@@ -138,9 +138,10 @@ export const artifactReferencesContract = c.router({
     method: "GET",
     path: "/api/artifact-references/:reference",
     headers: authHeadersSchema,
-    // Typed resolution is owner-only for management, cloning, and generation.
-    // Agent downloads use read to authorize shared content as well.
-    query: object({ kind: zEnum(["file", "html", "artifact"]).optional() }),
+    // Management selectors are owner-only. The editable-file selector requires the current editor grant.
+    query: object({
+      kind: zEnum(["file", "html", "artifact", "editable-file"]).optional(),
+    }),
     pathParams: object({
       reference: string().regex(
         /^(?:[a-f0-9]{32}|[a-z0-9]{10})(?:\.[a-z0-9]{1,12})?$/u,

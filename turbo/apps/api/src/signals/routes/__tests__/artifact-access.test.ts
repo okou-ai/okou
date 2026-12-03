@@ -1159,6 +1159,12 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   const editor = { ...bdd.user(), orgId: owner.orgId };
   const other = { ...bdd.user(), orgId: owner.orgId };
   const external = bdd.user();
+  const editorRun = {
+    authorization: `Bearer ${await artifactRunToken(editor, "edit the shared file")}`,
+  };
+  const externalRun = {
+    authorization: `Bearer ${await artifactRunToken(external, "update the public original")}`,
+  };
   directory(
     [profile(owner), profile(editor), profile(other)],
     [owner, editor, other],
@@ -1217,11 +1223,28 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
     expect.objectContaining({ id: artifactId, accessRole: "editor" }),
   ]);
   await expect(visible(other)).resolves.toStrictEqual([]);
-  const info = await accept(
-    api(editor).getEditableContent({ extraHeaders: headers, params }),
+  const resolved = await accept(
+    app(editor)(artifactReferencesContract).resolve({
+      headers: editorRun,
+      params: { reference },
+      query: { kind: "editable-file" },
+    }),
     [200],
   );
-  expect(info.body.revision).toBe(fileId);
+  expect(resolved.body.editorArtifactId).toBe(artifactId);
+  const info = await accept(
+    api(editor).getEditableContent({
+      headers: editorRun,
+      params,
+      query: { source: "download" },
+    }),
+    [200],
+  );
+  expect(info.body).toMatchObject({
+    kind: "file",
+    revision: fileId,
+    downloadUrl: expect.stringContaining(fileId),
+  });
   await accept(api(editor).getVisibility({ headers, params }), [404]);
   await accept(
     app(editor)(artifactCatalogContract).delete({ headers, params }),
@@ -1235,11 +1258,11 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
       sha256: createHash("sha256").update("updated bytes").digest("hex"),
     },
   };
-  const stage = async (u: ApiTestUser) => {
+  const stage = async () => {
     return (
       await accept(
-        api(u).prepareContentEdit({
-          extraHeaders: headers,
+        api(editor).prepareContentEdit({
+          headers: editorRun,
           params,
           body: fileEdit,
         }),
@@ -1247,8 +1270,8 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
       )
     ).body;
   };
-  const first = await stage(editor);
-  const rival = await stage(editor);
+  const first = await stage();
+  const rival = await stage();
   expect(first.uploads[0]?.headers).toMatchObject({
     "if-none-match": "*",
     "content-type": "text/markdown",
@@ -1257,12 +1280,20 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   await expect(visible(editor)).resolves.toStrictEqual([]);
   const commit = (editId: string) => {
     return api(editor).commitContentEdit({
-      extraHeaders: headers,
+      headers: editorRun,
       params: { ...params, editId },
       body: undefined,
     });
   };
   await accept(commit(first.editId), [404]);
+  await accept(
+    app(editor)(artifactReferencesContract).resolve({
+      headers: editorRun,
+      params: { reference },
+      query: { kind: "editable-file" },
+    }),
+    [404],
+  );
   await accept(changeRole(editor, "editor"), [200]);
   const saved = await accept(commit(first.editId), [200]);
   expect(saved.body.revision).not.toBe(fileId);
@@ -1278,6 +1309,20 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
     [200],
   );
   expect(updated.body.url).toContain(saved.body.revision);
+  const reopened = await accept(
+    api(editor).getEditableContent({
+      headers: editorRun,
+      params,
+      query: { source: "download" },
+    }),
+    [200],
+  );
+  expect(reopened.body).toMatchObject({
+    artifactId,
+    viewUrl: info.body.viewUrl,
+    revision: saved.body.revision,
+    downloadUrl: expect.stringContaining(saved.body.revision),
+  });
   await accept(scope("organization", "editor"), [200]);
   await expect(visible(other)).resolves.toStrictEqual([
     expect.objectContaining({ id: artifactId }),
@@ -1293,14 +1338,7 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   await accept(changeRole(editor, "editor"), [404]);
   await accept(scope("public", "editor"), [200]);
   await expect(visible(external)).resolves.toStrictEqual([]);
-  await accept(api(external).getEditableContent({ params }), [200]);
-  await accept(
-    api(external).visitEditorLink({ headers, params, body: undefined }),
-    [200],
-  );
-  await expect(visible(external)).resolves.toStrictEqual([
-    expect.objectContaining({ id: artifactId, accessRole: "editor" }),
-  ]);
+  await accept(api(external).getEditableContent({ params }), [401]);
   const publicInfo = await accept(
     app(external)(artifactReferencesContract).publicUrl({
       params: { reference },
@@ -1308,8 +1346,16 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
     [200],
   );
   expect(publicInfo.body.editorArtifactId).toBe(artifactId);
-  const anon = await accept(
+  await accept(
     api(external).prepareContentEdit({
+      params,
+      body: { ...fileEdit, baseRevision: saved.body.revision },
+    }),
+    [401],
+  );
+  const publicEdit = await accept(
+    api(external).prepareContentEdit({
+      headers: externalRun,
       params,
       body: { ...fileEdit, baseRevision: saved.body.revision },
     }),
@@ -1317,11 +1363,15 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   );
   await accept(
     api(external).commitContentEdit({
-      params: { ...params, editId: anon.body.editId },
+      headers: externalRun,
+      params: { ...params, editId: publicEdit.body.editId },
       body: undefined,
     }),
     [200],
   );
+  await expect(visible(external)).resolves.toStrictEqual([
+    expect.objectContaining({ id: artifactId, accessRole: "editor" }),
+  ]);
   await accept(scope("private"), [200]);
   await expect(visible(external)).resolves.toStrictEqual([]);
   await expect(visible(editor)).resolves.toStrictEqual([

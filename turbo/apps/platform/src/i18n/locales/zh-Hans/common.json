@@ -570,17 +570,9 @@
       "title": "删除{{title}}？"
     },
     "editor": {
-      "conflict": "已有更新版本。请先复制草稿，再刷新查看原件。",
-      "content": "内容",
       "edit": "编辑原件",
-      "failed": "保存失败，草稿仍保留在本页。",
-      "original": "查看原件",
-      "replacement": "选择新版文件",
-      "revoked": "编辑权限已变更，草稿仍保留在本页。",
-      "save": "保存更改",
-      "saved": "已保存到原件。",
+      "filePrompt": "帮我编辑这份原文件。请先下载，按我的要求修改，保留原格式并保存回同一个 Artifact。\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
       "sitePrompt": "帮我修改原网站 {{site}}。\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "sourceReadFailed": "无法加载原文，仍可选择替换文件。",
       "unavailable": "当前无法编辑这份成果。"
     },
     "favorites": {
