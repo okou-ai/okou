@@ -213,6 +213,19 @@ def _configure_buffered_connector_inspection(flow: http.HTTPFlow) -> None:
     flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
 
 
+def _uninspectable_model_response_setup(
+    flow: http.HTTPFlow, encoding: str | None, *, reject_uninspectable: bool
+) -> _ResponseStreamSetup:
+    run_usage.mark(flow, "parse_error")
+    return _ResponseStreamSetup(
+        None,
+        False,
+        rejection_reason=(
+            body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
+        ),
+    )
+
+
 def _configure_model_sse_inspection(
     flow: http.HTTPFlow,
     response: http.Response,
@@ -265,13 +278,8 @@ def _configure_model_sse_inspection(
     encoding = content_encoding.read_folded(response.headers)
     decode_session = body_decoding.create_stream_decode_session(encoding, parser_fn)
     if decode_session is None:
-        run_usage.mark(flow, "parse_error")
-        return _ResponseStreamSetup(
-            None,
-            False,
-            rejection_reason=(
-                body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
-            ),
+        return _uninspectable_model_response_setup(
+            flow, encoding, reject_uninspectable=reject_uninspectable
         )
 
     finished = False
@@ -365,13 +373,8 @@ def _configure_model_json_inspection(
         should_continue=accepts_more_input if routing is not None else extractor.accepts_more_input,
     )
     if decode_session is None and not body_decoding.can_decode_json_usage_body(encoding):
-        run_usage.mark(flow, "parse_error")
-        return _ResponseStreamSetup(
-            None,
-            False,
-            rejection_reason=(
-                body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
-            ),
+        return _uninspectable_model_response_setup(
+            flow, encoding, reject_uninspectable=reject_uninspectable
         )
 
     inspection: usage.ModelJsonResponseInspection | None = None
