@@ -83,7 +83,7 @@ const findGooglePicker = () => {
 };
 
 async function chooseAnotherGoogleAccount() {
-  click(await findFastControl("menuitem", "Add from another account"));
+  click(await findFastControl("menuitem", "Use another Google account"));
 }
 
 async function launchPicker() {
@@ -187,7 +187,7 @@ test("after preparation, keyboard selection opens Drive and cancel returns focus
   await user.keyboard("{Enter}");
   const other = await findFastControl(
     "menuitem",
-    "Add from another account",
+    "Use another Google account",
     menu,
   );
   other.focus();
@@ -358,7 +358,7 @@ test("a temporary Drive account stays available on the tab across composers and 
 
   const menu = await openAddMenu();
   click(await findFastControl("menuitem", "Switch account", menu));
-  click(await findFastControl("menuitem", "Add from another account", menu));
+  click(await findFastControl("menuitem", "Use another Google account", menu));
   await cancelGooglePicker();
   expect(sdk.initTokenClient).toHaveBeenCalledTimes(1);
 
