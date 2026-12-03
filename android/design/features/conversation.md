@@ -249,7 +249,7 @@ on both sides in a 24dp-high row. The mark is decorative.
 Render zero or one suggestion from the nullable `followup` result,
 beginning 4dp below the mark. Use the full-width inline text action with
 14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
-Use `chat_bubble` for talk, `inventory_2` for generation, `account_tree`
+Use `edit` for talk, `inventory_2` for generation, `account_tree`
 for workflows and `mail` for email. Align the icon to the first line.
 Show up to two lines and expose the full suggestion to accessibility.
 
