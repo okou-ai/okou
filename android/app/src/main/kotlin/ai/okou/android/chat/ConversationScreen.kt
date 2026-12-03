@@ -354,6 +354,8 @@ internal fun ConversationRoute(
         // until its message can be re-anchored without cancelling the reader's gesture.
         var presentedTimeline by remember { mutableStateOf(incomingTimeline) }
         val timeline = if (holdTimeline && !missing) presentedTimeline else incomingTimeline
+        val timelineEndPadding =
+            if (timeline.firstOrNull() is ConversationCompletion) 12.dp else TimelineEndPadding
         SideEffect { presentedTimeline = timeline }
         val runningRows =
             if (execution == HistoryExecution.Running) setOf(TimelineActivity) else emptySet()
@@ -401,7 +403,7 @@ internal fun ConversationRoute(
             if (paneFeedbackHeight > 0) {
                 paneFeedbackHeight +
                     with(density) {
-                        ReadingEdgeFadeHeight.roundToPx() - TimelineEndPadding.roundToPx()
+                        ReadingEdgeFadeHeight.roundToPx() - timelineEndPadding.roundToPx()
                     }
             } else 0
         val jumpDistance = with(density) { 80.dp.roundToPx() }
@@ -744,7 +746,7 @@ internal fun ConversationRoute(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val emptyViewport = (maxHeight - 24.dp - TimelineEndPadding).coerceAtLeast(0.dp)
+                val emptyViewport = (maxHeight - 24.dp - timelineEndPadding).coerceAtLeast(0.dp)
                 LazyColumn(
                     contentWidth
                         .fillMaxSize()
@@ -767,7 +769,7 @@ internal fun ConversationRoute(
                             start = messageInset,
                             end = messageInset,
                             top = 24.dp,
-                            bottom = TimelineEndPadding,
+                            bottom = timelineEndPadding,
                         ),
                     verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
                 ) {
@@ -791,7 +793,7 @@ internal fun ConversationRoute(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 20.dp),
+                                    trackSize.padding(top = 14.dp),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
                                 )

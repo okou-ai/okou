@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -76,7 +77,9 @@ class ConversationFollowupRouteTest {
         val conversation = compose.onNodeWithTag("conversation")
         try {
             openConversation {}
-            compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+            val mark = compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+            val viewport = conversation.getUnclippedBoundsInRoot()
+            assertEquals(20f, (viewport.bottom - mark.getBoundsInRoot().bottom).value, 1f)
             compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
         } finally {
             response.countDown()
@@ -84,8 +87,9 @@ class ConversationFollowupRouteTest {
 
         val action = hasText(prompt) and hasClickAction()
         compose.waitUntilExactlyOneExists(action, 5_000)
-        val bounds = compose.onNode(action).getUnclippedBoundsInRoot()
+        val bounds = compose.onNode(action).getBoundsInRoot()
         val viewport = conversation.getUnclippedBoundsInRoot()
+        assertEquals(20f, (viewport.bottom - bounds.bottom).value, 1f)
         val finishRow = compose.onNodeWithTag("conversation_finish_row").getUnclippedBoundsInRoot()
         assertTrue(
             "Expected follow-up $bounds below the finish row $finishRow",
