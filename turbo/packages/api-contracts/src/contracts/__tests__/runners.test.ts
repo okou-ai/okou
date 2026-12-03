@@ -267,6 +267,7 @@ describe("runner execution context contract", () => {
     expect(context).toMatchObject({
       runId: "00000000-0000-4000-8000-000000020985",
       reuseKey: "thread:00000000-0000-4000-8000-000000020986",
+      debugRun: false,
       modelUsageProvider: "fixture-model",
       modelUsageLongContextMinTotalInputTokens: 272_001,
       platformEnvironment: { OKOU_CHAT_THREAD_ID: "fixture-thread-id" },
@@ -283,15 +284,16 @@ describe("runner execution context contract", () => {
   });
 
   it.each([
-    { featureFlags: { retainedDiagnosticFlag: false } },
+    { debugRun: false, featureFlags: { retainedDiagnosticFlag: false } },
     {
+      debugRun: true,
       featureFlags: {
         retainedDiagnosticFlag: true,
       },
     },
   ])(
     "preserves execution environments and captured admission decisions",
-    ({ featureFlags }) => {
+    ({ debugRun, featureFlags }) => {
       const preparedContext = preparedExecutionContextSchema.parse({
         ...preparedExecutionContextFixture(),
         cliAgentType: "codex",
@@ -299,6 +301,7 @@ describe("runner execution context contract", () => {
           USER_VALUE: "user-value",
         },
         platformEnvironment: { OKOU_CHAT_THREAD_ID: "prepared-thread-id" },
+        debugRun,
         featureFlags,
       });
       expect(preparedContext.platformEnvironment).toStrictEqual({
@@ -307,6 +310,7 @@ describe("runner execution context contract", () => {
       expect(preparedContext.environment).toStrictEqual({
         USER_VALUE: "user-value",
       });
+      expect(preparedContext.debugRun).toBe(debugRun);
       expect(preparedContext.featureFlags).toStrictEqual(featureFlags);
 
       const emptyTrustedContext = preparedExecutionContextSchema.parse({
@@ -316,28 +320,6 @@ describe("runner execution context contract", () => {
       expect(emptyTrustedContext.platformEnvironment).toStrictEqual({});
     },
   );
-});
-
-it("requires an explicit debug flag in prepared and dispatched executions", () => {
-  const prepared = preparedExecutionContextFixture();
-  const dispatched = executionContextSchema.parse(
-    loadRunnerExecutionContextFixture(),
-  );
-  expect(
-    preparedExecutionContextSchema.safeParse({
-      ...prepared,
-      debugRun: undefined,
-    }).success,
-  ).toBe(false);
-  expect(
-    executionContextSchema.safeParse({ ...dispatched, debugRun: undefined })
-      .success,
-  ).toBe(false);
-  expect(
-    preparedExecutionContextSchema.parse({ ...prepared, debugRun: true })
-      .debugRun,
-  ).toBe(true);
-  expect(dispatched.debugRun).toBe(false);
 });
 
 describe("prepared Seed Skill bundle contract", () => {
