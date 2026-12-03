@@ -130,26 +130,37 @@ test("marketing-handoff-recovery-010 an unavailable task returns an administrato
   ).resolves.toBeInTheDocument();
   expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
 });
-test.each([
-  ["016", 401],
-  ["017", 426],
-] as const)(
-  "marketing-handoff-recovery-%s a protected-entry response %i keeps the original handoff link",
-  async (_id, status) => {
-    priorDraft();
-    context.mocks.http.post("*/api/marketing-handoffs/:hash/resolve", () => {
-      return HttpResponse.json(
-        { error: { code: "ACCESS", message: "Entry stopped" } },
-        { status },
-      );
-    });
-    await expect(setupPage({ context, path })).rejects.toMatchObject({
-      status,
-    });
-    expect(new URL(location.href).searchParams.get("handoff")).toBe(hash);
-    expect(screen.queryByText(notice)).toBeNull();
-  },
-);
+test("marketing-handoff-recovery-016 a protected-entry response 401 keeps the original handoff link", async () => {
+  priorDraft();
+  context.mocks.http.post("*/api/marketing-handoffs/:hash/resolve", () => {
+    return HttpResponse.json(
+      { error: { code: "ACCESS", message: "Entry stopped" } },
+      { status: 401 },
+    );
+  });
+  await expect(setupPage({ context, path })).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(new URL(location.href).searchParams.get("handoff")).toBe(hash);
+  expect(screen.queryByText(notice)).toBeNull();
+});
+test("marketing-handoff-recovery-017 a required-upgrade response 426 aborts startup and keeps the original handoff link", async () => {
+  priorDraft();
+  context.mocks.http.post("*/api/marketing-handoffs/:hash/resolve", () => {
+    return HttpResponse.json(
+      { error: { code: "ACCESS", message: "Entry stopped" } },
+      { status: 426 },
+    );
+  });
+  await expect(setupPage({ context, path })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await expect(
+    screen.findByRole("dialog", { name: "Update required" }),
+  ).resolves.toBeVisible();
+  expect(new URL(location.href).searchParams.get("handoff")).toBe(hash);
+  expect(screen.queryByText(notice)).toBeNull();
+});
 test("marketing-handoff-recovery-015 failed attachment lookup leaves the member's prior agent draft editable", async () => {
   priorDraft();
   manifest();

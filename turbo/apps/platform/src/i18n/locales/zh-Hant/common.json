@@ -6543,10 +6543,6 @@
       "help": "我們隨時為你提供幫助",
       "title": "哎呀，出了點小問題"
     },
-    "forceUpgrade": {
-      "description": "{{brandName}} 推出了新功能，重新整理即可使用最新版本。",
-      "title": "需要更新"
-    },
     "mermaid": {
       "diagramLabel": "圖表",
       "expand": "放大圖表",

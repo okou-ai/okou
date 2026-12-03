@@ -27,6 +27,44 @@
             });
             window.location.replace(destination);
           },
+          requireForceUpgrade() {
+            if (controller.signal.aborted) {
+              return;
+            }
+            controller.abort(
+              new DOMException("Client upgrade required", "AbortError"),
+            );
+            const skeleton = document.getElementById("app-bootstrap-skeleton");
+            if (skeleton) {
+              skeleton.setAttribute("aria-hidden", "true");
+              skeleton.classList.add("app-bootstrap-skeleton--hidden");
+            }
+            const notice = document.getElementById("app-force-upgrade");
+            if (notice) {
+              const brand = document.documentElement.dataset.appBrandName;
+              const brandSlot = notice.querySelector(
+                "[data-force-upgrade-brand]",
+              );
+              if (brand && brandSlot) {
+                brandSlot.textContent = brand;
+              }
+              notice.hidden = false;
+              notice.removeAttribute("aria-hidden");
+              notice.classList.remove("app-force-upgrade--hidden");
+              const reloadButton = notice.querySelector(
+                "[data-force-upgrade-reload]",
+              );
+              if (reloadButton) {
+                reloadButton.addEventListener(
+                  "click",
+                  () => {
+                    window.location.reload();
+                  },
+                  { once: true },
+                );
+              }
+            }
+          },
         };
       })();
     </script>
@@ -309,6 +347,96 @@
           animation: none;
         }
       }
+
+      #app-force-upgrade {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        background: #fdfdfe;
+        color: #242321;
+        font-family:
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+
+      [data-theme="dark"] #app-force-upgrade {
+        background: #19191b;
+        color: #f5f4f2;
+      }
+
+      #app-force-upgrade.app-force-upgrade--hidden {
+        display: none;
+      }
+
+      .app-force-upgrade__card {
+        width: 100%;
+        max-width: 24rem;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        border: 1px solid #e4e2df;
+        border-radius: 1rem;
+        background: #ffffff;
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+      }
+
+      [data-theme="dark"] .app-force-upgrade__card {
+        border-color: #35353a;
+        background: #232326;
+      }
+
+      .app-force-upgrade__title {
+        margin: 0;
+        font-size: 1rem;
+        line-height: 1.5rem;
+        font-weight: 600;
+      }
+
+      .app-force-upgrade__description {
+        margin: 0.5rem 0 0;
+        font-size: 0.875rem;
+        line-height: 1.375rem;
+        color: #6b6966;
+      }
+
+      [data-theme="dark"] .app-force-upgrade__description {
+        color: #a3a19e;
+      }
+
+      .app-force-upgrade__button {
+        margin-top: 1.25rem;
+        display: inline-flex;
+        width: 100%;
+        min-height: 2.5rem;
+        align-items: center;
+        justify-content: center;
+        padding: 0.5rem 0.875rem;
+        border: 0;
+        border-radius: 0.5rem;
+        background: #ffa500;
+        color: #242321;
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .app-force-upgrade__button:hover {
+        background: #e69500;
+      }
+
+      .app-force-upgrade__button:focus-visible {
+        outline: 2px solid #ffa500;
+        outline-offset: 2px;
+      }
     </style>
     <script
       id="okou-clerk-core-script"
@@ -489,6 +617,37 @@
             <span class="app-bootstrap-skeleton__glyph"></span>
           </span>
         </div>
+      </div>
+    </div>
+    <div
+      id="app-force-upgrade"
+      class="app-force-upgrade--hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="app-force-upgrade-title"
+      aria-describedby="app-force-upgrade-description"
+      aria-hidden="true"
+      hidden
+    >
+      <div class="app-force-upgrade__card">
+        <h2 id="app-force-upgrade-title" class="app-force-upgrade__title">
+          Update required
+        </h2>
+        <p
+          id="app-force-upgrade-description"
+          class="app-force-upgrade__description"
+        >
+          We've released new features in
+          <span data-force-upgrade-brand="">Okou</span>. Refresh to get the
+          latest version.
+        </p>
+        <button
+          type="button"
+          class="app-force-upgrade__button"
+          data-force-upgrade-reload=""
+        >
+          Refresh
+        </button>
       </div>
     </div>
   </body>

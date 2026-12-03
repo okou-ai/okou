@@ -6543,10 +6543,6 @@
       "help": "私たちはお手伝いします",
       "title": "問題が発生しました"
     },
-    "forceUpgrade": {
-      "description": "{{brandName}} に新機能が追加されました。再読み込みして最新バージョンをご利用ください。",
-      "title": "アップデートが必要です"
-    },
     "mermaid": {
       "diagramLabel": "図",
       "expand": "図を拡大",

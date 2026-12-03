@@ -97,23 +97,16 @@ test("A held indicators refresh can deliver the newly unread conversation", asyn
   await expect(screen.findByText(title)).resolves.toBeVisible();
 });
 
-test("message-port-018 Unread history receives the specific API error from its indicators refresh", async () => {
+test("message-port-018 Unread history indicators 426 aborts the app and shows the update dialog without logging an API error", async () => {
   const browserErrors = vi.spyOn(console, "error");
   const title = await refreshUnreadHistory("upgrade required");
   await expect(
     screen.findByRole("dialog", { name: "Update required" }),
   ).resolves.toBeVisible();
-  await waitFor(() => {
-    const received = browserErrors.mock.calls
-      .flat()
-      .find((value: unknown): value is ApiError => {
-        return (
-          value instanceof ApiError &&
-          value.message === "Inventory indicators require an upgrade"
-        );
-      });
-    expect(received).toBeInstanceOf(ApiError);
-    expect(received).toMatchObject({ status: 426, code: "REQUEST_FAILED" });
-  });
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(screen.queryByText(title)).toBeNull();
+  const apiErrors = browserErrors.mock.calls.flat().filter((value: unknown) => {
+    return value instanceof ApiError;
+  });
+  expect(apiErrors).toStrictEqual([]);
 });

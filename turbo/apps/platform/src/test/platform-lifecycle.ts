@@ -5,11 +5,20 @@ type InlineLifecycle = (
   controller: typeof AbortController,
 ) => void;
 
+function readForceUpgradeNotice(document: Document): HTMLElement {
+  const element = document.getElementById("app-force-upgrade");
+  if (!element) {
+    throw new Error("index.html is missing #app-force-upgrade");
+  }
+  return element;
+}
+
 const page = new DOMParser().parseFromString(indexHtml, "text/html");
 const source = page.querySelector("[data-okou-lifecycle]")?.textContent;
 if (!source) {
   throw new Error("index.html is missing the platform lifecycle script");
 }
+const forceUpgradeNotice = readForceUpgradeNotice(page);
 const runLifecycle = new Function(
   "window",
   "AbortController",
@@ -20,6 +29,8 @@ const runLifecycle = new Function(
 export function installPlatformLifecycle(signal: AbortSignal): void {
   signal.throwIfAborted();
   const platformWindow = window;
+  const notice = document.importNode(forceUpgradeNotice, true);
+  document.body.appendChild(notice);
   class DocumentAbortController extends AbortController {
     constructor() {
       super();
@@ -36,6 +47,7 @@ export function installPlatformLifecycle(signal: AbortSignal): void {
   signal.addEventListener(
     "abort",
     () => {
+      notice.remove();
       delete platformWindow._okou;
     },
     { once: true },

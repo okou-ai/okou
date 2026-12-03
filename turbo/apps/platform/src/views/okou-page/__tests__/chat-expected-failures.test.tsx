@@ -24,7 +24,7 @@ test("chat-expected-failures-001 a headerless client upgrade response during cha
     );
   });
   await expect(setupPage({ context, path: RUN_PATH })).rejects.toMatchObject({
-    status: 426,
+    name: "AbortError",
   });
   await expect(
     screen.findByRole("dialog", { name: "Update required" }),
