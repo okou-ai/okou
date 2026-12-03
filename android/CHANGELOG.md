@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.83.2](https://github.com/okou-ai/okou/compare/android-v0.83.1...android-v0.83.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** show first-send failures in the shared snackbar ([#53064](https://github.com/okou-ai/okou/issues/53064)) ([4c23d0f](https://github.com/okou-ai/okou/commit/4c23d0f01a87eef8895720deeff3e30dd3893ccb))
+* **android:** show folder-add for pending Project destination ([#53067](https://github.com/okou-ai/okou/issues/53067)) ([3a6b18f](https://github.com/okou-ai/okou/commit/3a6b18ffee2ca4239f00d03aa04f6f1e0af48670))
+
 ## [0.83.1](https://github.com/okou-ai/okou/compare/android-v0.83.0...android-v0.83.1) (2026-12-02)
 
 
