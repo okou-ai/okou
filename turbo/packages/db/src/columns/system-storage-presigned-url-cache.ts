@@ -19,7 +19,6 @@ export function systemStoragePresignedUrlCacheColumns() {
     ttlSeconds: integer("ttl_seconds").notNull(),
     presignedUrl: text("presigned_url").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
-    lastRequestedAt: timestamp("last_requested_at").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   };
