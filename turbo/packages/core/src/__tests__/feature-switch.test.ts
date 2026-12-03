@@ -22,17 +22,23 @@ describe("FeatureSwitchKey", () => {
 });
 
 describe("isFeatureEnabled", () => {
-  it("limits the All chat filter rollout and its Lab overrides to staff workspaces", () => {
-    const key = FeatureSwitchKey.ChatListAllFilter;
+  it.each([
+    FeatureSwitchKey.ChatListAllFilter,
+    FeatureSwitchKey.PresentationDeliveryActions,
+  ])("limits %s and its Lab overrides to staff workspaces", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
-    const customer = { orgId: "external-org", overrides: { [key]: true } };
+    const customer = { orgId: "external-org" };
     expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
     expect(isFeatureEnabled(key, staff)).toBe(true);
-    expect(
-      isFeatureEnabled(key, { ...staff, overrides: { [key]: false } }),
-    ).toBe(false);
+    expect(getAllFeatureStates(staff)[key]).toBe(true);
+    const optedOut = { ...staff, overrides: { [key]: false } };
+    expect(isFeatureEnabled(key, optedOut)).toBe(false);
+    expect(getAllFeatureStates(optedOut)[key]).toBe(false);
     expect(isFeatureSwitchAvailable(key, customer)).toBe(false);
     expect(isFeatureEnabled(key, customer)).toBe(false);
+    const optedIn = { ...customer, overrides: { [key]: true } };
+    expect(isFeatureEnabled(key, optedIn)).toBe(false);
+    expect(getAllFeatureStates(optedIn)[key]).toBe(false);
   });
   it("keeps native connector app authorization opt-in for staff", () => {
     const key = FeatureSwitchKey.IosConnectorAppAuthorization;
@@ -48,37 +54,10 @@ describe("isFeatureEnabled", () => {
       }),
     ).toBe(false);
   });
-  it("limits project artifact mentions and their overrides to Bingjie's account across workspaces", () => {
-    const key = FeatureSwitchKey.ProjectArtifactMentions;
-    for (const orgId of ["org_3ANttyrbWYJk6JKRSTRLEsbsDLe", "external-org"]) {
-      const owner = {
-        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-        orgId,
-      };
-      expect(isFeatureSwitchAvailable(key, owner)).toBe(true);
-      expect(isFeatureEnabled(key, owner)).toBe(true);
-      expect(getAllFeatureStates(owner)[key]).toBe(true);
-      const optedOut = { ...owner, overrides: { [key]: false } };
-      expect(isFeatureEnabled(key, optedOut)).toBe(false);
-      expect(getAllFeatureStates(optedOut)[key]).toBe(false);
-
-      const peer = {
-        userId: "another-user",
-        email: "bingjie@okou.ai",
-        orgId,
-        overrides: { [key]: true },
-      };
-      expect(isFeatureSwitchAvailable(key, peer)).toBe(false);
-      expect(isFeatureEnabled(key, peer)).toBe(false);
-      expect(getAllFeatureStates(peer)[key]).toBe(false);
-    }
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(getAllFeatureStates({ overrides: { [key]: true } })[key]).toBe(
-      false,
-    );
-  });
-  it("enables batch mail for staff workspaces and the original pilot account", () => {
-    const key = FeatureSwitchKey.MailBatchSend;
+  it.each([
+    FeatureSwitchKey.MailBatchSend,
+    FeatureSwitchKey.ProjectArtifactMentions,
+  ])("enables %s for staff and the pilot account", (key) => {
     for (const identity of [
       {
         userId: "staff-member",
@@ -97,8 +76,10 @@ describe("isFeatureEnabled", () => {
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
     }
   });
-  it("rejects batch-mail overrides outside the rollout audience", () => {
-    const key = FeatureSwitchKey.MailBatchSend;
+  it.each([
+    FeatureSwitchKey.MailBatchSend,
+    FeatureSwitchKey.ProjectArtifactMentions,
+  ])("rejects %s overrides outside the rollout audience", (key) => {
     for (const identity of [
       {},
       {

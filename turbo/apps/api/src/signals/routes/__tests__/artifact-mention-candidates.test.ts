@@ -138,16 +138,10 @@ describe("Project artifact mention candidates", () => {
     mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
   });
 
-  it("gates opt-in and verifies the Chat owner/workspace even without a Project", async () => {
+  it("defaults on for staff and verifies the Chat owner and workspace", async () => {
     const orgId = createUniqueStaffOrgIdFixture();
-    const actor = bdd.user({
-      orgId,
-      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-    });
+    const actor = bdd.user({ orgId });
     const anchor = await chat.createThread(actor, { model: null });
-    await enable(actor, false);
-    await accept(candidates(actor, anchor.id), [403]);
-    await enable(actor);
     const empty = await accept(candidates(actor, anchor.id), [200]);
     expect(empty.body).toStrictEqual({
       projectId: null,
@@ -158,10 +152,11 @@ describe("Project artifact mention candidates", () => {
     await accept(candidates(actor, randomUUID()), [404]);
     await accept(candidates(actor, "not-a-chat-id"), [404]);
     const teammate = bdd.user({ orgId });
-    await enable(teammate);
-    await accept(candidates(teammate, anchor.id), [403]);
-    const otherWorkspace = bdd.user({ userId: actor.userId });
-    await enable(otherWorkspace);
+    await accept(candidates(teammate, anchor.id), [404]);
+    const otherWorkspace = bdd.user({
+      orgId: createUniqueStaffOrgIdFixture(),
+      userId: actor.userId,
+    });
     await accept(candidates(otherWorkspace, anchor.id), [404]);
     await enable(actor, false);
     await accept(candidates(actor, anchor.id), [403]);
