@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.170.0](https://github.com/okou-ai/okou/compare/api-v2.169.0...api-v2.170.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** enable gift redemption for all workspaces ([#53398](https://github.com/okou-ai/okou/issues/53398)) ([32b36af](https://github.com/okou-ai/okou/commit/32b36af6b01dc47ed622eb01987e1af2729a42e6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/db bumped to 2.81.1
+    * @okouai/pi-agent-runtime bumped to 1.52.154
+
 ## [2.169.0](https://github.com/okou-ai/okou/compare/api-v2.168.0...api-v2.169.0) (2026-12-03)
 
 

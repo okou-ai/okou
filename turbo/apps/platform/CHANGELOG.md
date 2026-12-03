@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1223.1](https://github.com/okou-ai/okou/compare/app-v0.1223.0...app-v0.1223.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **app:** align usage rings across subscription accounts ([#53385](https://github.com/okou-ai/okou/issues/53385)) ([c110d5a](https://github.com/okou-ai/okou/commit/c110d5aeea342505dc7b02d1d5d58452a18c126e))
+
+
+### Performance Improvements
+
+* **app:** restore artifact tabs and defer favorite status ([#53315](https://github.com/okou-ai/okou/issues/53315)) ([3f60fcc](https://github.com/okou-ai/okou/commit/3f60fcc74ee8561bbf8d9d7cae1d6a6572568318))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/ui bumped to 1.24.4
+
 ## [0.1223.0](https://github.com/okou-ai/okou/compare/app-v0.1222.1...app-v0.1223.0) (2026-12-03)
 
 
