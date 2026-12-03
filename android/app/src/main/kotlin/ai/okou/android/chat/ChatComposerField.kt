@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +102,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.withContext
 
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
@@ -130,7 +130,7 @@ internal fun ChatComposerField(
     model: ChatComposerModel,
     target: ComposerTarget,
     modifier: Modifier = Modifier,
-    followupTaps: ReceiveChannel<String>? = null,
+    followupAction: MutableState<((String) -> Unit)?>? = null,
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
@@ -429,14 +429,19 @@ internal fun ChatComposerField(
             restoreKeyboard = false
         }
     }
-    LaunchedEffect(model, target, followupTaps, hasDraft) {
-        if (followupTaps == null || !hasDraft) return@LaunchedEffect
-        for (prompt in followupTaps) {
-            val updated = insertConversationFollowup(model.uiState.value.entry(target).text, prompt)
-            latestInput.edit(updated)
-            model.edit(target, updated.text)
-            editorFocus.requestFocus()
-            keyboard?.show()
+    if (followupAction != null && hasDraft && editAvailable) {
+        val append by
+            rememberUpdatedState<(String) -> Unit> { prompt ->
+                val updated =
+                    insertConversationFollowup(model.uiState.value.entry(target).text, prompt)
+                latestInput.edit(updated)
+                model.edit(target, updated.text)
+                editorFocus.requestFocus()
+                keyboard?.show()
+            }
+        DisposableEffect(followupAction) {
+            followupAction.value = { append(it) }
+            onDispose { followupAction.value = null }
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle

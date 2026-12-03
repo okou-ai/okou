@@ -285,7 +285,15 @@ internal class FollowupComposerRootTest : ChatComposerRootTestFixture() {
         chip.assertIsDisplayed()
         assertEquals(emptyMap<String, JsonObject>(), fixture.inputs)
 
-        send.assertIsEnabled().performClick()
+        val tap = checkNotNull(chip.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val submit =
+            checkNotNull(
+                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        compose.runOnIdle {
+            tap()
+            submit()
+        }
         compose.waitUntilDoesNotExist(hasTestTag("conversation_followup"), 10_000)
         app.sendGate.countDown()
         awaitConversation { fixture.inputs.size == 1 }
@@ -296,7 +304,7 @@ internal class FollowupComposerRootTest : ChatComposerRootTestFixture() {
                 .jsonObject
                 .getValue("parts")
                 .jsonArray
-        assertEquals(updated, parts[0].jsonObject.getValue("text").jsonPrimitive.content)
+        assertEquals(updated + prompt, parts[0].jsonObject.getValue("text").jsonPrimitive.content)
         assertEquals(file.id, parts[1].jsonObject.getValue("fileId").jsonPrimitive.content)
     }
 }
