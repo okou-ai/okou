@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.31.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.10...runner-supervisor-v0.31.11) (2026-12-03)
+
 ## [0.31.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.9...runner-supervisor-v0.31.10) (2026-12-02)
 
 
