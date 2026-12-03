@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.167.1](https://github.com/okou-ai/okou/compare/api-v2.167.0...api-v2.167.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* remove edit-original shortcuts from artifacts ([#53241](https://github.com/okou-ai/okou/issues/53241)) ([b1d9c58](https://github.com/okou-ai/okou/commit/b1d9c58d0628b01b3519518969afda014ec95423))
+
+
+### Refactoring
+
+* **api:** retire history hash from completion retries ([#53175](https://github.com/okou-ai/okou/issues/53175)) ([2ebf64c](https://github.com/okou-ai/okou/commit/2ebf64c43d5c9d2497aceb0950ddbd2f62bb992d))
+* **runner:** retire the legacy firewall catalog endpoint ([#53236](https://github.com/okou-ai/okou/issues/53236)) ([b7ff274](https://github.com/okou-ai/okou/commit/b7ff274cc27c03ec89a519a933c21eabd6b8a6e0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.1
+    * @okouai/core bumped to 8.906.1
+    * @okouai/db bumped to 2.80.1
+    * @okouai/pi-agent-runtime bumped to 1.52.151
+
 ## [2.167.0](https://github.com/okou-ai/okou/compare/api-v2.166.2...api-v2.167.0) (2026-12-03)
 
 

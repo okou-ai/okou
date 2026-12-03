@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1221.0](https://github.com/okou-ai/okou/compare/app-v0.1220.0...app-v0.1221.0) (2026-12-03)
+
+
+### Features
+
+* **app:** show like and dislike inline on chat responses ([#53245](https://github.com/okou-ai/okou/issues/53245)) ([275a861](https://github.com/okou-ai/okou/commit/275a861b7d66214c74643c1527cc95dff04a48c1))
+
+
+### Bug Fixes
+
+* **app:** restore google drive picker account switching ([#53228](https://github.com/okou-ai/okou/issues/53228)) ([b81c76f](https://github.com/okou-ai/okou/commit/b81c76f3d028c37bf3ecaeed3eed383569295c9b))
+* remove edit-original shortcuts from artifacts ([#53241](https://github.com/okou-ai/okou/issues/53241)) ([b1d9c58](https://github.com/okou-ai/okou/commit/b1d9c58d0628b01b3519518969afda014ec95423))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.1
+    * @okouai/core bumped to 8.906.1
+    * @okouai/ui bumped to 1.24.1
+
 ## [0.1220.0](https://github.com/okou-ai/okou/compare/app-v0.1219.1...app-v0.1220.0) (2026-12-03)
 
 
