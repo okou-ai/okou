@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.api.generated.CreatedThread
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1RunOptions
@@ -631,13 +632,16 @@ internal class ChatComposerOwner(
         return mutable.value.entry(target).receipt
     }
 
-    fun finishSuggestion(target: ComposerTarget) {
+    fun finishSuggestion(target: ComposerTarget, retainReceipt: Boolean) {
         val journal = mutable.value.journal ?: return
         val draft = journal.drafts[target.key]
+        val receipt = journal.entries[target.key]?.takeIf { retainReceipt && it.receipt != null }
         if (draft == null && target.key !in journal.entries) return
         replace(
             journal.copy(
-                entries = journal.entries - target.key,
+                entries =
+                    if (receipt == null) journal.entries - target.key
+                    else journal.entries + (target.key to receipt),
                 drafts = journal.drafts - target.key,
             ),
         )
@@ -1707,8 +1711,10 @@ internal class ChatComposerOwner(
         op.job =
             op.connection.scope.launch {
                 try {
-                    val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-                    if (pending.firstInput != null) deliverFirstInput(op)
+                    val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
+                    val pending = checkNotNull(entry.pending)
+                    if (entry.suggestionOption == "custom") deliverCustomDirection(op, pending)
+                    else if (pending.firstInput != null) deliverFirstInput(op)
                     else if (pending.started == null) deliver(op) else deliverAutomatically(op)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1719,6 +1725,88 @@ internal class ChatComposerOwner(
                 }
             }
     }
+
+    private suspend fun deliverCustomDirection(op: Operation, initial: PendingText) {
+        op.inputMayHaveBeenSent = initial.stage == TextStage.Sending
+        val service = op.connection.service
+        op.connection.chatList?.showOutgoingActivity(initial)
+        var failures = 0
+        while (true) {
+            requireCurrent(op)
+            val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+            val checking = op.inputMayHaveBeenSent
+            var observation: InputObservation? = null
+            var retryAfterSeconds: Long? = null
+            try {
+                if (checking) observation = readInput(op, pending.threadId, pending.eventId)
+                val disposition = observation?.disposition
+                val canPost = !checking || pending.canReplayDirection(store.wallMillis())
+                if (disposition != null && (disposition == TextDisposition.Rejected || !canPost)) {
+                    settle(op, pending, disposition, sequence = observation.sequence)
+                    return
+                }
+                if (canPost) {
+                    val sending =
+                        if (checking) pending
+                        else {
+                            val prepared = createInputThread(op, pending, service::createThread)
+                            prepared
+                                .copy(
+                                    stage = TextStage.Sending,
+                                    directionDispatchAtMillis = store.wallMillis(),
+                                )
+                                .also {
+                                    updatePending(op.key, it)
+                                    durable(op, it)
+                                }
+                        }
+                    op.inputMayHaveBeenSent = true
+                    // A same-ID replay also completes the feed receipt after input acceptance.
+                    val receipt = service.sendInput(sending.send)
+                    requireCurrent(op)
+                    if (receipt.threadId != sending.threadId)
+                        throw ApiFailure.IncompatibleResponse()
+                    settle(
+                        op,
+                        sending,
+                        disposition ?: TextDisposition.Accepted,
+                        sequence = observation?.sequence,
+                    )
+                    return
+                }
+            } catch (error: ApiFailure) {
+                requireCurrent(op)
+                observation?.disposition?.let {
+                    settle(op, pending, it, sequence = observation.sequence)
+                    report(op.connection, error)
+                    return
+                }
+                // Rejection of a replay says nothing about acceptance of the earlier attempt.
+                if (!checking && error.definitelyUnsentDirection()) {
+                    op.inputMayHaveBeenSent = false
+                    throw error
+                }
+                if (
+                    error is ApiFailure.Unauthenticated ||
+                        error is ApiFailure.UpdateRequired ||
+                        error is ApiFailure.Http && error.status == 401
+                )
+                    throw error
+                retryAfterSeconds = error.retryAfterSeconds()
+            }
+            delay(continuousRetryDelayMillis(failures, retryAfterSeconds))
+            if (failures < continuousRetryDelays.lastIndex) failures++
+        }
+    }
+
+    private fun ApiFailure.definitelyUnsentDirection(): Boolean =
+        when (this) {
+            is ApiFailure.Unauthenticated -> true
+            is ApiFailure.Network -> connectionFailed
+            is ApiFailure.Http -> status in 400..499 && status !in setOf(408, 425, 429)
+            is ApiFailure.UpdateRequired,
+            is ApiFailure.IncompatibleResponse -> false
+        }
 
     private suspend fun deliverFirstInput(op: Operation) {
         var failures = 0
@@ -1967,9 +2055,7 @@ internal class ChatComposerOwner(
         val recoveryAttempt = entry.recovery?.takeIf { it.send.clientEventId == pending.eventId }
         val recoveryGeneration = generation ?: op.connection.recovery?.generation
         val suggestion = op.key.startsWith(SuggestionDraftPrefix)
-        // Replaying a custom direction's original input also repairs its feed receipt.
-        val reconcileInput =
-            recoveryAttempt != null || suggestion && entry.suggestionOption != "custom"
+        val reconcileInput = recoveryAttempt != null || suggestion
         if (reconcileInput && pending.stage == TextStage.Sending) {
             val observed = op.connection.service.observeInput(pending.threadId, pending.eventId)
             requireCurrent(op)
@@ -1994,18 +2080,10 @@ internal class ChatComposerOwner(
             }
             requireCurrent(op)
         }
-        if (
-            pending.create != null && pending.stage in setOf(TextStage.Prepared, TextStage.Creating)
-        ) {
-            pending = stage(op, pending, TextStage.Creating)
-            durable(op, pending)
-            val create = checkNotNull(pending.create)
-            val result = requestInput(op, suggestion) { op.connection.service.createThread(create) }
-            requireCurrent(op)
-            if (result.id != pending.threadId || result.projectId != create.projectId)
-                throw ApiFailure.IncompatibleResponse()
-            pending = stage(op, pending, TextStage.Created)
-        }
+        pending =
+            createInputThread(op, pending) { create ->
+                requestInput(op, suggestion) { op.connection.service.createThread(create) }
+            }
         pending = stage(op, pending, TextStage.Sending)
         durable(op, pending)
         recoveryAttempt?.let {
@@ -2017,6 +2095,24 @@ internal class ChatComposerOwner(
         requireCurrent(op)
         if (result.threadId != pending.threadId) throw ApiFailure.IncompatibleResponse()
         settle(op, pending, TextDisposition.Accepted)
+    }
+
+    private suspend fun createInputThread(
+        op: Operation,
+        pending: PendingText,
+        createThread: suspend (CreateThreadRequest) -> CreatedThread,
+    ): PendingText {
+        val create = pending.create ?: return pending
+        if (pending.stage !in setOf(TextStage.Prepared, TextStage.Creating)) return pending
+        val creating =
+            if (pending.stage == TextStage.Creating) pending
+            else stage(op, pending, TextStage.Creating)
+        durable(op, creating)
+        val created = createThread(create)
+        requireCurrent(op)
+        if (created.id != pending.threadId || created.projectId != create.projectId)
+            throw ApiFailure.IncompatibleResponse()
+        return stage(op, creating, TextStage.Created)
     }
 
     private suspend fun <T> requestInput(
@@ -2053,7 +2149,7 @@ internal class ChatComposerOwner(
         op: Operation,
         threadId: String,
         eventId: String,
-        firstInput: Boolean,
+        firstInput: Boolean = false,
     ): InputObservation? {
         val observed =
             try {
@@ -2263,7 +2359,10 @@ internal class ChatComposerOwner(
                     pending = null,
                     suggestionOption = null,
                     createdThreadId =
-                        pending.threadId.takeIf { pending.create != null } ?: entry.createdThreadId,
+                        pending.threadId.takeIf {
+                            pending.create != null &&
+                                pending.stage in setOf(TextStage.Created, TextStage.Sending)
+                        } ?: entry.createdThreadId,
                 ),
             )
             op.connection.chatList?.refreshAfterSendFailure(pending, rejected = true)
@@ -2307,8 +2406,12 @@ internal class ChatComposerOwner(
 
     private fun fail(op: Operation, error: Exception) {
         if (current(op)) {
-            if (!op.checking) {
-                mutable.value.journal?.entries?.get(op.key)?.pending?.let { pending ->
+            val entry = mutable.value.journal?.entries?.get(op.key)
+            val pending = entry?.pending
+            if (!op.checking && pending != null) {
+                if (entry.suggestionOption == "custom" && !op.inputMayHaveBeenSent) {
+                    settleSuggestion(op, entry, pending, TextDisposition.Rejected, sequence = null)
+                } else {
                     val rejected =
                         !op.inputMayHaveBeenSent ||
                             error is ApiFailure.Http && error.status in setOf(400, 403, 404, 422)
@@ -2316,8 +2419,6 @@ internal class ChatComposerOwner(
                 }
             }
             if (error is RecoveryUnavailable) {
-                val entry = mutable.value.journal?.entries?.get(op.key)
-                val pending = entry?.pending
                 // Prepared proves no input dispatch began. Retain the recovery/reset identity,
                 // but do not strand ordinary editing behind an obsolete unsent input.
                 if (

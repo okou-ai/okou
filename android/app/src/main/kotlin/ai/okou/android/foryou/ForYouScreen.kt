@@ -656,14 +656,6 @@ private fun ForYouDirectionEditor(
         if (compact) maxOf(32.dp, composerDestinationHeadroom() - ChatComposerTopInset)
         else closeSize
     Column(modifier) {
-        if (pending && !state.busy && state.notice?.value?.retry !is ForYouAction.SendDirection) {
-            TextButton(
-                onClick = { model.act(direction.cardId, ForYouAction.SendDirection(null)) },
-                modifier = Modifier.padding(horizontal = horizontalInset),
-            ) {
-                Text(stringResource(R.string.retry))
-            }
-        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = horizontalInset),
             horizontalArrangement = Arrangement.End,

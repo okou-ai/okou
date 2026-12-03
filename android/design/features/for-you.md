@@ -100,9 +100,7 @@ start. A separate trailing Close icon button aligns its target with the
 frame's end and collapses the editor. Reserve the Close target's width
 when sizing the chip so they stay clear of each other as the overlay
 follows IME insets. Use the [low-space layout](#low-space-above-the-keyboard)
-when the keyboard leaves too little room for the editor. When an inline
-retry is needed, place it above the destination and Close row so it stays
-visible and reachable.
+when the keyboard leaves too little room for the editor.
 
 Show the specified chat while editing when it is accessible. With no
 specified source, show `New chat` from the start and send there. Before the
@@ -110,14 +108,31 @@ first submission, recheck any specified chat. Send to it if it is still
 accessible. If the check confirms the chat is gone, including after
 deletion during editing, change the destination to `New chat` and send on
 the same tap without a second confirmation. If the check cannot establish
-the destination, keep the draft and attachments,
-show action failure feedback, and leave the direction unsent. This fallback
-applies to custom directions. An unavailable [Project target](composer.md#project-target)
-requires the user to select a destination again.
+the destination, the direction stays unsent and follows the failure behavior
+below. This fallback applies to custom directions. An unavailable
+[Project target](composer.md#project-target) requires the user to select a
+destination again.
 
 Include the card's context and current attachments. Collapsing preserves
-the card draft. Confirmation clears that draft and advances the feed in
-place. Failure keeps the card, input and applicable actions.
+the card draft.
+
+- While the original submission is in progress or its result is unknown,
+  keep the card, destination, text and attachments visible. Disable editing
+  and Send and continue checking the original destination and message in the
+  background. Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
+  Any safe resend uses the original identifiers and frozen content.
+  Continue checking without resending when those identifiers can no longer
+  safely prevent duplicates. An unavailable observation alone does not settle
+  the send. Reopening a preserved pending draft resumes confirmation.
+- If sending fails before dispatch or the original submission is
+  definitively rejected, keep the card, text and attachments. Restore
+  editing and ordinary Send. Show one shared [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
+  in the originating pane above the direction editor with
+  `Couldn’t send. Your draft is kept.` The Snackbar has no action. The user
+  can edit the draft and send it again with Send. Attachment upload actions
+  follow the [shared attachment rules](composer.md#attachments).
+- Confirmed acceptance clears that card's draft and advances the feed in
+  place to the next card or the empty state.
 
 ### Low space above the keyboard
 
@@ -224,9 +239,16 @@ or the whole card when the card itself becomes inaccessible.
   reopen the draft. Send to the accessible source, then repeat with no
   source and verify the send goes to `New chat`. Delete a displayed source
   before Send and verify one send to `New chat` without a second
-  confirmation. With a temporary failure to check the source, verify the
-  draft and attachments remain, feedback appears, and the direction stays
-  unsent.
+  confirmation.
+- Fail the destination check before dispatch, then definitively reject a
+  submission. In each case verify one Snackbar above the direction editor
+  with no action, preserved text and attachments, and a usable input and
+  ordinary Send. Edit the text and send the updated draft successfully.
+- Lose the response after submitting a direction. While checking, verify
+  the frozen destination and retained input, with editing and Send disabled.
+  Confirm the original message and verify one accepted input, a cleared
+  draft, and advancement to the next card. Observe an exact rejection in
+  the same scenario and verify the draft is editable again.
 - In a regular-height window, leave 144dp below the normal app bar with
   the IME visible, then reduce that space below 144dp. Verify the app bar
   disappears only below the threshold. Type and send an eligible direction
