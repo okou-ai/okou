@@ -111,4 +111,4 @@ export const PUBLIC_IMAGE_MODELS = [
 ] as const satisfies readonly ImageModelId[];
 
 /** Global fallback when no more specific image model default exists. */
-export const DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare" satisfies ImageModelId;
+export const DEFAULT_IMAGE_MODEL = "gpt-image-2" satisfies ImageModelId;

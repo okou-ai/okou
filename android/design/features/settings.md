@@ -235,7 +235,7 @@ setting for future work, using the shared optimistic and failure rules.
 
 In Image Generation put the switch above the model row. Off retains
 confirmed model with that row disabled. When unset and confirmed,
-the directory's default is GPT Image 2.5 Flare. Use the shared
+the directory's default is GPT Image 2. Use the shared
 public catalog's order, names, and relative prices ($, $$, $$$).
 Keep a saved discontinued model at end as selected until replacement
 confirms. Actual credits are server-determined. Image model choice
