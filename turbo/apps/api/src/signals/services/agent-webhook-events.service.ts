@@ -1,14 +1,10 @@
 import { command } from "ccstate";
 
-import type {
-  AgentEvent,
-  EventConsumerPayload,
-} from "../../lib/event-consumer/verify";
+import type { AgentEvent, RunEventBatch } from "../../lib/run-events";
 import { eventDeliveryUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation, isLockNotAvailable } from "../../lib/pg-errors";
 import { now } from "../../lib/time";
-import type { SandboxAuth } from "../../types/auth";
 import { materializeRunOutputEvents$ } from "./agent-event-consumer-run-output.service";
 import {
   AgentEventRunNotFoundError,
@@ -17,16 +13,6 @@ import {
 import { settle } from "../utils";
 
 const L = logger("webhook:events");
-
-interface AgentEventsBody {
-  readonly runId: string;
-  readonly events: readonly AgentEvent[];
-}
-
-interface ReceiveAgentEventsParams {
-  readonly auth: SandboxAuth;
-  readonly body: AgentEventsBody;
-}
 
 function eventRange(events: readonly AgentEvent[]): {
   readonly firstSequence: number;
@@ -38,23 +24,8 @@ function eventRange(events: readonly AgentEvent[]): {
   };
 }
 
-function immutableEventPayload(
-  auth: SandboxAuth,
-  body: AgentEventsBody,
-): EventConsumerPayload {
-  return Object.freeze({
-    runId: body.runId,
-    events: Object.freeze([...body.events]),
-    context: Object.freeze({
-      userId: auth.userId,
-      orgId: auth.orgId,
-    }),
-  });
-}
-
 export const receiveAgentEvents$ = command(
-  async ({ set }, params: ReceiveAgentEventsParams, signal: AbortSignal) => {
-    const payload = immutableEventPayload(params.auth, params.body);
+  async ({ set }, payload: RunEventBatch, signal: AbortSignal) => {
     const range = eventRange(payload.events);
     const receipt = {
       status: 200 as const,

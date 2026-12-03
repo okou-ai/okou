@@ -18,12 +18,16 @@ const receiveEvents$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const body = bodyResult.data;
-  const auth = getSandboxAuthForRun(body.runId, get(authorization$));
+  const { runId, events } = bodyResult.data;
+  const auth = getSandboxAuthForRun(runId, get(authorization$));
   if (!auth) {
     return unauthorizedRunMismatch;
   }
-  const response = await set(receiveAgentEvents$, { auth, body }, signal);
+  const response = await set(
+    receiveAgentEvents$,
+    { runId, events, owner: { userId: auth.userId, orgId: auth.orgId } },
+    signal,
+  );
   signal.throwIfAborted();
   return response;
 });

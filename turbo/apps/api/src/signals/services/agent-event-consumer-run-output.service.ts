@@ -11,10 +11,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
 
-import type {
-  AgentEvent,
-  EventConsumerPayload,
-} from "../../lib/event-consumer/verify";
+import type { AgentEvent, RunEventBatch } from "../../lib/run-events";
 import { settleIncludingAbort } from "../utils";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -43,7 +40,7 @@ type RunOutputMaterializationResult = "accepted" | "ignored-timeout";
 
 interface RunOutputEventAdmission {
   readonly diagnostics: RunOutputDiagnostics;
-  readonly payload: EventConsumerPayload;
+  readonly payload: RunEventBatch;
 }
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -189,8 +186,8 @@ interface AssistantEventInsertion {
   readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
-function preparedRunOutputProjection(payload: EventConsumerPayload): {
-  readonly payload: EventConsumerPayload;
+function preparedRunOutputProjection(payload: RunEventBatch): {
+  readonly payload: RunEventBatch;
   readonly latestResult: OutputCandidate | null;
 } {
   return {
@@ -200,7 +197,7 @@ function preparedRunOutputProjection(payload: EventConsumerPayload): {
 }
 
 interface AdmittedRunOutputArgs {
-  readonly payload: EventConsumerPayload;
+  readonly payload: RunEventBatch;
   readonly latestResult: OutputCandidate | null;
   readonly diagnostics: RunOutputDiagnostics;
   readonly insertion: AssistantEventInsertion | undefined;
@@ -346,7 +343,7 @@ const materializePreparedRunOutputEvents$ = command(
     });
     // No transaction or run lock: a timeout committed after preparation may admit
     // this batch. The single reserve+insert statement is the only write here.
-    assertRunOutputOwner(ownership, payload.context);
+    assertRunOutputOwner(ownership, payload.owner);
     await set(captureRunNativeSession$, payload);
     signal.throwIfAborted();
     const thread =

@@ -3,14 +3,14 @@ import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-bind
 import { and, eq, isNull, or } from "drizzle-orm";
 import { command } from "ccstate";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
-import type { EventConsumerPayload } from "../../lib/event-consumer/verify";
+import type { RunEventBatch } from "../../lib/run-events";
 import { writeDb$ } from "../external/db";
 
 const nativeSessionId = nativeContinuationSchema.shape.sessionId.unwrap();
 
 /** Bind actual Framework initialization, including runs that later fail/cancel. */
 export const captureRunNativeSession$ = command(
-  async ({ set }, payload: EventConsumerPayload) => {
+  async ({ set }, payload: RunEventBatch) => {
     if (
       !payload.events.some((event) => {
         return (
@@ -34,8 +34,8 @@ export const captureRunNativeSession$ = command(
       .where(
         and(
           eq(agentRuns.id, payload.runId),
-          eq(agentRuns.userId, payload.context.userId),
-          eq(agentRuns.orgId, payload.context.orgId),
+          eq(agentRuns.userId, payload.owner.userId),
+          eq(agentRuns.orgId, payload.owner.orgId),
         ),
       )
       .limit(1);
@@ -89,8 +89,8 @@ export const captureRunNativeSession$ = command(
       .where(
         and(
           eq(agentRuns.id, run.id),
-          eq(agentRuns.userId, payload.context.userId),
-          eq(agentRuns.orgId, payload.context.orgId),
+          eq(agentRuns.userId, payload.owner.userId),
+          eq(agentRuns.orgId, payload.owner.orgId),
           or(isNull(agentRuns.framework), eq(agentRuns.framework, framework)),
           or(
             isNull(agentRuns.frameworkSessionId),
@@ -104,7 +104,7 @@ export const captureRunNativeSession$ = command(
     }
     const binding = nativeThreadBindingSql({
       run,
-      owner: payload.context,
+      owner: payload.owner,
       framework,
       sessionId,
     });
