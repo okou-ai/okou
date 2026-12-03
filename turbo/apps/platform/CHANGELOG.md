@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1220.0](https://github.com/okou-ai/okou/compare/app-v0.1219.1...app-v0.1220.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+* **mail:** enable batch draft review for staff workspaces ([#53166](https://github.com/okou-ai/okou/issues/53166)) ([e82273f](https://github.com/okou-ai/okou/commit/e82273f842f45238941091cd6cabadfefd9e47d7))
+
+
+### Bug Fixes
+
+* **app:** prevent PPTX follow-up buttons from flickering ([#53156](https://github.com/okou-ai/okou/issues/53156)) ([b864511](https://github.com/okou-ai/okou/commit/b8645112c54d2cf0b6303c9c52539b9671320614))
+* **mail:** refine web batch review ([#53159](https://github.com/okou-ai/okou/issues/53159)) ([f1103c2](https://github.com/okou-ai/okou/commit/f1103c2f420621011e3099af4858a1e44ff65c66))
+
+
+### Refactoring
+
+* remove the presentation convert feature switch ([#53167](https://github.com/okou-ai/okou/issues/53167)) ([c553383](https://github.com/okou-ai/okou/commit/c55338386f3fa3d72e17eb3ea64cae087aecfb81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.0
+    * @okouai/core bumped to 8.906.0
+    * @okouai/ui bumped to 1.24.0
+
 ## [0.1219.1](https://github.com/okou-ai/okou/compare/app-v0.1219.0...app-v0.1219.1) (2026-12-03)
 
 

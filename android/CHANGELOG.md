@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.84.0](https://github.com/okou-ai/okou/compare/android-v0.83.6...android-v0.84.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+* **api:** include workspace and entitlement plan key in billing status ([#53164](https://github.com/okou-ai/okou/issues/53164)) ([40c56c1](https://github.com/okou-ai/okou/commit/40c56c1ea2a1fd9245343a49c8f60f5bf8ca69a1))
+
+
+### Refactoring
+
+* **android:** share workspace search return focus ([#53171](https://github.com/okou-ai/okou/issues/53171)) ([7ec35a9](https://github.com/okou-ai/okou/commit/7ec35a95185a02210daef978530832d22e80ad7b))
+
 ## [0.83.6](https://github.com/okou-ai/okou/compare/android-v0.83.5...android-v0.83.6) (2026-12-03)
 
 
