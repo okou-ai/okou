@@ -1,8 +1,6 @@
 import type { GoogleDrivePickerConfig } from "@okouai/api-contracts/contracts/google-drive-picker";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import type { SupportedLocale } from "../i18n/resources.ts";
 import { createDeferredPromise } from "../signals/utils.ts";
-import { fetchResource } from "./resource-fetch.ts";
 
 export type { GoogleDrivePickerConfig };
 
@@ -23,99 +21,20 @@ const PICKER_LOCALES = Object.freeze<
   "zh-Hant": "zh-TW",
 });
 
-export interface PickedGoogleDriveFile {
-  readonly id: string;
-  readonly name: string;
-  readonly mimeType: string | undefined;
-  readonly resourceKey: string | undefined;
-  readonly sizeBytes: number | undefined;
+export function isGoogleDriveUrl(url: string): boolean {
+  return /^https:\/\/(?:drive|docs)\.google\.com\//iu.test(url);
 }
 
-function googleWorkspaceExport(mimeType: string | undefined) {
-  switch (mimeType) {
-    case "application/vnd.google-apps.document": {
-      return {
-        extension: "docx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      };
-    }
-    case "application/vnd.google-apps.spreadsheet": {
-      return {
-        extension: "xlsx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      };
-    }
-    case "application/vnd.google-apps.presentation": {
-      return {
-        extension: "pptx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      };
-    }
-    default: {
-      return undefined;
-    }
-  }
-}
-
-export function googleDriveAttachmentMetadata(file: PickedGoogleDriveFile) {
-  const format = googleWorkspaceExport(file.mimeType);
-  const name =
-    format && !file.name.toLowerCase().endsWith(`.${format.extension}`)
-      ? `${file.name}.${format.extension}`
-      : file.name;
-  return { name, type: format?.mimeType ?? file.mimeType ?? "" };
-}
-
-export async function downloadGoogleDriveAttachment(
-  file: PickedGoogleDriveFile,
-  accessToken: string,
-  signal: AbortSignal,
-): Promise<File | "too-large"> {
-  if (!/^[a-zA-Z0-9_-]+$/u.test(file.id)) {
-    throw new Error("Invalid Google Drive file ID");
-  }
-  const { name, type } = googleDriveAttachmentMetadata(file);
-  const format = googleWorkspaceExport(file.mimeType);
-  if (!format && (file.sizeBytes ?? 0) > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    return "too-large";
-  }
-  const url = new URL(`https://www.googleapis.com/drive/v3/files/${file.id}`);
-  if (format) {
-    url.pathname += "/export";
-    url.searchParams.set("mimeType", format.mimeType);
-  } else {
-    url.searchParams.set("alt", "media");
-    url.searchParams.set("supportsAllDrives", "true");
-  }
-
-  const headers = new Headers({ Authorization: `Bearer ${accessToken}` });
-  if (file.resourceKey) {
-    headers.set("X-Goog-Drive-Resource-Keys", `${file.id}/${file.resourceKey}`);
-  }
-  const response = await fetchResource(
-    url,
-    { headers, cache: "no-store" },
-    signal,
+function selectedDriveUrl(file: google.picker.DocumentObject): string {
+  const url = new URL(
+    file.url && isGoogleDriveUrl(file.url)
+      ? file.url
+      : `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`,
   );
-  if (!response.ok) {
-    throw new Error(
-      `Google Drive could not provide the selected file (${response.status})`,
-    );
+  if (file.resourceKey && !url.searchParams.has("resourcekey")) {
+    url.searchParams.set("resourcekey", file.resourceKey);
   }
-  if (
-    Number(response.headers.get("content-length")) > MAX_ATTACHMENT_UPLOAD_BYTES
-  ) {
-    await response.body?.cancel();
-    return "too-large";
-  }
-  const blob = await response.blob();
-  signal.throwIfAborted();
-  return blob.size > MAX_ATTACHMENT_UPLOAD_BYTES
-    ? "too-large"
-    : new File([blob], name, { type: type || blob.type });
+  return url.href;
 }
 
 /** Resolves false when the browser cannot load the script. */
@@ -188,17 +107,18 @@ export async function loadGoogleDrivePicker(
   return await loaded.promise;
 }
 
-/** Returns the selected metadata; the token is never persisted. */
+/** Only selected links are returned; the token is never persisted. */
 export async function pickGoogleDriveFiles(
   config: GoogleDrivePickerConfig,
   accessToken: string,
   locale: SupportedLocale,
   signal: AbortSignal,
-): Promise<readonly PickedGoogleDriveFile[] | null> {
+): Promise<readonly string[] | null> {
   signal.throwIfAborted();
-  const selected = createDeferredPromise<
-    readonly PickedGoogleDriveFile[] | null
-  >({ rejection: "owner" }, signal);
+  const selected = createDeferredPromise<readonly string[] | null>(
+    { rejection: "owner" },
+    signal,
+  );
   let picker: google.picker.Picker | undefined;
   const cleanup = () => {
     picker?.dispose();
@@ -216,7 +136,7 @@ export async function pickGoogleDriveFiles(
     );
     cleanup();
   };
-  const finish = (files: readonly PickedGoogleDriveFile[] | null) => {
+  const finish = (files: readonly string[] | null) => {
     if (selected.settled()) {
       return;
     }
@@ -250,17 +170,7 @@ export async function pickGoogleDriveFiles(
           fail();
           return;
         }
-        finish(
-          result.docs.map((file) => {
-            return {
-              id: file.id,
-              name: file.name ?? file.id,
-              mimeType: file.mimeType,
-              resourceKey: file.resourceKey,
-              sizeBytes: file.sizeBytes,
-            };
-          }),
-        );
+        finish(result.docs.map(selectedDriveUrl));
       }
     })
     .build();

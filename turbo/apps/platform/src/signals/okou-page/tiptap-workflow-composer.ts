@@ -33,6 +33,7 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type NodeView } from "@tiptap/pm/view";
 import {
+  cn,
   createCompositionGate,
   inlineReferenceVariants,
   isEditableTarget,
@@ -47,6 +48,7 @@ import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows
 import { VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS } from "@okouai/api-contracts/validators/voice-io-transcribe";
 import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
+import { isGoogleDriveUrl } from "../../lib/google-drive-picker.ts";
 import { splitPlainTextUrls } from "../../lib/plain-text-urls.ts";
 
 import {
@@ -265,6 +267,7 @@ export interface WorkflowComposerSignals {
   readonly insertWorkflow$: Command<void, [ComposerSlashWorkflow]>;
   readonly insertChatThread$: Command<void, [ComposerChatThreadSuggestion]>;
   readonly insertPromptMarkdown$: Command<void, [string]>;
+  readonly appendPromptParagraph$: Command<void, [string]>;
   readonly insertUserMessage$: Command<void, [UserMessageDocument]>;
   readonly insertTemplate$: Command<
     void,
@@ -1411,6 +1414,11 @@ function buildWorkflowDecorations(
   return DecorationSet.create(doc, decorations);
 }
 
+const DRIVE_LINK_CHIP_CLASS = cn(
+  inlineReferenceVariants(),
+  "inline-block max-w-[min(100%,18rem)] truncate leading-[26px]",
+);
+
 function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
@@ -1422,7 +1430,13 @@ function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
       const end = offset + segment.value.length;
       if (segment.type === "url") {
         decorations.push(
-          Decoration.inline(offset, end, { class: "text-link" }),
+          Decoration.inline(
+            offset,
+            end,
+            isGoogleDriveUrl(segment.value)
+              ? { class: DRIVE_LINK_CHIP_CLASS, "data-drive-link-chip": "" }
+              : { class: "text-link" },
+          ),
         );
       }
       offset = end;
@@ -2587,6 +2601,25 @@ function createPromptTextCommands(editor: Editor) {
     editor.commands.insertContent(content);
   };
 
+  const appendPromptParagraph$ = command((_context, value: string) => {
+    const { doc } = editor.state;
+    const end = doc.content.size;
+    const last = doc.lastChild;
+    const position =
+      last?.type.name === "paragraph" && last.content.size === 0
+        ? { from: end - last.nodeSize, to: end }
+        : end;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(position, {
+        type: "paragraph",
+        content: [{ type: "text", text: value }],
+      })
+      .scrollIntoView()
+      .run();
+  });
+
   const selectOrAppendText$ = command((_context, value: string) => {
     if (!selectText(value)) {
       appendText(value);
@@ -2645,6 +2678,7 @@ function createPromptTextCommands(editor: Editor) {
   });
 
   return {
+    appendPromptParagraph$,
     selectOrAppendText$,
     replacePromptText$,
     clearUnchangedPrompt$,

@@ -638,7 +638,7 @@ export function createComposerSignals(
     threadId: options.threadId,
     connector,
     refreshConnectors$: connectorCompletion.refreshConnectors$,
-    uploadAttachment$: draft.uploadAttachment$,
+    appendPromptParagraph$: workflowComposer.appendPromptParagraph$,
     saveDraft$: options.draft.save$,
   });
   return {

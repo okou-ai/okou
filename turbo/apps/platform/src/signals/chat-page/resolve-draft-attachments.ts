@@ -1,10 +1,6 @@
 import { command } from "ccstate";
 import type { ResolvedAttachFile } from "@okouai/api-contracts/contracts/chat-threads";
-import type {
-  AttachmentFileInfo,
-  DraftSignals,
-  ChatAttachment,
-} from "../okou-page/chat-draft.ts";
+import type { DraftSignals, ChatAttachment } from "../okou-page/chat-draft.ts";
 import { i18n } from "../../i18n/index.ts";
 import { isAnnotationMeaningful } from "../okou-page/image-annotation.ts";
 
@@ -28,6 +24,12 @@ interface PreparedUserMessage {
   prompt: string;
   attachments: ResolvedAttachFile[] | undefined;
   hasTextContent: boolean;
+}
+
+interface AttachmentFileInfo {
+  id: string;
+  url: string;
+  contentType: string;
 }
 
 interface ResolvedDraftAttachment {
@@ -114,7 +116,7 @@ export const prepareUserMessageFromDraft$ = command(
               id: r.info.id,
               filename: r.attachment.filename,
               contentType: r.info.contentType,
-              size: r.info.size,
+              size: r.attachment.size,
               url: r.info.url,
               ...(annotatedFileId ? { annotatedFileId } : {}),
               ...(annotations ? { annotations } : {}),

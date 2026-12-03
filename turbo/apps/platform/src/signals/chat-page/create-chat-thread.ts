@@ -724,7 +724,7 @@ function createDraftSync(threadId: string, draft: DraftSignals) {
           url: r.info.url,
           filename: r.attachment.filename,
           contentType: r.info.contentType,
-          size: r.info.size,
+          size: r.attachment.size,
           ...(annotatedFileId ? { annotatedFileId } : {}),
           ...(annotations ? { annotations } : {}),
         };

@@ -48,27 +48,17 @@ import { createObjectUrlResource } from "../object-url-resource.ts";
 // Attachment types
 // ---------------------------------------------------------------------------
 
-export interface AttachmentFileInfo {
+interface FileInfo {
   id: string;
   url: string;
   contentType: string;
-  size: number;
 }
 
-type AttachmentUploadSource =
-  | File
-  | {
-      readonly name: string;
-      readonly type: string;
-      readonly loadFile: (signal: AbortSignal) => Promise<File | null>;
-    };
-
 function uploadFileInfo(
-  file: Pick<AttachmentFileInfo, "id" | "url">,
+  file: Pick<FileInfo, "id" | "url">,
   contentType: string,
-  size: number,
-): AttachmentFileInfo {
-  return { id: file.id, url: file.url, size, contentType };
+): FileInfo {
+  return { id: file.id, url: file.url, contentType };
 }
 
 const MULTIPART_UPLOAD_THRESHOLD_BYTES = 5 * 1024 * 1024;
@@ -156,7 +146,7 @@ function uploadContentTypeByExtension(ext: string): string | undefined {
   return contentTypeByExtension[ext];
 }
 
-function inferUploadContentType(file: Pick<File, "name" | "type">): string {
+function inferUploadContentType(file: File): string {
   const explicitType = file.type.split(";")[0]?.trim().toLowerCase();
   if (explicitType && explicitType !== "application/octet-stream") {
     return explicitType;
@@ -280,8 +270,7 @@ export const uploadFileToStorage$ = command(
     uploadedBytes$: State<number> | undefined,
     privateArtifact: boolean,
     signal: AbortSignal,
-  ): Promise<AttachmentFileInfo> => {
-    const { size } = file;
+  ): Promise<FileInfo> => {
     const client = get(apiClient$)(uploadsContract);
     const prepared = await set(prepareUpload$, file, privateArtifact, signal);
     signal.throwIfAborted();
@@ -300,7 +289,7 @@ export const uploadFileToStorage$ = command(
               return;
             }
             const start = (part.partNumber - 1) * multipart.partSize;
-            const end = Math.min(start + multipart.partSize, size);
+            const end = Math.min(start + multipart.partSize, file.size);
             let transferredBytes = 0;
             const [result] = await Promise.allSettled([
               uploadPart(
@@ -309,7 +298,7 @@ export const uploadFileToStorage$ = command(
                 { "content-type": prepared.body.contentType },
                 {
                   file_id: prepared.body.id,
-                  file_size: size,
+                  file_size: file.size,
                   part_number: part.partNumber,
                   part_count: multipart.parts.length,
                   onProgress: (bytes) => {
@@ -356,7 +345,7 @@ export const uploadFileToStorage$ = command(
         signal,
       );
       signal.throwIfAborted();
-      return uploadFileInfo(completed.body, prepared.body.contentType, size);
+      return uploadFileInfo(completed.body, prepared.body.contentType);
     }
 
     signal.throwIfAborted();
@@ -370,7 +359,7 @@ export const uploadFileToStorage$ = command(
         },
         {
           file_id: prepared.body.id,
-          file_size: size,
+          file_size: file.size,
           part_number: 1,
           part_count: 1,
           onProgress: (bytes) => {
@@ -402,16 +391,16 @@ export const uploadFileToStorage$ = command(
         signal,
       );
       signal.throwIfAborted();
-      return uploadFileInfo(completed.body, completed.body.contentType, size);
+      return uploadFileInfo(completed.body, completed.body.contentType);
     }
-    return uploadFileInfo(prepared.body, prepared.body.contentType, size);
+    return uploadFileInfo(prepared.body, prepared.body.contentType);
   },
 );
 
 function createUploadAnnotatedCopy(
   args: {
     readonly filename: string;
-    readonly fileInfo$: Computed<Promise<AttachmentFileInfo | null>>;
+    readonly fileInfo$: Computed<Promise<FileInfo | null>>;
   },
   annotatedFileId$: State<string | null>,
 ) {
@@ -454,7 +443,7 @@ function createUploadAnnotatedCopy(
 
 function createAttachmentAnnotationSignals(args: {
   readonly filename: string;
-  readonly fileInfo$: Computed<Promise<AttachmentFileInfo | null>>;
+  readonly fileInfo$: Computed<Promise<FileInfo | null>>;
   readonly initialAnnotations?: ImageAnnotation;
   readonly initialAnnotatedFileId?: string;
 }) {
@@ -562,12 +551,13 @@ export interface ChatAttachment {
   readonly restoredFileId?: string;
   filename: string;
   contentType: string;
+  size: number;
   /** Load state of the chip's image thumbnail, for image attachments. */
   imageLoad: ImageLoadSignals;
   /** Reactive file info (id + url) — loading while uploading, hasData when done. */
-  fileInfo$: Computed<Promise<AttachmentFileInfo | null>>;
-  /** Null while the source bytes are being fetched. */
-  uploadPercent$: Computed<number | null>;
+  fileInfo$: Computed<Promise<FileInfo | null>>;
+  /** Native transfer progress, including active parts; fileInfo$ owns completion. */
+  uploadedBytes$: Computed<number>;
   preview$: Computed<Promise<ComposerAttachmentPreview | null>>;
   /** Whether the annotated derivative required by a send is available. */
   annotationReady$: Computed<boolean>;
@@ -575,6 +565,8 @@ export interface ChatAttachment {
   annotatedCopy$: Computed<Promise<void>>;
   /** Cancel the in-flight upload. Always safe to call (no-op if already completed). */
   cancel$: Command<void, []>;
+  /** Start the upload and publish its fileInfo$ promise for later send-time resolution. */
+  upload$: Command<Promise<void>, [AbortSignal]>;
   annotations$: Computed<ImageAnnotation | null>;
   annotatedFileId$: Computed<string | null>;
   confirmAnnotations$: Command<
@@ -592,21 +584,20 @@ function createComposerAttachmentPreview(
   return { url, ...createAttachmentPreviewSignals(url, { contentType }) };
 }
 
-function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
-  const contentType = inferUploadContentType({ name, type });
+function createChatAttachment(file: File): ChatAttachment {
+  const contentType = inferUploadContentType(file);
   const imageLoad = createImageLoadSignals();
   const resetSignal$ = resetSignal();
   const localPreview$ = state<ComposerAttachmentPreview | null>(null);
   const uploadedBytes$ = state(0);
-  const uploadSize$ = state<number | null>(null);
-  const internalUpload$ = state<Promise<AttachmentFileInfo | null>>(
+  const internalUpload$ = state<Promise<FileInfo | null>>(
     Promise.resolve(null),
   );
   const fileInfo$ = computed((get) => {
     return get(internalUpload$);
   });
   const annotation = createAttachmentAnnotationSignals({
-    filename: name,
+    filename: file.name,
     fileInfo$,
   });
   const cancel$ = command(({ set }) => {
@@ -614,66 +605,44 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
     set(annotation.cancelAnnotationUpload$);
   });
 
-  const transfer$ = command(
-    async ({ set }, source: AttachmentUploadSource, signal: AbortSignal) => {
-      const file =
-        "loadFile" in source ? await source.loadFile(signal) : source;
-      signal.throwIfAborted();
-      if (file === null) {
-        return null;
-      }
-      set(uploadSize$, file.size);
-      const localResource =
-        contentType.startsWith("image/") || contentType.startsWith("video/")
-          ? createObjectUrlResource(file, signal)
-          : null;
-      set(
-        localPreview$,
-        localResource
-          ? createComposerAttachmentPreview(localResource.url, contentType)
-          : null,
-      );
-      const promise = set(
-        uploadFileToStorage$,
-        file,
-        uploadedBytes$,
-        false,
-        signal,
-      );
-      const [result] = await Promise.allSettled([promise]);
-      signal.throwIfAborted();
-      if (result.status === "rejected") {
-        localResource?.release();
-        throw result.reason;
-      }
-      return result.value;
-    },
-  );
+  const upload$ = command(async ({ set }, parentSignal: AbortSignal) => {
+    const signal = set(resetSignal$, parentSignal);
+    const localResource =
+      contentType.startsWith("image/") || contentType.startsWith("video/")
+        ? createObjectUrlResource(file, signal)
+        : null;
+    set(
+      localPreview$,
+      localResource
+        ? createComposerAttachmentPreview(localResource.url, contentType)
+        : null,
+    );
+    set(uploadedBytes$, 0);
+    const promise = set(
+      uploadFileToStorage$,
+      file,
+      uploadedBytes$,
+      false,
+      signal,
+    );
+    set(internalUpload$, promise);
+    const [result] = await Promise.allSettled([promise]);
+    if (result.status === "rejected") {
+      localResource?.release();
+      throw result.reason;
+    }
+  });
 
-  const upload$ = command(
-    ({ set }, source: AttachmentUploadSource, parent: AbortSignal) => {
-      const signal = set(resetSignal$, parent);
-      const promise = set(transfer$, source, signal);
-      set(internalUpload$, promise);
-      return promise;
-    },
-  );
-
-  const attachment: ChatAttachment = {
+  return {
     key: crypto.randomUUID(),
     source: "upload",
-    filename: name,
+    filename: file.name,
     contentType,
+    size: file.size,
     imageLoad,
     fileInfo$,
-    uploadPercent$: computed((get) => {
-      const size = get(uploadSize$);
-      return size === null
-        ? null
-        : Math.min(
-            99,
-            Math.floor((get(uploadedBytes$) / Math.max(1, size)) * 100),
-          );
+    uploadedBytes$: computed((get) => {
+      return get(uploadedBytes$);
     }),
     preview$: computed(async (get) => {
       // Keep the local source through completion; switching to a remote
@@ -691,9 +660,9 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
         : null;
     }),
     cancel$,
+    upload$,
     ...annotation,
   };
-  return { attachment, upload$ };
 }
 
 // ---------------------------------------------------------------------------
@@ -742,10 +711,7 @@ export interface DraftSignals {
   attachments$: Computed<ChatAttachment[]>;
   usableAttachments$: Computed<Promise<ChatAttachment[]>>;
   attachmentUploadsReady$: Computed<Promise<boolean>>;
-  uploadAttachment$: Command<
-    Promise<void>,
-    [AttachmentUploadSource, AbortSignal]
-  >;
+  uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   /**
    * Adds persisted attachments to the draft and drops the ones whose artifact
    * no longer resolves for this account.
@@ -799,10 +765,6 @@ export type RestorableAttachment = Omit<PersistedAttachment, "url"> & {
   readonly annotations?: ImageAnnotation;
 };
 
-const noAttachmentUploadProgress$ = computed(() => {
-  return null;
-});
-
 /**
  * Reconstructs a ChatAttachment from persisted attachment metadata.
  *
@@ -831,7 +793,6 @@ export function createRestoredAttachment(
             id: persisted.id,
             url: persisted.url ?? resolved.body.url,
             contentType: persisted.contentType,
-            size: persisted.size,
           },
           preview: createAttachmentPreviewSignals(
             canonicalUserMessageFileUrl(persisted.id),
@@ -846,11 +807,9 @@ export function createRestoredAttachment(
           ),
         };
   });
-  const fileInfo$ = computed(
-    async (get): Promise<AttachmentFileInfo | null> => {
-      return (await get(restored$))?.fileInfo ?? null;
-    },
-  );
+  const fileInfo$ = computed(async (get): Promise<FileInfo | null> => {
+    return (await get(restored$))?.fileInfo ?? null;
+  });
   const annotation = createAttachmentAnnotationSignals({
     filename: persisted.filename,
     fileInfo$,
@@ -865,15 +824,23 @@ export function createRestoredAttachment(
   const cancel$ = command(({ set }) => {
     set(annotation.cancelAnnotationUpload$);
   });
+  // upload$ accepts a signal parameter to match the ChatAttachment interface.
+  // The file is already uploaded, so this is a no-op.
+  const upload$ = command((_visitor, _signal: AbortSignal): Promise<void> => {
+    return Promise.resolve();
+  });
   return {
     key: crypto.randomUUID(),
     source: "restored",
     restoredFileId: persisted.id,
     filename: persisted.filename,
     contentType: persisted.contentType,
+    size: persisted.size,
     imageLoad: createImageLoadSignals(),
     fileInfo$,
-    uploadPercent$: noAttachmentUploadProgress$,
+    uploadedBytes$: computed(() => {
+      return persisted.size;
+    }),
     preview$: computed(async (get) => {
       const restored = await get(restored$);
       return restored
@@ -884,6 +851,7 @@ export function createRestoredAttachment(
         : null;
     }),
     cancel$,
+    upload$,
     ...annotation,
   };
 }
@@ -1498,34 +1466,14 @@ function createDraftAttachmentSignals() {
       return get(attachment.annotationReady$);
     });
   });
-  const removeAttachment$ = command(({ set }, attachment: ChatAttachment) => {
-    set(attachment.cancel$);
-    set(internalAttachments$, (prev) => {
-      return prev.filter((a) => {
-        return a !== attachment;
-      });
-    });
-  });
   const uploadAttachment$ = command(
-    async ({ set }, source: AttachmentUploadSource, signal: AbortSignal) => {
-      const { attachment, upload$ } = createChatAttachment(source);
-      const upload = set(upload$, source, signal);
+    async ({ set }, file: File, signal: AbortSignal) => {
+      const attachment = createChatAttachment(file);
+      const upload = set(attachment.upload$, signal);
       set(internalAttachments$, (prev) => {
         return [...prev, attachment];
       });
-      if (!("loadFile" in source)) {
-        await upload;
-        signal.throwIfAborted();
-        return;
-      }
-      const [result] = await Promise.allSettled([upload]);
-      signal.throwIfAborted();
-      if (result.status === "rejected" || result.value === null) {
-        set(removeAttachment$, attachment);
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
+      await upload;
     },
   );
   const reconcileRestoredAttachments$ =
@@ -1546,6 +1494,14 @@ function createDraftAttachmentSignals() {
       return await set(reconcileRestoredAttachments$, restored, signal);
     },
   );
+  const removeAttachment$ = command(({ set }, attachment: ChatAttachment) => {
+    set(attachment.cancel$);
+    set(internalAttachments$, (prev) => {
+      return prev.filter((a) => {
+        return a !== attachment;
+      });
+    });
+  });
   return {
     internalAttachments$,
     reconcileRestoredAttachments$,

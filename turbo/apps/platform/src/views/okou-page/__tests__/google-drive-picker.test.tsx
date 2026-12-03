@@ -5,9 +5,7 @@ import {
   googleDrivePickerContract,
   type GoogleDrivePickerSession,
 } from "@okouai/api-contracts/contracts/google-drive-picker";
-import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { HttpResponse } from "msw";
 import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -35,16 +33,8 @@ import {
 import { installGoogleSdk } from "./google-drive-picker-test-helpers.ts";
 
 const context = testContext();
-const selectedDriveUrl =
-  "https://www.googleapis.com/drive/v3/files/selected-file";
-const selectedBytes = "PDF contents from Drive";
-const selectedFile = Object.freeze({
-  id: "30000000-0000-4000-8000-000000000821",
-  filename: "Planning brief",
-  contentType: "application/pdf",
-  size: selectedBytes.length,
-  url: "/artifacts/30000000000040008000000000000821.pdf",
-});
+const selectedLink =
+  "https://drive.google.com/file/d/selected-file/view?resourcekey=planning-resource-key";
 const config = Object.freeze({
   clientId: "demo-client",
   appId: "123456789",
@@ -73,10 +63,6 @@ function configurePicker(
     GoogleDrivePickerSession | Promise<GoogleDrivePickerSession> = readySession,
   chatThreadId?: string,
 ) {
-  context.mocks.http.get(selectedDriveUrl, () => {
-    return new HttpResponse(selectedBytes);
-  });
-  context.mocks.upload.success(selectedFile);
   context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
     return respond(200, config);
   });
@@ -152,11 +138,10 @@ function findPicker() {
   return screen.findByRole("dialog", { name: "Google file picker" });
 }
 
-async function expectImportedAttachment() {
-  await expect(
-    findFastControl("button", "Remove Planning brief"),
-  ).resolves.toBeEnabled();
-  expect(screen.getByText("Planning brief").closest("a")).toBeNull();
+function expectSelectedLink() {
+  expect(screen.getByText(selectedLink)).toHaveAttribute(
+    "data-drive-link-chip",
+  );
   expect(screen.queryByText("Selected files")).not.toBeInTheDocument();
 }
 
@@ -184,19 +169,6 @@ test("reusable Connector sessions open Picker directly with revalidated tokens o
     sessions.read();
     return readySession(accessToken);
   });
-  const downloaded = context.mocks.deferred<Request>();
-  const stored = context.mocks.deferred<Request>();
-  context.mocks.http.get(selectedDriveUrl, ({ request }) => {
-    downloaded.resolve(request);
-    return new HttpResponse(selectedBytes);
-  });
-  context.mocks.http.put(
-    `https://mock-upload.r2.test/${selectedFile.id}`,
-    ({ request }) => {
-      stored.resolve(request);
-      return new HttpResponse(null, { status: 200 });
-    },
-  );
   await setupPage({ context, path: "/", featureSwitches });
   const firstItem = await sessions.openAddMenu();
   accessToken = "revalidated-token";
@@ -204,17 +176,8 @@ test("reusable Connector sessions open Picker directly with revalidated tokens o
   const firstPicker = await findPicker();
   expect(sdk.accessTokens).toStrictEqual(["revalidated-token"]);
   click(await findFastControl("button", "Select Planning brief", firstPicker));
-  await screen.findByText("Planning brief");
-  await expectImportedAttachment();
-  const download = await downloaded.promise;
-  expect(download.headers.get("Authorization")).toBe(
-    "Bearer revalidated-token",
-  );
-  expect(download.credentials).toBe("omit");
-  expect(new URL(download.url).searchParams.get("alt")).toBe("media");
-  const upload = await stored.promise;
-  expect(upload.headers.has("Authorization")).toBeFalsy();
-  await expect(upload.text()).resolves.toBe(selectedBytes);
+  await screen.findByText(selectedLink);
+  expectSelectedLink();
   expect(firstPicker).not.toBeInTheDocument();
   await expect(
     screen.findByLabelText("Attach", { selector: 'input[type="file"]' }),
@@ -231,165 +194,39 @@ test("reusable Connector sessions open Picker directly with revalidated tokens o
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
   expect(browser.calls).toStrictEqual([]);
   click(await findFastControl("button", "Cancel", nextPicker));
-  await expectImportedAttachment();
+  expectSelectedLink();
 });
 
-test("an in-flight Drive import can be canceled independently after reopening Picker", async () => {
+test("a Picker link and a pasted Drive link render as editor chips and are sent as URLs", async () => {
   installGoogleSdk(context);
-  configurePicker();
-  const requested = context.mocks.deferred<void>();
-  const received = context.mocks.deferred<void>();
-  context.mocks.http.get(selectedDriveUrl, async () => {
-    requested.resolve();
-    await received.promise;
-    return new HttpResponse(selectedBytes);
-  });
-  await openPicker();
-  const editor = await findComposerEditor();
-  const picker = await findPicker();
-  click(await findFastControl("button", "Select Planning brief", picker));
-  await requested.promise;
-  const pending = await screen.findByRole("progressbar", {
-    name: "Loading Planning brief",
-  });
-  expect(pending).not.toHaveAttribute("aria-valuenow");
-  await fill(editor, "Keep this draft");
-  await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
-
-  await launchPicker();
-  const reopened = await findPicker();
-  click(await findFastControl("button", "Cancel", reopened));
-  expect(pending).toBeInTheDocument();
-  click(await findFastControl("button", "Cancel upload Planning brief"));
-  await waitFor(() => {
-    expect(pending).not.toBeInTheDocument();
-    expect(queryFastControl("button", "Send")).toBeEnabled();
-  });
-  await act(() => {
-    received.resolve();
-  });
-  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
-  expect(
-    screen.queryByText("Failed to upload Planning brief."),
-  ).not.toBeInTheDocument();
-  expect(editor).toHaveTextContent("Keep this draft");
-});
-
-test("a mixed Drive selection exports Slides and sends the ready files alongside a local attachment", async () => {
-  const deck = {
-    id: "google-slides",
-    name: "Weekly slides",
-    mimeType: "application/vnd.google-apps.presentation",
-    resourceKey: "drive-resource-key",
-  };
-  installGoogleSdk(context, {
-    files: [
-      deck,
-      {
-        id: "unavailable",
-        name: "Unavailable.pdf",
-        mimeType: "application/pdf",
-      },
-    ],
-  });
   configurePicker(readySession, RUN_THREAD_ID);
-  const sent = context.mocks.deferred<unknown>();
+  const sent = context.mocks.deferred<string>();
   mockChatLifecycle(context, {
     threadId: RUN_THREAD_ID,
     onSendRequest: (body) => {
-      sent.resolve(body.userMessage);
+      sent.resolve(body.prompt);
     },
   });
-  const localFile = new File(["local"], "Notes.txt", { type: "text/plain" });
-  const contents = new Map<string, string>();
-  const prepared = new Map<string, string>();
-  context.mocks.api(uploadsContract.prepare, ({ body, respond }) => {
-    const id = crypto.randomUUID();
-    prepared.set(id, body.filename);
-    return respond(200, {
-      ...body,
-      id,
-      url: `https://cdn.example.test/attachments/${id}`,
-      uploadUrl: `https://storage.example.test/attachments/${id}`,
-      uploadHeaders: {},
-    });
-  });
-  context.mocks.http.put(
-    "https://storage.example.test/attachments/:id",
-    async ({ params, request }) => {
-      contents.set(prepared.get(String(params.id))!, await request.text());
-      return new HttpResponse(null, { status: 200 });
-    },
-  );
-  const exportedType =
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-  context.mocks.http.get(
-    "https://www.googleapis.com/drive/v3/files/google-slides/export",
-    ({ request }) => {
-      expect(new URL(request.url).searchParams.get("mimeType")).toBe(
-        exportedType,
-      );
-      expect(request.headers.get("X-Goog-Drive-Resource-Keys")).toBe(
-        "google-slides/drive-resource-key",
-      );
-      return new HttpResponse("exported PowerPoint", {
-        headers: { "content-type": exportedType },
-      });
-    },
-  );
-  context.mocks.http.get(
-    "https://www.googleapis.com/drive/v3/files/unavailable",
-    () => {
-      return new HttpResponse(null, { status: 403 });
-    },
+  await setupPage({ context, path: RUN_PATH, featureSwitches });
+  const editor = await findComposerEditor();
+  await fill(editor, "Compare these references");
+  await launchPicker();
+  const picker = await findPicker();
+  click(await findFastControl("button", "Select Planning brief", picker));
+  await screen.findByText(selectedLink);
+  expectSelectedLink();
+  expect(editor).toHaveTextContent("Compare these references");
+
+  const pastedLink = "https://docs.google.com/presentation/d/another-file/edit";
+  editor.focus();
+  await userEvent.setup().paste(` ${pastedLink}`);
+  await expect(screen.findByText(pastedLink)).resolves.toHaveAttribute(
+    "data-drive-link-chip",
   );
 
-  await setupPage({ context, path: RUN_PATH, featureSwitches });
-  await userEvent.upload(
-    await screen.findByLabelText("Attach", { selector: 'input[type="file"]' }),
-    localFile,
-  );
-  const local = await findFastControl("button", "Remove Notes.txt");
-  await launchPicker();
-  click(
-    await findFastControl(
-      "button",
-      "Select Planning brief",
-      await findPicker(),
-    ),
-  );
-  await screen.findByText("Failed to upload Unavailable.pdf.");
-  const drive = await findFastControl("button", "Remove Weekly slides.pptx");
-  expect(local.parentElement?.parentElement).toBe(
-    drive.parentElement?.parentElement,
-  );
-  expect(
-    queryFastControl("button", "Remove Unavailable.pdf"),
-  ).not.toBeInTheDocument();
-  expect(contents.get("Weekly slides.pptx")).toBe("exported PowerPoint");
-  expect(contents.get("Notes.txt")).toBe("local");
-  await fill(await findComposerEditor(), "Summarize the attached files");
-  const send = await findFastControl("button", "Send");
-  await waitFor(() => {
-    expect(send).toBeEnabled();
-  });
-  click(send);
-  const message = await sent.promise;
-  expect(message).toMatchObject({
-    parts: [
-      {
-        type: "file",
-        filenameSnapshot: "Notes.txt",
-        contentType: "text/plain",
-      },
-      {
-        type: "file",
-        filenameSnapshot: "Weekly slides.pptx",
-        contentType: exportedType,
-      },
-      { type: "text", text: "Summarize the attached files" },
-    ],
-  });
+  click(await findFastControl("button", "Send"));
+  await expect(sent.promise).resolves.toContain(selectedLink);
+  await expect(sent.promise).resolves.toContain(pastedLink);
 });
 
 test("session preparation and revalidation carry the existing chat thread", async () => {
@@ -403,13 +240,13 @@ test("session preparation and revalidation carry the existing chat thread", asyn
   await launchPicker();
   const picker = await findPicker();
   click(await findFastControl("button", "Select Planning brief", picker));
-  await screen.findByText("Planning brief");
-  await expectImportedAttachment();
+  await screen.findByText(selectedLink);
+  expectSelectedLink();
   expect(picker).not.toBeInTheDocument();
 });
 
 test.each(["cancel", "failed revalidation"] as const)(
-  "a later %s preserves an imported attachment and leaves the composer usable",
+  "a later %s preserves the selected link and leaves the composer usable",
   async (outcome) => {
     installGoogleSdk(context);
     configurePicker();
@@ -428,7 +265,7 @@ test.each(["cancel", "failed revalidation"] as const)(
     click(
       await findFastControl("button", "Select Planning brief", initialPicker),
     );
-    await screen.findByText("Planning brief");
+    await screen.findByText(selectedLink);
 
     const nextItem = await sessions.openAddMenu();
     unavailable = outcome === "failed revalidation";
@@ -439,7 +276,7 @@ test.each(["cancel", "failed revalidation"] as const)(
     } else {
       await screen.findByText("Drive is unavailable");
     }
-    await expectImportedAttachment();
+    expectSelectedLink();
     const editor = await findComposerEditor();
     await fill(editor, "Continue with local notes");
     expect(editor).toHaveTextContent("Continue with local notes");
@@ -676,8 +513,8 @@ test("exact-account Drive reconnect starts immediately and resumes Picker for th
   const picker = await findPicker();
   expect(sdk.accessTokens).toStrictEqual(["reconnected-token"]);
   click(await findFastControl("button", "Select Planning brief", picker));
-  await screen.findByText("Planning brief");
-  await expectImportedAttachment();
+  await screen.findByText(selectedLink);
+  expectSelectedLink();
 
   // Without a reload, the next selection uses the reconnected account directly.
   await launchPicker();
@@ -749,7 +586,7 @@ test("dismissing a Fork composer cancels its pending session before a late respo
   expect(
     screen.queryByRole("dialog", { name: "Google file picker" }),
   ).not.toBeInTheDocument();
-  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
+  expect(screen.queryByText(selectedLink)).not.toBeInTheDocument();
 });
 
 test("browser navigation disposes an open Picker and ignores its late selection", async () => {
@@ -769,7 +606,7 @@ test("browser navigation disposes an open Picker and ignores its late selection"
   });
   expect(workflows).toBeInTheDocument();
   expect(location.pathname).toBe("/workflows");
-  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
+  expect(screen.queryByText(selectedLink)).not.toBeInTheDocument();
 });
 
 test("Drive stays selectable while only gapi loads and opens Picker once its module is ready", async () => {
@@ -852,7 +689,7 @@ test.each(["reopening Add", "selecting Drive again"] as const)(
     const picker = await findPicker();
     expect(sdk.accessTokens).toStrictEqual(["connector-access-token"]);
     click(await findFastControl("button", "Select Planning brief", picker));
-    await screen.findByText("Planning brief");
+    await screen.findByText(selectedLink);
     expect(
       screen.queryByRole("dialog", { name: "Google file picker" }),
     ).not.toBeInTheDocument();
@@ -964,8 +801,6 @@ test.each(["reopening Add", "selecting Drive"] as const)(
     }
     const picker = await findPicker();
     click(await findFastControl("button", "Select Planning brief", picker));
-    await expect(
-      screen.findByText("Planning brief"),
-    ).resolves.toBeInTheDocument();
+    await expect(screen.findByText(selectedLink)).resolves.toBeInTheDocument();
   },
 );
