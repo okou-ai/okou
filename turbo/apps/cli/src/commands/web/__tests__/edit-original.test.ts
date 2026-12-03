@@ -23,11 +23,11 @@ it("edits downloaded image bytes in the Runner and publishes to the original lin
   const root = `${api}/api/artifacts/${artifactId}`;
   const storage = "https://storage.example.test";
   const source = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cZ/8AAAAASUVORK5CYII=",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4Y6MBAAM4AUGx7UnvAAAAAElFTkSuQmCC",
     "base64",
   );
   const updated = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQCLgEAAHuAUstG+cuAAAAAElFTkSuQmCC",
     "base64",
   );
   const digest = createHash("sha256").update(updated).digest();
