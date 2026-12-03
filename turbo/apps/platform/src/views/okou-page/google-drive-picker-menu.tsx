@@ -1,5 +1,6 @@
 import {
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
@@ -91,6 +92,15 @@ export function useGoogleDrivePickerMenuItem(
             );
           })}
         </DropdownMenuRadioGroup>
+        <DropdownMenuItem
+          onClick={() => {
+            detach(choose(null, signal), Reason.DomCallback);
+          }}
+        >
+          {t(($) => {
+            return $.chat.attachments.googleDrivePicker.otherAccount;
+          })}
+        </DropdownMenuItem>
       </DropdownMenuGroup>
     ),
   };

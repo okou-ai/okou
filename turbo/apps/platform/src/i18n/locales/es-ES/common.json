@@ -1678,6 +1678,7 @@
       "googleDrivePicker": {
         "action": "Subir desde Google Drive",
         "authorizationError": "No se pudo abrir Google Drive. Revisa los permisos de las ventanas emergentes y la configuración de orígenes permitidos en Google Cloud y vuelve a intentarlo.",
+        "otherAccount": "Usar otra cuenta de Google",
         "switchAccount": "Cambiar de cuenta"
       },
       "imageUnavailable": "[Imagen no disponible: {{filename}}]",

@@ -315,6 +315,18 @@ test("Drive remembers the last verified account and the right-side action switch
     "work-token",
   ]);
 
+  const switchMenu = await openAddMenu();
+  click(await findFastControl("menuitem", "Switch account", switchMenu));
+  click(
+    await findFastControl("menuitem", "Use another Google account", switchMenu),
+  );
+  await cancelGooglePicker();
+  expect(sdk.accessTokens.at(-1)).toBe(accountB);
+
+  await clickUploadFromDrive();
+  await cancelGooglePicker();
+  expect(sdk.accessTokens.at(-1)).toBe("work-token");
+
   workEnabled = false;
   await clickUploadFromDrive();
   await expect(

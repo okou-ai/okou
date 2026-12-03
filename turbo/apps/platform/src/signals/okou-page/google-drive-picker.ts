@@ -128,6 +128,25 @@ interface PickerPreparation {
   readonly owner: string | null;
 }
 
+function accountForUpload(
+  prepared: PickerPreparation,
+  connectionId: string | null | undefined,
+) {
+  // An explicit null opens Google's account chooser for this upload.
+  if (connectionId === null) {
+    return undefined;
+  }
+  const account =
+    connectionId === undefined
+      ? prepared.selectedAccount
+      : prepared.accounts.find((candidate) => {
+          return candidate.connectionId === connectionId;
+        });
+  return (
+    account ?? (connectionId || prepared.accounts.length > 0 ? null : undefined)
+  );
+}
+
 function createUploadPickedDriveFiles(options: PickerOptions) {
   return command(
     async (
@@ -229,7 +248,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const choose$ = command(
     async (
       { get, set },
-      connectionId: string | undefined,
+      connectionId: string | null | undefined,
       parent: AbortSignal,
     ) => {
       const signal = set(resetPicker$, parent);
@@ -245,12 +264,8 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         reportSelectionFailure();
         return;
       }
-      const account = connectionId
-        ? prepared.accounts.find((account) => {
-            return account.connectionId === connectionId;
-          })
-        : prepared.selectedAccount;
-      if (!account && (connectionId || prepared.accounts.length > 0)) {
+      const account = accountForUpload(prepared, connectionId);
+      if (account === null) {
         reportSelectionFailure();
         return;
       }
