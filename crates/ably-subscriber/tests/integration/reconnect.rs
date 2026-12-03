@@ -673,6 +673,8 @@ async fn server_sends_disconnected_without_message_reports_reason() {
     });
 
     let mut timing = TimingConfig::default();
+    // The dedicated rate-limit test covers spacing between real reconnects.
+    timing.min_reconnect_interval = Duration::ZERO;
     timing.disconnected_retry_timeout = Duration::from_millis(10);
     let mut sub = subscribe(test_config_with_timing(ws_port, http.port(), "ch", timing))
         .await
