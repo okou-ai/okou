@@ -1,0 +1,439 @@
+import {
+  artifactMentionCandidatesContract,
+  type ArtifactMentionCandidate,
+  type ArtifactMentionCandidatesResponse,
+} from "@okouai/api-contracts/contracts/artifact-mention-candidates";
+import type { ChatThreadSnapshotProjection } from "@okouai/api-contracts/contracts/chat-threads";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import {
+  continuitySidebarLink,
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { project } from "./project-editor-fixtures.ts";
+
+const context = testContext();
+
+function artifactWorkspace(caseId: number) {
+  const atlas = project("Atlas"),
+    beacon = project("Beacon");
+  const first = {
+      ...continuityThread(caseId, 1, "Atlas writing desk"),
+      projectId: atlas.id,
+    },
+    sibling = {
+      ...continuityThread(caseId, 2, "Atlas research desk"),
+      projectId: atlas.id,
+    },
+    other = {
+      ...continuityThread(caseId, 3, "Beacon writing desk"),
+      projectId: beacon.id,
+    };
+  const threads = [first, sibling, other];
+  const workspace = installContinuityWorkspace(context, { caseId, threads });
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [atlas, beacon],
+      latestEventId: null,
+      latestSeqId: 1,
+    });
+  });
+  context.mocks.api(projectsContract.threads, ({ params, respond }) => {
+    return respond(200, {
+      threads: threads.filter((thread) => {
+        return thread.projectId === params.id;
+      }),
+      nextAfter: null,
+    });
+  });
+  return {
+    atlas,
+    beacon,
+    first,
+    sibling,
+    other,
+    threads,
+    ...workspace,
+    pageOptions: {
+      ...workspace.pageOptions,
+      auth: {
+        ...workspace.pageOptions.auth,
+        user: {
+          ...workspace.pageOptions.auth.user,
+          id: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+        },
+      },
+    },
+  };
+}
+
+function artifact(
+  title: string,
+  source: ChatThreadSnapshotProjection,
+): ArtifactMentionCandidate {
+  return {
+    id: crypto.randomUUID(),
+    title,
+    kind: "presentation",
+    sourceChatThread: { id: source.id, title: source.title },
+  };
+}
+
+interface CatalogRequest {
+  readonly projectId: string;
+  readonly keyword: string | undefined;
+  readonly cursor: string | undefined;
+  readonly limit: number;
+}
+
+function mockCatalogs(
+  threads: readonly ChatThreadSnapshotProjection[],
+  response: (request: CatalogRequest) => ArtifactMentionCandidatesResponse,
+  unavailable?: () => boolean,
+) {
+  // Observe only the HTTP budget; menu assertions establish the page result.
+  const requests: CatalogRequest[] = [];
+  context.mocks.api(
+    artifactMentionCandidatesContract.list,
+    ({ params, query, respond }) => {
+      const projectId = threads.find((thread) => {
+        return thread.id === params.id;
+      })?.projectId;
+      if (!projectId) {
+        throw new Error("Artifact candidates require a Project Chat");
+      }
+      const request = {
+        projectId,
+        keyword: query.keyword,
+        cursor: query.cursor,
+        limit: query.limit,
+      };
+      requests.push(request);
+      if (unavailable?.()) {
+        return respond(503, {
+          error: {
+            code: "UNAVAILABLE",
+            message: "Artifact catalog unavailable",
+          },
+        });
+      }
+      return respond(200, response(request));
+    },
+  );
+  return requests;
+}
+
+async function openChat(
+  thread: ChatThreadSnapshotProjection,
+  projectName: string,
+) {
+  const toggle = await findFastControl(
+    "button",
+    "Show or hide chats in " + projectName,
+  );
+  if (toggle.getAttribute("aria-expanded") !== "true") {
+    click(toggle);
+  }
+  const link = await waitFor(() => {
+    return continuitySidebarLink(thread.id);
+  });
+  click(link);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + thread.id);
+    expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+      thread.title!,
+    );
+  });
+  return await findComposerEditor();
+}
+
+async function findArtifactMenu(title: string) {
+  return await waitFor(() => {
+    const panel = screen.getByTestId("chat-thread-suggestion-menu");
+    expect(within(panel).getByText(title)).toBeInTheDocument();
+    return panel;
+  });
+}
+
+async function dismissMentions(text: string) {
+  const editor = await findComposerEditor();
+  await fill(editor, text);
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(text);
+    expect(screen.queryByTestId("chat-thread-suggestion-menu")).toBeNull();
+  });
+}
+
+test("complete Project directories load on first mention and survive typing, Chat switches, and A to B to A", async () => {
+  const workspace = artifactWorkspace(950);
+  const { atlas, beacon, first, sibling, other } = workspace;
+  const atlasPlan = artifact("Atlas launch plan", sibling),
+    atlasMetrics = artifact("Atlas metrics", first),
+    beaconPlan = artifact("Beacon launch plan", other);
+  const requests = mockCatalogs(workspace.threads, ({ projectId }) => {
+    return {
+      projectId,
+      artifacts:
+        projectId === atlas.id ? [atlasPlan, atlasMetrics] : [beaconPlan],
+      nextCursor: null,
+    };
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + first.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
+  });
+  const editor = await findComposerEditor();
+  expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+    first.title!,
+  );
+  expect(requests).toHaveLength(0);
+
+  await fill(editor, "Review @");
+  let panel = await findArtifactMenu(atlasPlan.title);
+  expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
+  expect(requests).toStrictEqual([
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+  ]);
+
+  await userEvent.setup({ delay: null }).keyboard("metrics");
+  await waitFor(() => {
+    const filteredPanel = screen.getByTestId("chat-thread-suggestion-menu");
+    expect(editor).toHaveTextContent("Review @metrics");
+    expect(
+      within(filteredPanel).getByText(atlasMetrics.title),
+    ).toBeInTheDocument();
+    expect(within(filteredPanel).queryByText(atlasPlan.title)).toBeNull();
+  });
+  await dismissMentions("Atlas draft");
+  await fill(editor, "Again @atlas");
+  await findArtifactMenu(atlasPlan.title);
+  expect(requests).toHaveLength(1);
+
+  await dismissMentions("Atlas draft");
+  const siblingEditor = await openChat(sibling, atlas.name);
+  await fill(siblingEditor, "@");
+  panel = await findArtifactMenu(atlasPlan.title);
+  expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
+  expect(requests).toHaveLength(1);
+
+  await dismissMentions("Research draft");
+  const otherEditor = await openChat(other, beacon.name);
+  expect(requests).toHaveLength(1);
+  await fill(otherEditor, "@");
+  panel = await findArtifactMenu(beaconPlan.title);
+  expect(within(panel).queryByText(atlasPlan.title)).toBeNull();
+  expect(requests).toHaveLength(2);
+
+  await dismissMentions("Beacon draft");
+  const returningEditor = await openChat(first, atlas.name);
+  await fill(returningEditor, "@");
+  panel = await findArtifactMenu(atlasPlan.title);
+  expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
+  expect(within(panel).queryByText(beaconPlan.title)).toBeNull();
+  expect(requests).toHaveLength(2);
+});
+
+test("a catalog notice refreshes an inactive Project on return without loading its unmounted menu", async () => {
+  const workspace = artifactWorkspace(951);
+  const { atlas, beacon, first, other } = workspace;
+  let atlasArtifact = artifact("Atlas original outline", first),
+    beaconArtifact = artifact("Beacon original outline", other);
+  const requests = mockCatalogs(workspace.threads, ({ projectId }) => {
+    return {
+      projectId,
+      artifacts: [projectId === atlas.id ? atlasArtifact : beaconArtifact],
+      nextCursor: null,
+    };
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + other.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
+  });
+  await fill(await findComposerEditor(), "@");
+  await findArtifactMenu(beaconArtifact.title);
+  await dismissMentions("Beacon draft");
+  await fill(await openChat(first, atlas.name), "@");
+  await findArtifactMenu(atlasArtifact.title);
+
+  atlasArtifact = { ...atlasArtifact, title: "Atlas revised outline" };
+  beaconArtifact = { ...beaconArtifact, title: "Beacon revised outline" };
+  context.mocks.ably.trigger("chatArtifactCatalogChanged:" + other.id, {});
+  // This visible refresh synchronizes the preceding user-channel notice.
+  context.mocks.ably.trigger("chatArtifactCatalogChanged:" + first.id, {});
+  let panel = await findArtifactMenu(atlasArtifact.title);
+  expect(within(panel).queryByText(beaconArtifact.title)).toBeNull();
+  expect(
+    requests.filter((request) => {
+      return request.projectId === beacon.id;
+    }),
+  ).toHaveLength(1);
+
+  await dismissMentions("Atlas draft");
+  const returningEditor = await openChat(other, beacon.name);
+  expect(
+    requests.filter((request) => {
+      return request.projectId === beacon.id;
+    }),
+  ).toHaveLength(1);
+  await fill(returningEditor, "@");
+  panel = await findArtifactMenu(beaconArtifact.title);
+  expect(within(panel).queryByText("Beacon original outline")).toBeNull();
+  expect(within(panel).queryByText(atlasArtifact.title)).toBeNull();
+  expect(
+    requests.filter((request) => {
+      return request.projectId === beacon.id;
+    }),
+  ).toHaveLength(2);
+});
+
+test("typing searches beyond the first lightweight page when the Project directory is incomplete", async () => {
+  const workspace = artifactWorkspace(952);
+  const { atlas, first, sibling } = workspace;
+  const firstPage = Array.from({ length: 100 }, (_, index) => {
+    return artifact(
+      "Catalog item " + (index + 1).toString().padStart(3, "0"),
+      first,
+    );
+  });
+  const beyondFirstPage = artifact("Zephyr revenue model", sibling);
+  const requests = mockCatalogs(workspace.threads, ({ projectId, keyword }) => {
+    return {
+      projectId,
+      artifacts: keyword ? [beyondFirstPage] : firstPage,
+      nextCursor: keyword ? null : "next-artifact-page",
+    };
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + first.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
+  });
+  const editor = await findComposerEditor();
+  await fill(editor, "@");
+  let panel = await findArtifactMenu("Catalog item 001");
+  expect(within(panel).queryByText(beyondFirstPage.title)).toBeNull();
+  expect(requests).toStrictEqual([
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+  ]);
+
+  await fill(editor, "@Zephyr");
+  panel = await findArtifactMenu(beyondFirstPage.title);
+  expect(within(panel).queryByText("Catalog item 001")).toBeNull();
+  expect(requests).toStrictEqual([
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+    { projectId: atlas.id, keyword: "Zephyr", cursor: undefined, limit: 100 },
+  ]);
+});
+
+test("an unchanged keyword query searches beyond page one when a catalog notice makes the directory incomplete", async () => {
+  const workspace = artifactWorkspace(953);
+  const { atlas, first, sibling } = workspace;
+  const originalPlan = artifact("Atlas original plan", first),
+    beyondFirstPage = artifact("Atlas expansion plan", sibling);
+  const firstPage = Array.from({ length: 100 }, (_, index) => {
+    return artifact(
+      "Catalog item " + (index + 1).toString().padStart(3, "0"),
+      first,
+    );
+  });
+  let complete = true;
+  const requests = mockCatalogs(workspace.threads, ({ projectId, keyword }) => {
+    return {
+      projectId,
+      artifacts: keyword
+        ? [beyondFirstPage]
+        : complete
+          ? [originalPlan]
+          : firstPage,
+      nextCursor: keyword || complete ? null : "next-artifact-page",
+    };
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + first.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
+  });
+  const editor = await findComposerEditor();
+  await fill(editor, "@plan");
+  await findArtifactMenu(originalPlan.title);
+  expect(requests).toStrictEqual([
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+  ]);
+
+  complete = false;
+  context.mocks.ably.trigger("chatArtifactCatalogChanged:" + first.id, {});
+  // No editor action follows the notice: the open query must reconcile itself.
+  const panel = await findArtifactMenu(beyondFirstPage.title);
+  expect(editor).toHaveTextContent("@plan");
+  expect(within(panel).queryByText(originalPlan.title)).toBeNull();
+  expect(requests).toStrictEqual([
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+    { projectId: atlas.id, keyword: "plan", cursor: undefined, limit: 100 },
+  ]);
+});
+
+test("reopening a mention retries a failed directory once and reuses the recovered catalog", async () => {
+  const workspace = artifactWorkspace(954);
+  const { atlas, first, sibling } = workspace;
+  const recoveredPlan = artifact("Atlas recovered plan", sibling);
+  let catalogAvailable = false;
+  const requests = mockCatalogs(
+    workspace.threads,
+    ({ projectId }) => {
+      return { projectId, artifacts: [recoveredPlan], nextCursor: null };
+    },
+    () => {
+      return !catalogAvailable;
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + first.id,
+    ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
+  });
+  const editor = await findComposerEditor();
+  await fill(editor, "@");
+  // The failing HTTP boundary is observable even though there are no artifact rows.
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("@");
+    expect(requests).toStrictEqual([
+      {
+        projectId: atlas.id,
+        keyword: undefined,
+        cursor: undefined,
+        limit: 100,
+      },
+    ]);
+  });
+  await dismissMentions("Recovery draft");
+  expect(requests).toHaveLength(1);
+
+  catalogAvailable = true;
+  await fill(editor, "@");
+  await findArtifactMenu(recoveredPlan.title);
+  expect(requests).toStrictEqual([
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+    { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
+  ]);
+
+  await dismissMentions("Recovered draft");
+  await fill(editor, "@plan");
+  await findArtifactMenu(recoveredPlan.title);
+  expect(requests).toHaveLength(2);
+});

@@ -100,6 +100,7 @@ import {
 } from "lucide-react";
 import {
   cn,
+  inlineReferenceVariants,
   getShortcutLabel,
   getShortcutParts,
   Button,
@@ -7046,6 +7047,16 @@ function UserMessageFileReference({
   );
 }
 
+function UserMessageArtifactReference({
+  part,
+}: {
+  part: Extract<UserMessagePart, { type: "artifact" }>;
+}) {
+  return (
+    <span className={inlineReferenceVariants()}>{part.titleSnapshot}</span>
+  );
+}
+
 function UserMessageFeedbackNote({
   note,
 }: {
@@ -7066,6 +7077,11 @@ function UserMessageFeedbackNote({
               threadId={renderPart.part.threadId}
               title={renderPart.part.titleSnapshot}
             />
+          );
+        }
+        if (renderPart.type === "artifact") {
+          return (
+            <UserMessageArtifactReference key={key} part={renderPart.part} />
           );
         }
         if (renderPart.type === "project") {
@@ -7260,6 +7276,9 @@ function UserMessagePartView({
         title={renderPart.part.titleSnapshot}
       />
     );
+  }
+  if (renderPart.type === "artifact") {
+    return <UserMessageArtifactReference part={renderPart.part} />;
   }
   if (renderPart.type === "project") {
     return (

@@ -385,7 +385,7 @@ internal fun JsonElement?.messageParts(): JsonArray? {
 private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBlock> {
     if (parts.isNullOrEmpty())
         return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value.toString()))
-    return parts.mapNotNull { part ->
+    return parts.flatMap { part ->
         val objectPart = part as? JsonObject
         when (objectPart?.text("type")) {
             "text" ->
@@ -400,6 +400,7 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                     objectPart.chatResourceOrigin() is ChatResourceOrigin.Forwarded
                 }
             "template" -> objectPart.reference("titleSnapshot")
+            "artifact" -> objectPart.artifactReference()
             "project" -> objectPart.reference("nameSnapshot")
             "file" -> {
                 val id = objectPart.text("fileId")
@@ -414,8 +415,39 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
             "image",
             "annotation" -> objectPart.reference()
             else -> HistoryBlock(HistoryBlockKind.Unsupported, part.toString())
+        }.let { block ->
+            buildList {
+                if (block != null) add(block)
+                if (objectPart?.text("type") == "feedback") {
+                    for (note in (objectPart["note"] as? JsonArray).orEmpty()) {
+                        val fields = note as? JsonObject ?: continue
+                        if (fields.stringField("type") == "artifact")
+                            add(fields.artifactReference())
+                    }
+                }
+            }
         }
     }
+}
+
+private val artifactCatalogId =
+    Regex(
+        "(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|" +
+            "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)",
+        RegexOption.IGNORE_CASE,
+    )
+
+private fun JsonObject.artifactReference(): HistoryBlock {
+    val id = stringField("artifactId")
+    val title = stringField("titleSnapshot")
+    return if (
+        keys == setOf("type", "artifactId", "titleSnapshot") &&
+            id != null &&
+            artifactCatalogId.matches(id) &&
+            !title.isNullOrEmpty()
+    )
+        reference("titleSnapshot")
+    else HistoryBlock(HistoryBlockKind.Unsupported, toString())
 }
 
 private fun JsonObject.reference(titleKey: String? = null) =

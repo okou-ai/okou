@@ -1052,6 +1052,9 @@ function feedbackNoteRenderPart(
         part: text === part.text ? part : { ...part, text },
       };
     }
+    case "artifact": {
+      return { type: "artifact", part };
+    }
     case "project": {
       return { type: "project", part };
     }
@@ -1082,6 +1085,9 @@ const registerUserMessageRenderPart$ = command(
           type: "text",
           part: text === part.text ? part : { ...part, text },
         };
+      }
+      case "artifact": {
+        return { type: "artifact", part };
       }
       case "project": {
         return { type: "project", part };

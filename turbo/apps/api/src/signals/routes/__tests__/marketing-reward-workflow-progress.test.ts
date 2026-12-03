@@ -18,7 +18,7 @@ import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
-import { captureRewardProjectionPublications } from "./helpers/reward-projection-publications";
+import { captureAblyPublications } from "./helpers/ably-publications";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -95,7 +95,7 @@ test("refreshes the original Workflow creator from retained proof after failure 
     fixture.workflowId,
     [204],
   );
-  const publications = captureRewardProjectionPublications(context);
+  const publications = captureAblyPublications(context);
   const progressSecret =
     "workflow-progress-projection-1234567890123456789012345";
   mockEnv("MARKETING_REWARDS_PROJECTION_SECRET", progressSecret);

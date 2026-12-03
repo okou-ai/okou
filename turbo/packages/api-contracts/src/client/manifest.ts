@@ -39,6 +39,10 @@ export const clientDescriptorManifest = [
     contracts: ["artifactLibraryPreviewsContract"],
   },
   {
+    module: "artifact-mention-candidates",
+    contracts: ["artifactMentionCandidatesContract"],
+  },
+  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
   },

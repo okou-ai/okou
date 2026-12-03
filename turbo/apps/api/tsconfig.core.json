@@ -471,6 +471,7 @@
     "src/signals/services/chat-title.service.ts",
     "src/signals/services/voice-clips.service.ts",
     "src/signals/services/chat-user-message.service.ts",
+    "src/signals/services/artifact-mention.service.ts",
     "src/signals/services/connector-account-resolution.service.ts",
     "src/signals/services/connector-runtime-preparation.service.ts",
     "src/signals/services/discord-access.service.ts",

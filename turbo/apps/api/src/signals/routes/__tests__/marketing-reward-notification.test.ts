@@ -16,7 +16,7 @@ import { marketingRewardNotificationRoutes } from "../marketing-reward-notificat
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
 import { orgInviteRoutes } from "../org-invite";
 import { createRouteMocks } from "./helpers/route-test";
-import { captureRewardProjectionPublications } from "./helpers/reward-projection-publications";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import {
@@ -100,7 +100,7 @@ test("authenticates nonfinancial refreshes before resolving source proofs and re
 test("deduplicates source refreshes durably without changing pending invitations or choosing the recipient from the request", async () => {
   const fixture = await invitationFixture();
   const api = projectionClient();
-  const publications = captureRewardProjectionPublications(context);
+  const publications = captureAblyPublications(context);
   const body = {
     kind: "progress" as const,
     version: 1 as const,
@@ -145,7 +145,7 @@ test("validates the original invitation claim reference and recovers failed nonf
   const fixture = await invitationFixture();
   const otherOwner = await invitationFixture();
   const api = projectionClient();
-  const publications = captureRewardProjectionPublications(context, true);
+  const publications = captureAblyPublications(context, true);
   const body = {
     kind: "progress" as const,
     version: 1 as const,
@@ -235,7 +235,7 @@ test("refreshes a signed revocation using its retained original inviter", async 
   if (!source) {
     throw new Error("Expected signed invitation revocation");
   }
-  const publications = captureRewardProjectionPublications(context);
+  const publications = captureAblyPublications(context);
   await accept(
     projectionClient().notify({
       headers,
@@ -331,7 +331,7 @@ async function receiptFixture(slack = false) {
 test("requires a dedicated projection credential and the exact committed financial receipt before queueing a refresh", async () => {
   const fixture = await receiptFixture();
   const api = projectionClient();
-  const publications = captureRewardProjectionPublications(context);
+  const publications = captureAblyPublications(context);
   for (const credential of [
     "clerk-session",
     "marketing-consumer-cron",
@@ -370,7 +370,7 @@ test("cron recovers an acknowledged refresh without caller activity or renewing 
   mockEnv("CRON_SECRET", "projection-recovery-cron");
   const fixture = await receiptFixture();
   const api = projectionClient();
-  const publications = captureRewardProjectionPublications(context, true);
+  const publications = captureAblyPublications(context, true);
   mockNow(new Date("2026-01-01T00:00:00.000Z"));
   const original = (
     await accept(api.notify({ body: fixture.body, headers }), [200])
@@ -427,7 +427,7 @@ test("cron recovers an acknowledged refresh without caller activity or renewing 
 test("routes an organization reward refresh only to its original actor and organization", async () => {
   const fixture = await receiptFixture(true);
   const api = projectionClient();
-  const publications = captureRewardProjectionPublications(context);
+  const publications = captureAblyPublications(context);
   await accept(api.notify({ body: fixture.body, headers }), [200]);
   await flushWaitUntilForTest();
   expect(publications).toStrictEqual(
@@ -449,7 +449,7 @@ test("one user's failed refresh does not block another owner's notification", as
     await receiptFixture(),
   ];
   const api = projectionClient();
-  const publications = captureRewardProjectionPublications(context, true);
+  const publications = captureAblyPublications(context, true);
   mockNow(new Date("2026-01-01T00:00:00.000Z"));
   const acknowledgements = [];
   for (const fixture of fixtures) {
