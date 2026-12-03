@@ -314,7 +314,7 @@ fn http_event_whitelist_admits_only_required_events() {
 }
 
 #[tokio::test]
-async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activity() {
+async fn http_filters_tool_events_while_updating_local_activity() {
     let server = MockServer::start_async().await;
     let delivered = server.mock(|when, then| {
         when.method(POST).path("/api/webhooks/run/events");
@@ -327,7 +327,7 @@ async fn non_debug_mode_filters_tool_events_from_http_while_updating_local_activ
             .unwrap();
     let runtime = EventDeliveryRuntime::start_with_options(
         http,
-        "non-debug-filter",
+        "http-tool-filter",
         EventDeliveryOptions {
             debug_run: false,
             activity_snapshot_path: Some(snapshot_path.clone()),
