@@ -221,7 +221,7 @@ export const sendValidatedChatEvent$ = command(
         const featureContext = await get(bootstrap.context.featureSwitches$);
         signal.throwIfAborted();
         const libraryReferences = canUseArtifactLibraryReferences(
-          auth,
+          auth.tokenType === "session",
           featureContext,
         );
         if (

@@ -149,7 +149,12 @@ const getArtifactCatalogEntryInner$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (!canUseArtifactLibraryReferences(auth, featureContext)) {
+      if (
+        !canUseArtifactLibraryReferences(
+          auth.tokenType === "session",
+          featureContext,
+        )
+      ) {
         return resourceUnavailable("Artifact reference is unavailable");
       }
       const references = await set(

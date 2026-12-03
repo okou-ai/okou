@@ -33,7 +33,6 @@ import {
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { command, computed, type Computed } from "ccstate";
 import { env } from "../../lib/env";
-import type { AuthContext } from "../../types/auth";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import {
   nullableDriverValueDecoder,
@@ -51,12 +50,11 @@ interface ArtifactMentionActor {
 }
 
 export function canUseArtifactLibraryReferences(
-  auth: Pick<AuthContext, "tokenType">,
+  isSession: boolean,
   context: FeatureSwitchContext,
 ) {
   return (
-    auth.tokenType === "session" &&
-    isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
+    isSession && isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
   );
 }
 
