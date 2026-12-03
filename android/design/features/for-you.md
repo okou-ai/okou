@@ -101,9 +101,10 @@ above the destination and Close row so it stays visible and reachable.
 Show the specified chat while editing when it is accessible. With no
 specified source, show `New chat` from the start and send there. Before the
 first submission, recheck any specified chat. Send to it if it is still
-accessible. If the check confirms it was deleted, change the destination
-to `New chat` and send on the same tap without a second confirmation. If a
-check cannot establish the destination, keep the draft and attachments,
+accessible. If the check confirms the chat is gone, including after
+deletion during editing, change the destination to `New chat` and send on
+the same tap without a second confirmation. If the check cannot establish
+the destination, keep the draft and attachments,
 show action failure feedback, and leave the direction unsent. This fallback
 applies to custom directions. An unavailable [Project target](composer.md#project-target)
 requires the user to select a destination again.

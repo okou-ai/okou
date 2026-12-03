@@ -321,9 +321,9 @@ position and focus.
   preserves children and pending drafts, and that a failed operation
   recovers the latest confirmed membership and order. Lose the standalone
   creation receipt and exhaust the checks. Verify the failure message and
-  retained name. Resubmit that name in the same editor. Verify a check
-  resolves an existing result or a safe replay uses the original creation
-  identity, producing one Project.
+  retained name. Resubmit that name in the same editor. Cover both a check
+  that finds the created Project and a safe replay of the original request.
+  Verify one Project in each case.
 - Search with local and remote results, a failed group and no results.
   Navigate to chat, highlighted message, workflow and artifact, and
   verify the source route, focus and scroll on Back.

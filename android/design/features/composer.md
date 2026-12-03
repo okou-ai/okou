@@ -168,11 +168,12 @@ for new chats.
 In an existing chat, display changes to model, reasoning effort and fast
 mode immediately and save them in order in the background. Keep Send
 available during these saves when the message is otherwise ready. The
-server uses the settings already saved for the chat when it processes
-the Android submission, including computer access chosen on another
-client. The next turn can use the previous setting even when the composer
-shows the new selection. An already running task and its delivered
-follow-ups keep the task's launch settings.
+server takes the model, reasoning effort and fast mode from the chat
+settings saved when it processes the Android submission. The next turn
+can use the previous setting even when the composer shows the new
+selection. For computer access chosen on another client, the server uses
+the chat setting saved when it prepares a new run. An already running task
+and its delivered follow-ups keep the task's launch settings.
 
 Existing connector account writes hold Send in place with a reason until
 settled. Execution uses confirmed access and current authorization. Keep
@@ -474,11 +475,12 @@ and gesture context and return once.
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.
 - Hold a save for an existing chat's model, reasoning effort, or fast
-  mode. Verify the new selection appears immediately. Send before and
-  after the save reaches the server and verify each turn uses the setting
-  saved when the server processes it. Check that an active task keeps
-  its launch settings. Repeat the send check around a computer-access
-  change made on a client that exposes that setting.
+  mode. Verify the new selection appears immediately and Send remains
+  available. Compare submissions that start new runs before and after
+  the save reaches the server. Verify each uses the setting saved when
+  the server processes the submission. Check that an active task keeps
+  its launch settings. For a computer-access change made on another
+  client, compare new runs prepared before and after that change is saved.
 - Hold a send receipt, deliver queue state first, and then release
   receipt and history. Verify one bubble and scoped count. Withdraw
   or skip and fail it with the panel open and closed. Confirm no
