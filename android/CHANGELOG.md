@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.83.3](https://github.com/okou-ai/okou/compare/android-v0.83.2...android-v0.83.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** align active unread and bulk read with web ([#53111](https://github.com/okou-ai/okou/issues/53111)) ([5b93f41](https://github.com/okou-ai/okou/commit/5b93f417d951dd0ecf3e8badd656938edf14902f))
+
 ## [0.83.2](https://github.com/okou-ai/okou/compare/android-v0.83.1...android-v0.83.2) (2026-12-03)
 
 

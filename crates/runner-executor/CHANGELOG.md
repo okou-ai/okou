@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.28.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.11...runner-executor-v0.28.12) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
+
+### Performance Improvements
+
+* **runner:** inline isolated artifact replacements on reused home ([#53100](https://github.com/okou-ai/okou/issues/53100)) ([3713611](https://github.com/okou-ai/okou/commit/3713611d3d0a56f7928c1e9858bd9ee514d09648))
+
 ## [0.28.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.10...runner-executor-v0.28.11) (2026-12-03)
 
 ## [0.28.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.9...runner-executor-v0.28.10) (2026-12-02)

@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.904.0](https://github.com/okou-ai/okou/compare/core-v8.903.0...core-v8.904.0) (2026-12-03)
+
+
+### Features
+
+* review private marketing prefills before sending ([#52936](https://github.com/okou-ai/okou/issues/52936)) ([65374d2](https://github.com/okou-ai/okou/commit/65374d2f960208d93113f6ff27eb23d0796242db))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+
 ## [8.903.0](https://github.com/okou-ai/okou/compare/core-v8.902.0...core-v8.903.0) (2026-12-02)
 
 
