@@ -1,16 +1,13 @@
 import { CLIENT_FORCE_UPGRADE_STATUS } from "@okouai/api-contracts/contracts/client-headers";
 
-function createForceUpgradeAbortError(): DOMException {
-  return new DOMException("Client upgrade required", "AbortError");
-}
-
 function reportForceUpgradeRequired(): never {
   const okou = window._okou;
-  okou?.requireForceUpgrade();
-  if (okou?.rootSignal.aborted) {
-    okou.rootSignal.throwIfAborted();
+  if (!okou) {
+    throw new Error("Platform lifecycle was not initialized");
   }
-  throw createForceUpgradeAbortError();
+  okou.requireForceUpgrade();
+  okou.rootSignal.throwIfAborted();
+  throw new Error("Platform force upgrade did not abort root signal");
 }
 
 /**

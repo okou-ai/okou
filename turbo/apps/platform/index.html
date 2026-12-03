@@ -34,7 +34,7 @@
             controller.abort(
               new DOMException("Client upgrade required", "AbortError"),
             );
-            let shouldAutoReload = true;
+            let shouldAutoReload = false;
             try {
               const key = "okou:force-upgrade-reload";
               const version =
@@ -43,24 +43,31 @@
                   ?.getAttribute("content") ?? "";
               const raw = window.sessionStorage.getItem(key);
               const now = Date.now();
+              let recentSameVersion = false;
               if (raw) {
-                const parsed = JSON.parse(raw);
-                if (
-                  parsed &&
-                  parsed.version === version &&
-                  typeof parsed.at === "number" &&
-                  now - parsed.at < 30000
-                ) {
-                  shouldAutoReload = false;
-                }
+                try {
+                  const parsed = JSON.parse(raw);
+                  if (
+                    parsed &&
+                    parsed.version === version &&
+                    typeof parsed.at === "number" &&
+                    now >= parsed.at &&
+                    now - parsed.at < 30000
+                  ) {
+                    recentSameVersion = true;
+                  }
+                } catch (_) {}
               }
-              if (shouldAutoReload) {
+              if (!recentSameVersion) {
                 window.sessionStorage.setItem(
                   key,
                   JSON.stringify({ version, at: now }),
                 );
+                shouldAutoReload = true;
               }
-            } catch (_) {}
+            } catch (_) {
+              shouldAutoReload = false;
+            }
             if (shouldAutoReload) {
               window.location.reload();
               return;

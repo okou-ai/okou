@@ -213,11 +213,45 @@ test("force-upgrade-001 A repeat 426 for the same version within 30s falls back 
   await expect(
     setupPage({ context: second, path: "/connectors" }),
   ).rejects.toMatchObject({ name: "AbortError" });
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toHaveTextContent("Refresh to get the latest version.");
+  const dialog = await screen.findByRole("dialog", updateDialog);
+  expect(dialog).toBeVisible();
+  expect(dialog).toHaveTextContent("Refresh to get the latest version.");
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(reload).toHaveBeenCalledTimes(1);
   click(await findButton("Refresh"));
   expect(reload).toHaveBeenCalledTimes(2);
+});
+
+test("force-upgrade-002 Unavailable sessionStorage fails safe to the static refresh prompt without auto-reloading", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+
+  await setupPage({ context, path: "/connectors" });
+  const search = await screen.findByPlaceholderText("Find connectors");
+  await findButton("Connect GitHub");
+  context.mocks.http.get("*" + connectorCatalogContract.discovery.path, () => {
+    return upgrade();
+  });
+
+  const unavailableStorage = vi
+    .spyOn(window, "sessionStorage", "get")
+    .mockImplementation(() => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    });
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      unavailableStorage.mockRestore();
+    },
+    { once: true },
+  );
+
+  await fill(search, "quarterly ledger");
+
+  const dialog = await screen.findByRole("dialog", updateDialog);
+  expect(dialog).toBeVisible();
+  expect(dialog).toHaveTextContent("Refresh to get the latest version.");
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(reload).not.toHaveBeenCalled();
+  click(await findButton("Refresh"));
+  expect(reload).toHaveBeenCalledTimes(1);
 });
