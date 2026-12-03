@@ -255,7 +255,7 @@ internal fun ConversationCompletionRow(
         val finishBottom = finishTop + finish.height
         // The native chip centers its outline inside the minimum touch target.
         val touchInset = chip?.get(MinimumInteractiveTopAlignmentLine)?.coerceAtLeast(0) ?: 0
-        val chipTop = finishBottom + 16.dp.roundToPx() - touchInset
+        val chipTop = finishBottom + 28.dp.roundToPx() - touchInset
         val visibleBottomGap = 8.dp.roundToPx()
         val height =
             if (chip == null) {

@@ -467,7 +467,7 @@ class ConversationTurnFeedbackTest {
                 val visibleChip = chip.getBoundsInRoot()
                 val finishBottom = finish.getUnclippedBoundsInRoot().bottom
                 val footerBottom = footer.getUnclippedBoundsInRoot().bottom
-                assertEquals(16f, (visibleChip.top - finishBottom).value, 1f)
+                assertEquals(28f, (visibleChip.top - finishBottom).value, 1f)
                 assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
