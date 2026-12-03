@@ -349,7 +349,11 @@ export async function createImageRun(
   chat.api.acceptTelemetryIngest();
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
   chat.chatCallbacks.disableVapid();
-  const { customerId, credits: startingCredits } = await run(() => {
+  const {
+    customerId,
+    subscriptionId,
+    credits: startingCredits,
+  } = await run(() => {
     return chat.api.grantProEntitlement(actor, {
       onExternalStateReady: (restore) => {
         restoreSetupExternalState = restore;
@@ -434,6 +438,8 @@ export async function createImageRun(
   return {
     ...fixture,
     actor,
+    customerId,
+    subscriptionId,
     initialCredits,
     runId: execution.runId,
     execution: execution.execution,

@@ -248,6 +248,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
     enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
   },
+  [FeatureSwitchKey.FreeImageQuota]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Limit free-plan workspaces to 4 built-in images per Run and 10 every 30 days.",
+    enabled: false,
+    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
+  },
   [FeatureSwitchKey.GiftRedemptionPage]: {
     maintainer: "yuma@okou.ai",
     description:

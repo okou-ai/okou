@@ -12,6 +12,7 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishBuiltInGenerationChanged } from "../external/realtime";
 import { artifactFileReference } from "./private-artifact-storage.service";
+import { recordFreeImageUsage$ } from "./free-image-quota.service";
 
 const ACTIVE_BUILT_IN_GENERATION_STATUSES = ["queued", "running"] as const;
 
@@ -569,9 +570,13 @@ export const completeBuiltInGenerationJob$ = command(
         completedAt: builtInGenerationJobs.completedAt,
       });
     signal.throwIfAborted();
-    if (job) {
-      await publishJobSafely(job);
+    if (!job) {
+      return;
     }
+    if (job.type === "image") {
+      await set(recordFreeImageUsage$, job.userId, signal);
+    }
+    await publishJobSafely(job);
   },
 );
 

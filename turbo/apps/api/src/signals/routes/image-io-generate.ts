@@ -46,6 +46,7 @@ import {
   startRunBuiltInAdmission$,
 } from "../services/run-built-in-admission.service";
 import { userModelPreference } from "../services/user-data.service";
+import { checkFreeImageQuota$ } from "../services/free-image-quota.service";
 import { resolveProviderReferenceUrls$ } from "../services/provider-reference-url.service";
 
 const L = logger("ImageGeneration");
@@ -308,6 +309,14 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (!hasCredits) {
     return insufficientCredits();
+  }
+  const freeImageLimit = await set(
+    checkFreeImageQuota$,
+    { orgId: auth.orgId, userId: auth.userId, runId },
+    signal,
+  );
+  if (freeImageLimit) {
+    return freeImageLimit;
   }
 
   const pricing = await get(imagePricing$);

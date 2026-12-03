@@ -56,4 +56,5 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
+  FreeImageQuota = "_freeImageQuota",
 }
