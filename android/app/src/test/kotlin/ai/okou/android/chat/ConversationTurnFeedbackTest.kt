@@ -419,7 +419,7 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun completionTimeMovesBelowTheCenteredMarkWhenItDoesNotFit() {
+    fun finishRowCentersTheMarkAndCompletionTimeTogetherAtBothWidths() {
         val compact = mutableStateOf(false)
         compose.setContent {
             OkouTheme {
@@ -434,20 +434,22 @@ class ConversationTurnFeedbackTest {
                 }
             }
         }
+        val row = compose.onNodeWithTag("conversation_finish_row")
         val mark = compose.onNodeWithTag("conversation_finish_mark")
         val timestamp = compose.onNodeWithTag("conversation_finish_time").assertHasNoClickAction()
-        val wideMark = mark.getUnclippedBoundsInRoot()
-        val wideTime = timestamp.getUnclippedBoundsInRoot()
-        assertTrue(wideTime.left > wideMark.right)
-        assertTrue(wideTime.top < wideMark.bottom)
-
-        compose.runOnIdle { compact.value = true }
-        val narrowMark = mark.getUnclippedBoundsInRoot()
-        val narrowTime = timestamp.getUnclippedBoundsInRoot()
-        assertTrue(narrowTime.top > narrowMark.bottom)
-        val markCenter = (narrowMark.left + narrowMark.right) / 2
-        val timeCenter = (narrowTime.left + narrowTime.right) / 2
-        assertTrue(kotlin.math.abs((timeCenter - markCenter).value) < 1f)
+        for (isCompact in listOf(false, true)) {
+            compose.runOnIdle { compact.value = isCompact }
+            val rowBounds = row.getUnclippedBoundsInRoot()
+            val markBounds = mark.getUnclippedBoundsInRoot()
+            val timeBounds = timestamp.getUnclippedBoundsInRoot()
+            assertTrue(timeBounds.left > markBounds.right)
+            val rowCenter = (rowBounds.left + rowBounds.right) / 2
+            val groupCenter = (markBounds.left + timeBounds.right) / 2
+            assertEquals(rowCenter.value, groupCenter.value, 1f)
+            val markCenterY = (markBounds.top + markBounds.bottom) / 2
+            val timeCenterY = (timeBounds.top + timeBounds.bottom) / 2
+            assertEquals(markCenterY.value, timeCenterY.value, 1f)
+        }
     }
 
     @Test
