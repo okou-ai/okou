@@ -26,6 +26,22 @@ function client() {
 }
 
 describe("/api/feature-switches", () => {
+  it("makes gift redemption and usage pack codes available in a new workspace", async () => {
+    createRouteMocks(context).clerk.session(
+      `user_${randomUUID()}`,
+      `org_${randomUUID()}`,
+      "org:admin",
+    );
+    const response = await accept(
+      client().get({ headers: { authorization: "Bearer clerk-session" } }),
+      [200],
+    );
+    expect(response.body.effectiveSwitches).toMatchObject({
+      giftRedemptionPage: true,
+      usagePackGiftCodes: true,
+    });
+  });
+
   it("signals custom domain availability to installed CLI builds", async () => {
     const clerk = createRouteMocks(context).clerk;
     const headers = { authorization: "Bearer clerk-session" };
