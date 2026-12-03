@@ -143,7 +143,7 @@ impl Runtime {
             .usage
             .as_ref()
             .map(|runtime| runtime.for_context(context));
-        let debug_events = if context.debug_run == Some(true) {
+        let debug_events = if context.debug_run {
             self.debug_events
                 .as_ref()
                 .and_then(|sink| sink.for_run(context.run_id, &context.sandbox_token))

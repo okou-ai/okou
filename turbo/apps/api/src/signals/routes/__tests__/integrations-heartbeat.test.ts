@@ -272,7 +272,7 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
       prompt: "verify query elimination on /run/events",
     });
     const { sandboxHeaders, execution } = await owned.runExecution(run.runId);
-    expect(execution.debugRun).toBeFalsy();
+    expect(execution).toHaveProperty("debugRun", false);
     expect(execution.integrationHeartbeat).toBeNull();
 
     await owned.run(async () => {
@@ -331,7 +331,7 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
       prompt: "verify debug runs use the same webhook ownership query",
     });
     const debugExec = await ownedDebug.runExecution(debugRun.runId);
-    expect(debugExec.execution.debugRun).toBeTruthy();
+    expect(debugExec.execution).toHaveProperty("debugRun", true);
 
     await ownedDebug.run(async () => {
       const { statements } = await captureDbStatements(async () => {

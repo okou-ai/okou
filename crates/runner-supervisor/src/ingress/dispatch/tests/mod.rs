@@ -16,7 +16,7 @@ fn body(identity: RunnerProcessIdentity, run_id: RunId, not_after: u64) -> Strin
     json!({
         "runnerId": identity.runner_id(), "heartbeatGeneration": identity.heartbeat_generation(),
         "profile": "vm0/default", "notAfter": not_after,
-        "executionContext": {"runId":run_id,"prompt":"hello","sandboxToken":"run-token","firewallToken":"firewall-token","cliAgentType":"","platformEnvironment":{},"connectorRuntimeTargets":[],
+        "executionContext": {"runId":run_id,"prompt":"hello","sandboxToken":"run-token","firewallToken":"firewall-token","debugRun": false, "cliAgentType":"","platformEnvironment":{},"connectorRuntimeTargets":[],
             "startupInputs": {
                 "memory": null,
                 "contentBundles": {
