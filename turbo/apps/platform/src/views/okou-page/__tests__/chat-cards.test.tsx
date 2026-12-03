@@ -774,7 +774,10 @@ test.each(["conversation", "standalone"] as const)(
     context.mocks.api(
       chatConnectorAccessContract.overviewTarget,
       ({ query, respond }) => {
-        expect(query).toEqual({ ...account.target, threadId: RUN_THREAD_ID });
+        expect(query).toStrictEqual({
+          ...account.target,
+          threadId: RUN_THREAD_ID,
+        });
         return respond(200, {
           connector: {
             target: account.target,
