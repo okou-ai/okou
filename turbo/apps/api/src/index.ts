@@ -58,3 +58,4 @@ const fetch: typeof app.fetch = (...args) => {
 };
 
 export default { fetch };
+// preview-marker: daily-runtime-performance-verification 2026-12-03T10:01:39Z
