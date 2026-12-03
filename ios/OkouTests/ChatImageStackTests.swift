@@ -37,9 +37,8 @@ final class ChatImageStackTests: XCTestCase {
       isSending: false, models: nil)
     let layout = UICollectionViewFlowLayout()
     let collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
-    let dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collection) {
-      _, _, _ in nil
-    }
+    let dataSource = UICollectionViewDiffableDataSource<Int, String>(
+      collectionView: collection, cellProvider: { _, _, _ in nil })
     for stacked in [false, true] {
       list.stacksImages = stacked
       let rows = list.rows
@@ -59,11 +58,10 @@ final class ChatImageStackTests: XCTestCase {
         displayedRows: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) }),
         displayedWidth: 0, displayedCategory: .unspecified, traits: collection.traitCollection,
         stopped: false)
-      for message in history.messages {
-        let target = try XCTUnwrap(context.indexPath(for: message.id), message.id)
+      for id in ["first", "second", "caption", "third", "file", "fourth", "tomorrow"] {
+        let target = try XCTUnwrap(context.indexPath(for: id), id)
         XCTAssertEqual(
-          dataSource.itemIdentifier(for: target),
-          stacked && message.id == "second" ? "first" : message.id)
+          dataSource.itemIdentifier(for: target), stacked && id == "second" ? "first" : id)
       }
     }
   }
@@ -75,14 +73,14 @@ final class ChatImageStackTests: XCTestCase {
         guard request.httpMethod == "GET", let url = request.url else {
           throw URLError(.unsupportedURL)
         }
-        let paths = ["/artifacts/image00001.png", "/artifacts/image00002.jpg"]
+        let pictures = ["image00001.png", "image00002.jpg"]
         let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
           .first { $0.name == "url" }?.value
         guard
-          (url.path == "/api/artifacts/by-url" && paths.contains(link ?? ""))
-            || paths.contains(where: {
-              url.path == "/api/artifact-references/" + String($0.dropFirst("/artifacts/".count))
-            })
+          pictures.contains(where: { name in
+            url.path == "/api/artifact-references/\(name)"
+              || (url.path == "/api/artifacts/by-url" && link == "/artifacts/\(name)")
+          })
         else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Image unavailable"}}"#)
       })

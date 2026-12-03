@@ -77,4 +77,15 @@ final class MessageBodyInteraction {
       $0.accessibilityTraits.contains(.link) && titles.contains($0.accessibilityLabel ?? "")
     }
   }
+
+  var labels: [String] { elements.compactMap(\.accessibilityLabel) }
+
+  func openLinks(titled titles: Set<String>, file: StaticString = #filePath, line: UInt = #line)
+    -> [URL]
+  {
+    for link in links(titled: titles) {
+      XCTAssertTrue(link.accessibilityActivate(), file: file, line: line)
+    }
+    return openedURLs
+  }
 }

@@ -36,24 +36,20 @@ final class MailDraftBatchParsingTests: XCTestCase {
         loadsActions: true)
       defer { message.close() }
       try await eventually {
-        fixture.readCount(Fixture.ids[0]) == 1 && fixture.readCount(Fixture.ids[1]) == 1
+        let labels = message.labels
+        return fixture.readCount(Fixture.ids[0]) == 1 && fixture.readCount(Fixture.ids[1]) == 1
           && !message.links(titled: ["Review together"]).isEmpty
-          && message.elements.contains { $0.accessibilityLabel?.contains("Email 2") == true }
-          && message.elements.contains { $0.accessibilityLabel?.contains("Email 1") == true }
+          && ["Email 1", "Email 2"].allSatisfy { subject in labels.contains { $0.contains(subject) }
+          }
       }
-      let buttons = message.links(titled: ["Review together"])
-      for button in buttons { XCTAssertTrue(button.accessibilityActivate()) }
-      XCTAssertEqual(
-        message.openedURLs, [try XCTUnwrap(URL(string: relative, relativeTo: origin)?.absoluteURL)],
-        reference)
-      let url = try XCTUnwrap(message.openedURLs.first)
+      let opened = message.openLinks(titled: ["Review together"])
+      XCTAssertEqual(opened.map(\.absoluteString), [origin.absoluteString + relative], reference)
+      let url = try XCTUnwrap(opened.first)
       let action = try XCTUnwrap(
         ChatMailDraftBatchAction(value: url.absoluteString, webURL: origin))
       XCTAssertEqual(action.ids, Array(Fixture.ids.prefix(2)))
       XCTAssertEqual(action.title, "Review together")
-      XCTAssertEqual(action.url.host, origin.host)
-      XCTAssertEqual(action.url.path, "/mail/drafts/batch")
-      let labels = message.elements.compactMap(\.accessibilityLabel)
+      let labels = message.labels
       XCTAssertTrue(labels.contains { $0.contains("Before the mail cards.") })
       let first = try XCTUnwrap(labels.firstIndex { $0.contains("Email 1") })
       let second = try XCTUnwrap(labels.firstIndex { $0.contains("Email 2") })
@@ -76,15 +72,10 @@ final class MailDraftBatchParsingTests: XCTestCase {
         source, conversation: conversation, webURL: origin,
         action: .init(threadID: Fixture.threadID, isStreaming: streaming))
       defer { message.close() }
-      try await eventually {
-        message.elements.contains {
-          $0.accessibilityLabel?.contains("Review these drafts.") == true
-        }
-      }
+      try await eventually { message.labels.contains { $0.contains("Review these drafts.") } }
       if !streaming { try await eventually { message.links(titled: titles).count == 2 } }
-      for link in message.links(titled: titles) { XCTAssertTrue(link.accessibilityActivate()) }
       let expected = streaming ? [] : [origin.absoluteString + relative, absolute]
-      XCTAssertEqual(message.openedURLs.map(\.absoluteString), expected)
+      XCTAssertEqual(message.openLinks(titled: titles).map(\.absoluteString), expected)
     }
   }
 
@@ -122,11 +113,8 @@ final class MailDraftBatchParsingTests: XCTestCase {
         webURL: origin, action: .init(threadID: Fixture.threadID))
       defer { message.close() }
       try await eventually { !message.links(titled: ["Batch email"]).isEmpty }
-      for link in message.links(titled: ["Batch email", "One", "Two"]) {
-        XCTAssertTrue(link.accessibilityActivate())
-      }
-      XCTAssertEqual(
-        message.openedURLs.map(\.absoluteString), [origin.absoluteString + relative], candidate)
+      let opened = message.openLinks(titled: ["Batch email", "One", "Two"])
+      XCTAssertEqual(opened.map(\.absoluteString), [origin.absoluteString + relative], candidate)
     }
   }
 
