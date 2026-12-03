@@ -5,7 +5,6 @@ import { artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
 
-import { atomGiftResponse } from "./atom-gift.js";
 import { isBoundPublicPreview } from "./preview-origin.js";
 import { nativeConnectorAuthorizationResponse } from "./native-connector-authorization.js";
 
@@ -809,8 +808,6 @@ function withAppHeaders(response, requestUrl) {
   }
   if (
     hasPrefillContinuation(requestUrl) ||
-    requestUrl.pathname === "/gift" ||
-    requestUrl.pathname === "/gift/" ||
     requestUrl.pathname === COPPER_CALLBACK_PATH ||
     isDomainConnectReturn(requestUrl) ||
     requestUrl.pathname === "/native/connector-authorization"
@@ -1174,19 +1171,6 @@ export function createWorker(
           domainConnectReturnResponse(request.method),
           requestUrl,
         );
-      }
-      if (
-        requestUrl.pathname === "/gift" ||
-        requestUrl.pathname.startsWith("/gift/")
-      ) {
-        const gift = await atomGiftResponse(
-          request.method,
-          requestUrl.pathname,
-          env.CLERK_PUBLISHABLE_KEY,
-          apiOrigin(requestUrl),
-          apiFetcher,
-        );
-        return withAppHeaders(gift, requestUrl);
       }
       const response =
         request.method === "POST" &&
