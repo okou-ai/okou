@@ -181,5 +181,5 @@ test("editing a website opens the recipient's own chat with the original publica
   expect(draft.closest("[contenteditable=true]")).toHaveTextContent(
     `--site shared-site --base-deployment ${initial}`,
   );
-  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  expect(screen.queryByText("Save changes", { selector: "button" })).toBeNull();
 });

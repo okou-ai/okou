@@ -575,12 +575,12 @@
       "content": "Content",
       "edit": "Edit original",
       "failed": "Could not save. Your draft is still here.",
-      "sitePrompt": "Help me edit the original site {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "View original",
       "replacement": "Replacement file",
       "revoked": "Edit access has changed. Your draft is still here.",
       "save": "Save changes",
       "saved": "Saved to the original.",
+      "sitePrompt": "Help me edit the original site {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "sourceReadFailed": "Could not load the original text. You can still choose a replacement.",
       "unavailable": "Editing is unavailable for this artifact."
     },
