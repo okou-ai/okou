@@ -252,17 +252,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Redeem an Atom gift for a selected workspace on the standalone gift page.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
+    enabled: true,
   },
   [FeatureSwitchKey.UsagePackGiftCodes]: {
     maintainer: "yuma@okou.ai",
     description:
       "Redeem a standalone member usage pack without changing the workspace plan.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
+    enabled: true,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
