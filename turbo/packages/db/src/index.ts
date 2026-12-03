@@ -132,6 +132,7 @@ import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
 import * as userDisabledPaidToolsSchema from "./schema/user-disabled-paid-tools";
 import * as userBehaviorCountSchema from "./schema/user-behavior-count";
+import * as freeImageQuotaSchema from "./schema/free-image-quota";
 import * as chatThreadSchema from "./runtime/chat-thread";
 import * as chatEventSequenceSchema from "./schema/chat-event-sequence";
 import * as chatEventSchema from "./schema/chat-event";
@@ -314,6 +315,7 @@ export const schema = {
   ...userFeatureSwitchesSchema,
   ...userDisabledPaidToolsSchema,
   ...userBehaviorCountSchema,
+  ...freeImageQuotaSchema,
   ...chatThreadSchema,
   ...chatEventSchema,
   ...chatResponseFeedbackSchema,

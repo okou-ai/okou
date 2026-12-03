@@ -4222,6 +4222,13 @@
       "when": 1796294862706,
       "tag": "1681_drop_claimed_workflow_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 1682,
+      "version": "7",
+      "when": 1796298090746,
+      "tag": "1682_free_image_quotas",
+      "breakpoints": true
     }
   ]
 }

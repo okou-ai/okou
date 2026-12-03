@@ -62,6 +62,7 @@ const imageBatchArtifactsSchema = object({
       previewMarkdownBlock: string(),
     }),
   ),
+  failures: array(object({ assetId: string(), error: string() })).optional(),
   artifactPresentationContext: string(),
 });
 type ImageBatchArtifact = zInfer<
@@ -227,7 +228,7 @@ async function runBatch(
   const results: Array<ImageBatchArtifact | undefined> = Array.from({
     length: jobs.length,
   });
-  const failures: string[] = [];
+  const failures: { assetId: string; error: string }[] = [];
   let nextIndex = 0;
 
   async function worker(): Promise<void> {
@@ -261,7 +262,7 @@ async function runBatch(
           previewMarkdownBlock: presentation.json.previewMarkdownBlock,
         };
       } catch (error) {
-        failures.push(`${job.id}: ${errorMessage(error)}`);
+        failures.push({ assetId: job.id, error: errorMessage(error) });
       }
     }
   }
@@ -271,25 +272,18 @@ async function runBatch(
       await worker();
     }),
   );
-  if (failures.length > 0) {
-    throw new Error(`Image batch failed: ${failures.join("; ")}`);
-  }
-
-  const artifacts = jobs.map((job, index) => {
-    const result = results[index];
-    if (result === undefined) {
-      throw new Error(`Image batch job ${job.id} has no result`);
-    }
-    return result;
+  // Keep the images that succeeded deliverable even when other jobs failed.
+  const artifacts = results.filter((result) => {
+    return result !== undefined;
   });
   const resultsPath = join(stateDirectory, "results.tsv");
   await writeAtomic(
     resultsPath,
-    `${artifacts
+    artifacts
       .map((artifact) => {
-        return `${artifact.assetId}\t${artifact.asset}`;
+        return `${artifact.assetId}\t${artifact.asset}\n`;
       })
-      .join("\n")}\n`,
+      .join(""),
   );
   await writeAtomic(
     join(stateDirectory, "artifacts.json"),
@@ -297,12 +291,22 @@ async function runBatch(
       {
         resultsPath,
         artifacts,
+        ...(failures.length > 0 ? { failures } : {}),
         artifactPresentationContext: BATCH_PRESENTATION_CONTEXT,
       },
       null,
       2,
     ) + "\n",
   );
+  if (failures.length > 0) {
+    throw new Error(
+      `Image batch failed: ${failures
+        .map((failure) => {
+          return `${failure.assetId}: ${failure.error}`;
+        })
+        .join("; ")}`,
+    );
+  }
 }
 
 async function runInternal(
@@ -504,11 +508,27 @@ async function waitForBatch(
   const exitCode = Number((await readFile(donePath, "utf8")).trim());
   if (exitCode !== 0) {
     const log = await readFile(join(stateDirectory, "output.log"), "utf8");
-    throw new Error(`Image batch worker failed\n${log.trimEnd()}`);
+    const failure = new Error(`Image batch worker failed\n${log.trimEnd()}`);
+    const metadata = await readBatchArtifacts(stateDirectory);
+    if (metadata && metadata.artifacts.length > 0) {
+      await printBatchResults(stateDirectory, metadata, options);
+    }
+    throw failure;
   }
+  await printBatchResults(
+    stateDirectory,
+    await readBatchArtifacts(stateDirectory),
+    options,
+  );
+}
+
+async function printBatchResults(
+  stateDirectory: string,
+  metadata: Awaited<ReturnType<typeof readBatchArtifacts>>,
+  options: ImageBatchWaitOptions,
+): Promise<void> {
   const resultsPath = join(stateDirectory, "results.tsv");
   const results = await readFile(resultsPath, "utf8");
-  const metadata = await readBatchArtifacts(stateDirectory);
   if (options.json) {
     console.log(
       JSON.stringify(
@@ -567,5 +587,5 @@ export const imageBatchCommand = new Command("image-batch")
   .addCommand(runCommand, { hidden: true })
   .addHelpText(
     "after",
-    `\nManifest format:\n  asset-id<TAB>raw prompt[<TAB>size]\n  Size is optional per image; when omitted, the image API applies the default size for the image model selected in Settings › Built-in tools. The image API validates any size given.\n\nResult format:\n  asset-id<TAB>image URL or relative asset path\n  results.tsv retains the asset index; artifacts.json adds stable chat references and Markdown forms.\n  Use wait --json for the presentation metadata as one JSON object.\n  Private images are downloaded to <state-dir>/assets/ and optimized as WebP without resizing. Requires ffmpeg with libwebp on PATH. Resolve relative paths against <state-dir>, then copy assets into the authored bundle. Never embed preview signatures in HTML.\n\nExamples:\n  okou generate image-batch start images.tsv .image-batch\n  okou generate image-batch wait .image-batch`,
+    `\nManifest format:\n  asset-id<TAB>raw prompt[<TAB>size]\n  Size is optional per image; when omitted, the image API applies the default size for the image model selected in Settings › Built-in tools. The image API validates any size given.\n\nResult format:\n  asset-id<TAB>image URL or relative asset path\n  results.tsv retains the asset index; artifacts.json adds stable chat references and Markdown forms.\n  Use wait --json for the presentation metadata as one JSON object.\n  When some images fail, wait still lists the images that succeeded, then reports the failures and exits non-zero.\n  Private images are downloaded to <state-dir>/assets/ and optimized as WebP without resizing. Requires ffmpeg with libwebp on PATH. Resolve relative paths against <state-dir>, then copy assets into the authored bundle. Never embed preview signatures in HTML.\n\nExamples:\n  okou generate image-batch start images.tsv .image-batch\n  okou generate image-batch wait .image-batch`,
   );

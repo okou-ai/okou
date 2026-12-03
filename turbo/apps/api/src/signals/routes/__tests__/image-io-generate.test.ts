@@ -24,13 +24,14 @@ import {
   OKOU_CDN_ARTIFACTS_ORIGIN,
   OKOU_SHORT_ARTIFACTS_ORIGIN,
 } from "../../../lib/file-url";
-import { clearMockNow, mockNow } from "../../../lib/time";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -500,6 +501,9 @@ describe("POST /api/image-io/generate", () => {
         orgId: staff ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : undefined,
       });
       await fixture.run(async () => {
+        // Staff workspaces also run the free-plan image limit, which anchors
+        // its cycle to the member's Clerk registration time.
+        mockClerkUsers(context, [{ id: fixture.userId, createdAt: now() }]);
         if (!staff) {
           await updateFeatureSwitchesForUser(context, fixture, {
             [FeatureSwitchKey.ImageModelPaywall]: true,
