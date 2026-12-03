@@ -1,4 +1,3 @@
-import { artifactContentEditorPath } from "@okouai/api-contracts/validators/artifact-catalog";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
 import type { Computed } from "ccstate";
@@ -112,16 +111,6 @@ export function ArtifactCatalogRowActions({
           favorited$={favorited$}
           onSelected={dismiss}
         />
-        {artifact.accessRole === "editor" && (
-          <DropdownMenuItem
-            nativeButton={false}
-            render={<a href={artifactContentEditorPath(artifact.id)} />}
-          >
-            {t(($) => {
-              return $.artifacts.editor.edit;
-            })}
-          </DropdownMenuItem>
-        )}
         {sourceId && (
           <DropdownMenuItem
             nativeButton={false}

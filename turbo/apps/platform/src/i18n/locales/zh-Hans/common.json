@@ -569,12 +569,6 @@
       "success": "作品已删除",
       "title": "删除{{title}}？"
     },
-    "editor": {
-      "edit": "编辑原件",
-      "filePrompt": "帮我编辑这份原文件。请先下载，按我的要求修改，保留原格式并保存回同一个 Artifact。\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "帮我修改原网站 {{site}}。\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "当前无法编辑这份成果。"
-    },
     "favorites": {
       "add": "收藏",
       "added": "已收藏",

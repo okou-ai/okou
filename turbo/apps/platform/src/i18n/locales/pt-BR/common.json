@@ -585,12 +585,6 @@
       "success": "Artefato excluído",
       "title": "Excluir {{title}}?"
     },
-    "editor": {
-      "edit": "Editar original",
-      "filePrompt": "Ajude-me a editar o arquivo original. Baixe o arquivo, aplique minhas alterações no formato original e salve no mesmo artefato.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Ajude-me a editar o site original {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "A edição deste artefato está indisponível."
-    },
     "favorites": {
       "add": "Adicionar aos favoritos",
       "added": "Adicionado aos favoritos",

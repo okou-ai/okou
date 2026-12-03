@@ -569,12 +569,6 @@
       "success": "작업물이 삭제되었습니다",
       "title": "{{title}}을(를) 삭제할까요?"
     },
-    "editor": {
-      "edit": "원본 편집",
-      "filePrompt": "원본 파일을 편집해 주세요. 파일을 다운로드한 뒤 요청한 내용을 원래 형식으로 수정하고 같은 아티팩트에 저장해 주세요.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "원본 사이트 {{site}} 수정을 도와주세요.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "이 결과물을 편집할 수 없습니다."
-    },
     "favorites": {
       "add": "즐겨찾기에 추가",
       "added": "즐겨찾기에 추가되었습니다",

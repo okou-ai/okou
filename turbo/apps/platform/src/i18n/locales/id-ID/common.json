@@ -569,12 +569,6 @@
       "success": "Artefak dihapus",
       "title": "Hapus {{title}}?"
     },
-    "editor": {
-      "edit": "Edit versi asli",
-      "filePrompt": "Bantu saya mengedit file asli. Unduh file, terapkan perubahan saya dalam format aslinya, lalu simpan kembali ke artefak yang sama.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Bantu saya mengedit situs asli {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "Artefak ini tidak dapat diedit."
-    },
     "favorites": {
       "add": "Tambahkan ke favorit",
       "added": "Ditambahkan ke favorit",

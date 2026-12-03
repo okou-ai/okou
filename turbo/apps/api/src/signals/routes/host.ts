@@ -178,7 +178,6 @@ const deliveryAuthorization$ = command(
       const presentation = await set(
         hostedSitePresentation$,
         args.siteId,
-        { alias: args.alias, viewerUserId: userId },
         signal,
       );
       return {

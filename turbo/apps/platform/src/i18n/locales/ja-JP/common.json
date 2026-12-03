@@ -569,12 +569,6 @@
       "success": "作品を削除しました",
       "title": "{{title}}を削除しますか？"
     },
-    "editor": {
-      "edit": "元のファイルを編集",
-      "filePrompt": "元のファイルを編集してください。ダウンロードして指定した変更を加え、元の形式のまま同じアーティファクトに保存してください。\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "元のサイト {{site}} の編集を手伝ってください。\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "この成果物は編集できません。"
-    },
     "favorites": {
       "add": "お気に入りに追加",
       "added": "お気に入りに追加しました",

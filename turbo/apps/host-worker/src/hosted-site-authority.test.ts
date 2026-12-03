@@ -228,20 +228,19 @@ it("decorates authorized standalone HTML with a shared banner and a credential-f
 });
 
 it.each([true, false])(
-  "routes an edit link according to the current site permission (%s)",
-  async (enabled) => {
-    const id = "00000000-0000-4000-8000-000000000041";
+  "serves the site on an old edit link with the banner set to %s",
+  async (showBanner) => {
     server.use(
       http.get(endpoint, () => {
         return HttpResponse.json({
           allowed: true,
           decision: "allow",
           presentation: {
-            showBanner: false,
+            showBanner,
             title: "Report",
             siteUrl: "https://demo.okou.app/",
             downloadAllowed: true,
-            ...(enabled ? { editorArtifactId: id } : {}),
+            editorArtifactId: "00000000-0000-4000-8000-000000000041",
           },
         });
       }),
@@ -255,10 +254,15 @@ it.each([true, false])(
         HOSTED_SITE_AUTH_URL: "https://app.okou.ai/hosted-site-authorize",
       },
     );
-    expect(response.status).toBe(enabled ? 302 : 200);
-    expect(response.headers.get("Location")).toBe(
-      enabled ? `https://app.okou.ai/artifacts/${id}/edit` : null,
-    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("<p>ok</p>");
+    if (showBanner) {
+      expect(html).toContain("Continue with Okou");
+      expect(html).not.toContain("Edit original");
+    } else {
+      expect(html).toBe("<p>ok</p>");
+    }
   },
 );
 

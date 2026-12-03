@@ -585,12 +585,6 @@
       "success": "Artefacto eliminado",
       "title": "¿Eliminar {{title}}?"
     },
-    "editor": {
-      "edit": "Editar el original",
-      "filePrompt": "Ayúdame a editar el archivo original. Descárgalo, aplica mis cambios en el formato original y guárdalo en el mismo artefacto.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Ayúdame a editar el sitio original {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "Este artefacto no está disponible para editar."
-    },
     "favorites": {
       "add": "Añadir a favoritos",
       "added": "Añadido a favoritos",

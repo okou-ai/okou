@@ -21,7 +21,10 @@ function missingReference() {
   return { error: { code: "NOT_FOUND", message: "Missing reference" } };
 }
 
-function imageReference(reference = path.slice("/artifacts/".length)) {
+function imageReference(
+  reference = path.slice("/artifacts/".length),
+  editorArtifactId?: string,
+) {
   context.mocks.api(
     artifactReferencesContract.resolve,
     ({ params, respond }) => {
@@ -30,6 +33,7 @@ function imageReference(reference = path.slice("/artifacts/".length)) {
       }
       return respond(200, {
         artifactId: fileId,
+        editorArtifactId,
         target: { kind: "file", id: fileId },
         filename,
         contentType: "image/png",
@@ -70,6 +74,28 @@ test("shared-artifact-page-001 zooms and resets the image at its shared address"
   await expect(main.findByText("100%")).resolves.toBeInTheDocument();
   expect(location.href).toBe(`https://app.okou.ai${path}`);
   expect(navigation.calls).toStrictEqual([]);
+});
+
+test("opening an editable original records the library visit and shows the file", async () => {
+  const artifactId = "70000000-0000-4000-8000-000000000033";
+  imageReference(path.slice("/artifacts/".length), artifactId);
+  const visits: string[] = [];
+  context.mocks.api(
+    artifactAccessContract.visitEditorLink,
+    ({ params, respond }) => {
+      visits.push(params.artifactId);
+      return respond(200, {});
+    },
+  );
+  await setupPage({ context, path, host: "app.okou.ai" });
+  await expect(
+    screen.findByRole("img", { name: filename }),
+  ).resolves.toHaveAttribute("src", imageUrl);
+  expect(visits).toEqual([artifactId]);
+  expect(location.pathname).toBe(path);
+  expect(
+    screen.queryByRole("link", { name: "Edit original" }),
+  ).not.toBeInTheDocument();
 });
 
 test("shared-artifact-page-003 saves the named attachment from a legacy address", async () => {

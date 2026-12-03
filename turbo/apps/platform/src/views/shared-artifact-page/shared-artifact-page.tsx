@@ -1,4 +1,3 @@
-import { artifactContentEditorPath } from "@okouai/api-contracts/validators/artifact-catalog";
 import { ArtifactBanner } from "@okouai/ui/components/ui/artifact-banner";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import {
@@ -49,27 +48,6 @@ import {
   artifactSupportsFullscreen,
 } from "../okou-page/artifact-display.ts";
 import { copyAttachmentLinkToClipboard } from "../okou-page/attachment-url.ts";
-
-function ArtifactEditorAction({
-  artifact,
-}: {
-  artifact: SharedArtifactPreview;
-}) {
-  const { t } = useTranslation();
-  if (!artifact.editorArtifactId || artifact.sharedThreadSnapshot) {
-    return null;
-  }
-  return (
-    <a
-      className={buttonVariants({ variant: "neutral", size: "sm" })}
-      href={artifactContentEditorPath(artifact.editorArtifactId)}
-    >
-      {t(($) => {
-        return $.artifacts.editor.edit;
-      })}
-    </a>
-  );
-}
 
 function ArtifactViewerActions({
   artifact,
@@ -135,7 +113,6 @@ function ArtifactViewerActions({
           <Share2 size={18} />
         </Button>
       )}
-      <ArtifactEditorAction artifact={artifact} />
       <ArtifactDownloadMenu
         filename={artifact.filename}
         contentType={artifact.contentType}

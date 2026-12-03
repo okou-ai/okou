@@ -97,7 +97,6 @@ export const hostedSiteBannerStatusSchema = object({
 });
 
 export const hostedSitePresentationSchema = object({
-  editorArtifactId: uuid().optional(),
   showBanner: boolean(),
   title: string(),
   siteUrl: url(),

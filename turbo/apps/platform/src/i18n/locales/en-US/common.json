@@ -570,12 +570,6 @@
       "success": "Artifact deleted",
       "title": "Delete {{title}}?"
     },
-    "editor": {
-      "edit": "Edit original",
-      "filePrompt": "Help me edit the original file. Download it, make my changes in the original format, and save back to the same artifact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
-      "sitePrompt": "Help me edit the original site {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
-      "unavailable": "Editing is unavailable for this artifact."
-    },
     "favorites": {
       "add": "Add to favorites",
       "added": "Added to favorites",
