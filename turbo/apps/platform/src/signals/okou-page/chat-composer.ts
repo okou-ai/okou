@@ -216,27 +216,21 @@ function createPresentationTemplateThemeSignals() {
 export function createComposerUiSignals() {
   const internalAddMenuRestoreFocus$ = state(true);
   const accountMenuId$ = state<string | null>(null);
-  const returnToAccountSwitch$ = state(false);
-  const setAccountMenuId$ = command(
-    ({ set }, id: string | null, restoreSwitch = false) => {
-      set(returnToAccountSwitch$, restoreSwitch);
-      set(accountMenuId$, id);
-    },
-  );
-  // Switching panels removes the focused item while the popup stays open.
-  const focusAccountBack$ = onRef<HTMLElement>(
+  const setAccountMenuId$ = command(({ set }, id: string | null) => {
+    set(accountMenuId$, id);
+  });
+  // The open popup replaces the previous pane and its focused menu item.
+  const focusAccountMenu$ = onRef<HTMLElement>(
     command((_, element, signal) => {
       signal.throwIfAborted();
-      element.focus();
-    }),
-  );
-  const focusAccountSwitch$ = onRef<HTMLElement>(
-    command(({ get, set }, element, signal) => {
-      signal.throwIfAborted();
-      if (get(returnToAccountSwitch$)) {
-        set(returnToAccountSwitch$, false);
-        element.focus();
-      }
+      const item =
+        element.querySelector<HTMLElement>(
+          '[role="menuitemradio"][aria-checked="true"]',
+        ) ??
+        element.querySelector<HTMLElement>(
+          '[role="menuitemradio"], [role="menuitem"]',
+        );
+      item?.focus();
     }),
   );
   const restoreFocus$ = command(({ get }) => {
@@ -254,8 +248,7 @@ export function createComposerUiSignals() {
       setRestoreFocus$,
       accountMenuId$,
       setAccountMenuId$,
-      focusAccountBack$,
-      focusAccountSwitch$,
+      focusAccountMenu$,
     },
     template: {
       ...createTemplatePreviewSignals(presentation, document),

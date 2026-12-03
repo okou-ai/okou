@@ -1,8 +1,8 @@
-import type { ReactNode, RefCallback } from "react";
+import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Plus, type LucideIcon } from "lucide-react";
+import { ChevronRight, Plus, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -73,12 +73,10 @@ function ComposerAddMenuItems({
   groups,
   setRestoreFocus,
   openAccountMenu,
-  focusAccountSwitch,
 }: {
   readonly groups: readonly ComposerAddMenuGroup[];
   readonly setRestoreFocus: (restore: boolean) => void;
   readonly openAccountMenu: (id: string) => void;
-  readonly focusAccountSwitch: RefCallback<HTMLElement>;
 }) {
   return (
     <>
@@ -115,7 +113,6 @@ function ComposerAddMenuItems({
                     <DropdownMenuItem
                       disabled={item.disabled}
                       closeOnClick={false}
-                      ref={focusAccountSwitch}
                       aria-label={split.label}
                       onClick={showAccounts}
                     >
@@ -184,8 +181,6 @@ export function ComposerAddMenu({
   const { t } = useTranslation();
   const accountMenuId = useGet(signals.accountMenuId$);
   const setAccountMenuId = useSet(signals.setAccountMenuId$);
-  const focusAccountBack = useSet(signals.focusAccountBack$);
-  const focusAccountSwitch = useSet(signals.focusAccountSwitch$);
   const splitItem = groups.flat().find((item) => {
     return "submenu" in item && item.split !== undefined;
   });
@@ -237,31 +232,12 @@ export function ComposerAddMenu({
         finalFocus={restoreFocus}
       >
         {accountMenu && "submenu" in accountMenu ? (
-          <>
-            <DropdownMenuItem
-              ref={focusAccountBack}
-              closeOnClick={false}
-              aria-label={t(($) => {
-                return $.chat.composer.slashActions.back;
-              })}
-              onClick={() => {
-                setAccountMenuId(null, true);
-              }}
-            >
-              <ChevronLeft
-                className="text-muted-foreground"
-                aria-hidden="true"
-              />
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {accountMenu.submenu}
-          </>
+          accountMenu.submenu
         ) : (
           <ComposerAddMenuItems
             groups={groups}
             setRestoreFocus={setRestoreFocus}
             openAccountMenu={setAccountMenuId}
-            focusAccountSwitch={focusAccountSwitch}
           />
         )}
       </DropdownMenuContent>

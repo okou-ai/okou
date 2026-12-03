@@ -318,13 +318,13 @@ test("saved Drive accounts open with server authorization and preserve keyboard 
   switchAccount.focus();
   await userEvent.keyboard("{Enter}");
   await expect(
-    findFastControl("menuitem", "Back", menu),
+    findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveFocus();
-  await userEvent.keyboard("{Enter}");
-  await expect(
-    findFastControl("menuitem", "Switch account", menu),
-  ).resolves.toHaveFocus();
-  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard("{Escape}");
+  await expect(findFastControl("button", "Add")).resolves.toHaveFocus();
+
+  const reopened = await openAddMenu();
+  click(await findFastControl("menuitem", "Switch account", reopened));
   await expect(
     findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveAttribute("aria-checked", "true");
