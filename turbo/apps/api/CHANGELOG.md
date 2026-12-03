@@ -11,6 +11,15 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.164.1](https://github.com/okou-ai/okou/compare/api-v2.164.0...api-v2.164.1) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 2.79.4
+
 ## [2.164.0](https://github.com/okou-ai/okou/compare/api-v2.163.0...api-v2.164.0) (2026-12-02)
 
 
