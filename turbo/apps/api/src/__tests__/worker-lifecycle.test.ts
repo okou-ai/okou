@@ -17,8 +17,11 @@ import { createDeferredPromise } from "../signals/utils";
 import { testContext } from "./test-context";
 import { stubTestVercelRuntimeToken } from "./env-stub";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
-import { installDurableUserExportStorage } from "../signals/routes/__tests__/helpers/durable-user-export-storage";
-import { mockClerkUsers } from "../signals/routes/__tests__/helpers/clerk-users";
+import { mockGitHubConnectorOAuth } from "../signals/routes/__tests__/helpers/api-bdd-connectors";
+import {
+  VERTEX_TEXT_URL,
+  mockGoogleText,
+} from "../signals/routes/__tests__/helpers/google-text";
 import {
   GOOGLE_IMPERSONATION_URL,
   VERTEX_VOICE_URL,
@@ -40,21 +43,101 @@ function latch() {
 function actor() {
   const userId = `user_worker_${randomUUID()}`;
   const orgId = `org_worker_${randomUUID()}`;
-  routeMocks.clerk.session(userId, orgId);
-  mockClerkUsers(context, [
-    {
-      id: userId,
-      firstName: "Worker",
-      lastName: "Owner",
-      primaryEmailAddressId: "email",
-      emailAddresses: [{ id: "email", emailAddress: `${userId}@example.test` }],
-      privateMetadata: {},
-      publicMetadata: {},
+  routeMocks.clerk.session(userId, orgId, "org:admin");
+  return { userId, orgId };
+}
+
+async function connectGitHub() {
+  mockGitHubConnectorOAuth({
+    userId: 424_242,
+    login: `worker-github-${randomUUID().slice(0, 8)}`,
+  });
+  server.use(
+    http.get("https://api.github.com/user/repos", () => {
+      return HttpResponse.json([]);
+    }),
+  );
+  const setup = caller();
+  const start = await setup.request("/api/connectors/github/oauth/start", {
+    method: "POST",
+    body: JSON.stringify({ authMethod: "oauth", account: { intent: "add" } }),
+  });
+  expect(start.status).toBe(200);
+  const { authorizationUrl } = object({ authorizationUrl: string() }).parse(
+    await start.json(),
+  );
+  const state = new URL(authorizationUrl).searchParams.get("state");
+  if (!state) {
+    throw new Error("Expected GitHub OAuth state");
+  }
+  const callback = await setup.request(
+    `/api/connectors/github/callback?code=worker-code&state=${encodeURIComponent(state)}`,
+  );
+  expect(callback.status).toBe(307);
+  await expect(setup.settle()).resolves.toStrictEqual([]);
+}
+
+function mockWorkerVertex() {
+  const stsUrl = "https://sts.mtls.googleapis.com/v1/token";
+  mockGoogleText();
+  mockOptionalEnv(
+    "GCP_MTLS_CERTIFICATE_CHAIN",
+    JSON.stringify(["cHJldmlldy1sZWFm", "cHJldmlldy1jYQ=="]),
+  );
+  stubTestVercelRuntimeToken(undefined);
+  server.use(
+    http.post(stsUrl, () => {
+      return HttpResponse.json({
+        access_token: "worker-sts-token",
+        token_type: "Bearer",
+        issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        expires_in: 3600,
+      });
+    }),
+    http.post(GOOGLE_IMPERSONATION_URL, () => {
+      return HttpResponse.json({
+        accessToken: "worker-impersonated-token",
+        expireTime: new Date(now() + 3_599_000).toISOString(),
+      });
+    }),
+  );
+  return {
+    fetch(url: string, init?: RequestInit) {
+      return fetch(url, init);
     },
-  ]);
-  context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-    data: [{ organization: { id: orgId } }],
-    totalCount: 1,
+  };
+}
+
+function vertexRecommendationResponse(title: string) {
+  return HttpResponse.json({
+    candidates: [
+      {
+        finishReason: "STOP",
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                kind: "task",
+                title,
+                outcome: "Ready to start",
+                prompt: "Review my recent GitHub repositories.",
+                profile: {
+                  overview: "Connected GitHub workspace.",
+                  professionalIdentity: [],
+                  communicationStyle: [],
+                  priorities: ["Review active repositories"],
+                },
+              }),
+            },
+          ],
+        },
+      },
+    ],
+    usageMetadata: {
+      promptTokenCount: 100,
+      candidatesTokenCount: 25,
+      totalTokenCount: 125,
+    },
   });
 }
 
@@ -160,10 +243,11 @@ test("serves DB-backed foreground writes through response EOF and a subsequent W
 });
 
 test.each(["eof", "cancel"] as const)(
-  "continues admitted export DB work after response %s while a concurrent request finishes",
+  "continues admitted recommendation DB work after response %s while a concurrent request finishes",
   async (completion) => {
-    actor();
-    await createThread(`Export via ${completion}`);
+    const { userId } = actor();
+    await connectGitHub();
+    const gcpMtls = mockWorkerVertex();
     const entered = latch();
     const release = latch();
     context.signal.addEventListener(
@@ -175,36 +259,28 @@ test.each(["eof", "cancel"] as const)(
       },
       { once: true },
     );
-    let blocked = false;
-    const documents: string[] = [];
-    installDurableUserExportStorage(context, {
-      afterWrite: async (command) => {
-        if (command instanceof PutObjectCommand) {
-          const body = command.input.Body;
-          if (typeof body === "string") {
-            documents.push(body);
-          } else if (body instanceof Uint8Array) {
-            documents.push(Buffer.from(body).toString());
-          }
-          if (!blocked) {
-            blocked = true;
-            entered.resolve();
-            await release.promise;
-          }
-        }
-      },
-    });
-    const owner = caller();
-    const response = await owner.request("/api/user/export", {
+    const title = `Recommendation via ${completion}`;
+    server.use(
+      http.post(VERTEX_TEXT_URL, async () => {
+        entered.resolve();
+        await release.promise;
+        return vertexRecommendationResponse(title);
+      }),
+    );
+    const owner = caller(gcpMtls);
+    const response = await owner.request("/api/onboarding/recommendations", {
       method: "POST",
+      body: JSON.stringify({ industry: "operations", locale: "en-US" }),
     });
     expect(response.status).toBe(202);
     await entered.promise;
+    let jobId: string | undefined;
     if (completion === "eof") {
-      await expect(response.json()).resolves.toMatchObject({
-        jobId: expect.any(String),
-        status: expect.stringMatching(/pending|running/),
-      });
+      const body = object({ jobId: string(), status: string() }).parse(
+        await response.json(),
+      );
+      expect(body.status).toMatch(/pending|running/);
+      jobId = body.jobId;
     } else {
       await response.body!.cancel("caller stopped reading");
     }
@@ -212,14 +288,27 @@ test.each(["eof", "cancel"] as const)(
     await createThread("Concurrent foreground");
     release.resolve();
     await expect(owner.settle()).resolves.toStrictEqual([]);
-    const observer = caller();
-    const status = await observer.request("/api/user/export");
-    expect(status.status).toBe(200);
-    await expect(status.json()).resolves.toMatchObject({
-      job: { status: expect.stringMatching(/running|completed/) },
-    });
-    await expect(observer.settle()).resolves.toStrictEqual([]);
-    expect(documents.join("\n")).toContain(`Export via ${completion}`);
+    if (jobId) {
+      const observer = caller();
+      const status = await observer.request(
+        `/api/onboarding/recommendations/${jobId}`,
+      );
+      expect(status.status).toBe(200);
+      await expect(status.json()).resolves.toMatchObject({
+        jobId,
+        status: "completed",
+        recommendation: { title },
+      });
+      await expect(observer.settle()).resolves.toStrictEqual([]);
+    } else {
+      expect(context.mocks.ably.channelGet).toHaveBeenCalledWith(
+        `user:${userId}`,
+      );
+      expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+        "onboardingRecommendationChanged",
+        null,
+      );
+    }
   },
 );
 
@@ -286,9 +375,10 @@ test("completes admitted foreground upload after the HTTP caller disconnects", a
   expect(receipts).toStrictEqual([]);
 });
 
-test("retains the publicly accepted export job after a background provider receipt fails", async () => {
+test("retains the publicly accepted recommendation failure after a background provider fails", async () => {
   actor();
-  await createThread("Export with uncertain provider receipt");
+  await connectGitHub();
+  const gcpMtls = mockWorkerVertex();
   const entered = latch();
   const release = latch();
   context.signal.addEventListener(
@@ -300,36 +390,36 @@ test("retains the publicly accepted export job after a background provider recei
     },
     { once: true },
   );
-  installDurableUserExportStorage(context, {
-    afterWrite: async () => {
+  server.use(
+    http.post(VERTEX_TEXT_URL, async () => {
       entered.resolve();
       await release.promise;
-      throw new Error("S3 receipt unavailable");
-    },
+      return HttpResponse.json(
+        { error: { message: "temporary outage" } },
+        { status: 503 },
+      );
+    }),
+  );
+  const owner = caller(gcpMtls);
+  const response = await owner.request("/api/onboarding/recommendations", {
+    method: "POST",
+    body: JSON.stringify({ industry: "operations", locale: "en-US" }),
   });
-  const owner = caller();
-  const response = await owner.request("/api/user/export", { method: "POST" });
   expect(response.status).toBe(202);
   const accepted = object({ jobId: string() }).parse(await response.json());
   await entered.promise;
   release.resolve();
-  // Export handles provider failure by persisting a durable retry, not rejecting
-  // its waitUntil. This does not pretend to cover raw host waitUntil rejection.
+  // Recommendation handles provider failure by persisting failed status, not
+  // rejecting its waitUntil. This does not pretend to cover raw host rejection.
   await expect(owner.settle()).resolves.toStrictEqual([]);
   const observer = caller();
-  const status = await observer.request("/api/user/export");
+  const status = await observer.request(
+    `/api/onboarding/recommendations/${accepted.jobId}`,
+  );
   expect(status.status).toBe(200);
-  await expect(status.json()).resolves.toMatchObject({
-    job: { id: accepted.jobId, status: "pending" },
-    canExport: false,
-  });
-  const repeated = await observer.request("/api/user/export", {
-    method: "POST",
-  });
-  expect(repeated.status).toBe(202);
-  await expect(repeated.json()).resolves.toMatchObject({
+  await expect(status.json()).resolves.toStrictEqual({
     jobId: accepted.jobId,
-    status: "pending",
+    status: "failed",
   });
   await expect(observer.settle()).resolves.toStrictEqual([]);
 });
