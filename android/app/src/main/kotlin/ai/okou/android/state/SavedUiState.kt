@@ -779,22 +779,23 @@ internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPo
 internal data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
     val isImage: Boolean,
-    val rowOffset: Int?,
 )
+
+internal data class ArtifactOpeningRow(val index: Int, val offset: Int?)
 
 internal class ArtifactPageState(
     filter: ArtifactFilter = ArtifactFilter.All,
     selectedId: String? = null,
     restoreSourceArtifactId: String? = null,
     pickerArtifactId: String? = null,
-    selectedRowIndex: Int? = null,
+    openingRow: ArtifactOpeningRow? = null,
     catalogOpening: ArtifactCatalogOpening? = null,
 ) {
     var filter by mutableStateOf(filter)
     var selectedId by mutableStateOf(selectedId)
     var restoreSourceArtifactId by mutableStateOf(restoreSourceArtifactId)
     var pickerArtifactId by mutableStateOf(pickerArtifactId)
-    var selectedRowIndex by mutableStateOf(selectedRowIndex)
+    var openingRow by mutableStateOf(openingRow)
     var catalogOpening by mutableStateOf(catalogOpening)
 }
 
@@ -817,11 +818,11 @@ internal fun rememberArtifactPageState(
                         // indices.
                         page.restoreSourceArtifactId.orEmpty(),
                         page.pickerArtifactId.orEmpty(),
-                        page.selectedRowIndex,
+                        page.openingRow?.index,
                         opening?.query?.filter?.name,
                         opening?.query?.keyword,
                         openingImage,
-                        opening?.rowOffset,
+                        page.openingRow?.offset,
                     )
                 },
                 restore = { saved ->
@@ -838,13 +839,15 @@ internal fun rememberArtifactPageState(
                         // source.
                         (sourceArtifactId as? String)?.ifEmpty { null },
                         (pickerArtifactId as String).ifEmpty { null },
-                        selectedRowIndex = saved.getOrNull(5) as Int?,
+                        openingRow =
+                            (saved.getOrNull(5) as Int?)?.let { index ->
+                                ArtifactOpeningRow(index, saved.getOrNull(9) as Int?)
+                            },
                         catalogOpening =
                             openingFilter?.let {
                                 ArtifactCatalogOpening(
                                     ArtifactQuery(it, saved[7] as String),
                                     saved[8] as Boolean,
-                                    saved[9] as Int?,
                                 )
                             },
                     )

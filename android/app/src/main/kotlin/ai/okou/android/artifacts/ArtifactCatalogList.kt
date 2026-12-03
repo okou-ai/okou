@@ -164,7 +164,7 @@ internal fun ArtifactCatalogList(
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
     val returnRow = returnRequest?.let { request ->
-        request.refreshFocusKey?.let { groups.returnRow(it, null) }
+        request.refreshRow?.let { groups.returnRow(it.key, null) }
             ?: groups.returnRow(
                 request.rowKey,
                 request.previousIndex.takeIf { request.rowOffset != null },
@@ -284,24 +284,14 @@ internal fun ArtifactCatalogList(
                         val focusModifier =
                             when {
                                 returnRequest != null && item.id == returnRow?.key ->
-                                    PreserveCatalogRowPosition.focusRequester(rowFocus)
-                                        .onFocusChanged {
-                                            if (
-                                                !it.hasFocus &&
-                                                    returnRequest.refreshFocusKey == item.id
-                                            ) {
-                                                val latest = model?.state?.value
-                                                // A removed row still needs a focus handoff.
-                                                if (
-                                                    latest?.query == query &&
-                                                        latest.page?.items?.any { row ->
-                                                            row.id == item.id
-                                                        } == true
-                                                ) {
-                                                    returnFocus.finish(returnRequest)
-                                                }
-                                            }
-                                        }
+                                    Modifier.artifactReturnRowFocus(
+                                        returnFocus,
+                                        returnRequest,
+                                        rowFocus,
+                                        item.id,
+                                        model,
+                                        query,
+                                    )
                                 canChooseAlternative ->
                                     with(returnFocus) {
                                         PreserveCatalogRowPosition.alternativeRow(item.id)
@@ -322,15 +312,7 @@ internal fun ArtifactCatalogList(
                             val visit =
                                 groups.values
                                     .flatten()
-                                    .artifactVisit(
-                                        item.id,
-                                        query,
-                                        page?.nextCursor,
-                                        openingRowOffset =
-                                            position.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == item.id }
-                                                ?.offset,
-                                    )
+                                    .artifactVisit(item.id, query, page?.nextCursor)
                             onSelect(item, visit)
                         }
                     }
@@ -372,6 +354,24 @@ private fun Map<ArtifactDay, List<ArtifactItem>>.returnRow(
     }
     return nearest
 }
+
+internal fun Modifier.artifactReturnRowFocus(
+    returnFocus: DirectoryReturnFocus,
+    request: DirectoryReturnFocus.Request,
+    requester: FocusRequester,
+    rowKey: String,
+    model: ArtifactCatalogModel?,
+    query: ArtifactQuery,
+): Modifier =
+    then(PreserveCatalogRowPosition).focusRequester(requester).onFocusChanged {
+        if (!it.hasFocus && request.refreshRow?.key == rowKey) {
+            val latest = model?.state?.value
+            // A row removed by refresh still needs a focus handoff.
+            if (latest?.query == query && latest.page?.items?.any { it.id == rowKey } == true) {
+                returnFocus.finish(request)
+            }
+        }
+    }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.
 internal data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {

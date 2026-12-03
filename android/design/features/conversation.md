@@ -684,8 +684,14 @@ Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
 spacing. Use shared Material 3 `ListItem` with a 40dp leading area
 and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item
-focus and scrolling, then the original conversation anchor. Messages
-and turns are reached through Find.
+focus and scrolling, then the original conversation anchor. Closing an
+artifact preview returns to the artifact that opened it, including after
+paging. Keep its original position in the viewport when possible and
+scroll it into view if the window became shorter or a pending refresh
+moves it. If the artifact is gone, focus the nearest visible artifact
+or the toolbar Back button.
+Honor focus moves made while the return is pending. Messages and turns
+are reached through Find.
 
 ## Acceptance scenarios
 
@@ -712,3 +718,9 @@ and turns are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- Open an artifact from Conversation Resources and page the preview.
+  Verify the opening row, scroll position and focus on Back after
+  shrinking the window or refreshing the list to move the opening row
+  past the previous viewport. Repeat with the refresh completing
+  after Back, with the opening row removed, and with a manual focus
+  move while a refresh is pending.
