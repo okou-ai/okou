@@ -8,8 +8,12 @@ chats. Keep input visible while history loads. Apply
 actions. Within a ready workspace, `+` opens Chat Options from the first
 frame and Send follows draft and attachment eligibility.
 
-Use an end-to-end composer container up to 768dp wide with
-`SurfaceContainerLow`, 20dp corners and 1dp `Outline`. On input focus
+Center the shared `ChatComposerField` in its available pane. Cap the
+composer layout at 768dp before applying its side insets. Use the same
+horizontal frame bounds and base appearance in new chats, existing chats,
+and [For You](for-you.md#directions-and-send-outcomes) under the same window,
+pane width, and compact conditions. Use `SurfaceContainerLow`, 20dp corners
+and 1dp `Outline` for the input frame. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use 16/26sp
 `OnSurface` text. For empty text show `Message` with the same size, spacing
 and line height in supporting color. Align the empty cursor and hint
@@ -40,7 +44,8 @@ with a 48 × 48dp attachment-count entry. Use an 18dp
 96dp image area, and bottom `Done`.
 
 Follow the union of keyboard and navigation insets with the platform
-animation. Preserve composer mode and cap when the keyboard opens.
+animation. Preserve the horizontal frame bounds when the keyboard opens.
+In chats, preserve the composer mode and text height cap.
 In very low remaining space allow the input region to scroll to
 attachments and Send. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
@@ -418,6 +423,9 @@ and gesture context and return once.
 
 ## Acceptance scenarios
 
+- Compare the input frame's left and right edges in new chat, existing
+  chat, and For You. Repeat on a phone, in a wide detail pane including
+  one where the 768dp cap applies, and in compact height with the IME open.
 - Verify ordinary mode at 520dp with IME shrinking the remaining height:
   text cap is 156dp at baseline, attachments remain inline. At 479dp
   keep one line and count entry across IME, then resize to 480dp and
