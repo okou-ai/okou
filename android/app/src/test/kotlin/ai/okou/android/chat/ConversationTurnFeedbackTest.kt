@@ -392,7 +392,7 @@ class ConversationTurnFeedbackTest {
         }
         val mark = compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
         val footer = compose.onNodeWithTag(ConversationCompletionKey).getUnclippedBoundsInRoot()
-        assertEquals(8.dp, footer.bottom - mark.bottom)
+        assertEquals(12.dp, footer.bottom - mark.bottom)
         compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
         compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
     }
@@ -423,7 +423,11 @@ class ConversationTurnFeedbackTest {
             val markBounds = mark.getUnclippedBoundsInRoot()
             val timeBounds = timestamp.getUnclippedBoundsInRoot()
             val footerBottom = footer.getUnclippedBoundsInRoot().bottom
-            assertEquals(8f, (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value, 1f)
+            assertEquals(
+                12f,
+                (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value,
+                1f,
+            )
             assertTrue(timeBounds.left > markBounds.right)
             val rowCenter = (rowBounds.left + rowBounds.right) / 2
             val groupCenter = (markBounds.left + timeBounds.right) / 2
@@ -467,8 +471,8 @@ class ConversationTurnFeedbackTest {
                 val visibleChip = chip.getBoundsInRoot()
                 val finishBottom = finish.getUnclippedBoundsInRoot().bottom
                 val footerBottom = footer.getUnclippedBoundsInRoot().bottom
-                assertEquals(28f, (visibleChip.top - finishBottom).value, 1f)
-                assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
+                assertEquals(32f, (visibleChip.top - finishBottom).value, 1f)
+                assertEquals(12f, (footerBottom - visibleChip.bottom).value, 1f)
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
                     SemanticsActions.GetTextLayoutResult,

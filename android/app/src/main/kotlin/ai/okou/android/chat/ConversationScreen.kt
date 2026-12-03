@@ -791,7 +791,7 @@ internal fun ConversationRoute(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 16.dp),
+                                    trackSize.padding(top = 20.dp),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
                                 )

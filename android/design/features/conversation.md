@@ -269,10 +269,10 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-Leave 16dp of layout space between the preceding reply and the finish row.
+Leave 20dp of layout space between the preceding reply and the finish row.
 Show up to one suggestion for the latest eligible normally completed reply.
 Request it once per eligible reply during a visit. Align the chip to the start
-of the footer. Place its outline 28dp below the visible finish group for
+of the footer. Place its outline 32dp below the visible finish group for
 both single-line and multiline labels. It scrolls with
 the transcript. Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
@@ -284,11 +284,14 @@ measure about 48dp. Let the chip grow with the measured content at larger
 text sizes.
 Ellipsize after two lines and expose the full suggestion to accessibility.
 
-Keep 8dp of space between the bottom of the last visible footer element and
+Keep 12dp of space between the bottom of the last visible footer element and
 the end of the footer. Measure from the finish group when it stands alone
 and from the chip outline when a suggestion appears. Count the chip's lower
 touch-target inset toward that space. The transcript and composer keep their
-usual insets.
+usual insets, bringing the visible gap to the composer to 32dp at the end
+of a long transcript. Verify the three visible gaps around the finish group
+and chip at default scale. Text leading may affect the visible edge of the
+preceding reply at other font sizes.
 
 On tap, append the full suggestion to the draft on a new line when needed,
 or select an existing complete-line match. Preserve attachments and
