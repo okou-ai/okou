@@ -126,6 +126,10 @@ class ConversationTurnsTest {
         assertEquals(reply.id, finished.anchorKey)
         assertEquals(input.id, finished.followupKey)
         assertEquals(
+            java.time.Instant.parse("2026-11-24T10:00:46Z").toEpochMilli(),
+            finished.completedAtMillis,
+        )
+        assertEquals(
             46_000L,
             content(input, reply, completed).messages.last().summary?.elapsedMillis(0),
         )

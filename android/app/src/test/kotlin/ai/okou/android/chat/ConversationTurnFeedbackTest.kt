@@ -414,7 +414,40 @@ class ConversationTurnFeedbackTest {
             OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
         }
         compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
         compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+    }
+
+    @Test
+    fun completionTimeMovesBelowTheCenteredMarkWhenItDoesNotFit() {
+        val compact = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme {
+                val density = Density(LocalDensity.current.density, if (compact.value) 2f else 1f)
+                CompositionLocalProvider(LocalDensity provides density) {
+                    ConversationCompletionRow(
+                        followup = null,
+                        modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
+                        completedAtMillis = 1_796_144_100_000L,
+                        onFollowup = null,
+                    )
+                }
+            }
+        }
+        val mark = compose.onNodeWithTag("conversation_finish_mark")
+        val timestamp = compose.onNodeWithTag("conversation_finish_time").assertHasNoClickAction()
+        val wideMark = mark.getUnclippedBoundsInRoot()
+        val wideTime = timestamp.getUnclippedBoundsInRoot()
+        assertTrue(wideTime.left > wideMark.right)
+        assertTrue(wideTime.top < wideMark.bottom)
+
+        compose.runOnIdle { compact.value = true }
+        val narrowMark = mark.getUnclippedBoundsInRoot()
+        val narrowTime = timestamp.getUnclippedBoundsInRoot()
+        assertTrue(narrowTime.top > narrowMark.bottom)
+        val markCenter = (narrowMark.left + narrowMark.right) / 2
+        val timeCenter = (narrowTime.left + narrowTime.right) / 2
+        assertTrue(kotlin.math.abs((timeCenter - markCenter).value) < 1f)
     }
 
     @Test
