@@ -100,6 +100,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.IosChatImageStacks,
+    FeatureSwitchKey.IosLiveActivities,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,

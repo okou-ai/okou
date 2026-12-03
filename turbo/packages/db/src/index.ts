@@ -9,6 +9,7 @@ import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
 import * as projectSnapshotSchema from "./schema/project-snapshot";
 import * as halloweenSchema from "./schema/halloween";
+import * as iosLiveActivitySchema from "./schema/ios-live-activity";
 import * as iosPushRegistrationSchema from "./schema/ios-push-registration";
 import * as dataRouterRequestSchema from "./schema/data-router-request";
 import * as wechatSchema from "./schema/wechat";
@@ -190,6 +191,7 @@ export const schema = {
   ...projectSchema,
   ...projectEventSchema,
   ...projectSnapshotSchema,
+  ...iosLiveActivitySchema,
   ...iosPushRegistrationSchema,
   ...halloweenSchema,
   ...mailNotificationSchema,
