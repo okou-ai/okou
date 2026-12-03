@@ -8682,54 +8682,43 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
       });
 
-      it.each([false, true])(
-        "gates presentation conversion CLI capabilities while preserving delivery guidance (%s)",
-        async (enabled) => {
-          const api = createRunsApi(context);
-          const connectors = createConnectorBddApi(context);
-          const webhooks = createWebhookCallbackApi(context);
-          const { actor, runnerGroup } = await entitledRunActor();
+      it("grants presentation conversion and preserves presentation delivery guidance", async () => {
+        const api = createRunsApi(context);
+        const webhooks = createWebhookCallbackApi(context);
+        const { actor, runnerGroup } = await entitledRunActor();
 
-          await connectors.updateFeatureSwitches(actor, {
-            [FeatureSwitchKey.PresentationConvert]: enabled,
-          });
-          const run = await api.createThreadRun(actor, {
-            prompt: "make me a deck about our quarterly plan",
-          });
-          expect(run.status).toBe("running");
-          await api.heartbeatRunner(runnerGroup);
-          const execution = await api.executionInput(run.runId);
-          const prompt = execution.appendSystemPrompt ?? "";
-          const token = execution.platformEnvironment.OKOU_TOKEN;
-          if (!token) {
-            throw new Error("Expected a minted Run token");
-          }
-          const capabilities = verifyOkouToken(token)?.capabilities;
-          expect(capabilities).toBeDefined();
-          expect(prompt).toContain("Presentation delivery:");
-          expect(prompt).toContain("Author HTML-only templates as HTML");
-          expect(prompt).toContain(
-            "then this input's frozen presentation default, then HTML",
-          );
-          expect(prompt).toContain(
-            "An existing HTML deck requires an explicit conversion request",
-          );
-          expect(prompt).toContain(
-            "Deliver one format unless the user requests multiple formats",
-          );
-          if (enabled) {
-            expect(capabilities).toContain("presentation-convert:write");
-          } else {
-            expect(capabilities).not.toContain("presentation-convert:write");
-          }
-          await api.requestCancelRun(actor, run.runId, [200]);
-          await webhooks.requestAgentComplete(
-            { runId: run.runId, exitCode: 1 },
-            { authorization: `Bearer ${execution.sandboxToken}` },
-            [200],
-          );
-        },
-      );
+        const run = await api.createThreadRun(actor, {
+          prompt: "make me a deck about our quarterly plan",
+        });
+        expect(run.status).toBe("running");
+        await api.heartbeatRunner(runnerGroup);
+        const execution = await api.executionInput(run.runId);
+        const prompt = execution.appendSystemPrompt ?? "";
+        const token = execution.platformEnvironment.OKOU_TOKEN;
+        if (!token) {
+          throw new Error("Expected a minted Run token");
+        }
+        const capabilities = verifyOkouToken(token)?.capabilities;
+        expect(capabilities).toBeDefined();
+        expect(prompt).toContain("Presentation delivery:");
+        expect(prompt).toContain("Author HTML-only templates as HTML");
+        expect(prompt).toContain(
+          "then this input's frozen presentation default, then HTML",
+        );
+        expect(prompt).toContain(
+          "An existing HTML deck requires an explicit conversion request",
+        );
+        expect(prompt).toContain(
+          "Deliver one format unless the user requests multiple formats",
+        );
+        expect(capabilities).toContain("presentation-convert:write");
+        await api.requestCancelRun(actor, run.runId, [200]);
+        await webhooks.requestAgentComplete(
+          { runId: run.runId, exitCode: 1 },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+      });
 
       it("includes batch permission approval guidance for the run", async () => {
         const api = createRunsApi(context);
