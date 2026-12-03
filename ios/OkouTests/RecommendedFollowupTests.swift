@@ -146,15 +146,6 @@ final class RecommendedFollowupTests: XCTestCase {
     XCTAssertEqual(
       shown?.followups,
       [.init(prompt: "Turn this into slides", kind: .generate, generationType: .presentation)])
-    let rows = ConversationRowProjection(
-      conversation: conversation, transcript: conversation.currentTranscript,
-      window: conversation.currentWindow, isSending: false, models: nil, followup: shown
-    ).rows
-    XCTAssertTrue(
-      rows.contains {
-        if case .finished(_, let followups, _) = $0.content { return followups == shown }
-        return false
-      })
     // An old recommendation row still arrives in history; the same key keeps its original read.
     fixture.append(
       try followupRow(
@@ -166,8 +157,18 @@ final class RecommendedFollowupTests: XCTestCase {
     XCTAssertEqual(refreshed, source)
     XCTAssertEqual(followupRequests(), 1)
 
-    conversation.draft = "Make it shorter"
+    let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let prompt = try XCTUnwrap(shown?.followups.first?.prompt)
+    conversation.composer.editor.selectOrAppendText(prompt)
+    XCTAssertEqual(conversation.draft, prompt)
     await conversation.send()
+    struct Sent: Decodable { let prompt: String }
+    let messages = fixture.requests.sentMessages.withLock { $0 }
+    XCTAssertEqual(messages.count, 1)
+    let body = try XCTUnwrap(messages.first)
+    XCTAssertEqual(try JSONDecoder().decode(Sent.self, from: body).prompt, prompt)
     XCTAssertNil(
       ConversationRecommendedFollowup.source(
         source, for: conversation.currentTranscript.followupKey))

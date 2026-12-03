@@ -1,12 +1,14 @@
 import ChatData
+import ChatDataTestSupport
 import ChatDomain
+import SwiftUI
 import XCTest
 
 @testable import Okou
 
 @MainActor
 final class ChatImageStackTests: XCTestCase {
-  func testConsecutivePhotoMessagesKeepReadingTargetsAndStopAtVisibleBoundaries() throws {
+  func testConsecutivePhotoMessagesKeepReadingTargetsAndStopAtVisibleBoundaries() async throws {
     let now = Date(timeIntervalSince1970: 1_799_755_200)
     let photo = ChatUserMessage.Part(
       type: "file", fileId: "photo", contentType: "image/jpeg", filenameSnapshot: "photo.jpg")
@@ -33,17 +35,58 @@ final class ChatImageStackTests: XCTestCase {
     var list = ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: .init(items: transcript.items),
       isSending: false, models: nil)
-    XCTAssertEqual(list.rows.compactMap { $0.message?.id }, history.messages.map(\.id))
-    list.stacksImages = true
-    let rows = list.rows
-    XCTAssertEqual(
-      rows.compactMap { $0.message?.id },
-      ["first", "caption", "third", "file", "fourth", "tomorrow"])
-    XCTAssertEqual(rows.first { $0.id == "first" }?.imageContinuations.map(\.id), ["second"])
+    let layout = UICollectionViewFlowLayout()
+    let collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    let dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collection) {
+      _, _, _ in nil
+    }
+    for stacked in [false, true] {
+      list.stacksImages = stacked
+      let rows = list.rows
+      let view = ConversationCollectionView(
+        rows: rows, markdown: conversation.messageMarkdown,
+        renderContext: { _ in
+          .init(webURL: conversation.webURL, action: nil, permissionMember: nil, artifacts: nil)
+        }, anchor: ConversationScrollAnchor(), scroll: ConversationCollectionScroll(),
+        followsBottom: false, phaseChanged: { _ in }, metricsChanged: { _ in },
+        rowsPresented: { _ in }, refresh: {}, content: { _, _ in EmptyView() })
+      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+      snapshot.appendSections([0])
+      snapshot.appendItems(rows.map(\.id))
+      await dataSource.applySnapshotUsingReloadData(snapshot)
+      let context = ConversationPositionInput(
+        source: view, collection: collection, dataSource: dataSource, layout: layout,
+        displayedRows: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) }),
+        displayedWidth: 0, displayedCategory: .unspecified, traits: collection.traitCollection,
+        stopped: false)
+      for message in history.messages {
+        let target = try XCTUnwrap(context.indexPath(for: message.id), message.id)
+        XCTAssertEqual(
+          dataSource.itemIdentifier(for: target),
+          stacked && message.id == "second" ? "first" : message.id)
+      }
+    }
   }
 
   func testReplyStacksAdjacentPicturesAndRetainsLinkedImageDestination() async throws {
-    let conversation = ConversationHistoryFixture(count: 0).conversation()
+    let fixture = ConversationHistoryFixture(
+      rows: [],
+      artifactResources: { request in
+        guard request.httpMethod == "GET", let url = request.url else {
+          throw URLError(.unsupportedURL)
+        }
+        let paths = ["/artifacts/image00001.png", "/artifacts/image00002.jpg"]
+        let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+          .first { $0.name == "url" }?.value
+        guard
+          (url.path == "/api/artifacts/by-url" && paths.contains(link ?? ""))
+            || paths.contains(where: {
+              url.path == "/api/artifact-references/" + String($0.dropFirst("/artifacts/".count))
+            })
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Image unavailable"}}"#)
+      })
+    let conversation = fixture.conversation()
     defer { conversation.close() }
     let text = """
       ![First](/artifacts/image00001.png)
@@ -54,24 +97,30 @@ final class ChatImageStackTests: XCTestCase {
 
       [![Third](/artifacts/image00003.png)](https://destination.invalid/)
       """
-    let context = MessageRenderPlan.Context(
-      webURL: conversation.webURL, action: nil, permissionMember: nil,
-      artifacts: conversation.artifacts, stacksImages: true)
-    let rendered = await conversation.messageMarkdown.renderPlan(for: text, context: context)
-    guard case .group(let units, _) = try XCTUnwrap(rendered).root else {
-      return XCTFail("Expected a sequence of reply content")
+    let message = try await MessageBodyInteraction.present(
+      text, conversation: conversation, webURL: conversation.webURL, stacksImages: true)
+    defer { message.close() }
+    let stackTitle = String(localized: "\(2) images")
+    func card(stacked: Bool) -> NSObject? {
+      message.elements.first {
+        ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == "generated-result-card"
+          && $0.accessibilityTraits.contains(.button)
+          && ($0.accessibilityLabel == stackTitle) == stacked
+      }
     }
-    let groups = units.compactMap { unit -> [String]? in
-      guard case .imageStack(let images, _) = unit else { return nil }
-      return images.map(\.filename)
-    }
-    XCTAssertEqual(groups, [["image00001.png", "image00002.jpg"]])
-    XCTAssertTrue(
-      units.contains {
-        if case .artifact(_, _, let destination) = $0 {
-          return destination?.host == "destination.invalid"
-        }
-        return false
-      })
+    try await eventually { card(stacked: true) != nil && card(stacked: false) != nil }
+    XCTAssertTrue(try XCTUnwrap(card(stacked: true)).accessibilityActivate())
+    let viewer = conversation.artifacts
+    let first = try XCTUnwrap(viewer.preview)
+    XCTAssertEqual(first.artifact.filename, "image00001.png")
+    viewer.navigateImage(1, content: try XCTUnwrap(first.pendingImageStack), previewID: first.id)
+    let second = try XCTUnwrap(viewer.preview)
+    XCTAssertEqual(second.artifact.filename, "image00002.jpg")
+    viewer.navigateImage(1, content: try XCTUnwrap(second.pendingImageStack), previewID: second.id)
+    XCTAssertEqual(viewer.preview?.artifact.filename, "image00002.jpg")
+    viewer.dismiss()
+    XCTAssertTrue(try XCTUnwrap(card(stacked: false)).accessibilityActivate())
+    XCTAssertEqual(message.openedURLs.map(\.absoluteString), ["https://destination.invalid/"])
+    XCTAssertNil(viewer.preview)
   }
 }
