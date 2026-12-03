@@ -24,13 +24,11 @@ import type {
   ComponentPropsWithoutRef,
   ComponentPropsWithRef,
   CSSProperties,
-  ReactElement,
   ReactNode,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { useTranslation } from "react-i18next";
 import { iso } from "zod";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
 
@@ -47,7 +45,6 @@ import {
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
@@ -286,32 +283,12 @@ function ArtifactLinkIcon({
   );
 }
 
-function ArtifactMediaLink({
-  card,
-  hoverCardKey,
-  link,
-}: {
-  readonly card: Extract<MarkdownCardRef, { kind: "artifact" }>;
-  readonly hoverCardKey: string;
-  readonly link: ReactElement;
-}) {
-  const hoverCardEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ArtifactLinkHoverCard
-    ] === true;
-  if (!hoverCardEnabled) {
-    return link;
-  }
-  return (
-    <ArtifactLinkHoverCard
-      card={card}
-      hoverCardKey={hoverCardKey}
-      trigger={link}
-    />
-  );
-}
-
-function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
+function MediaLink({
+  href,
+  children,
+  hoverCard = false,
+  ...rest
+}: MarkdownAnchorProps & { readonly hoverCard?: boolean }) {
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
@@ -348,14 +325,22 @@ function MediaLink({ href, children, ...rest }: MarkdownAnchorProps) {
       {children}
     </PlainLink>
   );
-  if (card?.kind === "artifact") {
+  if (hoverCard && card?.kind === "artifact") {
     const offset = rest.node?.position?.start?.offset;
     const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
     return (
-      <ArtifactMediaLink card={card} hoverCardKey={hoverCardKey} link={link} />
+      <ArtifactLinkHoverCard
+        card={card}
+        hoverCardKey={hoverCardKey}
+        trigger={link}
+      />
     );
   }
   return link;
+}
+
+function MediaLinkWithHoverCard(props: MarkdownAnchorProps) {
+  return <MediaLink {...props} hoverCard />;
 }
 
 function ArtifactImage({
@@ -910,6 +895,11 @@ const MEDIA_MARKDOWN_COMPONENTS = {
   div: MarkdownDivRenderer,
 } as const;
 
+const MEDIA_HOVER_CARD_MARKDOWN_COMPONENTS = {
+  ...MEDIA_MARKDOWN_COMPONENTS,
+  a: MediaLinkWithHoverCard,
+} as const;
+
 const LINKED_MEDIA_MARKDOWN_COMPONENTS = {
   ...PLAIN_MARKDOWN_COMPONENTS,
   // A site card is a block, so its paragraph has to become a div here too.
@@ -927,6 +917,7 @@ interface MarkdownTreeFrameProps {
   readonly className?: string;
   readonly style?: CSSProperties;
   readonly mediaPreview?: boolean | "link";
+  readonly artifactLinkHoverCard?: boolean;
   readonly tree: Root;
 }
 
@@ -934,6 +925,7 @@ function MarkdownTreeFrame({
   className,
   style,
   mediaPreview = false,
+  artifactLinkHoverCard = false,
   tree,
 }: MarkdownTreeFrameProps) {
   return (
@@ -944,7 +936,9 @@ function MarkdownTreeFrame({
           mediaPreview === "link"
             ? LINKED_MEDIA_MARKDOWN_COMPONENTS
             : mediaPreview
-              ? MEDIA_MARKDOWN_COMPONENTS
+              ? artifactLinkHoverCard
+                ? MEDIA_HOVER_CARD_MARKDOWN_COMPONENTS
+                : MEDIA_MARKDOWN_COMPONENTS
               : PLAIN_MARKDOWN_COMPONENTS,
         ignoreInvalidStyle: true,
         jsx,
@@ -964,16 +958,19 @@ export function MarkdownEventBody({
   className,
   tree,
   mediaPreview,
+  artifactLinkHoverCard = false,
 }: {
   readonly className?: string;
   readonly tree: Root;
   readonly mediaPreview: boolean | "link";
+  readonly artifactLinkHoverCard?: boolean;
 }) {
   return (
     <MarkdownTreeFrame
       className={cn("text-[length:inherit]! leading-[inherit]!", className)}
       tree={tree}
       mediaPreview={mediaPreview}
+      artifactLinkHoverCard={artifactLinkHoverCard}
     />
   );
 }
