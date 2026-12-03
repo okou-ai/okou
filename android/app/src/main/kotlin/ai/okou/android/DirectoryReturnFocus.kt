@@ -70,6 +70,23 @@ internal class DirectoryReturnFocus {
     fun isCurrent(request: Request, inputMode: InputMode): Boolean =
         pending === request && request.inputMode == inputMode
 
+    /** Attempts focus once the caller's targets are ready. */
+    fun restore(
+        request: Request,
+        inputMode: InputMode,
+        requestFocus: () -> Boolean,
+        requestFallback: () -> Boolean = { false },
+        refreshFocusKey: String? = null,
+    ) {
+        if (!isCurrent(request, inputMode)) return
+        if (requestFocus()) {
+            if (refreshFocusKey == null) finish(request)
+            else request.waitForRowRefresh(refreshFocusKey)
+        } else if (requestFallback()) {
+            finish(request)
+        }
+    }
+
     @Composable
     fun Modifier.alternativeRow(key: Any): Modifier {
         val requester = remember { FocusRequester() }
@@ -156,19 +173,18 @@ internal fun Modifier.restoreDirectoryFocus(
     }
     // Attaching a focus group here could immediately report existing focus in a retained list.
     return onGloballyPositioned {
-        if (returnFocus.isCurrent(request, input.inputMode)) {
-            val rowVisible =
-                rowEnabled && position.layoutInfo.visibleItemsInfo.any { it.key == focusKey }
-            val rowRestored = rowVisible && row.requestFocus()
-            if (rowRestored && refreshInProgress) {
-                request.waitForRowRefresh(focusKey)
-            } else if (
-                rowRestored ||
-                    (!rowEnabled && requestMissingRowAlternative(request)) ||
-                    fallback.requestFocus()
-            ) {
-                returnFocus.finish(request)
-            }
-        }
+        returnFocus.restore(
+            request,
+            input.inputMode,
+            requestFocus = {
+                rowEnabled &&
+                    position.layoutInfo.visibleItemsInfo.any { it.key == focusKey } &&
+                    row.requestFocus()
+            },
+            requestFallback = {
+                (!rowEnabled && requestMissingRowAlternative(request)) || fallback.requestFocus()
+            },
+            refreshFocusKey = focusKey.takeIf { refreshInProgress },
+        )
     }
 }
