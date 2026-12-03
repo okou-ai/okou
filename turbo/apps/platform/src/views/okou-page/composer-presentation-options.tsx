@@ -5,27 +5,43 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { PRESENTATION_SLIDE_COUNTS } from "../../signals/okou-page/composer-create.ts";
+import {
+  PRESENTATION_SLIDE_COUNTS,
+  presentationSlideCountPaywallLocked$,
+  presentationSlideCountRequiresPaidPlan,
+} from "../../signals/okou-page/composer-create.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { ProBadge } from "./components/model-provider-picker.tsx";
 
 export function ComposerPresentationOptions({
   signals,
 }: {
   readonly signals: ComposerSignals;
 }) {
-  const { t } = useTranslation();
   const mode = useGet(signals.create.mode$);
+  if (mode !== "presentation") {
+    return null;
+  }
+
+  return <PresentationSlideCountSelect signals={signals} />;
+}
+
+function PresentationSlideCountSelect({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
   const slideCount = useGet(signals.create.presentationSlideCount$);
   const selectSlideCount = useSet(signals.create.selectPresentationSlideCount$);
   const pageSignal = useGet(pageSignal$);
 
-  if (mode !== "presentation") {
-    return null;
-  }
+  const paywall = useLoadable(presentationSlideCountPaywallLocked$);
+  const paywallLocked = paywall.state === "hasData" && paywall.data;
 
   const items = PRESENTATION_SLIDE_COUNTS.map((value) => {
     return {
@@ -72,8 +88,19 @@ export function ComposerPresentationOptions({
       <SelectContent side="top" align="start">
         {items.map((item) => {
           return (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
+            <SelectItem
+              key={item.value}
+              value={item.value}
+              label={item.label}
+              className="[&>:first-child]:w-full"
+            >
+              <span className="flex items-center justify-between gap-2">
+                {item.label}
+                {paywallLocked &&
+                  presentationSlideCountRequiresPaidPlan(item.value) && (
+                    <ProBadge />
+                  )}
+              </span>
             </SelectItem>
           );
         })}

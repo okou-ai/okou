@@ -180,7 +180,9 @@ test.each([
     click(trigger);
     click(await screen.findByRole("option", { name: "8–12 slides" }));
     click(trigger);
-    const restricted = await screen.findByRole("option", { name: label });
+    const restricted = await screen.findByRole("option", {
+      name: `${label} Pro`,
+    });
     expect(
       screen.queryByRole("dialog", { name: "Choose a plan" }),
     ).not.toBeInTheDocument();

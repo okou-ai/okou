@@ -27,13 +27,22 @@ export type PresentationSlideCount = (typeof PRESENTATION_SLIDE_COUNTS)[number];
 
 const MAX_FREE_PRESENTATION_SLIDE_COUNT = 13;
 
-const presentationSlideCountPaywallLocked$ = computed(async (get) => {
+export const presentationSlideCountPaywallLocked$ = computed(async (get) => {
   const switches = await get(featureSwitches$);
   return (
     switches[FeatureSwitchKey.PresentationSlideCountPaywall] &&
     (await get(isFreeBillingPlan$))
   );
 });
+
+export function presentationSlideCountRequiresPaidPlan(
+  slideCount: PresentationSlideCount,
+): boolean {
+  return (
+    slideCount !== "auto" &&
+    Number(slideCount.split("-").at(-1)) > MAX_FREE_PRESENTATION_SLIDE_COUNT
+  );
+}
 
 export type ComposerCreateMode = (typeof COMPOSER_CREATE_MODES)[number];
 
@@ -80,8 +89,7 @@ function createPresentationSlideCountSignals() {
       const signal = set(resetSelection$, pageSignal);
       if (
         slideCount !== null &&
-        slideCount !== "auto" &&
-        Number(slideCount.split("-").at(-1)) > MAX_FREE_PRESENTATION_SLIDE_COUNT
+        presentationSlideCountRequiresPaidPlan(slideCount)
       ) {
         const locked = await get(presentationSlideCountPaywallLocked$);
         signal.throwIfAborted();
