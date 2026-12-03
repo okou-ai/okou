@@ -40,7 +40,6 @@ function EditorForm({
       return $.artifacts.editor.saved;
     }),
   };
-  const folder = session.content.kind === "site";
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-5 px-5 py-8">
       <header className="flex items-start justify-between gap-4 border-b pb-4">
@@ -84,17 +83,11 @@ function EditorForm({
         />
       )}
       <label className="flex flex-col gap-2 text-sm font-medium">
-        {folder
-          ? t(($) => {
-              return $.artifacts.editor.folder;
-            })
-          : t(($) => {
-              return $.artifacts.editor.replacement;
-            })}
+        {t(($) => {
+          return $.artifacts.editor.replacement;
+        })}
         <input
           type="file"
-          multiple={folder}
-          {...(folder ? { webkitdirectory: "" } : {})}
           disabled={saving}
           className="rounded-lg border bg-background p-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-nested-fill file:px-2 file:py-1"
           onChange={(event) => {

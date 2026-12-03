@@ -590,7 +590,7 @@
       "content": "Contenuto",
       "edit": "Modifica l’originale",
       "failed": "Salvataggio non riuscito. La bozza è ancora qui.",
-      "folder": "Cartella sostitutiva contenente index.html",
+      "sitePrompt": "Aiutami a modificare il sito originale {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "Visualizza l’originale",
       "replacement": "File sostitutivo",
       "revoked": "Il permesso di modifica è cambiato. La bozza è ancora qui.",

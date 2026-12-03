@@ -29,6 +29,7 @@ import { hostedSiteDeliveryInstructions } from "../../lib/host/delivery";
 
 interface HostOptions {
   readonly site?: string;
+  readonly baseDeployment?: string;
   readonly title?: string;
   readonly slugSuffix?: string;
   readonly artifactKind?: HostedArtifactKind;
@@ -60,10 +61,14 @@ export function createHostCommand(): Command {
       "--site <slug>",
       "Preferred site slug; collisions get an automatic suffix",
     )
+    .option(
+      "--base-deployment <id>",
+      "Update the existing site only if this cloned deployment is still current",
+    )
     .option("--slug-suffix <suffix>", "Site URL suffix for legacy API servers")
     .option(
       "--title <text>",
-      "Initial display title (required); redeploys keep the saved title",
+      "Initial display title (optional with --base-deployment); redeploys keep the saved title",
     )
     .option(
       "--artifact-kind <kind>",
@@ -119,7 +124,7 @@ Notes:
   - ${hostedSiteVisibilityInstructions}
   - Reusing --site redeploys that site when you created it: the hosted URL stays the same and serves the new version
   - okou host delete takes a site and all of its versions offline; redeploying the same --site restores it as a new version
-  - A name owned by another chat or another user is rejected; choose a different --site value
+  - To edit a shared original, use okou host clone <site> --json, then publish with --site <publicSlug> --base-deployment <deploymentId> from the clone. Keep the original sharing settings. A stale revision or revoked edit grant stops publication.
   - HTML files may change on every redeploy; every other file must carry a content hash in its name, such as /assets/app-4f3a9c12.js
   - A published non-HTML path keeps its bytes forever. Rename a changed asset with its new content hash instead of republishing the same name
   - Use the returned Site slug with versions or clone to inspect a publication
@@ -131,15 +136,19 @@ Notes:
         if (!options.site) {
           throw new Error("--site is required when publishing a hosted site");
         }
-        if (!options.title?.trim()) {
+        if (!options.baseDeployment && !options.title?.trim()) {
           throw new Error(
             "--title is required when publishing a hosted site; use a human-readable display name",
           );
         }
-        const title = hostedSiteTitleSchema.parse(options.title);
+        const title =
+          options.title === undefined
+            ? undefined
+            : hostedSiteTitleSchema.parse(options.title);
         const result = await publishStaticSite({
           dir,
           site: options.site,
+          baseDeploymentId: options.baseDeployment,
           title,
           slugSuffix: options.slugSuffix,
           artifactKind: options.artifactKind,

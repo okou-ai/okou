@@ -574,7 +574,7 @@
       "content": "内容",
       "edit": "元のファイルを編集",
       "failed": "保存できませんでした。下書きはこのページに残っています。",
-      "folder": "index.html を含む差し替え用フォルダー",
+      "sitePrompt": "元のサイト {{site}} の編集を手伝ってください。\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "元のファイルを表示",
       "replacement": "差し替え用ファイル",
       "revoked": "編集権限が変更されました。下書きはこのページに残っています。",

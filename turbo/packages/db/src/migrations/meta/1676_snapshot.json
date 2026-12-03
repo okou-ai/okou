@@ -1,5 +1,5 @@
 {
-  "id": "501b00ac-5477-41d9-9a59-9b8697011708",
+  "id": "eb725b52-5456-4ddb-aaf0-c9d09daccfb2",
   "prevId": "64f64f6a-ec21-4cb7-9863-f2f60f5ca21f",
   "version": "7",
   "dialect": "postgresql",
@@ -2237,159 +2237,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.artifact_content_edits": {
-      "name": "artifact_content_edits",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "artifact_id": {
-          "name": "artifact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "editor_user_id": {
-          "name": "editor_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_revision": {
-          "name": "base_revision",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "size_bytes": {
-          "name": "size_bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "checksum": {
-          "name": "checksum",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "committed_at": {
-          "name": "committed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "artifact_content_edits_artifact_idx": {
-          "name": "artifact_content_edits_artifact_idx",
-          "columns": [
-            {
-              "expression": "artifact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "artifact_content_edits_artifact_id_artifacts_id_fk": {
-          "name": "artifact_content_edits_artifact_id_artifacts_id_fk",
-          "tableFrom": "artifact_content_edits",
-          "tableTo": "artifacts",
-          "columnsFrom": [
-            "artifact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.artifact_editor_visits": {
-      "name": "artifact_editor_visits",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "artifact_id": {
-          "name": "artifact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "artifact_editor_visits_artifact_id_artifacts_id_fk": {
-          "name": "artifact_editor_visits_artifact_id_artifacts_id_fk",
-          "tableFrom": "artifact_editor_visits",
-          "tableTo": "artifacts",
-          "columnsFrom": [
-            "artifact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "artifact_editor_visits_user_id_org_id_artifact_id_pk": {
-          "name": "artifact_editor_visits_user_id_org_id_artifact_id_pk",
-          "columns": [
-            "user_id",
-            "org_id",
-            "artifact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.artifact_shares": {
       "name": "artifact_shares",
       "schema": "",
@@ -2417,13 +2264,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "varchar(8)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'viewer'"
         },
         "created_at": {
           "name": "created_at",
@@ -2477,12 +2317,7 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "artifact_shares_role_check": {
-          "name": "artifact_shares_role_check",
-          "value": "\"artifact_shares\".\"role\" IN ('viewer', 'editor')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.artifacts": {
@@ -2569,26 +2404,6 @@
           "notNull": true,
           "default": "'private'"
         },
-        "organization_role": {
-          "name": "organization_role",
-          "type": "varchar(8)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'viewer'"
-        },
-        "public_role": {
-          "name": "public_role",
-          "type": "varchar(8)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'viewer'"
-        },
-        "current_file_id": {
-          "name": "current_file_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "category": {
           "name": "category",
           "type": "varchar(32)",
@@ -2617,34 +2432,6 @@
         }
       },
       "indexes": {
-        "artifacts_workspace_editors_idx": {
-          "name": "artifacts_workspace_editors_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"artifacts\".\"deleted_at\" IS NULL AND \"artifacts\".\"visibility\" = 'organization' AND \"artifacts\".\"organization_role\" = 'editor'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "artifacts_kind_entity_unique": {
           "name": "artifacts_kind_entity_unique",
           "columns": [
@@ -2859,19 +2646,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "artifacts_current_file_id_files_id_fk": {
-          "name": "artifacts_current_file_id_files_id_fk",
-          "tableFrom": "artifacts",
-          "tableTo": "files",
-          "columnsFrom": [
-            "current_file_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2881,14 +2655,6 @@
         "artifacts_visibility_check": {
           "name": "artifacts_visibility_check",
           "value": "\"artifacts\".\"visibility\" IN ('private', 'organization', 'public')"
-        },
-        "artifacts_organization_role_check": {
-          "name": "artifacts_organization_role_check",
-          "value": "\"artifacts\".\"organization_role\" IN ('viewer', 'editor')"
-        },
-        "artifacts_public_role_check": {
-          "name": "artifacts_public_role_check",
-          "value": "\"artifacts\".\"public_role\" IN ('viewer', 'editor')"
         }
       },
       "isRLSEnabled": false
@@ -29523,104 +29289,14 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "refresh_after": {
-          "name": "refresh_after",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
-        "idx_system_storage_presigned_url_cache_refresh_after": {
-          "name": "idx_system_storage_presigned_url_cache_refresh_after",
-          "columns": [
-            {
-              "expression": "refresh_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_system_storage_presigned_url_cache_last_requested_at": {
           "name": "idx_system_storage_presigned_url_cache_last_requested_at",
           "columns": [
             {
               "expression": "last_requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_system_storage_presigned_url_cache_active_refresh": {
-          "name": "idx_system_storage_presigned_url_cache_active_refresh",
-          "columns": [
-            {
-              "expression": "last_requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "refresh_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_system_storage_presigned_url_cache_scope_refresh_after": {
-          "name": "idx_system_storage_presigned_url_cache_scope_refresh_after",
-          "columns": [
-            {
-              "expression": "scope",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "refresh_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_system_storage_presigned_url_cache_scope_active_refresh": {
-          "name": "idx_system_storage_presigned_url_cache_scope_active_refresh",
-          "columns": [
-            {
-              "expression": "scope",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "last_requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "refresh_after",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

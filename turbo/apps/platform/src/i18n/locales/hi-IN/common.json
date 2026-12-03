@@ -575,7 +575,7 @@
       "content": "सामग्री",
       "edit": "मूल फ़ाइल संपादित करें",
       "failed": "सेव नहीं हुआ। आपका ड्राफ़्ट अभी इसी पेज पर है।",
-      "folder": "index.html वाला नया फ़ोल्डर",
+      "sitePrompt": "मूल साइट {{site}} को संपादित करने में मेरी मदद करें।\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "मूल फ़ाइल देखें",
       "replacement": "नई फ़ाइल",
       "revoked": "संपादन की अनुमति बदल गई है। आपका ड्राफ़्ट अभी इसी पेज पर है।",

@@ -574,7 +574,7 @@
       "content": "内容",
       "edit": "编辑原件",
       "failed": "保存失败，草稿仍保留在本页。",
-      "folder": "选择包含 index.html 的新版文件夹",
+      "sitePrompt": "帮我修改原网站 {{site}}。\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "查看原件",
       "replacement": "选择新版文件",
       "revoked": "编辑权限已变更，草稿仍保留在本页。",

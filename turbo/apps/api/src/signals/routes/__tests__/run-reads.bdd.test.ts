@@ -1306,7 +1306,7 @@ describe("RUN-04: agent run telemetry families", () => {
   });
 
   it.each(["asc", "desc"] as const)(
-    "pages unique Activity events in %s order after ambiguous trace retries",
+    "pages unique Activity events in %s order with duplicate sequence numbers",
     async (order) => {
       const actor = await entitledActor();
       await prepareChatModel(actor);
@@ -1363,7 +1363,7 @@ describe("RUN-04: agent run telemetry families", () => {
     },
   );
 
-  it("does not re-emit an already seen Activity event through sinceTime after a trace retry", async () => {
+  it("omits repeated Activity sequence numbers from incremental reads", async () => {
     const actor = await entitledActor();
     await prepareChatModel(actor);
     const run = await api.createThreadRun(actor, {

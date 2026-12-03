@@ -72,7 +72,6 @@ import { settle } from "../utils";
 import {
   deleteHostedSitesS3Objects,
   generateHostedSitesPresignedPutUrl,
-  copyArtifactShareObject,
   hostedSitesS3ObjectExists,
   putHostedSitesS3Object,
 } from "../external/s3";
@@ -281,6 +280,7 @@ type PrepareDeploymentResult =
         readonly uploads: readonly {
           readonly path: string;
           readonly uploadUrl: string;
+          readonly headers?: Readonly<Record<string, string>>;
         }[];
         readonly preview?: {
           readonly uploadUrl: string;
@@ -358,7 +358,7 @@ type HostedR2ConfigResult =
   | { readonly status: "ok"; readonly config: HostedR2Config }
   | { readonly status: "config_error"; readonly message: string };
 
-export function hostedR2Config(): HostedR2ConfigResult {
+function hostedR2Config(): HostedR2ConfigResult {
   const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
   if (!bucket) {
     return {
@@ -718,22 +718,9 @@ const prepareHostedFiles$ = command(
     signal: AbortSignal,
   ) => {
     const uploadFiles = Object.values(deployment.manifest.files);
-    const entries = await mapConcurrent(uploadFiles, 12, async (file) => {
+    const uploads = await mapConcurrent(uploadFiles, 12, async (file) => {
       const key = fileKey(deployment.r2Prefix, file.path);
-      if (args.existingAssetsPrefix && file.path !== "/index.html") {
-        await get(
-          copyArtifactShareObject(
-            {
-              bucket: bucket,
-              hosted: true,
-              sourceKey: fileKey(args.existingAssetsPrefix, file.path),
-              targetKey: key,
-            },
-            signal,
-          ),
-        );
-        return null;
-      }
+      const checksum = Buffer.from(file.sha256, "hex").toString("base64");
       const uploadUrl = await get(
         generateHostedSitesPresignedPutUrl(
           bucket,
@@ -743,18 +730,24 @@ const prepareHostedFiles$ = command(
           args.editSiteId
             ? {
                 contentLength: file.size,
-                immutableChecksum: Buffer.from(file.sha256, "hex").toString(
-                  "base64",
-                ),
+                immutableChecksum: checksum,
               }
             : undefined,
         ),
       );
-      return { path: file.path, uploadUrl };
-    });
-    signal.throwIfAborted();
-    const uploads = entries.filter((entry) => {
-      return entry !== null;
+      return {
+        path: file.path,
+        uploadUrl,
+        ...(args.editSiteId
+          ? {
+              headers: {
+                "content-type": file.contentType,
+                "if-none-match": "*",
+                "x-amz-checksum-sha256": checksum,
+              },
+            }
+          : {}),
+      };
     });
     signal.throwIfAborted();
 
@@ -931,6 +924,7 @@ function activeSitePointerForDeployment(
 }
 
 interface HostedSiteBindingArgs {
+  readonly previewUrl?: string;
   readonly edit?: HostedContentEdit;
   readonly bucket: string;
   readonly deployment: HostedDeploymentRow;
@@ -1167,7 +1161,7 @@ const commitHostedContentEdit$ = command(
         .update(artifacts)
         .set({
           sourceUrl: deployment.url,
-          thumbnail: null,
+          thumbnail: args.previewUrl ? { url: args.previewUrl } : null,
           updatedAt: args.readyAt,
         })
         .where(
@@ -1236,6 +1230,24 @@ function editedSitePromotion(
     ),
   };
 }
+const rejectDeletedHostedDeployment$ = command(
+  async (
+    { get },
+    args: HostedSiteBindingArgs,
+    signal: AbortSignal,
+  ): Promise<never> => {
+    await get(
+      deleteHostedSitesS3Objects(
+        args.bucket,
+        deletedHostedVersionKeys(args.deployment),
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    throw new ArtifactDeliveryAliasConflict("Hosted deployment is deleted");
+  },
+);
+
 const bindHostedSiteDeployment$ = command(
   async (
     { get, set },
@@ -1260,15 +1272,7 @@ const bindHostedSiteDeployment$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (current?.status === "deleted") {
-      await get(
-        deleteHostedSitesS3Objects(
-          args.bucket,
-          deletedHostedVersionKeys(args.deployment),
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      throw new ArtifactDeliveryAliasConflict("Hosted deployment is deleted");
+      return set(rejectDeletedHostedDeployment$, args, signal);
     }
     const activeDeploymentVersion = await set(
       readBindingVersion$,
@@ -1277,6 +1281,17 @@ const bindHostedSiteDeployment$ = command(
     );
     signal.throwIfAborted();
     let published: HostedSitePointer | null = null;
+    if (
+      args.edit &&
+      current?.status === "ready" &&
+      site.activeDeploymentId !== args.deployment.id
+    ) {
+      return {
+        publicSlug: site.publicSlug,
+        activeDeploymentId: site.activeDeploymentId,
+        activeDeploymentVersion,
+      };
+    }
     if (shouldBindHostedDeployment(args.deployment, activeDeploymentVersion)) {
       const publication = await set(
         readHostedPointerPublication$,
@@ -1341,15 +1356,7 @@ const bindHostedSiteDeployment$ = command(
         .where(eq(deploymentTable.id, args.deployment.id));
       signal.throwIfAborted();
       if (latest?.status === "deleted") {
-        await get(
-          deleteHostedSitesS3Objects(
-            args.bucket,
-            deletedHostedVersionKeys(args.deployment),
-            signal,
-          ),
-        );
-        signal.throwIfAborted();
-        throw new ArtifactDeliveryAliasConflict("Hosted deployment is deleted");
+        return set(rejectDeletedHostedDeployment$, args, signal);
       }
       throw new ArtifactDeliveryAliasConflict(
         "Hosted deployment changed during publication",
@@ -1397,6 +1404,7 @@ const publishHostedSiteDeploymentPointers$ = command(
       readonly deployment: HostedDeploymentRow;
       readonly orgId: string;
       readonly pointer: HostedSitePointer;
+      readonly previewUrl?: string;
       readonly edit?: HostedContentEdit;
       readonly readyAt: Date;
     },
@@ -1588,6 +1596,7 @@ export const completeHostedSiteDeployment$ = command(
           orgId: args.orgId,
           pointer,
           edit: args.edit,
+          previewUrl: preview?.url,
           readyAt,
         },
         signal,

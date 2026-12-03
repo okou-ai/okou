@@ -34,6 +34,8 @@ const deploymentId = "00000000-0000-4000-8000-000000000002";
 const prefix = `sites/brands/okou/publications/${deploymentId}`;
 const endpoint =
   "https://authority.test/api/host/delivery/:siteId/:deploymentId";
+const anonymousViewer = { headers: { "X-Okou-Site-Viewer": "anonymous" } };
+const sessionViewer = { headers: { "X-Okou-Site-Viewer": "session" } };
 
 function environment(
   configured = true,
@@ -382,10 +384,13 @@ it("delivers the original document when the rollout omits presentation metadata"
 });
 
 const siteSession = `okou_site_${"a".repeat(64)}`;
+const siteSessionHeaders = {
+  Cookie: `__Host-okou-site-session=${siteSession}`,
+};
 const downloadHeaders = {
+  ...siteSessionHeaders,
   Accept: "application/json",
   "Sec-Fetch-Dest": "empty",
-  Cookie: `__Host-okou-site-session=${siteSession}`,
 };
 
 function allowSiteDownloads(restricted = false) {
@@ -395,21 +400,27 @@ function allowSiteDownloads(restricted = false) {
         restricted &&
         request.headers.get("Authorization") !== `Bearer ${siteSession}`
       ) {
-        return HttpResponse.json({ allowed: false, decision: "authenticate" });
+        return HttpResponse.json(
+          { allowed: false, decision: "authenticate" },
+          anonymousViewer,
+        );
       }
       expect(new URL(request.url).searchParams.get("presentation")).toBe(
         "banner",
       );
-      return HttpResponse.json({
-        allowed: true,
-        decision: "allow",
-        presentation: {
-          showBanner: true,
-          title: "Report",
-          siteUrl: "https://demo.okou.app/",
-          downloadAllowed: true,
+      return HttpResponse.json(
+        {
+          allowed: true,
+          decision: "allow",
+          presentation: {
+            showBanner: true,
+            title: "Report",
+            siteUrl: "https://demo.okou.app/",
+            downloadAllowed: true,
+          },
         },
-      });
+        restricted ? sessionViewer : anonymousViewer,
+      );
     }),
   );
 }
@@ -493,10 +504,13 @@ it("rechecks access to a listed file after Site access is revoked", async () => 
   };
   server.use(
     http.get(endpoint, ({ request }) => {
+      const authenticated =
+        request.headers.get("Authorization") === `Bearer ${siteSession}`;
       return HttpResponse.json(
-        request.headers.get("Authorization") === `Bearer ${siteSession}`
+        authenticated
           ? { allowed: false, decision: "deny" }
           : { allowed: false, decision: "authenticate" },
+        authenticated ? sessionViewer : anonymousViewer,
       );
     }),
   );
@@ -543,7 +557,10 @@ it.each([
   async (path) => {
     server.use(
       http.get(endpoint, () => {
-        return HttpResponse.json({ allowed: true, decision: "allow" });
+        return HttpResponse.json(
+          { allowed: true, decision: "allow" },
+          anonymousViewer,
+        );
       }),
     );
     const response = await fetchWorker(
@@ -690,11 +707,10 @@ it.each(["GET", "HEAD"])(
     for (const restricted of [true, false]) {
       server.use(
         http.get(endpoint, ({ request }) => {
+          expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
           return HttpResponse.json(
-            restricted &&
-              request.headers.get("Authorization") !== `Bearer ${token}`
-              ? { allowed: false, decision: "authenticate" }
-              : { allowed: true, decision: "allow" },
+            { allowed: true, decision: "allow" },
+            restricted ? sessionViewer : anonymousViewer,
           );
         }),
       );
@@ -872,11 +888,14 @@ it("requires current authority even when an alias resolver returns a pointer", a
       });
     }),
     http.get(endpoint, () => {
-      return HttpResponse.json({ allowed: false, decision: "deny" });
+      return HttpResponse.json(
+        { allowed: false, decision: "deny" },
+        anonymousViewer,
+      );
     }),
   );
   const response = await fetchWorker(
-    new Request("https://renamed.okou.app/"),
+    new Request("https://renamed.okou.app/", { headers: siteSessionHeaders }),
     environment(),
   );
   expect(response.status).toBe(404);
@@ -1010,6 +1029,23 @@ it("treats a malformed authority response as unavailable", async () => {
     (await fetchWorker(new Request("https://demo.okou.app/"), environment()))
       .status,
   ).toBe(503);
+});
+
+it("withholds site content when the authority cannot classify a credentialed viewer", async () => {
+  const lookups: (string | null)[] = [];
+  server.use(
+    http.get(endpoint, ({ request }) => {
+      lookups.push(request.headers.get("Authorization"));
+      return HttpResponse.json({ allowed: true, decision: "allow" });
+    }),
+  );
+  const response = await fetchWorker(
+    new Request("https://demo.okou.app/", { headers: siteSessionHeaders }),
+    environment(),
+  );
+  expect(response.status).toBe(503);
+  expect(await response.text()).toBe("Artifact unavailable");
+  expect(lookups).toEqual([`Bearer ${siteSession}`]);
 });
 
 it("serves version-bound OG in the initial HTML while preserving authored metadata", async () => {
@@ -1196,12 +1232,15 @@ it.each(["https://demo.okou.app", "https://www.customer-example.net"])(
         });
       }),
       http.get(endpoint, ({ request }) => {
+        const authenticated =
+          request.headers.get("Authorization") === `Bearer ${token}`;
         return HttpResponse.json(
-          request.headers.get("Authorization") === `Bearer ${token}`
+          authenticated
             ? viewerAllowed
               ? { allowed: true, decision: "allow" }
               : { allowed: false, decision: "deny" }
             : { allowed: false, decision: "authenticate" },
+          authenticated ? sessionViewer : anonymousViewer,
         );
       }),
     );
@@ -1422,11 +1461,7 @@ function assetAuthority() {
         authenticated
           ? { allowed: !revoked, decision: revoked ? "deny" : "allow" }
           : { allowed: false, decision: "authenticate" },
-        {
-          headers: {
-            "X-Okou-Site-Viewer": authenticated ? "session" : "anonymous",
-          },
-        },
+        authenticated ? sessionViewer : anonymousViewer,
       );
     }),
   );

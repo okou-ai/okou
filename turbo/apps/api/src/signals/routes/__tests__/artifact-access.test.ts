@@ -22,7 +22,6 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { now } from "../../../lib/time";
-import { mockEnv } from "../../../lib/env";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -249,11 +248,7 @@ async function createFileArtifact(
   };
 }
 
-async function createHostedArtifact(
-  owner: ApiTestUser,
-  artifactKind: "hosted-site" | "presentation-html",
-  visibility: ArtifactVisibilityValue = "private",
-) {
+async function artifactRunToken(owner: ApiTestUser, prompt: string) {
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
   bdd.acceptStorageWrites();
@@ -263,15 +258,22 @@ async function createHostedArtifact(
   await runs.grantProEntitlement(owner);
   await runs.ensurePersonalSubscriptionModel(owner);
   await runs.heartbeatRunner(runnerGroup);
-  const run = await runs.createThreadRun(owner, {
-    prompt: `publish ${artifactKind}`,
-  });
+  const run = await runs.createThreadRun(owner, { prompt });
   const execution = await runs.executionInput(run.runId);
   const bearerToken = execution.platformEnvironment.OKOU_TOKEN;
   if (!bearerToken) {
     throw new Error("Expected OKOU_TOKEN in run execution platformEnvironment");
   }
 
+  return bearerToken;
+}
+
+async function createHostedArtifact(
+  owner: ApiTestUser,
+  artifactKind: "hosted-site" | "presentation-html",
+  visibility: ArtifactVisibilityValue = "private",
+) {
+  const bearerToken = await artifactRunToken(owner, `publish ${artifactKind}`);
   const host = createHostBddApi(context);
   host.captureHostedSitesS3();
   const siteSlug = `unified-${artifactKind}-${randomUUID().slice(0, 8)}`;
@@ -1339,6 +1341,9 @@ test.each(["hosted-site", "presentation-html"] as const)(
     const bdd = createBddApi(context);
     const owner = bdd.user();
     const editor = { ...bdd.user(), orgId: owner.orgId };
+    const editorRun = {
+      bearerToken: await artifactRunToken(editor, "update the shared site"),
+    };
     const source = await createHostedArtifact(owner, kind);
     directory([profile(owner), profile(editor)], [owner, editor]);
     await editorSwitch(owner, true);
@@ -1363,31 +1368,34 @@ test.each(["hosted-site", "presentation-html"] as const)(
       revision: source.deploymentId,
     });
     const bundle = {
-      kind: "site" as const,
-      files: [
-        hostedTextFile("/index.html", "Updated site"),
-        hostedTextFile("/styles.css", "body{}"),
-      ],
+      site: source.publicSlug,
+      title: "Shared edit",
+      artifactKind: kind,
+      spaFallback: false,
+      files: [hostedTextFile("/index.html", "Updated site")],
     };
+    const host = source.host;
+    const clone = await host.readHostedSiteFiles(editorRun, source.publicSlug);
+    expect(clone).toMatchObject({
+      siteId: source.siteId,
+      deploymentId: source.deploymentId,
+    });
     const prepare = () => {
-      return accept(
-        api().prepareContentEdit({
-          extraHeaders: headers,
-          params,
-          body: { baseRevision: source.deploymentId, content: bundle },
-        }),
-        [200],
-      );
-    };
-    const commitEdit = (editId: string) => {
-      return api().commitContentEdit({
-        extraHeaders: headers,
-        params: { ...params, editId },
-        body: undefined,
+      return host.prepareHostedSite(editorRun, {
+        ...bundle,
+        baseDeploymentId: source.deploymentId,
       });
     };
     const stage = await prepare();
-    const rival = await prepare();
+    const rival = await host.prepareHostedSite(editorRun, bundle);
+    expect(stage).toMatchObject({
+      siteId: source.siteId,
+      publicSlug: source.publicSlug,
+      baseDeploymentId: source.deploymentId,
+      title: initial.body.title,
+      uploads: [{ path: "/index.html", headers: { "if-none-match": "*" } }],
+    });
+    expect(rival.siteId).toBe(source.siteId);
     const grant = (role: "viewer" | "editor") => {
       return app(owner)(artifactAccessContract).updateShareRole({
         headers,
@@ -1395,45 +1403,45 @@ test.each(["hosted-site", "presentation-html"] as const)(
         body: { role },
       });
     };
+    await host.requestCompleteHostedSite(owner, stage.deploymentId, [404]);
     await accept(grant("viewer"), [200]);
-    await accept(commitEdit(stage.body.editId), [404]);
+    await host.requestPrepareHostedSite(
+      editor,
+      { ...bundle, baseDeploymentId: source.deploymentId },
+      [409],
+    );
+    await host.requestCompleteHostedSite(editor, stage.deploymentId, [404]);
     await accept(grant("editor"), [200]);
-    const commit = await accept(commitEdit(stage.body.editId), [200]);
-    expect(commit.body.revision).not.toBe(source.deploymentId);
+    await host.requestPrepareHostedSite(
+      editor,
+      { ...bundle, visibility: "public" },
+      [400],
+    );
+    const published = await host.completeHostedSite(
+      editorRun,
+      stage.deploymentId,
+    );
+    expect(published).toMatchObject({
+      isActive: true,
+      siteId: source.siteId,
+      publicSlug: source.publicSlug,
+      deploymentId: stage.deploymentId,
+    });
     expect(
-      (await accept(commitEdit(stage.body.editId), [200])).body,
-    ).toStrictEqual(commit.body);
-    await accept(commitEdit(rival.body.editId), [409]);
+      (await host.completeHostedSite(editorRun, stage.deploymentId))
+        .deploymentId,
+    ).toBe(stage.deploymentId);
+    await host.requestCompleteHostedSite(editor, rival.deploymentId, [409]);
     const final = await accept(
       api().getEditableContent({ extraHeaders: headers, params }),
       [200],
     );
     expect(final.body).toMatchObject({
-      revision: commit.body.revision,
+      kind: "site",
+      publicSlug: source.publicSlug,
+      revision: stage.deploymentId,
       viewUrl: initial.body.viewUrl,
     });
-    const entry = hostedTextFile("/index.html", "Edited HTML");
-    const inline = await accept(
-      api().prepareContentEdit({
-        extraHeaders: headers,
-        params,
-        body: {
-          baseRevision: final.body.revision,
-          content: {
-            kind: "site-entry",
-            size: entry.size,
-            sha256: entry.sha256,
-          },
-        },
-      }),
-      [200],
-    );
-    expect(
-      inline.body.uploads.map((upload) => {
-        return upload.path;
-      }),
-    ).toStrictEqual(["/index.html"]);
-    await accept(commitEdit(inline.body.editId), [200]);
     await accept(
       api().updateVisibility({
         headers,
@@ -1442,10 +1450,48 @@ test.each(["hosted-site", "presentation-html"] as const)(
       }),
       [404],
     );
-    mockEnv("R2_HOSTED_SITES_BUCKET_NAME", undefined);
-    await accept(
-      api().getEditableContent({ extraHeaders: headers, params }),
-      [500],
+    await editorSwitch(owner, false);
+    await host.requestPrepareHostedSite(
+      editor,
+      { ...bundle, baseDeploymentId: stage.deploymentId },
+      [409],
     );
+    await editorSwitch(owner, true);
+    // A link editor in another workspace targets the clone, never a same-name copy.
+    const share = (visibility: "public", audienceRole: "editor") => {
+      return app(owner)(artifactAccessContract).updateVisibility({
+        headers,
+        params,
+        body: { visibility, audienceRole },
+      });
+    };
+    await accept(share("public", "editor"), [200]);
+    await accept(share("public", "editor"), [200]);
+    const external = bdd.user();
+    const externalStage = await host.prepareHostedSite(external, {
+      ...bundle,
+      baseDeploymentId: stage.deploymentId,
+    });
+    const next = await host.completeHostedSite(
+      external,
+      externalStage.deploymentId,
+    );
+    expect(next).toMatchObject({
+      isActive: true,
+      siteId: source.siteId,
+      publicSlug: source.publicSlug,
+    });
+    // Once the shared site is in the editor's library the bare --site slug also updates the original.
+    const fromLibrary = await host.prepareHostedSite(external, bundle);
+    expect(fromLibrary).toMatchObject({
+      siteId: source.siteId,
+      baseDeploymentId: externalStage.deploymentId,
+    });
+    await expect(
+      host.completeHostedSite(editorRun, stage.deploymentId),
+    ).resolves.toMatchObject({
+      deploymentId: stage.deploymentId,
+      isActive: false,
+    });
   },
 );

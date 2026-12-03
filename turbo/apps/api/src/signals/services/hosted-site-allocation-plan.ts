@@ -110,12 +110,10 @@ const MAX_PUBLIC_SLUG_ATTEMPTS = 5;
 export interface PrepareDeploymentArgs {
   /** Content editing can allocate a version only on this existing site. */
   readonly editSiteId?: string;
-  /** Server-selected immutable source for the unmodified files of an index edit. */
-  readonly existingAssetsPrefix?: string;
   readonly orgId: string;
   readonly userId: string;
   readonly runId?: string;
-  readonly body: HostedSitePrepareRequest;
+  readonly body: HostedSitePrepareRequest & { readonly title: string };
 }
 
 export type SiteDeploymentCreationResult =
@@ -224,8 +222,8 @@ function resolvedHostedSite(
   site: HostedSiteRow,
   args: PrepareDeploymentArgs,
 ): HostedSiteResolution {
-  // Redeploying replaces what a site serves, so only its creator may do it.
-  // Organization membership alone never carries that authority.
+  // Deployments are stored under the creator. An authorized shared edit enters
+  // allocation with that owner and the exact existing site ID.
   return site.userId === args.userId
     ? { kind: "ok", site, create: null }
     : { kind: "owner_conflict" };

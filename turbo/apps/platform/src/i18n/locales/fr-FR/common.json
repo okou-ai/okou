@@ -590,7 +590,7 @@
       "content": "Contenu",
       "edit": "Modifier l’original",
       "failed": "Échec de l’enregistrement. Votre brouillon est conservé ici.",
-      "folder": "Dossier de remplacement contenant index.html",
+      "sitePrompt": "Aide-moi à modifier le site d’origine {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "Afficher l’original",
       "replacement": "Fichier de remplacement",
       "revoked": "Le droit de modification a changé. Votre brouillon est conservé ici.",

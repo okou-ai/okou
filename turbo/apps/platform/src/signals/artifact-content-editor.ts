@@ -2,13 +2,11 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { command, state, computed } from "ccstate";
 import { createElement } from "react";
 import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
-import type {
-  EditableArtifactContent,
-  PrepareArtifactEdit,
-} from "@okouai/api-contracts/contracts/artifact-access";
+import type { EditableArtifactContent } from "@okouai/api-contracts/contracts/artifact-access";
 import { apiClient$ } from "./api-client.ts";
 import { clerk$ } from "./auth.ts";
-import { pathParams$ } from "./route.ts";
+import { navigateTo$, pathParams$ } from "./route.ts";
+import { i18n } from "../i18n/index.ts";
 import { updatePage$ } from "./react-router.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
 import { fetchResource, uploadResource } from "../lib/resource-fetch.ts";
@@ -34,61 +32,10 @@ async function checksum(file: Blob, signal: AbortSignal) {
   }).join("");
 }
 
-function bundlePath(file: File) {
-  return (
-    "/" +
-    (file.webkitRelativePath
-      ? file.webkitRelativePath.split("/").slice(1).join("/")
-      : file.name)
-  );
-}
-
-async function uploadParts(
-  content: EditableArtifactContent,
-  selected: readonly File[],
-  text: string | null,
-  signal: AbortSignal,
-) {
-  const file =
-    selected[0] ??
-    new File([text ?? ""], content.filename, {
-      type: content.contentType,
-    });
-  const parts =
-    content.kind === "site" && selected.length
-      ? selected.map((file) => {
-          return { path: bundlePath(file), file };
-        })
-      : [{ path: content.kind === "site" ? "/index.html" : "/", file }];
-  const payload: PrepareArtifactEdit["content"] =
-    content.kind === "file"
-      ? {
-          kind: "file",
-          size: file.size,
-          sha256: await checksum(file, signal),
-        }
-      : selected.length
-        ? { kind: "site", files: [] }
-        : {
-            kind: "site-entry",
-            size: file.size,
-            sha256: await checksum(file, signal),
-          };
-  if (payload.kind === "site") {
-    for (const part of parts) {
-      payload.files.push({
-        path: part.path,
-        size: part.file.size,
-        contentType: part.file.type || "application/octet-stream",
-        sha256: await checksum(part.file, signal),
-      });
-    }
-  }
-  return { parts, payload };
-}
+type EditableFile = Extract<EditableArtifactContent, { kind: "file" }>;
 
 export function createArtifactContentEditor(
-  content: EditableArtifactContent,
+  content: EditableFile,
   initialText: string | null,
 ) {
   const text$ = state(initialText);
@@ -123,16 +70,20 @@ export function createArtifactContentEditor(
     const params = { artifactId: content.artifactId };
     let editId = get(prepared$);
     if (!editId) {
-      const { parts, payload } = await uploadParts(
-        content,
-        get(files$),
-        get(text$),
-        signal,
-      );
+      const body =
+        get(files$)[0] ??
+        new File([get(text$) ?? ""], content.filename, {
+          type: content.contentType,
+        });
+      const digest = await checksum(body, signal);
+      signal.throwIfAborted();
       const prepared = await accept(
         api.prepareContentEdit({
           params,
-          body: { baseRevision: get(revision$), content: payload },
+          body: {
+            baseRevision: get(revision$),
+            content: { kind: "file", size: body.size, sha256: digest },
+          },
           fetchOptions: { signal },
         }),
         [200, 403, 404, 409],
@@ -142,32 +93,25 @@ export function createArtifactContentEditor(
         set(feedback$, prepared.status === 409 ? "conflict" : "revoked");
         return;
       }
-      const byPath = new Map(
-        parts.map((part) => {
-          return [part.path, part.file];
-        }),
+      const [upload] = prepared.body.uploads;
+      if (prepared.body.uploads.length !== 1 || upload?.path !== "/") {
+        throw new Error("Expected one signed upload for the file revision");
+      }
+      const status = await uploadResource(
+        upload.url,
+        body,
+        upload.headers,
+        {
+          file_id: content.artifactId,
+          file_size: body.size,
+          part_number: 1,
+          part_count: 1,
+          attempt: 1,
+        },
+        signal,
       );
-      for (const upload of prepared.body.uploads) {
-        const body = byPath.get(upload.path);
-        if (!body) {
-          throw new Error("Unknown artifact upload path");
-        }
-        const status = await uploadResource(
-          upload.url,
-          body,
-          upload.headers,
-          {
-            file_id: content.artifactId,
-            file_size: body.size,
-            part_number: 1,
-            part_count: 1,
-            attempt: 1,
-          },
-          signal,
-        );
-        if (status < 200 || status >= 300) {
-          throw new Error("Could not upload artifact revision");
-        }
+      if (status < 200 || status >= 300) {
+        throw new Error("Could not upload artifact revision");
       }
       editId = prepared.body.editId;
       set(prepared$, editId);
@@ -212,7 +156,7 @@ export type ArtifactContentEditorSession = ReturnType<
 const loadEditor$ = command(
   async (
     _,
-    item: EditableArtifactContent | null,
+    item: EditableFile | null,
     replacement: ArtifactContentEditorSession | null,
     signal: AbortSignal,
   ) => {
@@ -251,25 +195,38 @@ export const setupArtifactContentEditor$ = command(
       signal,
     );
     const item = response.status === 200 ? response.body : null;
+    if (item && clerk.user && clerk.organization) {
+      await accept(
+        api.visitEditorLink({
+          params: { artifactId },
+          body: undefined,
+          fetchOptions: { signal },
+        }),
+        [200, 401, 403, 404],
+        signal,
+      );
+    }
+    signal.throwIfAborted();
+    if (item?.kind === "site") {
+      const prompt = i18n.t(
+        ($) => {
+          return $.artifacts.editor.sitePrompt;
+        },
+        { site: item.publicSlug, revision: item.revision },
+      );
+      await set(
+        navigateTo$,
+        "/",
+        { searchParams: new URLSearchParams({ prompt }), replace: true },
+        signal,
+      );
+      return;
+    }
     const replacement = item ? createArtifactContentEditor(item, null) : null;
     const loading = set(loadEditor$, item, replacement, signal);
     const editor$ = computed(() => {
       return loading;
     });
-    if (item) {
-      if (clerk.user && clerk.organization) {
-        await accept(
-          api.visitEditorLink({
-            params: { artifactId },
-            body: undefined,
-            fetchOptions: { signal },
-          }),
-          [200, 401, 403, 404],
-          signal,
-        );
-      }
-    }
-    signal.throwIfAborted();
     set(
       updatePage$,
       createElement(ArtifactContentEditor, { editor$, replacement }),

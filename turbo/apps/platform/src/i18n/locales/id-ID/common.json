@@ -574,7 +574,7 @@
       "content": "Konten",
       "edit": "Edit versi asli",
       "failed": "Gagal menyimpan. Draf Anda masih ada di sini.",
-      "folder": "Folder pengganti yang berisi index.html",
+      "sitePrompt": "Bantu saya mengedit situs asli {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "Lihat versi asli",
       "replacement": "File pengganti",
       "revoked": "Akses edit berubah. Draf Anda masih ada di sini.",

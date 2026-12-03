@@ -4184,8 +4184,15 @@
     {
       "idx": 1676,
       "version": "7",
-      "when": 1796266033979,
-      "tag": "1676_artifact_sharing_roles",
+      "when": 1796263640724,
+      "tag": "1676_drop_presigned_url_cache_refresh_after",
+      "breakpoints": true
+    },
+    {
+      "idx": 1677,
+      "version": "7",
+      "when": 1796268221363,
+      "tag": "1677_artifact_sharing_roles",
       "breakpoints": true
     }
   ]

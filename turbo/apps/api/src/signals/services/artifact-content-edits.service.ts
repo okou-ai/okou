@@ -16,11 +16,7 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import {
-  generatePresignedPutUrl,
-  generateHostedSitesPresignedGetUrl,
-  s3ObjectHead,
-} from "../external/s3";
+import { generatePresignedPutUrl, s3ObjectHead } from "../external/s3";
 import {
   artifactEditorAccess,
   type ArtifactEditorIdentity,
@@ -31,11 +27,6 @@ import {
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
-import {
-  completeHostedSiteDeployment$,
-  hostedR2Config,
-  prepareHostedSiteDeployment$,
-} from "./host.service";
 import { consumeHostedSiteSharingQuota$ } from "./hosted-site-sharing-quota.service";
 import { rejectSuspendedOrg$ } from "./org-suspension.service";
 
@@ -188,12 +179,8 @@ const editableTarget$ = command(
     const [site] = await db
       .select({
         id: hostedSites.id,
-        slug: hostedSites.slug,
-        requestedSlug: hostedSites.requestedSlug,
+        publicSlug: hostedSites.publicSlug,
         activeId: hostedDeployments.id,
-        prefix: hostedDeployments.r2Prefix,
-        manifest: hostedDeployments.manifest,
-        spaFallback: hostedDeployments.spaFallback,
         url: hostedDeployments.url,
       })
       .from(hostedSites)
@@ -223,7 +210,7 @@ const editableTarget$ = command(
 
 export const getEditableArtifactContent$ = command(
   async (
-    { get, set },
+    { set },
     artifactId: string,
     identity: ArtifactEditorIdentity | null,
     signal: AbortSignal,
@@ -239,31 +226,12 @@ export const getEditableArtifactContent$ = command(
     };
     if (target.kind === "site") {
       const viewUrl = target.a.aliasUrl ?? target.site.url;
-      const entry = target.site.manifest.files["/index.html"];
-      if (!entry) {
-        return unavailable();
-      }
-      const storage = hostedR2Config();
-      if (storage.status === "config_error") {
-        throw new Error(storage.message);
-      }
-      const url = await get(
-        generateHostedSitesPresignedGetUrl(
-          storage.config.bucket,
-          target.site.prefix + entry.path,
-          true,
-        ),
-      );
-      signal.throwIfAborted();
       return {
         status: 200 as const,
         body: {
           ...common,
           kind: "site" as const,
-          filename: "index.html",
-          contentType: entry.contentType,
-          size: entry.size,
-          url,
+          publicSlug: target.site.publicSlug,
           viewUrl,
         },
       };
@@ -304,92 +272,6 @@ function immutableHeaders(contentType: string, sha256: string) {
   };
 }
 
-type SiteEditTarget = Extract<
-  NonNullable<Awaited<ReturnType<(typeof editableTarget$)["write"]>>>,
-  { kind: "site" }
->;
-const stageSiteEdit$ = command(
-  async (
-    { set },
-    target: SiteEditTarget,
-    content: Exclude<PrepareArtifactEdit["content"], { kind: "file" }>,
-    signal: AbortSignal,
-  ) => {
-    const manifest =
-      content.kind === "site"
-        ? content.files
-        : Object.values(target.site.manifest.files).map((f) => {
-            return f.path === "/index.html"
-              ? { ...f, size: content.size, sha256: content.sha256 }
-              : f;
-          });
-    if (
-      content.kind === "site-entry" &&
-      !target.site.manifest.files["/index.html"]
-    ) {
-      return changed();
-    }
-    // The client supplies only files. The published site's identity, ownership and settings are server selected.
-    const prepared = await set(
-      prepareHostedSiteDeployment$,
-      {
-        orgId: target.a.orgId,
-        userId: target.a.userId,
-        editSiteId: target.site.id,
-        existingAssetsPrefix:
-          content.kind === "site-entry" ? target.site.prefix : undefined,
-        body: {
-          site: target.site.requestedSlug ?? target.site.slug,
-          title: target.a.title,
-          spaFallback: target.site.spaFallback,
-          artifactKind:
-            target.a.kind === "presentation"
-              ? "presentation-html"
-              : "hosted-site",
-          files: manifest,
-        },
-      },
-      signal,
-    );
-    if (prepared.status === "bad_request") {
-      return badRequestMessage(prepared.message);
-    }
-    if (prepared.status === "conflict") {
-      return conflict(prepared.message);
-    }
-    if (prepared.status === "config_error") {
-      throw new Error(prepared.message);
-    }
-    if (prepared.status !== "ok" || prepared.body.siteId !== target.site.id) {
-      return unavailable();
-    }
-    const manifestFiles = new Map(
-      manifest.map((f) => {
-        return [f.path, f];
-      }),
-    );
-    const uploads = [];
-    for (const upload of prepared.body.uploads) {
-      const file = manifestFiles.get(upload.path)!;
-      uploads.push({
-        path: upload.path,
-        url: upload.uploadUrl,
-        headers: immutableHeaders(file.contentType, file.sha256),
-      });
-    }
-
-    const sizeBytes = manifest.reduce((sum, f) => {
-      return sum + f.size;
-    }, 0);
-    return {
-      status: 200 as const,
-      targetId: prepared.body.deploymentId,
-      sizeBytes,
-      uploads,
-    };
-  },
-);
-
 export const prepareArtifactContentEdit$ = command(
   async (
     { get, set },
@@ -399,7 +281,7 @@ export const prepareArtifactContentEdit$ = command(
     signal: AbortSignal,
   ) => {
     const target = await set(editableTarget$, artifactId, identity, signal);
-    if (!target) {
+    if (target?.kind !== "file") {
       return unavailable();
     }
     if (target.revision !== input.baseRevision) {
@@ -430,115 +312,54 @@ export const prepareArtifactContentEdit$ = command(
         },
       };
     }
-    let targetId: string;
-    let sizeBytes: number;
-    const uploads: {
-      path: string;
-      url: string;
-      headers: Record<string, string>;
-    }[] = [];
-    if (target.kind === "file" && input.content.kind === "file") {
-      const { size, sha256 } = input.content;
-      if (size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-        return badRequestMessage("File is too large");
-      }
-      const { file } = target;
-      const staged = await set(
-        allocatePrivateArtifact$,
+    const { size, sha256 } = input.content;
+    if (size > MAX_ATTACHMENT_UPLOAD_BYTES) {
+      return badRequestMessage("File is too large");
+    }
+    const { file } = target;
+    const staged = await set(
+      allocatePrivateArtifact$,
+      {
+        orgId: file.orgId,
+        userId: file.userId,
+        filename: file.filename,
+        contentType: file.contentType,
+        size,
+        checksumSha256: sha256,
+      },
+      signal,
+    );
+    const headers = immutableHeaders(file.contentType, sha256);
+    const url = await get(
+      generatePresignedPutUrl(
+        staged.bucket,
+        staged.key,
+        file.contentType,
         {
-          orgId: file.orgId,
-          userId: file.userId,
-          filename: file.filename,
-          contentType: file.contentType,
-          size,
-          checksumSha256: sha256,
+          usePublicEndpoint: true,
+          contentLength: size,
+          immutableChecksum: headers["x-amz-checksum-sha256"],
         },
         signal,
-      );
-      const headers = immutableHeaders(file.contentType, sha256);
-      const url = await get(
-        generatePresignedPutUrl(
-          staged.bucket,
-          staged.key,
-          file.contentType,
-          {
-            usePublicEndpoint: true,
-            contentLength: size,
-            immutableChecksum: headers["x-amz-checksum-sha256"],
-          },
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      uploads.push({ path: "/", url, headers });
-      targetId = staged.id;
-      sizeBytes = size;
-    } else if (target.kind === "site" && input.content.kind !== "file") {
-      const staged = await set(stageSiteEdit$, target, input.content, signal);
-      if (staged.status !== 200) {
-        return staged;
-      }
-      targetId = staged.targetId;
-      sizeBytes = staged.sizeBytes;
-      uploads.push(...staged.uploads);
-    } else {
-      return badRequestMessage(
-        "The replacement must match the artifact's storage type",
-      );
-    }
+      ),
+    );
+    signal.throwIfAborted();
     const [edit] = await set(writeDb$)
       .insert(artifactContentEdits)
       .values({
         artifactId,
         baseRevision: target.revision,
         editorUserId: identity?.userId ?? null,
-        targetId,
-        sizeBytes,
-        checksum: input.content.kind === "file" ? input.content.sha256 : null,
+        targetId: staged.id,
+        sizeBytes: size,
+        checksum: sha256,
       })
       .returning({ id: artifactContentEdits.id });
     signal.throwIfAborted();
-    return { status: 200 as const, body: { editId: edit!.id, uploads } };
-  },
-);
-
-const commitSiteEdit$ = command(
-  async (
-    { set },
-    target: SiteEditTarget,
-    edit: typeof artifactContentEdits.$inferSelect,
-    identity: ArtifactEditorIdentity | null,
-    signal: AbortSignal,
-  ) => {
-    const { id: editId, artifactId } = edit;
-    const result = await set(
-      completeHostedSiteDeployment$,
-      {
-        orgId: target.a.orgId,
-        userId: target.a.userId,
-        deploymentId: edit.targetId,
-        edit: {
-          editId,
-          artifactId,
-          baseRevision: edit.baseRevision,
-          editor: identity,
-        },
-      },
-      signal,
-    );
-    if (result.status === "conflict") {
-      return changed();
-    }
-    if (result.status === "bad_request") {
-      return badRequestMessage(result.message);
-    }
-    if (result.status === "config_error") {
-      throw new Error(result.message);
-    }
-    if (result.status !== "ok") {
-      return unavailable();
-    }
-    return { status: 200 as const, body: { revision: edit.targetId } };
+    return {
+      status: 200 as const,
+      body: { editId: edit!.id, uploads: [{ path: "/", url, headers }] },
+    };
   },
 );
 
@@ -551,7 +372,7 @@ export const commitArtifactContentEdit$ = command(
     signal: AbortSignal,
   ) => {
     const target = await set(editableTarget$, artifactId, identity, signal);
-    if (!target) {
+    if (target?.kind !== "file") {
       return unavailable();
     }
     const db = set(writeDb$);
@@ -581,9 +402,6 @@ export const commitArtifactContentEdit$ = command(
     const suspended = await set(rejectSuspendedOrg$, target.a.orgId, signal);
     if (suspended) {
       return suspended;
-    }
-    if (target.kind === "site") {
-      return set(commitSiteEdit$, target, edit, identity, signal);
     }
     const staged = await set(privateArtifactRecord$, edit.targetId, signal);
     if (

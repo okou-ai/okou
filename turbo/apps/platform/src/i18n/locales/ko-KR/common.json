@@ -574,7 +574,7 @@
       "content": "내용",
       "edit": "원본 편집",
       "failed": "저장할 수 없습니다. 초안은 이 페이지에 남아 있습니다.",
-      "folder": "index.html이 포함된 교체용 폴더",
+      "sitePrompt": "원본 사이트 {{site}} 수정을 도와주세요.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "원본 보기",
       "replacement": "교체용 파일",
       "revoked": "편집 권한이 변경되었습니다. 초안은 이 페이지에 남아 있습니다.",

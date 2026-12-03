@@ -1,4 +1,4 @@
-import { hostedSiteFileSchema } from "./host";
+import { hostedSitePublicSlugSchema } from "./host";
 import {
   array,
   enum as zEnum,
@@ -107,36 +107,35 @@ const limitedErrors = {
 
 export const prepareArtifactEditSchema = object({
   baseRevision: uuid(),
-  content: union([
-    object({
-      kind: literal("file"),
-      size: number().int().nonnegative(),
-      sha256: string().regex(/^[a-f0-9]{64}$/),
-    }),
-    object({
-      kind: literal("site-entry"),
-      size: number().int().nonnegative(),
-      sha256: string().regex(/^[a-f0-9]{64}$/),
-    }),
-    object({
-      kind: literal("site"),
-      files: array(hostedSiteFileSchema).min(1).max(5000),
-    }),
-  ]),
+  content: object({
+    kind: literal("file"),
+    size: number().int().nonnegative(),
+    sha256: string().regex(/^[a-f0-9]{64}$/),
+  }),
 });
 export type PrepareArtifactEdit = zInfer<typeof prepareArtifactEditSchema>;
 
-const editableContentSchema = object({
+const editorIdentity = {
   artifactId: uuid(),
   title: string(),
   revision: uuid(),
-  kind: zEnum(["file", "site"]),
-  filename: string(),
-  contentType: string(),
-  size: number().nonnegative().optional(),
-  url: url(),
   viewUrl: url(),
-});
+};
+const editableContentSchema = union([
+  object({
+    ...editorIdentity,
+    kind: literal("file"),
+    filename: string(),
+    contentType: string(),
+    size: number().nonnegative().optional(),
+    url: url(),
+  }),
+  object({
+    ...editorIdentity,
+    kind: literal("site"),
+    publicSlug: hostedSitePublicSlugSchema,
+  }),
+]);
 export type EditableArtifactContent = zInfer<typeof editableContentSchema>;
 
 /**

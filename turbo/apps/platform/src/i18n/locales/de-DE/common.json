@@ -575,7 +575,7 @@
       "content": "Inhalt",
       "edit": "Original bearbeiten",
       "failed": "Speichern fehlgeschlagen. Dein Entwurf ist noch hier.",
-      "folder": "Ersatzordner mit index.html",
+      "sitePrompt": "Hilf mir, die ursprüngliche Website {{site}} zu bearbeiten.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "Original ansehen",
       "replacement": "Ersatzdatei",
       "revoked": "Dein Bearbeitungszugriff hat sich geändert. Dein Entwurf ist noch hier.",

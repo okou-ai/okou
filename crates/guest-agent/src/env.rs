@@ -221,7 +221,7 @@ pub struct GuestConfigRaw {
     pub sandbox_startup_path: String,
     pub resume_session_id: String,
     pub api_start_time: String,
-    pub debug_run: String,
+    pub debug_run: bool,
     pub integration_heartbeat: String,
     pub agent_execution_timeout_secs: String,
     pub use_mock_claude: String,
@@ -296,7 +296,7 @@ impl GuestConfigRaw {
             ),
             resume_session_id: env_or_empty(guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV),
             api_start_time: env_or_empty(guest_contracts::env::CANONICAL_API_START_TIME_ENV),
-            debug_run: env_or_empty(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV),
+            debug_run: env_or_empty(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV) == "1",
             integration_heartbeat: env_or_empty(
                 guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV,
             ),
@@ -385,7 +385,7 @@ pub struct GuestConfig {
     /// as a string; timing telemetry ignores empty, non-numeric, implausible,
     /// or seconds-shaped values.
     pub api_start_time: String,
-    /// Static per-run debug flag parsed from [`guest_contracts::env::CANONICAL_DEBUG_RUN_ENV`].
+    /// Static debug flag for this Run.
     /// Debug runs also deliver diagnostic events.
     pub debug_run: bool,
     /// Static external-channel typing heartbeat schedule parsed from
@@ -590,7 +590,7 @@ impl GuestConfig {
             },
             resume_session_id: raw.resume_session_id,
             api_start_time: raw.api_start_time,
-            debug_run: parse_debug_run_value(&raw.debug_run),
+            debug_run: raw.debug_run,
             integration_heartbeat: parse_integration_heartbeat_value(&raw.integration_heartbeat),
             agent_execution_timeout: optional_positive_duration_secs(
                 AGENT_EXECUTION_TIMEOUT_DIAGNOSTIC,
@@ -691,21 +691,6 @@ fn parse_feature_flags_value(raw: &str) -> Result<HashMap<String, bool>, serde_j
         return Ok(HashMap::new());
     }
     serde_json::from_str(raw)
-}
-
-fn parse_debug_run_value(raw: &str) -> bool {
-    match raw {
-        "1" => true,
-        "" | "0" => false,
-        other => {
-            log_warn!(
-                LOG_TAG,
-                "Invalid {}={other:?}; defaulting to non-debug mode",
-                guest_contracts::env::CANONICAL_DEBUG_RUN_ENV
-            );
-            false
-        }
-    }
 }
 
 fn parse_integration_heartbeat_value(raw: &str) -> Option<IntegrationHeartbeatConfig> {

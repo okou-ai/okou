@@ -590,7 +590,7 @@
       "content": "Conteúdo",
       "edit": "Editar original",
       "failed": "Não foi possível salvar. Seu rascunho continua aqui.",
-      "folder": "Pasta de substituição com index.html",
+      "sitePrompt": "Ajude-me a editar o site original {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
       "original": "Ver original",
       "replacement": "Arquivo de substituição",
       "revoked": "A permissão de edição mudou. Seu rascunho continua aqui.",

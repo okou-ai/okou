@@ -876,7 +876,7 @@ const preparedExecutionContextObjectSchema = object({
   // in network logs
   captureNetworkBodies: boolean().optional(),
   // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
-  debugRun: boolean().optional(),
+  debugRun: boolean(),
   // Static external-channel typing heartbeat schedule for runs with typing targets.
   integrationHeartbeat: integrationHeartbeatConfigSchema.nullable().optional(),
   // Dispatch timestamp for E2E timing metrics, as Unix epoch milliseconds
@@ -966,7 +966,7 @@ const executionContextObjectSchema = object({
   // in network logs
   captureNetworkBodies: boolean().optional(),
   // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
-  debugRun: boolean().optional(),
+  debugRun: boolean(),
   // Static external-channel typing heartbeat schedule for runs with typing targets.
   integrationHeartbeat: integrationHeartbeatConfigSchema.nullable().optional(),
   // Dispatch timestamp for E2E timing metrics, as Unix epoch milliseconds
