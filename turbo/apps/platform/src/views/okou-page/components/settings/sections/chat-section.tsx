@@ -20,10 +20,7 @@ import { resolveModelFirstStoredUserSelection } from "../../../../../signals/oko
 import { updateCloudBrowserEnabledByDefault$ } from "../../../../../signals/okou-page/settings/cloud-browser-preference.ts";
 import { updateDefaultModelPreference$ } from "../../../../../signals/okou-page/settings/default-model-preference.ts";
 import { updateSendMode$ } from "../../../../../signals/okou-page/settings/send-mode-preference.ts";
-import {
-  presentationFormatPreference$,
-  presentationOutputFormatEnabled$,
-} from "../../../../../signals/okou-page/presentation-output-format.ts";
+import { presentationFormatPreference$ } from "../../../../../signals/okou-page/presentation-output-format.ts";
 import { updatePresentationFormat$ } from "../../../../../signals/okou-page/settings/presentation-format-preference.ts";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { sendMode$ } from "../../../../../signals/send-mode.ts";
@@ -262,14 +259,11 @@ function PresentationFormatPreference() {
 }
 
 export function ChatSection() {
-  const formatEnabled = useLoadable(presentationOutputFormatEnabled$);
   return (
     <section className="flex flex-col gap-3">
       <DefaultModelPreference />
       <CloudBrowserDefaultPreference />
-      {formatEnabled.state === "hasData" && formatEnabled.data && (
-        <PresentationFormatPreference />
-      )}
+      <PresentationFormatPreference />
       <SendModePreference />
     </section>
   );

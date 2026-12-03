@@ -20,14 +20,9 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
     // One in-flight payload plus fifteen queued payloads crosses the byte budget;
     // fifteen queued payloads alone do not. This distinguishes queued-plus-in-flight
     // accounting from a queue-only implementation.
-    let event = JsonFieldTemplate::new(
-        &json!({
-            "type": "assistant",
-            "index": 0,
-            "content": "x".repeat(EVENT_BYTES),
-        }),
-        "index",
-    )?;
+    let mut event = common::claude_text_event("x".repeat(EVENT_BYTES));
+    event["index"] = json!(0);
+    let event = JsonFieldTemplate::new(&event, "index")?;
     let input_path = tmp.path().join("mock-output.jsonl");
     {
         let mut events = BufWriter::new(std::fs::File::create(&input_path)?);
@@ -37,7 +32,7 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
         }
         serde_json::to_writer(
             &mut events,
-            &json!({"type":"result","marker":"byte-overload-finished"}),
+            &json!({"type":"result","result":"byte-overload-finished"}),
         )?;
         events.flush()?;
     }
@@ -53,7 +48,6 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
             &server.base_url,
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let agent_log_file = runtime.paths.agent_log_file().to_string();

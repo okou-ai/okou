@@ -2,7 +2,6 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { computed, type Computed } from "ccstate";
 import { Axiom } from "@axiomhq/js";
 import { serializeError } from "@okouai/core/log-utils";
-import { delay } from "signal-timers";
 import { decodeHTML } from "entities";
 
 import { createAxiomFetch } from "../../lib/axiom-fetch";
@@ -17,16 +16,12 @@ import {
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
 } from "../utils";
-import {
-  getAxiomTokenEnvNameForApl,
-  getAxiomTokenEnvNameForDataset,
-} from "./axiom-datasets";
+import { getAxiomTokenEnvNameForApl } from "./axiom-datasets";
 
 const AXIOM_API_ORIGIN = "https://api.axiom.co";
 const AXIOM_INGEST_FAILURE_DETAIL_LIMIT = 3;
 const AXIOM_INGEST_FAILURE_ERROR_MAX_LENGTH = 512;
 const AXIOM_ERROR_BODY_MAX_BYTES = 4096;
-const AXIOM_TRACE_RETRY_DELAY_MS = 100;
 
 const L = logger("api:axiom");
 
@@ -67,10 +62,7 @@ const telemetryAxiomQueryClient = singleton(() => {
 });
 
 const axiomIngestClients = singleton(() => {
-  return {
-    sessions: new Map<string, Axiom>(),
-    telemetry: new Map<string, Axiom>(),
-  };
+  return new Map<string, Axiom>();
 });
 
 export function getDatasetName(base: string): string {
@@ -85,16 +77,13 @@ function axiomClientForApl(apl: string): Axiom {
   return telemetryAxiomQueryClient();
 }
 
-function axiomClientForDataset(dataset: string): Axiom | null {
-  const tokenEnvName = getAxiomTokenEnvNameForDataset(dataset);
-  const token = optionalEnv(tokenEnvName);
+function axiomIngestClientForDataset(dataset: string): Axiom | null {
+  const token = optionalEnv("AXIOM_TOKEN_TELEMETRY");
   if (!token) {
     return null;
   }
 
-  const clientName: AxiomClientName =
-    tokenEnvName === "AXIOM_TOKEN_SESSIONS" ? "sessions" : "telemetry";
-  const clients = axiomIngestClients()[clientName];
+  const clients = axiomIngestClients();
   const existing = clients.get(dataset);
   if (existing) {
     return existing;
@@ -104,7 +93,7 @@ function axiomClientForDataset(dataset: string): Axiom | null {
     token,
     fetch: createAxiomFetch(),
     onError: (error) => {
-      logClientError(clientName, error, dataset);
+      logClientError("telemetry", error, dataset);
     },
   });
   clients.set(dataset, client);
@@ -115,8 +104,6 @@ export function ingestToAxiom(
   dataset: string,
   events: readonly Record<string, unknown>[],
 ): boolean {
-  // These are observability streams. Product datasets such as run-context and
-  // agent-run-events retain their direct Axiom ingestion and reader contracts.
   if (
     currentRequestRuntime()?.nativeTelemetry &&
     (dataset === getDatasetName("web-logs") ||
@@ -127,7 +114,7 @@ export function ingestToAxiom(
     }
     return true;
   }
-  const client = axiomClientForDataset(dataset);
+  const client = axiomIngestClientForDataset(dataset);
   if (!client) {
     return false;
   }
@@ -307,8 +294,7 @@ function prepareAxiomIngest(
   dataset: string,
   events: readonly Record<string, unknown>[],
 ): PreparedAxiomIngest | null {
-  const tokenEnvName = getAxiomTokenEnvNameForDataset(dataset);
-  const token = optionalEnv(tokenEnvName);
+  const token = optionalEnv("AXIOM_TOKEN_TELEMETRY");
   if (!token) {
     return null;
   }
@@ -569,7 +555,7 @@ async function ingestAxiomRequest(
   }
 }
 
-/** Required telemetry retains one attempt. */
+/** Send telemetry and verify the ingest receipt. */
 export async function ingestAxiomDirect(
   dataset: string,
   events: readonly Record<string, unknown>[],
@@ -584,95 +570,23 @@ export async function ingestAxiomDirect(
   return { configured: true };
 }
 
-/** Replay only optional traces: delivery is ambiguous and readers deduplicate. */
-export async function ingestAxiomTrace(
-  dataset: string,
-  events: readonly Record<string, unknown>[],
-  signal: AbortSignal,
-): Promise<DirectAxiomIngestResult> {
-  signal.throwIfAborted();
-  const request = prepareAxiomIngest(dataset, events);
-  if (!request) {
-    return { configured: false };
+export async function flushAxiom(): Promise<void> {
+  if (!optionalEnv("AXIOM_TOKEN_TELEMETRY")) {
+    return;
   }
-  for (let attempt = 1; ; attempt += 1) {
-    signal.throwIfAborted();
-    const result = await settleIncludingAbort(
-      ingestAxiomRequest(request, signal),
-    );
-    signal.throwIfAborted();
-    if (result.ok) {
-      return { configured: true };
-    }
-    const { error } = result;
-    const retryable =
-      error instanceof DirectAxiomIngestError &&
-      (error.reason === "transport_error" ||
-        (error.reason === "http_status" &&
-          error.status !== undefined &&
-          [429, 500, 502, 503, 504].includes(error.status)));
-    if (!retryable || attempt >= 2) {
-      throw error;
-    }
-    const waitMs = Math.max(
-      AXIOM_TRACE_RETRY_DELAY_MS +
-        Math.floor(Math.random() * (AXIOM_TRACE_RETRY_DELAY_MS + 1)),
-      error.retryAfterMs ?? 0,
-    );
-    await delay(waitMs, { signal });
-  }
-}
-
-interface FlushAxiomOptions {
-  readonly client?: "all" | AxiomClientName;
-}
-
-export async function flushAxiom(
-  options: FlushAxiomOptions = {},
-): Promise<void> {
-  const selectedClient = options.client ?? "all";
-  const flushes: {
-    readonly client: AxiomClientName;
-    readonly dataset: string;
-    readonly promise: Promise<void>;
-  }[] = [];
-  const clients = axiomIngestClients();
-
-  if (
-    (selectedClient === "all" || selectedClient === "sessions") &&
-    optionalEnv("AXIOM_TOKEN_SESSIONS")
-  ) {
-    for (const [dataset, client] of clients.sessions) {
-      flushes.push({
-        client: "sessions",
-        dataset,
-        promise: client.flush(),
-      });
-    }
-  }
-  if (
-    (selectedClient === "all" || selectedClient === "telemetry") &&
-    optionalEnv("AXIOM_TOKEN_TELEMETRY")
-  ) {
-    for (const [dataset, client] of clients.telemetry) {
-      flushes.push({
-        client: "telemetry",
-        dataset,
-        promise: client.flush(),
-      });
-    }
-  }
-
+  const flushes = Array.from(axiomIngestClients(), ([dataset, client]) => {
+    return { dataset, promise: client.flush() };
+  });
   const results = await Promise.allSettled(
-    flushes.map((flush) => {
-      return flush.promise;
+    flushes.map(({ promise }) => {
+      return promise;
     }),
   );
   for (const [index, result] of results.entries()) {
     if (result.status === "rejected") {
       L.error("Axiom client flush failed", {
-        client: flushes[index]?.client ?? "unknown",
-        dataset: flushes[index]?.dataset ?? "unknown",
+        client: "telemetry",
+        dataset: flushes[index]!.dataset,
         api_commit_sha: env("GIT_COMMIT_SHA"),
         error: serializeError(result.reason),
       });

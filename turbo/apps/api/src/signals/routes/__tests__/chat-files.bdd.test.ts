@@ -19,8 +19,8 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 
 /*
 helper gap:
-- CHAT-02 signed assistant callback, integration-message, and event-consumer
-  ingestion still need a visible API helper that creates a run and exposes the
+- CHAT-02 signed assistant callbacks and integration messages still need a
+  visible API helper that creates a run and exposes the
   callback signing material without reading agent_run_callbacks.
 - CHAT-03 non-empty run artifacts and Google Drive status live in
   chat-threads.bdd.test.ts.

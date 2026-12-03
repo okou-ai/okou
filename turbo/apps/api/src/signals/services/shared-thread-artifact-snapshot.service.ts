@@ -1,3 +1,4 @@
+import { liveArtifactFile$ } from "./artifact-file-share-access.service";
 import type { SharedThreadAttachmentCopy } from "./shared-thread-attachments.service";
 import { randomUUID } from "node:crypto";
 import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
@@ -308,16 +309,18 @@ const privateFileSnapshot$ = command(
     if (reference.kind === "html") {
       return null;
     }
-    const file =
+    const original =
       args.preparedFile ??
       (await set(privateArtifactRecord$, reference.id, signal));
     signal.throwIfAborted();
-    if (file) {
+    if (original) {
+      const file = await set(liveArtifactFile$, original, signal);
       if (
+        !file ||
         file.userId !== args.userId ||
         file.orgId !== args.orgId ||
         !file.isReady ||
-        (reference.key !== undefined && reference.key !== file.key)
+        (reference.key !== undefined && reference.key !== original.key)
       ) {
         throw new SharedThreadArtifactUnavailable();
       }

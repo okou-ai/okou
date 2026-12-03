@@ -13,6 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { cronConnectorCatalogContract } from "@okouai/api-contracts/contracts/cron";
+import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import {
   connectorCatalogArtifactSchema,
   CONNECTOR_CATALOG_ACTIVE_KEY,
@@ -23,6 +24,7 @@ import { getApiTestMocks } from "../../../__tests__/mocks";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { runnersRoutes } from "../runners";
 import { createRouteMocks } from "./helpers/route-test";
 
 import { describe, expect, it } from "vitest";
@@ -94,9 +96,19 @@ describe("immutable connector catalog publication", () => {
     // Initialize the selected database before issuing competing requests.
     const app = await setupApp({
       context,
-      routes: cronConnectorCatalogRoutes,
+      routes: [...cronConnectorCatalogRoutes, ...runnersRoutes],
       isolatePg: true,
     });
+    const getCatalog = app(runnersBuiltinFirewallCatalogContract).get;
+    const runnerHeaders = {
+      authorization:
+        "Bearer vm0_official_abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    };
+    const before = await accept(getCatalog({ headers: runnerHeaders }), [200]);
+    const validator = before.headers.get("etag");
+    if (validator === null) {
+      throw new Error("expected a validator for the original catalog");
+    }
     const client = app(cronConnectorCatalogContract);
     const responses = await Promise.all([
       accept(
@@ -117,6 +129,17 @@ describe("immutable connector catalog publication", () => {
       expect(["accepted", "unchanged"]).toContain(response.body.outcome);
       expect(response.body.failureCode).toBeNull();
     }
+    const resolved = await accept(
+      getCatalog({
+        headers: {
+          ...runnerHeaders,
+          "if-none-match": validator,
+        },
+      }),
+      [200],
+    );
+    expect(resolved.body.catalogDigest).not.toBe(before.body.catalogDigest);
+    expect(resolved.headers.get("etag")).not.toBe(validator);
     routeMocks.clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
     const listed = await accept(
       setupApp({ context, routes: connectorCatalogRoutes })(

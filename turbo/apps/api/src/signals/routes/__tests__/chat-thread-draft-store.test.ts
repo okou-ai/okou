@@ -1,13 +1,22 @@
 import { randomUUID } from "node:crypto";
 
-import type {
-  PersistedAttachment,
-  UserMessageInputDocument,
+import {
+  chatThreadDraftContract,
+  type PersistedAttachment,
+  type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  CLIENT_TYPE_ANDROID,
+  CLIENT_TYPE_IOS,
+  CLIENT_TYPE_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { describe, expect, it } from "vitest";
 
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { chatThreadDraftGetRoutes } from "../chat-threads-draft-get";
 import { createBddApi } from "./helpers/api-bdd";
 import {
   createChatFilesBddApi,
@@ -151,6 +160,61 @@ describe("thread drafts", () => {
     await expect(listedDraftIds(fixture)).resolves.not.toContain(
       fixture.threadId,
     );
+  });
+
+  it("keeps artifact-only drafts readable on every installed native draft route", async () => {
+    const { actor, threadId } = await createDraftFixture();
+    const draftUserMessage: UserMessageInputDocument = {
+      version: 1,
+      parts: [
+        { type: "artifact", artifactId: randomUUID(), titleSnapshot: "Brief" },
+      ],
+    };
+    const suggestionPreset = {
+      suggestion_id: randomUUID(),
+      impression_id: randomUUID(),
+      option_id: "review",
+      option_position: 1,
+    };
+    await chat.patchThread(actor, threadId, {
+      suggestionPreset,
+      draftUserMessage,
+      draftAttachments: null,
+    });
+    const drafts = setupApp({ context, routes: chatThreadDraftGetRoutes })(
+      chatThreadDraftContract,
+    );
+    for (const [client, version, readers] of [
+      [CLIENT_TYPE_IOS, "0.73.0", [drafts.get, drafts.readComposer]],
+      [CLIENT_TYPE_ANDROID, "0.83.2", [drafts.get]],
+    ] as const) {
+      for (const read of readers) {
+        const response = await accept(
+          read({
+            headers: { authorization: "Bearer clerk-session" },
+            extraHeaders: {
+              [CLIENT_TYPE_HEADER]: client,
+              [CLIENT_VERSION_HEADER]: version,
+            },
+            params: { id: threadId },
+          }),
+          [200],
+        );
+        expect(response.body).toStrictEqual({
+          suggestionPreset,
+          draftUserMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "[Artifact: Brief]" }],
+          },
+          draftAttachments: null,
+        });
+      }
+    }
+    await expect(chat.readThreadDraft(actor, threadId)).resolves.toStrictEqual({
+      suggestionPreset,
+      draftUserMessage,
+      draftAttachments: null,
+    });
   });
 
   it("round-trips artifact quote snapshots without requiring an attachment", async () => {

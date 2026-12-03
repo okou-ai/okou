@@ -16,10 +16,10 @@ import {
   type UserPreferencesResponse,
   updateUserPreferencesRequestSchema,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { presentationOutputFormatSchema } from "@okouai/api-contracts/validators/presentation-output-format";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { userFeatureSwitchContext } from "./feature-switches.service";
+import {
+  presentationOutputFormatSchema,
+  type PresentationOutputFormat,
+} from "@okouai/api-contracts/validators/presentation-output-format";
 import type {
   ImageModelPreference,
   UpdateUserModelPreferenceRequest,
@@ -42,15 +42,9 @@ interface UserScopedQuery {
   readonly userId: string;
 }
 
-function presentationFormatEnabled({ orgId, userId }: UserScopedQuery) {
-  const context$ = userFeatureSwitchContext(orgId, userId);
-  return computed(async (get) => {
-    return isFeatureEnabled(
-      FeatureSwitchKey.PresentationOutputFormat,
-      await get(context$),
-    );
-  });
-}
+type MemberPreferences = UserPreferencesResponse & {
+  readonly presentationFormat: PresentationOutputFormat | null;
+};
 
 function parseSendMode(value: unknown): SendMode {
   return value === "cmd-enter" ? "cmd-enter" : "enter";
@@ -106,10 +100,8 @@ const RETIRED_CHAT_RESOURCES_PREFERENCE = false;
 export function userPreferences({
   orgId,
   userId,
-}: UserScopedQuery): Computed<Promise<UserPreferencesResponse>> {
-  const formatEnabled$ = presentationFormatEnabled({ orgId, userId });
-  return computed(async (get): Promise<UserPreferencesResponse> => {
-    const formatEnabled = await get(formatEnabled$);
+}: UserScopedQuery): Computed<Promise<MemberPreferences>> {
+  return computed(async (get): Promise<MemberPreferences> => {
     const db = get(db$);
     const [[row], [memory]] = await Promise.all([
       db
@@ -124,9 +116,7 @@ export function userPreferences({
           forYouCoverId: orgMembersMetadata.forYouCoverId,
           captureNetworkBodiesRemaining:
             orgMembersMetadata.captureNetworkBodiesRemaining,
-          ...(formatEnabled && {
-            presentationFormat: orgMembersMetadata.presentationFormat,
-          }),
+          presentationFormat: orgMembersMetadata.presentationFormat,
         })
         .from(orgMembersMetadata)
         .where(
@@ -148,13 +138,9 @@ export function userPreferences({
         .limit(1),
     ]);
     const memoryInitialized = (memory?.headVersionId ?? null) !== null;
-    const presentationPreference = formatEnabled
-      ? {
-          presentationFormat: presentationOutputFormatSchema
-            .nullable()
-            .parse(row?.presentationFormat ?? null),
-        }
-      : {};
+    const presentationFormat = presentationOutputFormatSchema
+      .nullable()
+      .parse(row?.presentationFormat ?? null);
 
     if (!row) {
       return {
@@ -169,7 +155,7 @@ export function userPreferences({
         forYouCoverId: null,
         captureNetworkBodiesRemaining: 0,
         memoryInitialized,
-        ...presentationPreference,
+        presentationFormat,
       };
     }
 
@@ -185,7 +171,7 @@ export function userPreferences({
       forYouCoverId: row.forYouCoverId,
       captureNetworkBodiesRemaining: row.captureNetworkBodiesRemaining ?? 0,
       memoryInitialized,
-      ...presentationPreference,
+      presentationFormat,
     };
   });
 }
@@ -247,19 +233,16 @@ interface UpdateUserPreferencesArgs extends UserScopedQuery {
 }
 
 type UpdateUserPreferencesResult =
-  | { readonly ok: true; readonly data: UserPreferencesResponse }
+  | { readonly ok: true; readonly data: MemberPreferences }
   | { readonly ok: false; readonly message: string };
 
-type StoredUserPreferences = Omit<
-  UserPreferencesResponse,
-  "theme" | "colorTheme"
-> & {
+type StoredUserPreferences = Omit<MemberPreferences, "theme" | "colorTheme"> & {
   readonly theme: ThemePreference | null;
   readonly colorTheme: ColorTheme | null;
 };
 
 function mergeUserPreferences(
-  existing: UserPreferencesResponse,
+  existing: MemberPreferences,
   preferences: UpdateUserPreferencesRequest,
 ): StoredUserPreferences {
   return {
@@ -281,10 +264,8 @@ function mergeUserPreferences(
       preferences.captureNetworkBodiesRemaining ??
       existing.captureNetworkBodiesRemaining,
     memoryInitialized: existing.memoryInitialized,
-    ...(existing.presentationFormat !== undefined && {
-      presentationFormat:
-        preferences.presentationFormat ?? existing.presentationFormat,
-    }),
+    presentationFormat:
+      preferences.presentationFormat ?? existing.presentationFormat,
   };
 }
 
@@ -339,12 +320,9 @@ export const updateUserPreferences$ = command(
     );
     signal.throwIfAborted();
 
-    const parsed = updateUserPreferencesRequestSchema.safeParse({
-      ...args.preferences,
-      ...(existing.presentationFormat === undefined && {
-        presentationFormat: undefined,
-      }),
-    });
+    const parsed = updateUserPreferencesRequestSchema.safeParse(
+      args.preferences,
+    );
     if (!parsed.success) {
       return { ok: false, message: "At least one preference must be provided" };
     }
@@ -366,9 +344,7 @@ export const updateUserPreferences$ = command(
         theme: merged.theme,
         colorTheme: merged.colorTheme,
         forYouCoverId: merged.forYouCoverId,
-        ...(merged.presentationFormat !== undefined && {
-          presentationFormat: merged.presentationFormat,
-        }),
+        presentationFormat: merged.presentationFormat,
         captureNetworkBodiesRemaining: merged.captureNetworkBodiesRemaining,
         createdAt: updatedAt,
         updatedAt,

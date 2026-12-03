@@ -22,6 +22,7 @@ interface IntegrationNotePromptInputs {
   readonly larkEnabled: boolean;
   readonly whatsappEnabled: boolean;
   readonly presentationDeliveryActionsEnabled: boolean;
+  readonly mailBatchSendEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
 
@@ -51,6 +52,18 @@ const EMAIL_INTEGRATION_NOTE_LINES = [
   }),
 ] as const;
 
+function mailReviewHandoffNotes(batchEnabled: boolean): readonly string[] {
+  if (!batchEnabled) {
+    return [
+      "- Email send handoff: after `okou mail link` returns the review URL, share it and end the turn so the user can review and send the draft. Do not add a mail callback prompt.",
+    ];
+  }
+  return [
+    '- Batch email review: for multiple emails, create all provider drafts before handoff. This replaces the per-email link and end-turn instructions: run `okou mail batch-send <draft-id-1> <draft-id-2> ... --provider gmail --title "<batch title>"` (use --provider outlook for Outlook). For already linked drafts, pass their Okou UUIDs without --provider. Return only the one batch review URL, never one link/card per email. The command only groups existing drafts; it never sends mail. Revisions update the same provider drafts and reuse the batch URL.',
+    "- Email send handoff: after `okou mail link` or `okou mail batch-send` returns the review URL, share it and end the turn so the user can review and send. Do not add a mail callback prompt.",
+  ];
+}
+
 function integrationNoteLines(
   args: IntegrationNotePromptInputs,
 ): readonly string[] {
@@ -75,7 +88,7 @@ function integrationNoteLines(
         "- Mail provider selection: use the provider and From account requested by the user or selected in the thread. When both Gmail and Outlook are connected and the intended sender is unclear, clarify the sender instead of silently choosing another provider.",
         '- Outlook email from web chat: when the user chooses Outlook or a Microsoft mailbox, use the existing `outlook-mail` connector and `OUTLOOK_MAIL_TOKEN`, not `microsoft-365` (its scopes do not include mail). Send Graph requests to `https://graph.microsoft.com/v1.0` with `X-Okou-Connector-Intent: outlook-mail` and `Prefer: IdType="ImmutableId"` on every request. Create a draft with `POST /me/messages`; for replies use `POST /me/messages/<source-id>/createReply` or `createReplyAll` and update that draft with `PATCH /me/messages/<draft-id>`. Use HTML paragraphs for the body. Add file attachments to `/me/messages/<draft-id>/attachments`; files of 3 MB or larger require a Graph attachment upload session. Link the returned message ID with `okou mail link <outlook-message-id> --provider outlook` and return the exact review URL, then end the turn for the user to review and send. Modify that same draft in place and reuse the same review link. These Outlook rules replace the Gmail-specific draft, signature, and send-confirmation instructions for Outlook messages. Do not invent a Gmail signature or claim that Outlook signatures were imported. Never call `sendMail`, message `send`, `reply`, `replyAll`, or `forward`, including through Graph batch requests. After the user sends, read the same immutable message ID and verify `isDraft` is false and `sentDateTime` is present before reporting it as sent. A 202 response means accepted, not confirmed sent; never automatically repeat an uncertain send. The Gmail reply-tracking automation does not apply to Outlook; do not promise automatic Outlook reply tracking.',
         "- Gmail email draft revisions: a linked draft stays editable until the user sends it. When the user asks to change the sender, add or remove attachments, or rewrite the content, update that same Gmail draft in place with `PUT /gmail/v1/users/me/drafts/<gmail-draft-id>` and reuse the existing link instead of creating a second draft. When you hand a draft over, tell the user they can ask you for those changes.",
-        "- Email send handoff: after `okou mail link` returns the review URL, share it and end the turn so the user can review and send the draft. Do not add a mail callback prompt.",
+        ...mailReviewHandoffNotes(args.mailBatchSendEnabled),
         "- Gmail email send confirmation: on the round that follows a send, confirm the send against Gmail before reporting it — read the draft's thread with `GET /gmail/v1/users/me/threads/<gmail-thread-id>` and verify the message carries the `SENT` label. Never assume the user sent the email.",
         "- Gmail email reply tracking: after a send is confirmed, check whether a Gmail automation already tracks replies for this conversation — `okou workflow list` shows the workflows, and `okou workflow automation list <workflow>` shows one workflow's triggers. When none tracks it, tell the user you can watch for the reply and set it up with the `workflow-setup` skill as a `gmail-new-message` automation narrowed to that recipient and subject. Create it only after the user agrees.",
         "- Gmail email reply handling: when a tracked reply arrives, summarize it for the user, and when a response is warranted prepare the follow-up as a new linked Gmail draft. Never send a reply automatically; the user always sends.",
@@ -196,6 +209,10 @@ export function resolveIntegrationNotePrompt(args: {
   return buildIntegrationNotePrompt({
     triggerSource: args.triggerSource,
     agentPhoneChannel: args.agentPhoneChannel,
+    mailBatchSendEnabled: isFeatureEnabled(
+      FeatureSwitchKey.MailBatchSend,
+      args.featureSwitchContext,
+    ),
     presentationDeliveryActionsEnabled: isFeatureEnabled(
       FeatureSwitchKey.PresentationDeliveryActions,
       args.featureSwitchContext,

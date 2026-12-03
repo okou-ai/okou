@@ -35,7 +35,7 @@ impl CatalogBodyPeer {
 
             let (mut socket, _) = listener.accept().await?;
             let request = read_http_request(&mut socket).await?;
-            assert!(request.starts_with("POST /api/runners/builtin-firewalls/resolve "));
+            assert!(request.starts_with("GET /api/runners/builtin-firewalls "));
             let headers = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -77,7 +77,7 @@ impl CatalogBodyPeer {
 
     async fn wait_for_prefix<F>(&mut self, mut refresh: Pin<&mut F>)
     where
-        F: Future<Output = ProviderResult<()>>,
+        F: Future<Output = ProviderResult<Option<ValidatedCatalog>>>,
     {
         tokio::time::timeout(PEER_TIMEOUT, async {
             tokio::select! {
@@ -189,7 +189,7 @@ async fn advance_download_time(elapsed: Duration) {
 }
 
 #[tokio::test]
-async fn initial_refresh_publishes_large_body_after_old_download_deadline() {
+async fn initial_refresh_publishes_large_body_after_delayed_download() {
     let (mut expected, body) = large_catalog();
     let mut peer = CatalogBodyPeer::start(body, None).await;
     let api = peer.api();
@@ -223,7 +223,7 @@ async fn initial_refresh_publishes_large_body_after_old_download_deadline() {
 }
 
 #[tokio::test]
-async fn incomplete_large_body_still_times_out_and_preserves_last_good_cache() {
+async fn incomplete_large_body_times_out_and_preserves_last_good_cache() {
     let (_, body) = large_catalog();
     let body_len = u64::try_from(body.len()).unwrap();
     let mut peer = CatalogBodyPeer::start(body, Some(catalog_response())).await;
@@ -236,7 +236,7 @@ async fn incomplete_large_body_still_times_out_and_preserves_last_good_cache() {
         .await
         .unwrap();
     let original = tokio::fs::read(&cache_path).await.unwrap();
-    let refresh = refresh_once(&api, &cache_path, &lock_path, cancel.clone());
+    let refresh = refresh_once(&api, &cache_path, &lock_path, cancel.clone(), None);
     tokio::pin!(refresh);
 
     peer.wait_for_prefix(refresh.as_mut()).await;

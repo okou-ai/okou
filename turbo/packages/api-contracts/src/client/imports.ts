@@ -65,6 +65,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "artifact-mention-candidates",
+    contracts: ["artifactMentionCandidatesContract"],
+    bindings: [],
+  },
+  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
     bindings: [],
@@ -1448,6 +1453,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "prefills",
+    contracts: ["prefillsContract"],
+    bindings: [],
+  },
+  {
     module: "presentation-templates",
     contracts: ["presentationTemplatesContract"],
     bindings: [],
@@ -1637,7 +1647,7 @@ export const clientContractImportManifest = [
   {
     module: "runners",
     contracts: [
-      "runnersBuiltinFirewallsResolveContract",
+      "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",
       "runnersHeartbeatContract",

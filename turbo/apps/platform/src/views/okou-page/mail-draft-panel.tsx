@@ -1040,12 +1040,14 @@ function MailDraftMessage({
   );
 }
 
-function MailDraftDetails({
+export function MailDraftDetails({
   close,
+  compactHeader,
   draft,
   signals,
 }: {
   readonly close: (() => void) | undefined;
+  readonly compactHeader?: ReactNode;
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
 }) {
@@ -1067,11 +1069,17 @@ function MailDraftDetails({
     });
   return (
     <div ref={setAttachmentScopeRef} className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-5 pt-5">
-        <MailMessageHeader close={close} draft={draft} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-        <div className="py-5">
+      {compactHeader ?? (
+        <div className="shrink-0 px-5 pt-5">
+          <MailMessageHeader close={close} draft={draft} />
+        </div>
+      )}
+      <div
+        className={
+          compactHeader ? undefined : "min-h-0 flex-1 overflow-y-auto px-5 pb-5"
+        }
+      >
+        <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
             inlineImages={attachmentPreviews?.inlineImages ?? null}
             inlineImagesLoading={attachmentPreviewsLoading}
@@ -1108,6 +1116,14 @@ function MailDraftDetails({
   );
 }
 
+export function getMailDraftProviderUrl(draft: MailDraft): string | undefined {
+  return draft.provider === "outlook"
+    ? draft.outlookWebLink
+    : draft.status === "draft"
+      ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#drafts?compose=${encodeURIComponent(draft.gmailMessageId)}`
+      : `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#all/${encodeURIComponent(draft.gmailThreadId)}`;
+}
+
 function MailDraftActions({
   draft,
   signals,
@@ -1122,16 +1138,17 @@ function MailDraftActions({
   const [deleteLoadable, deleteDraft] = useLoadableSet(signals.delete$);
   const [sendLoadable, send] = useLoadableSet(signals.send$);
   const active = draft.status === "draft";
+  const attempt = useGet(signals.attempt$);
+  const ready = useLoadable(signals.ready$);
+  const unresolved = attempt === "unknown" && draft.status !== "sent";
   const pending =
-    deleteLoadable.state === "loading" || sendLoadable.state === "loading";
+    deleteLoadable.state === "loading" ||
+    sendLoadable.state === "loading" ||
+    attempt === "sending" ||
+    attempt === "deleting";
   const reloadDraft = useSet(signals.reloadDraft$);
   const providerName = draft.provider === "gmail" ? "Gmail" : "Outlook";
-  const openInProvider =
-    draft.provider === "outlook"
-      ? draft.outlookWebLink
-      : draft.status === "draft"
-        ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#drafts?compose=${encodeURIComponent(draft.gmailMessageId)}`
-        : `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#all/${encodeURIComponent(draft.gmailThreadId)}`;
+  const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
     const deleteAndClose = async () => {
@@ -1160,7 +1177,7 @@ function MailDraftActions({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={pending}
+          disabled={pending || unresolved}
           className="text-destructive hover:text-destructive"
           onClick={onDelete}
         >
@@ -1177,7 +1194,7 @@ function MailDraftActions({
         <span />
       )}
       <div className="ml-auto flex items-center gap-2">
-        {draft.status === "sending" ? (
+        {draft.status === "sending" || unresolved ? (
           <Button
             type="button"
             variant="outline"
@@ -1212,7 +1229,7 @@ function MailDraftActions({
             type="button"
             size="sm"
             className={close ? undefined : STANDALONE_ACTION_CLASS_NAME}
-            disabled={pending}
+            disabled={pending || ready.state !== "hasData" || !ready.data}
             onClick={onSend}
           >
             {sendLoadable.state === "loading" ? (

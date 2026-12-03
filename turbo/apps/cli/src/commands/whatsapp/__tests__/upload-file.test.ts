@@ -94,43 +94,61 @@ it("uploads private bytes and prints the WhatsApp file receipt", async () => {
   });
 });
 
-it("retains the uploaded artifact in JSON when WhatsApp delivery is unknown", async () => {
-  let attempts = 0;
-  server.use(
-    http.post("http://localhost:3000/api/integrations/whatsapp/files", () => {
-      attempts += 1;
-      return HttpResponse.json(
-        {
-          file,
-          delivery: "unknown",
-          error: {
-            code: "WHATSAPP_SEND_FAILED",
-            message: "Do not retry automatically",
+it.each([
+  [502, "WHATSAPP_SEND_FAILED", true],
+  [429, "AGENTPHONE_RATE_LIMITED", true],
+  [429, "AGENTPHONE_RATE_LIMITED", false],
+] as const)(
+  "retains the uploaded artifact when WhatsApp delivery is unknown (%i, %s, JSON=%s)",
+  async (status, code, json) => {
+    const message =
+      status === 429
+        ? "Wait 25 seconds before sending again."
+        : "Do not retry automatically";
+    let attempts = 0;
+    server.use(
+      http.post("http://localhost:3000/api/integrations/whatsapp/files", () => {
+        attempts += 1;
+        return HttpResponse.json(
+          {
+            file,
+            ...(status === 429 && { acceptedMessages: [] }),
+            delivery: "unknown",
+            error: {
+              code,
+              ...(status === 429 && { retryAfterSeconds: 25 }),
+              message,
+            },
           },
-        },
-        { status: 502 },
-      );
-    }),
-  );
-  await expect(
-    whatsappCommand.parseAsync([
-      "node",
-      "cli",
-      "upload-file",
-      "-f",
-      join(directory, file.filename),
-      "--json",
-    ]),
-  ).rejects.toThrow("process.exit called");
-  expect(attempts).toBe(1);
-  expect(JSON.parse(output.mock.calls.flat().join("\n"))).toMatchObject({
-    integration: "whatsapp",
-    messages: [],
-    delivery: "unknown",
-    file: { id: file.id, name: file.filename, url: file.url },
-    error: { code: "WHATSAPP_SEND_FAILED" },
-  });
-});
+          { status },
+        );
+      }),
+    );
+    await expect(
+      whatsappCommand.parseAsync([
+        "node",
+        "cli",
+        "upload-file",
+        "-f",
+        join(directory, file.filename),
+        ...(json ? ["--json"] : []),
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(attempts).toBe(1);
+    if (!json) {
+      expect(errors).toHaveBeenCalledWith(`429: ${message}`);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining(file.url));
+      return;
+    }
+    expect(JSON.parse(output.mock.calls.flat().join("\n"))).toMatchObject({
+      integration: "whatsapp",
+      messages: [],
+      delivery: "unknown",
+      file: { id: file.id, name: file.filename, url: file.url },
+      error: { code, ...(status === 429 && { retryAfterSeconds: 25 }) },
+    });
+  },
+);
 
 it("retains the uploaded artifact when the connection disappears before delivery", async () => {
   server.use(
@@ -163,13 +181,16 @@ it("retains the uploaded artifact when the connection disappears before delivery
   });
 });
 
-it.each(["lost", "server-error"])(
+it.each(["lost", "server-error", "rate-limited"])(
   "retains the uploaded artifact when the send response is %s",
   async (outcome) => {
     let attempts = 0;
     server.use(
       http.post("http://localhost:3000/api/integrations/whatsapp/files", () => {
         attempts += 1;
+        if (outcome === "rate-limited") {
+          return HttpResponse.text("Too many requests", { status: 429 });
+        }
         return outcome === "lost"
           ? HttpResponse.error()
           : HttpResponse.json(
@@ -193,6 +214,9 @@ it.each(["lost", "server-error"])(
     expect(attempts).toBe(1);
     expect(JSON.parse(output.mock.calls.flat().join("\n"))).toMatchObject({
       delivery: "unknown",
+      ...(outcome === "rate-limited" && {
+        error: { code: "RATE_LIMITED", status: 429 },
+      }),
       file: { id: file.id, url: file.url },
     });
   },

@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.24.15](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.14...runner-provider-v0.24.15) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** name the firewall catalog get timeout ([#53321](https://github.com/okou-ai/okou/issues/53321)) ([82aacec](https://github.com/okou-ai/okou/commit/82aacecf58faf04263d02a314640cce23390a836))
+
+## [0.24.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.13...runner-provider-v0.24.14) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** name the builtin firewall catalog get directly ([#53251](https://github.com/okou-ai/okou/issues/53251)) ([9c98e97](https://github.com/okou-ai/okou/commit/9c98e9722cf924163100414f76a4122e57d6fe77))
+
+## [0.24.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.12...runner-provider-v0.24.13) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** retire the legacy firewall catalog endpoint ([#53236](https://github.com/okou-ai/okou/issues/53236)) ([b7ff274](https://github.com/okou-ai/okou/commit/b7ff274cc27c03ec89a519a933c21eabd6b8a6e0))
+
+## [0.24.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.11...runner-provider-v0.24.12) (2026-12-03)
+
+
+### Performance Improvements
+
+* **api,runner:** skip unchanged runner firewall catalog downloads ([#53126](https://github.com/okou-ai/okou/issues/53126)) ([51810d0](https://github.com/okou-ai/okou/commit/51810d0e6f4356d86641f4be754ff3af37c51fcd))
+
+## [0.24.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.10...runner-provider-v0.24.11) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
+## [0.24.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.9...runner-provider-v0.24.10) (2026-12-02)
+
+## [0.24.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.8...runner-provider-v0.24.9) (2026-12-02)
+
+
+### Performance Improvements
+
+* **runner:** track firewall catalog decode paths only on errors ([#53005](https://github.com/okou-ai/okou/issues/53005)) ([e6a29b6](https://github.com/okou-ai/okou/commit/e6a29b63ff159a3c0dc43406c541188076c4b34e))
+
+## [0.24.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.7...runner-provider-v0.24.8) (2026-12-02)
+
 ## [0.24.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.6...runner-provider-v0.24.7) (2026-12-02)
 
 ## [0.24.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.5...runner-provider-v0.24.6) (2026-12-02)

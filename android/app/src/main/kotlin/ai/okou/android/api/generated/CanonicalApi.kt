@@ -39,18 +39,10 @@ internal interface CanonicalApi {
         @Path("connectorSlug") `pathConnectorSlug`: String,
     ): Response<ConnectorPermissions>
 
-    @GET("/api/chat-connector-overview")
-    suspend fun `connectorOverview`(
+    @GET("/api/connector-account-access")
+    suspend fun `memberConnectorOverview`(
         @Header("Authorization") token: String,
-        @Query("threadId") `queryThreadId`: String? = null,
     ): Response<ConnectorOverview>
-
-    @GET("/api/chat-threads/{threadId}/connector-access")
-    suspend fun `chatConnectorAccessWire`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ChatConnectorAccess>
 
     @GET("/api/connector-account-access/policies")
     suspend fun `connectorAccountPoliciesWire`(
@@ -636,6 +628,12 @@ internal interface CanonicalApi {
         @Query("throughEventId") `queryThroughEventId`: String? = null,
     ): Response<ReadState>
 
+    @POST("/api/chat-thread-unreads/mark-read")
+    suspend fun `markAllRead`(
+        @Header("Authorization") token: String,
+        @Body body: MarkAllReadRequest,
+    ): Response<Unit>
+
     @POST("/api/chat-threads/{id}/mark-unread")
     suspend fun `markUnread`(
         @Header("Authorization") token: String,
@@ -782,48 +780,6 @@ internal interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: ReorderPinnedThreadRequest,
     ): Response<Unit>
-}
-
-internal suspend fun CanonicalApi.`chatConnectorAccess`(
-    token: String,
-    `pathThreadId`: String,
-    query: ChatConnectorAccessQuery,
-): Response<ChatConnectorAccess> =
-    `chatConnectorAccessWire`(token, `pathThreadId`, query.toQueryParameters())
-
-internal fun ChatConnectorAccessQuery.toQueryParameters(): Map<String, String> {
-    val value = Json.encodeToJsonElement(ChatConnectorAccessQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    }),
-                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ChatConnectorAccessQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
 internal suspend fun CanonicalApi.`connectorAccountPolicies`(
@@ -1218,7 +1174,7 @@ internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactDetailQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all { it in setOf("sourceKind", "chatThreadId") } &&
+                (value.keys.all { it in setOf("sourceKind", "chatThreadId", "forChat") } &&
                     (!value.containsKey("sourceKind") ||
                         value["sourceKind"].let { field ->
                             (field is JsonPrimitive &&
@@ -1233,6 +1189,10 @@ internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
                                         "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
                                     )
                                     .containsMatchIn(field.content))
+                        }) &&
+                    (!value.containsKey("forChat") ||
+                        value["forChat"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "1")
                         })),
             )
             .count { it } == 1,
@@ -1259,7 +1219,7 @@ internal fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, Stri
                         value["kind"].let { field ->
                             (field is JsonPrimitive &&
                                 field.isString &&
-                                field.content in setOf("file", "html", "artifact"))
+                                field.content in setOf("file", "html", "artifact", "editable-file"))
                         })),
             )
             .count { it } == 1,

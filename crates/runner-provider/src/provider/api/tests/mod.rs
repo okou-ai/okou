@@ -55,39 +55,6 @@ fn active_input_source_requires_a_thread_run() {
     assert!(!supports_thread_active_input(None));
 }
 
-#[test]
-fn builtin_firewall_catalog_resolve_request_uses_bounded_timeout_and_empty_body() {
-    let api = ApiClient::new(
-        HttpClient::new(HttpClientConfig {
-            api_url: "https://api.vm0.dev".to_string(),
-            vercel_bypass: None,
-            client_session_id: "runner-session-test".to_string(),
-            runner_version: env!("CARGO_PKG_VERSION"),
-        })
-        .unwrap(),
-        "runner-token".to_string(),
-    );
-
-    let request = api
-        .builtin_firewall_catalog_resolve_request()
-        .build()
-        .unwrap();
-
-    assert_eq!(request.method(), reqwest::Method::POST);
-    assert_eq!(
-        request.url().path(),
-        routes::runners::builtin_firewalls::resolve::RESOLVE.path
-    );
-    assert_eq!(
-        request.timeout(),
-        Some(&BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT)
-    );
-    assert_eq!(
-        request.body().and_then(reqwest::Body::as_bytes),
-        Some(br#"{}"#.as_slice())
-    );
-}
-
 fn api_client_for_server(server: &MockServer) -> ApiClient {
     api_client_for_url(server.base_url())
 }
@@ -210,13 +177,12 @@ async fn api_client_sync_requires_complete_terminal_diagnostics() {
 }
 
 #[tokio::test]
-async fn api_client_resolves_builtin_firewall_catalog() {
+async fn api_client_gets_builtin_firewall_catalog() {
     let server = MockServer::start_async().await;
     let mock = server
             .mock_async(|when, then| {
-                when.method(POST)
-                    .path(routes::runners::builtin_firewalls::resolve::RESOLVE.path)
-                    .json_body(serde_json::json!({}));
+                when.method(httpmock::Method::GET)
+                    .path(routes::runners::builtin_firewalls::GET.path);
                 then.status(200).json_body(serde_json::json!({
                     "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "catalogVersion": "test-catalog",
@@ -244,7 +210,12 @@ async fn api_client_resolves_builtin_firewall_catalog() {
             .await;
     let api = api_client_for_server(&server);
 
-    let catalog = api.resolve_builtin_firewall_catalog().await.unwrap();
+    let BuiltinFirewallCatalogOutcome::Full { catalog, validator } =
+        api.get_builtin_firewall_catalog(None).await.unwrap()
+    else {
+        panic!("expected a full catalog");
+    };
+    assert!(validator.is_none());
 
     assert_eq!(catalog.catalog_version, "test-catalog");
     assert_eq!(
@@ -257,12 +228,42 @@ async fn api_client_resolves_builtin_firewall_catalog() {
 }
 
 #[tokio::test]
+async fn api_client_rejects_trailing_builtin_firewall_catalog_data() {
+    let body = br#"{
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "catalogVersion": "test-catalog",
+        "firewalls": {
+            "example": {
+                "name": "example",
+                "apis": [{"base": "https://example.com", "auth": {"headers": {}}}]
+            }
+        }
+    } {"secret-trailing-data": true}"#;
+    let server =
+        RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response("200 OK", body))]).await;
+    let api = api_client_for_url(server.url());
+
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
+    let ProviderError::Api(message) = error else {
+        panic!("expected ProviderError::Api, got {error:?}");
+    };
+    assert!(
+        message.starts_with(
+            "builtin firewall catalog GET decode: failed at <root>: trailing characters; syntax error at line "
+        ),
+        "unexpected error: {message}"
+    );
+    assert!(!message.contains("secret-trailing-data"));
+    server.assert_finished().await;
+}
+
+#[tokio::test]
 async fn api_client_rejects_builtin_firewall_catalog_key_name_mismatch() {
     let server = MockServer::start_async().await;
     let mock = server
             .mock_async(|when, then| {
-                when.method(POST)
-                    .path(routes::runners::builtin_firewalls::resolve::RESOLVE.path);
+                when.method(httpmock::Method::GET)
+                    .path(routes::runners::builtin_firewalls::GET.path);
                 then.status(200).json_body(serde_json::json!({
                     "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "catalogVersion": "test-catalog",
@@ -281,7 +282,7 @@ async fn api_client_rejects_builtin_firewall_catalog_key_name_mismatch() {
             .await;
     let api = api_client_for_server(&server);
 
-    let error = api.resolve_builtin_firewall_catalog().await.unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::Api(message) => assert!(
@@ -298,7 +299,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
     let max_bytes = BUILTIN_FIREWALL_CATALOG_MAX_BYTES;
     let max_bytes_usize = usize::try_from(max_bytes).unwrap();
     let expected_error =
-        format!("builtin firewall catalog resolve response body exceeds {max_bytes} bytes");
+        format!("builtin firewall catalog GET response body exceeds {max_bytes} bytes");
 
     let declared_oversized_response = format!(
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -309,7 +310,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(declared_oversized_response)]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api.resolve_builtin_firewall_catalog().await.unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::Api(message) => assert!(
@@ -322,7 +323,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         .next_request("declared oversized builtin firewall catalog request")
         .await;
     assert!(
-        request.contains(routes::runners::builtin_firewalls::resolve::RESOLVE.path),
+        request.contains(routes::runners::builtin_firewalls::GET.path),
         "unexpected request: {request}"
     );
     server.assert_finished().await;
@@ -337,7 +338,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(exact_limit_response)]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api.resolve_builtin_firewall_catalog().await.unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::ApiStatus(error) => {
@@ -350,7 +351,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         .next_request("exact-limit builtin firewall catalog request")
         .await;
     assert!(
-        request.contains(routes::runners::builtin_firewalls::resolve::RESOLVE.path),
+        request.contains(routes::runners::builtin_firewalls::GET.path),
         "unexpected request: {request}"
     );
     server.assert_finished().await;
@@ -367,7 +368,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(chunked_oversized_response)]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api.resolve_builtin_firewall_catalog().await.unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::Api(message) => assert!(
@@ -380,7 +381,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         .next_request("chunked oversized builtin firewall catalog request")
         .await;
     assert!(
-        request.contains(routes::runners::builtin_firewalls::resolve::RESOLVE.path),
+        request.contains(routes::runners::builtin_firewalls::GET.path),
         "unexpected request: {request}"
     );
     server.assert_finished().await;
@@ -1097,8 +1098,8 @@ async fn api_client_builtin_catalog_decode_path_redacts_firewall_map_keys() {
     let server = MockServer::start_async().await;
     let mock = server
             .mock_async(|when, then| {
-                when.method(POST)
-                    .path(routes::runners::builtin_firewalls::resolve::RESOLVE.path);
+                when.method(httpmock::Method::GET)
+                    .path(routes::runners::builtin_firewalls::GET.path);
                 then.status(200).json_body(serde_json::json!({
                     "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "catalogVersion": "test-catalog",
@@ -1112,7 +1113,7 @@ async fn api_client_builtin_catalog_decode_path_redacts_firewall_map_keys() {
             })
             .await;
     let api = api_client_for_server(&server);
-    let error = api.resolve_builtin_firewall_catalog().await.unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
     let ProviderError::Api(error) = error else {
         panic!("expected ProviderError::Api");
     };

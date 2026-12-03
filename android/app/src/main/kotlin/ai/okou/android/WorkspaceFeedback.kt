@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatMarkAllReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
@@ -196,6 +195,8 @@ internal fun WorkspaceChatFeedback(
     onFocusedConversationUndo: () -> Unit,
     provisionalChats: List<ProvisionalChat>,
     visibleConversationId: String?,
+    firstSendFailure: FeedbackReceipt<Int>?,
+    dismissFirstSendFailure: (FeedbackReceipt<Int>) -> Unit,
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
     runControls: ConversationRunControls?,
@@ -300,6 +301,17 @@ internal fun WorkspaceChatFeedback(
     PaneFeedback(
         errors =
             listOf(
+                firstSendFailure?.let { error ->
+                    PaneFeedbackError(error.order) {
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            error,
+                            stringResource(error.value),
+                        ) {
+                            dismissFirstSendFailure(error)
+                        }
+                    }
+                },
                 conversationError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
                         ChatRowFailureFeedback(chats, list, error, conversationSnackbar)
@@ -425,7 +437,13 @@ internal fun WorkspaceChatFeedback(
                 },
                 batchError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
-                        MarkAllReadFailureSnackbar(chats, error, listSnackbar)
+                        PaneFeedbackFailure(
+                            listSnackbar,
+                            error,
+                            stringResource(R.string.chat_mark_all_read_failed),
+                        ) {
+                            chats.dismissMarkAllReadFailure(error)
+                        }
                     }
                 },
                 refreshError?.let { (order, messageId) ->
@@ -482,26 +500,6 @@ private fun ProjectDeleteSnackbar(
         } finally {
             chats.dismissProjectDeleteFeedback(feedback)
         }
-    }
-}
-
-@Composable
-private fun MarkAllReadFailureSnackbar(
-    chats: ChatListModel,
-    failure: ChatMarkAllReadFailure,
-    snackbar: SnackbarHostState,
-) {
-    val message =
-        if (failure.confirmed == 0) stringResource(R.string.chat_mark_all_read_failed)
-        else
-            stringResource(
-                R.string.chat_mark_all_read_partial_failed,
-                failure.confirmed,
-                failure.failed,
-            )
-    LaunchedEffect(chats, snackbar, failure.feedbackOrder, message) {
-        snackbar.showFeedbackFailure(message)
-        chats.dismissMarkAllReadFailure(failure)
     }
 }
 

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -183,14 +182,6 @@ internal fun ChatComposerField(
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
-    val confirmationOnly = entry.pending?.firstInput?.confirmationOnly == true
-    val checkingFirstInput = confirmationOnly && target.key in state.busy
-    val checkFirstInput =
-        if (confirmationOnly && !checkingFirstInput)
-            remember(model, target) {
-                { model.observe(target) }
-            }
-        else null
     var choosingDestination by remember(target.key) { mutableStateOf(false) }
     var namingDestination by remember(target.key) { mutableStateOf(false) }
     var destinationReturn by
@@ -227,22 +218,14 @@ internal fun ChatComposerField(
                                     ?: stringResource(R.string.chat_project_name)
                     ComposerDestination(
                         name,
-                        if (projectId == null && selectedDestination.projectName == null) null
-                        else R.drawable.ic_folder,
+                        when {
+                            selectedDestination.projectName != null ->
+                                R.drawable.ic_create_new_folder
+                            projectId != null -> R.drawable.ic_folder
+                            else -> null
+                        },
                         onSelect = openDestination,
                         selectionEnabled = !workspaceSendPending && state.journal != null,
-                        notice =
-                            when {
-                                checkingFirstInput ->
-                                    stringResource(R.string.composer_checking_delivery)
-                                confirmationOnly -> stringResource(R.string.composer_unconfirmed)
-                                entry.destinationUnavailable ->
-                                    stringResource(R.string.composer_project_target_unavailable)
-                                entry.pending == null && target.key in state.failed ->
-                                    stringResource(R.string.composer_first_send_rejected)
-                                else -> null
-                            },
-                        onCheckDelivery = checkFirstInput,
                     )
                 }
     if (sendProjects != null && choosingDestination && !workspaceSendPending) {
@@ -507,7 +490,7 @@ internal fun ChatComposerField(
                 target,
                 state,
                 entry,
-                showDeliveryFeedback = submitInPlace == null && !confirmationOnly,
+                showRecoveryRetry = submitInPlace == null,
             )
             Column(
                 Modifier.fillMaxWidth()
@@ -560,6 +543,7 @@ internal fun ChatComposerField(
                         },
                         restoreImage = returnImage,
                         onImageFocusRestored = { returnImage = null },
+                        canRemove = editAvailable,
                     )
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
@@ -897,7 +881,7 @@ private fun ComposerFeedback(
     target: ComposerTarget,
     state: ComposerState,
     entry: ComposerEntry,
-    showDeliveryFeedback: Boolean,
+    showRecoveryRetry: Boolean,
 ) {
     val actionColors =
         ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
@@ -928,25 +912,15 @@ private fun ComposerFeedback(
             Text(stringResource(R.string.composer_restore_draft))
         }
     }
-    if (!showDeliveryFeedback) return
-    val busy = target.key in state.busy
+    val pendingEventId = entry.pending?.eventId
     if (
-        entry.pending != null &&
-            entry.pending.started == null &&
-            (!busy || target.key in state.checking)
+        showRecoveryRetry &&
+            target.key !in state.busy &&
+            pendingEventId != null &&
+            pendingEventId == entry.recovery?.send?.clientEventId
     ) {
-        FlowRow {
-            TextButton(
-                onClick = { model.observe(target) },
-                enabled = !busy,
-                colors = actionColors,
-            ) {
-                Text(stringResource(R.string.composer_check))
-            }
-            TextButton(onClick = { model.retry(target) }, enabled = !busy, colors = actionColors) {
-                Text(stringResource(R.string.composer_retry))
-            }
+        TextButton(onClick = { model.retry(target) }, colors = actionColors) {
+            Text(stringResource(R.string.composer_retry))
         }
     }
-    if (target.key in state.unobserved) Text(stringResource(R.string.composer_not_observed))
 }

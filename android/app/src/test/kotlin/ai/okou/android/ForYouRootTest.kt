@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
@@ -130,19 +131,70 @@ class ForYouRootApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35])
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ForYouRootTest {
+abstract class ForYouRootFixture {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    private val application
+    protected val application
         get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
 
-    private val feed
+    internal val feed
         get() = application.feed
 
     @After fun close() = application.close(compose)
 
+    protected fun openFeed() {
+        application.releaseSummary.countDown()
+        compose.waitUntil(10_000) {
+            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull() != null
+        }
+        compose.onNodeWithTag("for_you_entry").performClick()
+        awaitText(FIRST_SUGGESTION_TITLE)
+    }
+
+    protected fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+
+    protected fun awaitDestination(name: String) {
+        val editor =
+            compose.onNodeWithContentDescription(
+                label(R.string.composer_project_destination, label(R.string.for_you_note), name),
+            )
+        compose.waitUntil(10_000) { editor.fetchSemanticsNodeOrNull() != null }
+        editor.assertIsDisplayed()
+        compose
+            .onNodeWithTag("composer_destination")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+    }
+
+    protected fun awaitText(text: String) {
+        compose.waitUntil(10_000) {
+            compose.onNodeWithText(text).fetchSemanticsNodeOrNull() != null
+        }
+        compose.onNodeWithText(text).assertIsDisplayed()
+    }
+
+    protected fun SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
+        try {
+            fetchSemanticsNode()
+        } catch (_: AssertionError) {
+            null
+        }
+
+    protected fun assertNoSnackbar() {
+        compose
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
+                useUnmergedTree = true,
+            )
+            .assertDoesNotExist()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouRootTest : ForYouRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
     fun inboxOpensWhileSummaryIsPendingAndCountFollowsVisibleCards() {
@@ -445,39 +497,6 @@ class ForYouRootTest {
     }
 
     @Test
-    fun aRejectedDirectionRetriesInTheUpdatedExistingChat() {
-        val fixture = feed
-        fixture.firstDirectionThread = null
-        fixture.composer.rejectSend = true
-        val revisedTitle = "Prioritize the revised interview notes"
-        fixture.composer.beforeSendReturn = {
-            fixture.firstSuggestionTitle = revisedTitle
-            fixture.firstDirectionThread = CHAT_PERSONAL
-        }
-        openFeed()
-        compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
-        awaitDestination(label(R.string.composer_new))
-        val input = compose.onNodeWithTag("message_input")
-        input.performTextInput(SUGGESTION_NOTE)
-        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
-        awaitText(label(R.string.for_you_action_failed))
-        awaitText(revisedTitle)
-        input.assertTextContains(SUGGESTION_NOTE)
-        assertTrue(fixture.composer.inputs.isEmpty())
-
-        fixture.composer.rejectSend = false
-        compose.onNodeWithText(label(R.string.retry)).performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
-        val created = fixture.composer.created.single().getValue("clientThreadId")
-        val requests = fixture.composer.requests.filter { it.path == "/api/chat/events" }
-        assertEquals(2, requests.size)
-        val first = Json.parseToJsonElement(requests.first().body.clone().readUtf8()).jsonObject
-        assertEquals(created, first.getValue("threadId"))
-        val sent = fixture.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, sent.getValue("threadId").jsonPrimitive.content)
-    }
-
-    @Test
     fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() = withHardwareKeyboard {
         val fixture = feed
         fixture.failFeedback = true
@@ -525,52 +544,6 @@ class ForYouRootTest {
         assertEquals(2, fixture.feedback.size)
         assertEquals(fixture.feedback[0], fixture.feedback[1])
         assertNotNull(fixture.feedback[0]["snapshot"])
-    }
-
-    @Test
-    fun customDirectionKeepsNoteAndRepairsFeedReceiptWithTheOriginalInput() {
-        val fixture = feed
-        fixture.composer.disconnectSend = true
-        openFeed()
-        val action = label(R.string.for_you_write)
-        compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitDestination("Personal chat")
-        compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
-        compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
-        compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitDestination("Personal chat")
-        compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
-        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
-        awaitText(label(R.string.for_you_action_failed))
-        compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
-        compose.onNodeWithText(action).performScrollTo().performClick()
-        awaitDestination("Personal chat")
-        compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
-        fixture.composer.disconnectSend = false
-        compose.onNodeWithText(label(R.string.retry)).performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
-        val send = fixture.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
-        val parts = send.getValue("userMessage").jsonObject.getValue("parts").jsonArray
-        assertTrue(
-            parts[0].jsonObject.getValue("text").jsonPrimitive.content.contains(FIRST_SUGGESTION),
-        )
-        assertEquals(
-            SUGGESTION_NOTE,
-            parts[1]
-                .jsonObject
-                .getValue("note")
-                .jsonArray
-                .single()
-                .jsonObject
-                .getValue("text")
-                .jsonPrimitive
-                .content,
-        )
-        assertTrue(fixture.consumes.isEmpty())
-        val attempts = fixture.composer.requests.filter { it.path == "/api/chat/events" }
-        assertEquals(2, attempts.size)
-        assertEquals(attempts[0].body.clone().readUtf8(), attempts[1].body.clone().readUtf8())
     }
 
     @Test
@@ -911,15 +884,6 @@ class ForYouRootTest {
         assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
     }
 
-    private fun openFeed() {
-        application.releaseSummary.countDown()
-        compose.waitUntil(10_000) {
-            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull() != null
-        }
-        compose.onNodeWithTag("for_you_entry").performClick()
-        awaitText(FIRST_SUGGESTION_TITLE)
-    }
-
     private fun reloadFeed() {
         compose.runOnIdle {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
@@ -942,8 +906,6 @@ class ForYouRootTest {
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {
             pressKey(Key.Enter)
         }
-
-    private fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
 
     private fun addUnreadableDirectionAttachment(): SemanticsNodeInteraction {
         val selection = Uri.parse("content://unavailable-test-document/unavailable.txt")
@@ -971,38 +933,4 @@ class ForYouRootTest {
         }
         return attachment
     }
-
-    private fun awaitDestination(name: String) {
-        val editor =
-            compose.onNodeWithContentDescription(
-                label(R.string.composer_project_destination, label(R.string.for_you_note), name),
-            )
-        compose.waitUntil(10_000) { editor.fetchSemanticsNodeOrNull() != null }
-        editor.assertIsDisplayed()
-        compose.onNodeWithTag("composer_destination", useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(10_000) {
-            compose.onNodeWithText(text).fetchSemanticsNodeOrNull() != null
-        }
-        compose.onNodeWithText(text).assertIsDisplayed()
-    }
-
-    private fun assertNoSnackbar() {
-        compose
-            .onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
-                useUnmergedTree = true,
-            )
-            .assertDoesNotExist()
-    }
 }
-
-private fun androidx.compose.ui.test.SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
-    try {
-        fetchSemanticsNode()
-    } catch (_: AssertionError) {
-        null
-    }

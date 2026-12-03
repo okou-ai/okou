@@ -106,7 +106,7 @@
     },
     {
       "path": "/api/cron/prune-storage-presigned-urls",
-      "schedule": "* * * * *"
+      "schedule": "0 * * * *"
     },
     {
       "path": "/api/cron/computer-use-screenshot-cleanup",

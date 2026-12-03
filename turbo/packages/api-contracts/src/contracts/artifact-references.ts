@@ -120,6 +120,7 @@ export const artifactReferencesContract = c.router({
         expiresAt: string().optional(),
         downloadUrl: zUrl(),
         sharedThreadSnapshot: literal(true).optional(),
+        editorArtifactId: uuid().optional(),
         preview: object({
           filename: string(),
           contentType: string(),
@@ -137,9 +138,10 @@ export const artifactReferencesContract = c.router({
     method: "GET",
     path: "/api/artifact-references/:reference",
     headers: authHeadersSchema,
-    // Typed resolution is owner-only for management, cloning, and generation.
-    // Agent downloads use read to authorize shared content as well.
-    query: object({ kind: zEnum(["file", "html", "artifact"]).optional() }),
+    // Management selectors are owner-only. The editable-file selector requires the current editor grant.
+    query: object({
+      kind: zEnum(["file", "html", "artifact", "editable-file"]).optional(),
+    }),
     pathParams: object({
       reference: string().regex(
         /^(?:[a-f0-9]{32}|[a-z0-9]{10})(?:\.[a-z0-9]{1,12})?$/u,
@@ -153,6 +155,7 @@ export const artifactReferencesContract = c.router({
         // A denied App action retains a guarded URL for installed native readers.
         downloadAllowed: boolean().optional(),
         sharedThreadSnapshot: literal(true).optional(),
+        editorArtifactId: uuid().optional(),
         filename: string(),
         contentType: string(),
         previewImageUrl: artifactUrlSchema.optional(),

@@ -1,40 +1,24 @@
-import { command, state } from "ccstate";
 import { CLIENT_FORCE_UPGRADE_STATUS } from "@okouai/api-contracts/contracts/client-headers";
 
-const FORCE_UPGRADE_REQUIRED_EVENT = "force-upgrade-required";
-
-const forceUpgradeDialogOpenState$ = state(false);
-
-export const forceUpgradeDialogOpen$ = forceUpgradeDialogOpenState$;
-
-export function reportForceUpgradeRequired(): void {
-  window.dispatchEvent(new Event(FORCE_UPGRADE_REQUIRED_EVENT));
+function reportForceUpgradeRequired(): never {
+  const okou = window._okou;
+  if (!okou) {
+    throw new Error("Platform lifecycle was not initialized");
+  }
+  okou.requireForceUpgrade();
+  okou.rootSignal.throwIfAborted();
+  throw new Error("Platform force upgrade did not abort root signal");
 }
 
+/**
+ * Abort the running application lifecycle and reload (falling back to the
+ * static upgrade prompt on a repeat 426 loop) when the API rejects this client
+ * version with HTTP 426.
+ */
 export function reportForceUpgradeResponse(response: {
   readonly status: number;
-}): boolean {
+}): void {
   if (response.status === CLIENT_FORCE_UPGRADE_STATUS) {
     reportForceUpgradeRequired();
-    return true;
   }
-  return false;
 }
-
-export const listenForceUpgradeDialog$ = command(
-  ({ set }, signal: AbortSignal) => {
-    if (signal.aborted) {
-      return;
-    }
-
-    const onRequired = () => {
-      set(forceUpgradeDialogOpenState$, true);
-    };
-    const removeListener = () => {
-      window.removeEventListener(FORCE_UPGRADE_REQUIRED_EVENT, onRequired);
-    };
-
-    window.addEventListener(FORCE_UPGRADE_REQUIRED_EVENT, onRequired);
-    signal.addEventListener("abort", removeListener, { once: true });
-  },
-);

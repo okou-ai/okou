@@ -38,6 +38,8 @@ import { artifactCatalogRoutes } from "../artifact-catalog";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -851,6 +853,57 @@ test("a partial copy failure leaves no usable share and cleans copied private by
   });
   expect(catalog.artifacts).toStrictEqual([]);
   expect(f.objects.has(file.key)).toBeTruthy();
+});
+
+test("a shared conversation stays readable and cannot be edited even with artifact editor roles enabled", async () => {
+  const f = await fixture();
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: f.actor.userId, orgId: f.actor.orgId! },
+    {
+      [FeatureSwitchKey.ArtifactSharingRoles]: true,
+      [FeatureSwitchKey.ArtifactLibrary]: true,
+    },
+  );
+  const selection = await f.selection("Published conversation");
+  const { body } = await accept(share(f.actor, selection), [201]);
+  const view = await accept(
+    api()(sharedThreadsContract).get({ params: { id: body.id } }),
+    [200],
+  );
+  expect(
+    view.body.messages.map((message) => {
+      return message.content;
+    }),
+  ).toContain("Published conversation");
+  const catalog = await chat.listArtifactCatalog(f.actor, {
+    kind: "shared-thread",
+    chatThreadId: selection.threadId,
+  });
+  expect(catalog.artifacts).toHaveLength(1);
+  const params = { artifactId: catalog.artifacts[0]!.id };
+  const member = { ...bdd.user(), orgId: f.actor.orgId };
+  for (const recipient of [f.actor, member]) {
+    const extraHeaders = headers(recipient);
+    await accept(
+      api()(artifactAccessContract).getEditableContent({
+        extraHeaders,
+        params,
+      }),
+      [404],
+    );
+    await accept(
+      api()(artifactAccessContract).prepareContentEdit({
+        extraHeaders,
+        params,
+        body: {
+          baseRevision: randomUUID(),
+          content: { kind: "file", size: 1, sha256: "0".repeat(64) },
+        },
+      }),
+      [404],
+    );
+  }
 });
 
 test("independent thread snapshots use different short references and revoke separately", async () => {

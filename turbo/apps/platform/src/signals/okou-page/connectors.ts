@@ -349,7 +349,7 @@ export function createComposerConnectorSignals(
 ): ComposerConnectorSignals {
   const resources = createConnectorResourceSignals(threadId);
   const phoneAccess = createPhoneUseAccessSignals(resources, threadId);
-  const chatAccess = createChatConnectorAccessSignals(threadId);
+  const chatAccess = createChatConnectorAccessSignals();
   const ui = createConnectorUiSignals(resources, chatAccess);
   const addDialogKeyword$ = computed((get) => {
     return get(ui.connectorUiState$).addDialogSearch;

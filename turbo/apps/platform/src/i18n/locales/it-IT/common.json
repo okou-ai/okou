@@ -659,6 +659,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Aggiungi alla chat",
       "categories": {
         "all": "Tutti",
         "audio": "Audio",
@@ -696,15 +697,21 @@
     "people": {
       "accounts": "Membri corrispondenti dello spazio di lavoro",
       "anyone": "Chiunque",
+      "canEdit": "Può modificare",
+      "canView": "Può visualizzare",
       "invitationProcessed": "Invito alla condivisione elaborato",
+      "invitePeople": "Invita persone",
+      "inviteRole": "Ruolo dell’invito",
       "label": "Condividi con persone",
       "noAccounts": "Nessun membro corrispondente. Inserisci un indirizzo e-mail completo per invitare.",
       "owner": "Proprietario",
       "placeholder": "Nome o indirizzo e-mail",
       "remove": "Rimuovi l’accesso di {{email}}",
+      "removeAccess": "Rimuovi accesso",
       "removed": "Accesso rimosso",
       "restricted": "Persone invitate",
       "restrictedDescription": "Solo tu e le persone invitate",
+      "scope": "Condividi con",
       "searching": "Ricerca dei membri dello spazio di lavoro…",
       "searchUnavailable": "La ricerca dei membri non è temporaneamente disponibile. Riprova tra poco.",
       "share": "Invita",
@@ -713,6 +720,8 @@
       "workspace": "Spazio di lavoro",
       "workspaceDescription": "Membri di {{organization}} e persone invitate",
       "workspaceDescriptionUnnamed": "Membri dello spazio di lavoro e persone invitate",
+      "workspaceInherited": "I membri dello spazio di lavoro possono ancora modificare.",
+      "workspaceMembers": "Membri di {{organization}}",
       "you": "{{name}} (tu)"
     },
     "preview": {
@@ -1676,11 +1685,10 @@
       "attach": "Allega",
       "fileTooLarge": "{{filename}} supera il limite di 5 GB",
       "googleDrivePicker": {
-        "action": "Google Drive (demo)",
+        "action": "Carica da Google Drive",
         "authorizationError": "Impossibile aprire Google Drive. Controlla le autorizzazioni dei popup e le impostazioni delle origini consentite in Google Cloud, poi riprova.",
-        "description": "Prova il selettore di file ufficiale di Google. Questa demo mostra solo i file selezionati e non li importa nella chat.",
-        "selected": "File selezionati",
-        "setupError": "Google Picker non è configurato o non è stato possibile caricarlo. Controlla il client Google Cloud, la chiave API, il numero del progetto e le origini consentite."
+        "otherAccount": "Usa un altro Account Google",
+        "switchAccount": "Cambia account"
       },
       "imageUnavailable": "[Immagine non disponibile: {{filename}}]",
       "loadingFile": "Caricamento in corso {{filename}}",
@@ -1903,6 +1911,9 @@
       },
       "explore": "Esplora",
       "exploreWhatsNew": "Scopri le novità",
+      "quickActions": {
+        "title": "Azioni rapide"
+      },
       "research": {
         "description": "Traffico, annunci, prodotti, argomenti",
         "items": {
@@ -2094,17 +2105,19 @@
       "unsupportedIntelMac": "Richiede un Mac Apple Silicon",
       "yourComputer": "Il tuo computer"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Account del connettore",
-      "actionFailed": "Impossibile cambiare account.",
+      "actionFailed": "Impossibile confermare l’accesso all’account.",
+      "allowed": "Accesso a {{account}} consentito",
       "allowForHour": "Consenti per 1 ora",
+      "continuationSent": "Richiesta di continuare inviata",
+      "continue": "Continua",
+      "continuing": "Continuazione…",
       "customConnector": "Connettore personalizzato",
       "loadFailed": "Impossibile caricare questo account del connettore.",
-      "memberScope": "Consenti in tutte le tue chat. Seleziona questo account qui.",
+      "memberScope": "Consenti l’accesso in tutte le tue chat.",
       "reconnectRequired": "È necessario riconnettersi. Le esecuzioni successive potrebbero usare l'alternativa esistente.",
-      "selected": "Passaggio a {{account}} completato",
-      "switching": "Cambio in corso...",
-      "title": "Passare a {{account}}?",
+      "title": "Consentire l’accesso a {{account}}?",
       "unavailableDescription": "Questo account non esiste o non è disponibile per questo connettore.",
       "unavailableTitle": "Account non disponibile"
     },
@@ -2355,6 +2368,40 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Comprimi tutto",
+        "collapseEmail": "Comprimi {{subject}}",
+        "discard": "Elimina",
+        "discarded": "Eliminata",
+        "discarding": "Eliminazione…",
+        "discardTitle": "Eliminare {{quantity}} bozze?",
+        "draftCount_one": "{{count}} bozza",
+        "draftCount_many": "{{count}} bozze",
+        "draftCount_other": "{{count}} bozze",
+        "emailCount_one": "{{count}} email",
+        "emailCount_many": "{{count}} email",
+        "emailCount_other": "{{count}} email",
+        "expandAll": "Espandi tutto",
+        "expandEmail": "Espandi {{subject}}",
+        "failed": "Non riuscito",
+        "fromSender": "Da: {{sender}}",
+        "noDrafts": "Non ci sono più bozze",
+        "review": "Controlla il gruppo di email",
+        "selectEmail": "Seleziona {{subject}}",
+        "selectReady": "Seleziona tutte le email pronte",
+        "sendEmails_one": "Invia {{count}} email",
+        "sendEmails_many": "Invia {{count}} email",
+        "sendEmails_other": "Invia {{count}} email",
+        "sendTitle_one": "Invia {{count}} email?",
+        "sendTitle_many": "Invia {{count}} email?",
+        "sendTitle_other": "Invia {{count}} email?",
+        "sentCount_one": "{{count}} inviata",
+        "sentCount_many": "{{count}} inviate",
+        "sentCount_other": "{{count}} inviate",
+        "separateEmails": "Ogni bozza verrà inviata separatamente.",
+        "unknown": "Esito sconosciuto",
+        "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",
@@ -2579,10 +2626,8 @@
       "commentLabel": "Commento aggiuntivo (facoltativo)",
       "commentPlaceholder": "Dicci cosa ti aspettavi (facoltativo)",
       "description": "Scegli un motivo o aggiungi un commento. Puoi anche inviare senza compilare nulla.",
-      "dislike": "Non mi piace la risposta",
       "goodResponse": "Buona risposta",
       "label": "Valuta la risposta",
-      "like": "Mi piace la risposta",
       "reasons": {
         "formatting": "Formattazione poco curata",
         "inaccurate": "Risultato inesatto",
@@ -2592,8 +2637,6 @@
         "slow": "Troppo lento o bloccato"
       },
       "reasonsLabel": "Motivi (facoltativi)",
-      "removeDislike": "Rimuovi «Non mi piace»",
-      "removeLike": "Rimuovi «Mi piace»",
       "submit": "Invia feedback",
       "submitFailed": "Non è stato possibile inviare il feedback. Riprova.",
       "thanks": "Grazie per il tuo feedback",
@@ -4650,6 +4693,8 @@
       "promptLabel": "Richiesta di onboarding",
       "promptTitle": "Personalizza questa attività"
     },
+    "prefillSendFailed": "Invio della bozza non riuscito. Controlla i file selezionati e riprova.",
+    "prefillUnavailable": "Il link è scaduto o non è valido. Puoi scrivere una nuova richiesta qui sotto.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Fai ricerche sul web, trova persone e crea immagini con Okou. Questi strumenti sono attivi per impostazione predefinita; puoi modificarli ora o più tardi.",
@@ -6564,8 +6609,12 @@
       },
       "toasts": {
         "deleted": "Area di lavoro eliminata",
+        "invitationAlreadyAccepted": "Questo invito è già stato accettato.",
         "invitationRevoked": "Invito revocato",
+        "invitationRevokeRateLimited": "Troppe richieste di invito. Riprova a revocare l’invito più tardi.",
+        "invitationSendRateLimited": "Troppe richieste di invito. Riprova a inviare l’invito più tardi.",
         "invitationSent": "Invito inviato a {{email}}",
+        "invitationUnavailable": "Questo invito non è più disponibile.",
         "left": "Hai lasciato l'area di lavoro",
         "memberRemoved": "Rimosso {{email}}",
         "membershipRequestAccepted": "Richiesta di adesione accettata",
@@ -6606,10 +6655,6 @@
       "description": "Fai un altro tentativo o contattaci",
       "help": "Siamo qui per aiutarti",
       "title": "Ops! Qualcosa è andato storto"
-    },
-    "forceUpgrade": {
-      "description": "Abbiamo rilasciato nuove funzionalità in {{brandName}}. Aggiorna per usare la versione più recente.",
-      "title": "Aggiornamento richiesto"
     },
     "mermaid": {
       "diagramLabel": "Diagramma",

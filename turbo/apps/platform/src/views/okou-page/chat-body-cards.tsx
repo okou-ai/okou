@@ -58,7 +58,7 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { AlertCircle, Coins, Image, Loader2, Play } from "lucide-react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
 
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
@@ -79,6 +79,7 @@ import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx"
 import { RemoteDeviceApprovalCard } from "./remote-device-approval-card.tsx";
 import { SubscriptionResetCard } from "./subscription-reset-card.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
+import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
 import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 
 type ChatImagePreviewLinkProps = {
@@ -308,17 +309,23 @@ export function MarkdownCardView({
   card: MarkdownCardRef;
   label?: string;
 }) {
+  if (card.kind === "artifact") {
+    return (
+      <ArtifactCardView
+        signals={card.signals}
+        threadId={card.threadId}
+        eventId={card.eventId}
+        label={label}
+      />
+    );
+  }
+  return renderMarkdownActionCard(card);
+}
+
+function renderMarkdownActionCard(
+  card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
+): ReactElement {
   switch (card.kind) {
-    case "artifact": {
-      return (
-        <ArtifactCardView
-          signals={card.signals}
-          threadId={card.threadId}
-          eventId={card.eventId}
-          label={label}
-        />
-      );
-    }
     case "subscription-reset": {
       return <SubscriptionResetCard signals={card.signals} />;
     }
@@ -371,6 +378,9 @@ export function MarkdownCardView({
     }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
+    }
+    case "mail-draft-batch": {
+      return <MailDraftBatchCard signals={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;
@@ -583,7 +593,7 @@ function ExactReconnectConnectorActionCard({
       <ChatCard className="flex h-full w-full items-center gap-3 px-4 py-3">
         <span className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
           {t(($) => {
-            return $.chat.connectorAccountSwitch.loadFailed;
+            return $.chat.connectorAccountApproval.loadFailed;
           })}
         </span>
       </ChatCard>

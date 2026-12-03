@@ -143,24 +143,7 @@ private struct ArtifactPreviewContent: View {
       }
       .task(id: value.data?.artifact.id) { await prepareImageCovers() }
     } actions: {
-      if artifact.kind == .image, let content = value.data {
-        if content.image(-1) != nil {
-          Button {
-            viewer.navigateImage(-1, content: content, previewID: preview.id)
-          } label: {
-            OkouToolbarIcon("chevron-left")
-          }
-          .accessibilityLabel("Previous image")
-        }
-        if content.image(1) != nil {
-          Button {
-            viewer.navigateImage(1, content: content, previewID: preview.id)
-          } label: {
-            OkouToolbarIcon("chevron-right")
-          }
-          .accessibilityLabel("Next image")
-        }
-      }
+      if let imageNavigation { MessageImageNavigationButtons(navigation: imageNavigation) }
       if let text = value.data?.text {
         Button {
           UIPasteboard.general.string = text.text
@@ -193,7 +176,13 @@ private struct ArtifactPreviewContent: View {
   }
 
   @ViewBuilder private var content: some View {
-    if let error = value.error {
+    if let error = value.error, imageNavigation != nil {
+      MessageFilePreview(
+        kind: .image, symbol: artifact.symbol, file: nil, thumbnail: nil,
+        error: MessageArtifactStore.message(for: error),
+        canRetry: ChatRequestFailure.canRetry(error),
+        retry: viewer.retry, imageNavigation: imageNavigation)
+    } else if let error = value.error {
       OkouEmptyState(
         "Unable to open result", icon: "file-warning",
         description: Text(MessageArtifactStore.message(for: error))
@@ -273,8 +262,12 @@ private struct ArtifactPreviewContent: View {
       imageNavigation: imageNavigation)
   }
 
+  private var imageGroup: MessageArtifactPreviewRead.Content? {
+    value.data ?? preview.pendingImageStack
+  }
+
   private var imageNavigation: MessageImageNavigation? {
-    guard let content = value.data, artifact.kind == .image,
+    guard let content = imageGroup, artifact.kind == .image,
       content.image(-1) != nil || content.image(1) != nil
     else { return nil }
     return MessageImageNavigation(
@@ -288,7 +281,7 @@ private struct ArtifactPreviewContent: View {
   }
 
   private func prepareImageCovers() async {
-    guard let content = value.data, content.artifact.kind == .image else { return }
+    guard let content = imageGroup, content.artifact.kind == .image else { return }
     async let previous: Void = prepareImageCover(-1, content: content)
     async let next: Void = prepareImageCover(1, content: content)
     _ = await (previous, next)

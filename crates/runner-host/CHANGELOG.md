@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.12.50](https://github.com/okou-ai/okou/compare/runner-host-v0.12.49...runner-host-v0.12.50) (2026-12-03)
+
+## [0.12.49](https://github.com/okou-ai/okou/compare/runner-host-v0.12.48...runner-host-v0.12.49) (2026-12-03)
+
+## [0.12.48](https://github.com/okou-ai/okou/compare/runner-host-v0.12.47...runner-host-v0.12.48) (2026-12-03)
+
+## [0.12.47](https://github.com/okou-ai/okou/compare/runner-host-v0.12.46...runner-host-v0.12.47) (2026-12-03)
+
+## [0.12.46](https://github.com/okou-ai/okou/compare/runner-host-v0.12.45...runner-host-v0.12.46) (2026-12-02)
+
+## [0.12.45](https://github.com/okou-ai/okou/compare/runner-host-v0.12.44...runner-host-v0.12.45) (2026-12-02)
+
+
+### Documentation
+
+* **runner-host:** clarify effective uid for directory modes ([#52993](https://github.com/okou-ai/okou/issues/52993)) ([75b4b3a](https://github.com/okou-ai/okou/commit/75b4b3a58af09ea7bb3f042b7d85e2fb32b0217c))
+
 ## [0.12.44](https://github.com/okou-ai/okou/compare/runner-host-v0.12.43...runner-host-v0.12.44) (2026-12-02)
 
 ## [0.12.43](https://github.com/okou-ai/okou/compare/runner-host-v0.12.42...runner-host-v0.12.43) (2026-12-02)

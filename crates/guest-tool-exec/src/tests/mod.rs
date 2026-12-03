@@ -188,23 +188,3 @@ fn hook_rejects_nul_with_existing_denial_behavior() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(error.to_string(), "Bash command contains a null byte");
 }
-
-#[test]
-fn malformed_hook_payload_fails_closed() {
-    let error = rewrite_pre_tool_use_hook(
-        &mut br#"{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{}}"#.as_slice(),
-        &mut Vec::new(),
-    )
-    .unwrap_err();
-    let mut output = Vec::new();
-    write_hook_denial(&mut output, &error.to_string()).unwrap();
-    let output: Value = serde_json::from_slice(&output).unwrap();
-
-    assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
-    assert!(
-        output["hookSpecificOutput"]["permissionDecisionReason"]
-            .as_str()
-            .unwrap()
-            .contains("expected a PreToolUse Bash hook payload")
-    );
-}

@@ -1,45 +1,18 @@
-import { waitUntil } from "../context/wait-until";
-import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
 
-import type {
-  AgentEvent,
-  EventConsumerPayload,
-} from "../../lib/event-consumer/verify";
+import type { AgentEvent, RunEventBatch } from "../../lib/run-events";
 import { eventDeliveryUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation, isLockNotAvailable } from "../../lib/pg-errors";
 import { now } from "../../lib/time";
-import type { SandboxAuth } from "../../types/auth";
-import { ingestAxiomEvents$ } from "./agent-event-consumer-axiom.service";
-import {
-  materializeRunOutputEvents$,
-  publishMaterializedChatProjection$,
-  type MaterializedChatProjection,
-} from "./agent-event-consumer-run-output.service";
+import { materializeRunOutputEvents$ } from "./run-output-materialization.service";
 import {
   AgentEventRunNotFoundError,
   RunOutputDiagnostics,
 } from "./run-content-ownership.service";
-import { joinAll, settle, tapError } from "../utils";
+import { settle } from "../utils";
 
 const L = logger("webhook:events");
-
-interface AgentEventsBody {
-  readonly runId: string;
-  readonly events: readonly AgentEvent[];
-}
-
-interface ReceiveAgentEventsParams {
-  readonly auth: SandboxAuth;
-  readonly body: AgentEventsBody;
-}
-
-interface AcceptedAgentEvents {
-  readonly payload: EventConsumerPayload;
-  readonly chatProjection: MaterializedChatProjection | null;
-  readonly debugRun: boolean | null;
-}
 
 function eventRange(events: readonly AgentEvent[]): {
   readonly firstSequence: number;
@@ -51,88 +24,13 @@ function eventRange(events: readonly AgentEvent[]): {
   };
 }
 
-function immutableEventPayload(
-  auth: SandboxAuth,
-  body: AgentEventsBody,
-): EventConsumerPayload {
-  return Object.freeze({
-    runId: body.runId,
-    events: Object.freeze([...body.events]),
-    context: Object.freeze({
-      userId: auth.userId,
-      orgId: auth.orgId,
-    }),
-  });
-}
-
-export const dispatchOptionalAgentEventConsumers$ = command(
-  async (
-    { set },
-    accepted: AcceptedAgentEvents,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const startedAt = now();
-    const { payload } = accepted;
-    const axiomTrace = tapError(
-      set(ingestAxiomEvents$, payload, signal, {
-        debugRun: accepted.debugRun,
-      }),
-      (error) => {
-        L.error("Optional Axiom trace delivery failed", {
-          runId: payload.runId,
-          ...eventRange(payload.events),
-          error,
-        });
-      },
-    );
-
-    const chatPublication = (async () => {
-      if (accepted.chatProjection) {
-        const projection = accepted.chatProjection;
-        if (projection.insertedRowCount > 0 && !projection.eventPublished) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: projection.thread.userId,
-                orgId: projection.thread.orgId,
-                threadId: projection.thread.chatThreadId,
-              },
-              signal,
-            ),
-          );
-        }
-        await tapError(
-          set(
-            publishMaterializedChatProjection$,
-            accepted.chatProjection,
-            signal,
-          ),
-          (error) => {
-            L.error("Optional materialized chat publication failed", {
-              runId: payload.runId,
-              ...eventRange(payload.events),
-              error,
-            });
-          },
-        );
-        signal.throwIfAborted();
-      }
-    })();
-
-    const range = eventRange(payload.events);
-    await joinAll([axiomTrace, chatPublication]);
-    signal.throwIfAborted();
-    L.debug(
-      `Optional events ${range.firstSequence}-${range.lastSequence} dispatched for run ${payload.runId} (${now() - startedAt}ms)`,
-    );
-  },
-);
-
 export const receiveAgentEvents$ = command(
-  async ({ set }, params: ReceiveAgentEventsParams, signal: AbortSignal) => {
-    const payload = immutableEventPayload(params.auth, params.body);
+  async ({ set }, payload: RunEventBatch, signal: AbortSignal) => {
     const range = eventRange(payload.events);
+    const receipt = {
+      status: 200 as const,
+      body: { received: payload.events.length, ...range },
+    };
     const startedAt = now();
 
     L.debug(
@@ -162,15 +60,7 @@ export const receiveAgentEvents$ = command(
           runId: payload.runId,
           ...range,
         });
-        return {
-          response: {
-            status: 200 as const,
-            body: {
-              received: payload.events.length,
-              ...range,
-            },
-          },
-        };
+        return receipt;
       }
       if (isLockNotAvailable(projectionResult.error)) {
         L.info("Required database run output projection backpressured", {
@@ -187,41 +77,16 @@ export const receiveAgentEvents$ = command(
           error: projectionResult.error,
         });
       }
-      return {
-        response: eventDeliveryUnavailable(
-          "Agent event delivery is temporarily unavailable",
-        ),
-      };
+      return eventDeliveryUnavailable(
+        "Agent event delivery is temporarily unavailable",
+      );
     }
 
-    if (projectionResult.value.outcome !== "accepted") {
-      return {
-        response: {
-          status: 200 as const,
-          body: {
-            received: payload.events.length,
-            ...range,
-          },
-        },
-      };
+    if (projectionResult.value === "accepted") {
+      L.debug(
+        `Events ${range.firstSequence}-${range.lastSequence} accepted for run ${payload.runId} (${now() - startedAt}ms)`,
+      );
     }
-
-    L.debug(
-      `Events ${range.firstSequence}-${range.lastSequence} accepted for run ${payload.runId} (${now() - startedAt}ms)`,
-    );
-    return {
-      response: {
-        status: 200 as const,
-        body: {
-          received: payload.events.length,
-          ...range,
-        },
-      },
-      acceptedEvents: {
-        payload: projectionResult.value.payload,
-        chatProjection: projectionResult.value.chatProjection,
-        debugRun: projectionResult.value.debugRun,
-      },
-    };
+    return receipt;
   },
 );

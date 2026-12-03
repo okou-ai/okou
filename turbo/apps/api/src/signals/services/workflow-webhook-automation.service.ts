@@ -10,7 +10,7 @@ import { command } from "ccstate";
 import { and, eq, gte } from "drizzle-orm";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
-import { verifyCallbackRequest } from "../../lib/event-consumer/verify-signature";
+import { verifyCallbackRequest } from "../../lib/webhook-signature/verify-signature";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";

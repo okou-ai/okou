@@ -36,6 +36,106 @@ fn version(files: &[serde_json::Value]) -> std::io::Result<String> {
 }
 
 #[tokio::test]
+async fn changed_memory_publishes_on_the_first_commit() {
+    let api = SharedApiMock::new().await;
+    let server = api.server();
+    let mut runtime = finalization_runtime().unwrap();
+    runtime.config.framework = guest_agent::env::Framework::Pi;
+    let mount = tempfile::tempdir().unwrap();
+    let mount_path = mount.path().to_str().unwrap();
+    let content = "updated notes";
+    std::fs::write(mount.path().join("notes.md"), content).unwrap();
+    let files = [file("notes.md", content)];
+    let candidate = version(&files).unwrap();
+    let parent = version(&[file("notes.md", "previous notes")]).unwrap();
+    runtime
+        .config
+        .artifacts
+        .push(guest_agent::env::ArtifactEnv {
+            name: "memory".to_owned(),
+            mount_path: mount_path.to_owned(),
+            storage_id: STORAGE.to_owned(),
+            version_id: parent.clone(),
+            missing_root_policy: None,
+        });
+
+    let prepare = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/webhooks/run/storages/prepare")
+            .json_body(json!({"runId": TEST_RUN_ID, "storageId": STORAGE, "files": files}));
+        then.json_body(json!({
+            "versionId": candidate,
+            "existing": false,
+            "uploads": {
+                "archive": {"key": "archive", "presignedUrl": api.url("/memory-archive")},
+                "manifest": {"key": "manifest", "presignedUrl": api.url("/memory-manifest")}
+            }
+        }));
+    });
+    let archive = server.mock(|when, then| {
+        when.method(PUT).path("/memory-archive");
+        then.status(200);
+    });
+    let manifest = server.mock(|when, then| {
+        when.method(PUT)
+            .path("/memory-manifest")
+            .json_body_includes(json!({"files": files}).to_string());
+        then.status(200);
+    });
+    let commit = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/webhooks/run/storages/commit")
+            .json_body(json!({
+                "runId": TEST_RUN_ID,
+                "storageId": STORAGE,
+                "versionId": candidate,
+                "parentVersionId": parent,
+                "files": files,
+                "message": format!("Artifact snapshot from run {TEST_RUN_ID}")
+            }));
+        then.json_body(json!({
+            "success": true,
+            "versionId": candidate,
+            "storageName": "memory",
+            "size": content.len(),
+            "fileCount": files.len()
+        }));
+    });
+    let complete = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/webhooks/run/complete")
+            .json_body_includes(
+                json!({
+                    "exitCode": 0,
+                    "completion": {"storageOutputs": [{
+                        "name": "memory", "mountPath": mount_path, "version": candidate
+                    }]}
+                })
+                .to_string(),
+            );
+        then.json_body(json!({"success": true, "status": "completed"}));
+    });
+
+    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
+        "first-memory-publication",
+        None,
+    );
+    let finalization =
+        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
+            .await
+            .unwrap();
+    assert!(finalization.memory_published());
+    report_prepared_finalization(&runtime, 0, finalization)
+        .await
+        .unwrap();
+    prepare.assert_calls_async(1).await;
+    archive.assert_calls_async(1).await;
+    manifest.assert_calls_async(1).await;
+    commit.assert_calls_async(1).await;
+    complete.assert_calls_async(1).await;
+}
+
+#[tokio::test]
 async fn clearing_memory_reports_the_committed_empty_version_without_a_warmup_hint() {
     let api = SharedApiMock::new().await;
     let server = api.server();

@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.116.15](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.14...guest-agent-v0.116.15) (2026-12-03)
+
+## [0.116.14](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.13...guest-agent-v0.116.14) (2026-12-03)
+
+## [0.116.13](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.12...guest-agent-v0.116.13) (2026-12-03)
+
+## [0.116.12](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.11...guest-agent-v0.116.12) (2026-12-03)
+
+
+### Refactoring
+
+* **guest:** use the rpc budget for diagnostic events ([#53160](https://github.com/okou-ai/okou/issues/53160)) ([a2d29c0](https://github.com/okou-ai/okou/commit/a2d29c0d419501fc962877e0ab71b0b05a97ffd2))
+
+## [0.116.11](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.10...guest-agent-v0.116.11) (2026-12-03)
+
+## [0.116.10](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.9...guest-agent-v0.116.10) (2026-12-03)
+
+
+### Refactoring
+
+* **api:** simplify run event batch ownership ([#53151](https://github.com/okou-ai/okou/issues/53151)) ([e5c5213](https://github.com/okou-ai/okou/commit/e5c52133845944684b33022ba4485fd8fc5904c5))
+
+## [0.116.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.8...guest-agent-v0.116.9) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
+## [0.116.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.7...guest-agent-v0.116.8) (2026-12-03)
+
+## [0.116.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.6...guest-agent-v0.116.7) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-agent:** build local home history identities ([#53006](https://github.com/okou-ai/okou/issues/53006)) ([8af9748](https://github.com/okou-ai/okou/commit/8af97489cb8ceb9557043b5f0582ffbd42c73138))
+* **guest-agent:** retire the standalone session history verifier ([#53025](https://github.com/okou-ai/okou/issues/53025)) ([9826210](https://github.com/okou-ai/okou/commit/98262108953f185b22e48c56df1302c0b91ac286))
+
+## [0.116.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.5...guest-agent-v0.116.6) (2026-12-02)
+
+
+### Performance Improvements
+
+* **guest-agent:** share the memory snapshot manifest ([#53003](https://github.com/okou-ai/okou/issues/53003)) ([309c439](https://github.com/okou-ai/okou/commit/309c439523bff63717e41f677fcd6885bbd589c0))
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+* **rust:** validate merged Memory manifests in place ([#53001](https://github.com/okou-ai/okou/issues/53001)) ([092acc0](https://github.com/okou-ai/okou/commit/092acc071a6b8648b63bb8f8d628495227a41547))
+
 ## [0.116.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.4...guest-agent-v0.116.5) (2026-12-02)
 
 ## [0.116.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.3...guest-agent-v0.116.4) (2026-12-02)

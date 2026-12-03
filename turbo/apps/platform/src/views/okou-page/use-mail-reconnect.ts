@@ -12,15 +12,18 @@ import { detach, Reason } from "../../signals/utils.ts";
 const gmailCatalogItem$ = connectorCatalogItemBySlug("gmail");
 const outlookCatalogItem$ = connectorCatalogItemBySlug("outlook-mail");
 
+export function useMailConnector(provider: MailProvider) {
+  return useLastResolved(
+    provider === "gmail" ? gmailCatalogItem$ : outlookCatalogItem$,
+  );
+}
+
 /** The draft re-reads itself from the resulting connector change. */
 export function useMailReconnect(
   provider: MailProvider,
   connectionId: string | undefined,
 ) {
-  const connector =
-    useLastResolved(
-      provider === "gmail" ? gmailCatalogItem$ : outlookCatalogItem$,
-    ) ?? undefined;
+  const connector = useMailConnector(provider);
   const [connection, connect] = useLoadableSet(
     connectBuiltinConnectorOAuthAuthCodeAndContinue$,
   );

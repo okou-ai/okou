@@ -127,6 +127,7 @@ export const emailTemplateSchema = discriminatedUnion("template", [
       inviterName: string(),
       email: string(),
       artifactUrl: zUrl(),
+      canEdit: literal(true).optional(),
     }).strict(),
   }).strict(),
   object({
@@ -135,6 +136,7 @@ export const emailTemplateSchema = discriminatedUnion("template", [
       inviterName: string(),
       email: string(),
       siteUrl: zUrl(),
+      canEdit: literal(true).optional(),
     }).strict(),
   }).strict(),
   object({
@@ -418,6 +420,43 @@ function buildProviderRequest(row: OutboxRow): ProviderRequest {
       ? { attachments: row.template.props.attachments }
       : {}),
   };
+  if (
+    (row.template.template === "artifact-invitation" ||
+      row.template.template === "hosted-site-invitation") &&
+    row.template.props.canEdit
+  ) {
+    const template =
+      row.template.template === "artifact-invitation"
+        ? artifactInvitationTemplate
+        : hostedSiteInvitationTemplate;
+    const link =
+      row.template.template === "artifact-invitation"
+        ? row.template.props.artifactUrl
+        : row.template.props.siteUrl;
+    const variables: Record<string, string> = {
+      INVITER_NAME: row.template.props.inviterName,
+      RECIPIENT_EMAIL: row.template.props.email,
+      ARTIFACT_URL: link,
+      SITE_URL: link,
+    };
+    const render = (body: string, escape: (value: string) => string) => {
+      return body
+        .replaceAll("invited you to view", "invited you to edit")
+        .replace(
+          /\{\{\{(INVITER_NAME|RECIPIENT_EMAIL|ARTIFACT_URL|SITE_URL)\}\}\}/gu,
+          (_, key: string) => {
+            return escape(variables[key]!);
+          },
+        );
+    };
+    return {
+      ...envelope,
+      html: render(template.html, escapeHtml),
+      text: render(template.text, (value) => {
+        return value;
+      }),
+    };
+  }
   if (row.template.template === "artifact-invitation") {
     return {
       ...envelope,

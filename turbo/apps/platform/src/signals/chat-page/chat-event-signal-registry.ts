@@ -1,10 +1,20 @@
 import { command, state, type Command } from "ccstate";
 
-type SyncChatEventsCommand = Command<Promise<void>, [AbortSignal]>;
+export interface SyncChatEventsOptions {
+  readonly syncThroughSeqId?: number;
+}
+
+type SyncChatEventsCommand = Command<
+  Promise<void>,
+  [SyncChatEventsOptions | undefined, AbortSignal]
+>;
 
 interface ActiveChatEventSignals {
   readonly id: string;
-  readonly sync: (signal: AbortSignal) => Promise<void>;
+  readonly sync: (
+    options: SyncChatEventsOptions | undefined,
+    signal: AbortSignal,
+  ) => Promise<void>;
 }
 
 const activeChatEventSignals$ = state(
@@ -46,8 +56,8 @@ export const registerActiveChatEventSignals$ = command(
       ...(current.get(threadId) ?? []),
       {
         id,
-        sync: (syncSignal) => {
-          return set(sync$, AbortSignal.any([signal, syncSignal]));
+        sync: (options, syncSignal) => {
+          return set(sync$, options, AbortSignal.any([signal, syncSignal]));
         },
       },
     ]);
@@ -63,10 +73,15 @@ export const registerActiveChatEventSignals$ = command(
 );
 
 export const syncActiveChatEvents$ = command(
-  async ({ get }, threadId: string, signal: AbortSignal): Promise<void> => {
+  async (
+    { get },
+    threadId: string,
+    options: SyncChatEventsOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<void> => {
     await Promise.all(
       (get(activeChatEventSignals$).get(threadId) ?? []).map((registration) => {
-        return registration.sync(signal);
+        return registration.sync(options, signal);
       }),
     );
     signal.throwIfAborted();

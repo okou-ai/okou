@@ -643,6 +643,7 @@
       "video": "वीडियो"
     },
     "library": {
+      "addToChat": "चैट में जोड़ें",
       "categories": {
         "all": "सभी",
         "audio": "ऑडियो",
@@ -680,15 +681,21 @@
     "people": {
       "accounts": "मेल खाने वाले कार्यक्षेत्र सदस्य",
       "anyone": "कोई भी",
+      "canEdit": "संपादित कर सकते हैं",
+      "canView": "देख सकते हैं",
       "invitationProcessed": "साझा करने का आमंत्रण संसाधित किया गया",
+      "invitePeople": "लोगों को आमंत्रित करें",
+      "inviteRole": "आमंत्रण की भूमिका",
       "label": "लोगों के साथ साझा करें",
       "noAccounts": "कोई सदस्य नहीं मिला। आमंत्रित करने के लिए पूरा ईमेल दर्ज करें।",
       "owner": "स्वामी",
       "placeholder": "नाम या ईमेल पता",
       "remove": "{{email}} का ऐक्सेस हटाएँ",
+      "removeAccess": "ऐक्सेस हटाएँ",
       "removed": "ऐक्सेस हटाया गया",
       "restricted": "आमंत्रित लोग",
       "restrictedDescription": "केवल आप और आमंत्रित लोग",
+      "scope": "किसके साथ शेयर करें",
       "searching": "कार्यक्षेत्र के सदस्य खोजे जा रहे हैं…",
       "searchUnavailable": "सदस्यों की खोज अस्थायी रूप से उपलब्ध नहीं है। कुछ देर बाद फिर कोशिश करें।",
       "share": "आमंत्रित करें",
@@ -697,6 +704,8 @@
       "workspace": "कार्यक्षेत्र",
       "workspaceDescription": "{{organization}} के सदस्य और आमंत्रित लोग",
       "workspaceDescriptionUnnamed": "कार्यक्षेत्र के सदस्य और आमंत्रित लोग",
+      "workspaceInherited": "वर्कस्पेस के सदस्य अब भी संपादित कर सकते हैं।",
+      "workspaceMembers": "{{organization}} के सदस्य",
       "you": "{{name}} (आप)"
     },
     "preview": {
@@ -1651,11 +1660,10 @@
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
       "googleDrivePicker": {
-        "action": "Google Drive (डेमो)",
+        "action": "Google Drive से अपलोड करें",
         "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
-        "description": "Google का आधिकारिक फ़ाइल चयनकर्ता आज़माएँ। यह डेमो केवल चुनी गई फ़ाइलें दिखाता है; यह उन्हें आपकी चैट में इंपोर्ट नहीं करता।",
-        "selected": "चुनी गई फ़ाइलें",
-        "setupError": "Google Picker कॉन्फ़िगर नहीं किया गया है या लोड नहीं हो सका। Google Cloud क्लाइंट, API कुंजी, प्रोजेक्ट नंबर और अनुमति प्राप्त ऑरिजिन जाँचें।"
+        "otherAccount": "दूसरे Google खाते का इस्तेमाल करें",
+        "switchAccount": "खाता बदलें"
       },
       "imageUnavailable": "[छवि अनुपलब्ध: {{filename}}]",
       "loadingFile": "{{filename}} लोड हो रहा है",
@@ -1873,6 +1881,9 @@
       },
       "explore": "एक्सप्लोर करें",
       "exploreWhatsNew": "देखें क्या नया है",
+      "quickActions": {
+        "title": "त्वरित कार्रवाइयाँ"
+      },
       "research": {
         "description": "ट्रैफ़िक, विज्ञापन, उत्पाद, विषय",
         "items": {
@@ -2064,17 +2075,19 @@
       "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है",
       "yourComputer": "आपका कंप्यूटर"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "कनेक्टर खाता",
-      "actionFailed": "खाता स्विच नहीं किया जा सका।",
+      "actionFailed": "खाते की पहुंच की पुष्टि नहीं हो सकी।",
+      "allowed": "{{account}} की अनुमति है",
       "allowForHour": "1 घंटे के लिए अनुमति दें",
+      "continuationSent": "जारी रखने का अनुरोध भेजा गया",
+      "continue": "जारी रखें",
+      "continuing": "जारी है…",
       "customConnector": "कस्टम कनेक्टर",
       "loadFailed": "यह कनेक्टर खाता लोड नहीं हो सका।",
-      "memberScope": "अपनी सभी चैट में अनुमति दें। यहाँ यह खाता चुनें।",
+      "memberScope": "अपनी सभी चैट में पहुंच की अनुमति दें।",
       "reconnectRequired": "फिर से कनेक्ट करना आवश्यक है। बाद के रन मौजूदा फ़ॉलबैक का उपयोग कर सकते हैं।",
-      "selected": "{{account}} पर स्विच किया गया",
-      "switching": "स्विच हो रहा है...",
-      "title": "{{account}} पर स्विच करें?",
+      "title": "{{account}} को अनुमति दें?",
       "unavailableDescription": "यह खाता मौजूद नहीं है या इस कनेक्टर के लिए उपलब्ध नहीं है।",
       "unavailableTitle": "खाता उपलब्ध नहीं है"
     },
@@ -2319,6 +2332,35 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "सभी समेटें",
+        "collapseEmail": "{{subject}} समेटें",
+        "discard": "हटाएँ",
+        "discarded": "हटाया गया",
+        "discarding": "हटाया जा रहा है…",
+        "discardTitle": "{{quantity}} ड्राफ़्ट हटाएँ?",
+        "draftCount_one": "{{count}} ड्राफ़्ट",
+        "draftCount_other": "{{count}} ड्राफ़्ट",
+        "emailCount_one": "{{count}} ईमेल",
+        "emailCount_other": "{{count}} ईमेल",
+        "expandAll": "सभी खोलें",
+        "expandEmail": "{{subject}} खोलें",
+        "failed": "विफल",
+        "fromSender": "प्रेषक: {{sender}}",
+        "noDrafts": "कोई ड्राफ़्ट बाकी नहीं है",
+        "review": "ईमेल समूह की समीक्षा करें",
+        "selectEmail": "{{subject}} चुनें",
+        "selectReady": "सभी तैयार ईमेल चुनें",
+        "sendEmails_one": "{{count}} ईमेल भेजें",
+        "sendEmails_other": "{{count}} ईमेल भेजें",
+        "sendTitle_one": "{{count}} ईमेल भेजें?",
+        "sendTitle_other": "{{count}} ईमेल भेजें?",
+        "sentCount_one": "{{count}} भेजे गए",
+        "sentCount_other": "{{count}} भेजे गए",
+        "separateEmails": "हर ड्राफ़्ट अलग से भेजा जाएगा।",
+        "unknown": "परिणाम अज्ञात",
+        "unknownDescription": "दोबारा कोशिश करने से पहले ईमेल सेवा में स्थिति जाँचें। यह ईमेल अपने आप दोबारा नहीं भेजा जाएगा।"
+      },
       "bcc": "गुप्त प्रतिलिपि",
       "cc": "प्रतिलिपि",
       "closeDetails": "ईमेल विवरण बंद करें",
@@ -2538,10 +2580,8 @@
       "commentLabel": "अतिरिक्त फ़ीडबैक (वैकल्पिक)",
       "commentPlaceholder": "बताएँ कि आपको किस नतीजे की उम्मीद थी (वैकल्पिक)",
       "description": "कारण चुनें या टिप्पणी जोड़ें। आप बिना कुछ भरे भी भेज सकते हैं।",
-      "dislike": "जवाब नापसंद करें",
       "goodResponse": "अच्छा उत्तर",
       "label": "उत्तर पर फ़ीडबैक",
-      "like": "जवाब पसंद करें",
       "reasons": {
         "formatting": "खराब फ़ॉर्मैटिंग",
         "inaccurate": "गलत नतीजा",
@@ -2551,8 +2591,6 @@
         "slow": "बहुत धीमा या अटक गया"
       },
       "reasonsLabel": "कारण (वैकल्पिक)",
-      "removeDislike": "नापसंद हटाएँ",
-      "removeLike": "पसंद हटाएँ",
       "submit": "फ़ीडबैक भेजें",
       "submitFailed": "फ़ीडबैक भेजा नहीं जा सका। फिर से कोशिश करें।",
       "thanks": "आपके फ़ीडबैक के लिए धन्यवाद",
@@ -4591,6 +4629,8 @@
       "promptLabel": "ऑनबोर्डिंग प्रॉम्प्ट",
       "promptTitle": "इस काम को अपनी ज़रूरत के अनुसार ढालें"
     },
+    "prefillSendFailed": "ड्राफ़्ट नहीं भेजा जा सका। चुनी गई फ़ाइलें जाँचें और फिर कोशिश करें।",
+    "prefillUnavailable": "लिंक की समय सीमा समाप्त हो गई है या यह अमान्य है। आप नीचे नया अनुरोध लिख सकते हैं।",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Okou से वेब पर रिसर्च करें, लोग खोजें और इमेज बनाएं। ये टूल डिफ़ॉल्ट रूप से चालू हैं; आप इन्हें अभी या बाद में बदल सकते हैं।",
@@ -6493,8 +6533,12 @@
       },
       "toasts": {
         "deleted": "वर्कस्पेस हटा दिया गया",
+        "invitationAlreadyAccepted": "यह निमंत्रण पहले ही स्वीकार किया जा चुका है।",
         "invitationRevoked": "निमंत्रण रद्द कर दिया गया",
+        "invitationRevokeRateLimited": "आमंत्रण से जुड़े बहुत ज़्यादा अनुरोध मिले हैं। थोड़ी देर बाद आमंत्रण रद्द करने की फिर से कोशिश करें।",
+        "invitationSendRateLimited": "आमंत्रण से जुड़े बहुत ज़्यादा अनुरोध मिले हैं। थोड़ी देर बाद आमंत्रण फिर से भेजें।",
         "invitationSent": "{{email}} को निमंत्रण भेजा गया",
+        "invitationUnavailable": "यह निमंत्रण अब उपलब्ध नहीं है।",
         "left": "आपने वर्कस्पेस छोड़ दिया है",
         "memberRemoved": "{{email}} हटा दिया गया",
         "membershipRequestAccepted": "सदस्यता अनुरोध स्वीकार किया गया",
@@ -6535,10 +6579,6 @@
       "description": "इसे एक और प्रयास करें या संपर्क करें",
       "help": "हम मदद के लिए यहां हैं",
       "title": "उफ़! कुछ बग़ल में चला गया"
-    },
-    "forceUpgrade": {
-      "description": "हमने {{brandName}} में नई सुविधाएँ जारी की हैं। नवीनतम संस्करण पाने के लिए रीफ़्रेश करें।",
-      "title": "अद्यतन आवश्यक है"
     },
     "mermaid": {
       "diagramLabel": "आरेख",

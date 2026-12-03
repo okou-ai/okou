@@ -49,15 +49,12 @@ pub mod integrations {
 pub mod runners {
     /// Generated route bindings under `runners::builtin_firewalls`.
     pub mod builtin_firewalls {
-        /// Generated route bindings under `runners::builtin_firewalls::resolve`.
-        pub mod resolve {
-            /// Resolve builtin firewall definitions for runners.
-            /// Route contract: `POST /api/runners/builtin-firewalls/resolve`.
-            pub const RESOLVE: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/runners/builtin-firewalls/resolve",
-            };
-        }
+        /// Get the complete builtin firewall catalog for runners.
+        /// Route contract: `GET /api/runners/builtin-firewalls`.
+        pub const GET: crate::Route = crate::Route {
+            method: crate::Method::Get,
+            path: "/api/runners/builtin-firewalls",
+        };
     }
 
     /// Generated route bindings under `runners::heartbeat`.

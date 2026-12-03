@@ -768,7 +768,9 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       triggerFailure: triggerAblyFailure,
       triggerReconnect: triggerAblyReconnect,
       triggerResume: triggerAblyResume,
-      triggerReauth: triggerAblyReauth,
+      triggerReauth: (signal: AbortSignal = getSignal()) => {
+        return triggerAblyReauth(signal);
+      },
       triggerConnectionClosed: triggerAblyConnectionClosed,
       rejectSubscribe: (topic: string, message: string) => {
         return rejectAblySubscribe(topic, message, getSignal());

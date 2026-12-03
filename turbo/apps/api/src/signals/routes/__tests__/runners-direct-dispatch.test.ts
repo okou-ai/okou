@@ -598,20 +598,30 @@ test.each([
   });
 });
 
-test("keeps another group's serving process when a heartbeat observes a later clock", async () => {
+test("retains a Runner registration until scheduled maintenance reclaims it", async () => {
+  const app = await setupApp({
+    context,
+    routes: cronCleanupSandboxesRoutes,
+    isolatePg: true,
+  });
   const f = await launchFixture();
   const clock = now();
+  const expiredAt = clock + 5 * 60_000 + 1;
   mockNow(clock);
   onTestFinished(clearMockNow);
-  const identity = await f.api.registerDirectRunner(f.group);
+  const heartbeat = { snapshotSequence: 1 };
+  const identity = await f.api.registerDirectRunner(f.group, { heartbeat });
 
-  // A different group's heartbeat cannot retire this group's receiver. Return
-  // to its clock before dispatch so freshness and reclamation are distinguished.
-  mockNow(clock + 5 * 60_000 + 1);
-  await f.api.registerDirectRunner(`vm0/other-${randomUUID()}`);
+  mockNow(expiredAt);
+  await f.api.requestHeartbeatRunner(true, [200], {
+    group: f.group,
+    mode: "draining",
+  });
+  // Read at the registration's clock to distinguish physical deletion from
+  // the dispatch freshness filter.
   mockNow(clock);
   const run = await f.api.createThreadRun(f.actor, {
-    prompt: "Use this group's serving process",
+    prompt: "Use the retained registration",
   });
   expect(run.status).toBe("running");
   expect(
@@ -625,8 +635,28 @@ test("keeps another group's serving process when a heartbeat observes a later cl
     context,
     run,
     { authorization: `Bearer ${input.sandboxToken}` },
-    "The owning group retained its serving process.",
+    "The registration survived the other heartbeat.",
   );
+
+  mockNow(expiredAt);
+  await accept(
+    app(cronCleanupSandboxesContract).cleanup({
+      headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+    }),
+    [200],
+  );
+
+  // An equal sequence can only become fresh again after the old row is gone.
+  await f.api.registerDirectRunner(f.group, {
+    runnerIdentity: identity,
+    heartbeat,
+  });
+  const next = await f.api.createThreadRun(f.actor, {
+    prompt: "Use the registration after the sweep",
+  });
+  expect(
+    (await f.api.requestRunRunner(f.actor, next.runId, [200])).body,
+  ).toMatchObject({ runnerId: identity.runnerId });
 });
 
 test("selects a fresh serving process after stale, unavailable and untrusted-host observations", async () => {

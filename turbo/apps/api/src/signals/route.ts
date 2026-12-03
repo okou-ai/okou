@@ -6,6 +6,7 @@ import { phoneUseRoutes } from "./routes/phone-use";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
+import { prefillRoutes } from "./routes/prefills";
 import { marketingHandoffsRoutes } from "./routes/marketing-handoffs";
 import { integrationsWechatFileRoutes } from "./routes/integrations-wechat-files";
 import { integrationsWechatMessagesRoutes } from "./routes/integrations-wechat-messages";
@@ -14,6 +15,7 @@ import { composerDraftRoutes } from "./routes/composer-draft";
 import { feedRoutes } from "./routes/feed";
 import { instructionsRoutes } from "./routes/instructions";
 import { artifactCatalogRoutes } from "./routes/artifact-catalog";
+import { artifactMentionCandidatesRoutes } from "./routes/artifact-mention-candidates";
 import { artifactFavoritesRoutes } from "./routes/artifact-favorites";
 import { artifactDownloadRoutes } from "./routes/artifact-downloads";
 import { artifactReferenceRoutes } from "./routes/artifact-references";
@@ -334,6 +336,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...feedRoutes,
   ...instructionsRoutes,
   ...artifactCatalogRoutes,
+  ...artifactMentionCandidatesRoutes,
   ...artifactFavoritesRoutes,
   ...billingAutoRechargeRoutes,
   ...billingCheckoutRoutes,
@@ -514,6 +517,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...uploadsCompleteRoutes,
   ...uploadsMultipartRoutes,
   ...marketingHandoffsRoutes,
+  ...prefillRoutes,
   ...uploadsPrepareRoutes,
   ...presentationTemplatesRoutes,
   ...userTemplatesRoutes,

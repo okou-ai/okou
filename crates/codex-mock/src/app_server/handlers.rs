@@ -1,10 +1,9 @@
 use super::messages::{
     agent_message_item_started_notification, assistant_item_completed_notification,
     historical_token_usage_notification, initialize_response, large_server_notification,
-    large_warning_notification, reasoning_item_started_notification,
-    secondary_token_usage_notification, server_notification, server_notification_with_index,
-    server_request, thread_response, thread_started_notification, turn,
-    turn_completed_notification, turn_error_notification, turn_failed_notification,
+    reasoning_item_started_notification, secondary_token_usage_notification, server_notification,
+    server_notification_with_index, server_request, thread_response, thread_started_notification,
+    turn, turn_completed_notification, turn_error_notification, turn_failed_notification,
     turn_interrupted_notification, turn_started_notification, warning_notification, write_error,
     write_error_with_data, write_json_line, write_large_stdout_notification,
     write_large_stdout_text, write_malformed_thread_item_notification,
@@ -449,7 +448,7 @@ impl AppServerState {
                         &assistant_item_completed_notification(
                             &thread_id,
                             &turn_id,
-                            &checkpoint_text,
+                            checkpoint_text,
                         ),
                     )?;
                     let response_text = shell_response_text(&continuation_script)?;
@@ -531,7 +530,14 @@ impl AppServerState {
         if self.scenario == Scenario::RuntimeEventFlood {
             write_json_line(output, &turn_started_notification(&thread_id, &turn_id))?;
             for index in 0..EVENT_DELIVERY_FLOOD_COUNT {
-                write_json_line(output, &warning_notification(&thread_id, index))?;
+                write_json_line(
+                    output,
+                    &assistant_item_completed_notification(
+                        &thread_id,
+                        &turn_id,
+                        format!("codex-mock output {index}"),
+                    ),
+                )?;
                 thread::sleep(std::time::Duration::from_millis(1));
             }
             write_json_line(output, &turn_completed_notification(&thread_id, &turn_id))?;
@@ -544,7 +550,11 @@ impl AppServerState {
             write_json_line(output, &turn_started_notification(&thread_id, &turn_id))?;
             write_json_line(
                 output,
-                &large_warning_notification(&thread_id, 0, EVENT_DELIVERY_LARGE_EVENT_BYTES),
+                &assistant_item_completed_notification(
+                    &thread_id,
+                    &turn_id,
+                    format!("0:{}", "x".repeat(EVENT_DELIVERY_LARGE_EVENT_BYTES)),
+                ),
             )?;
             let (mut gate, _) = release.accept()?;
             let mut mode = [0];
@@ -566,10 +576,10 @@ impl AppServerState {
                 }
                 write_json_line(
                     output,
-                    &large_warning_notification(
+                    &assistant_item_completed_notification(
                         &thread_id,
-                        index,
-                        EVENT_DELIVERY_LARGE_EVENT_BYTES,
+                        &turn_id,
+                        format!("{index}:{}", "x".repeat(EVENT_DELIVERY_LARGE_EVENT_BYTES)),
                     ),
                 )?;
             }
@@ -717,7 +727,7 @@ impl AppServerState {
             }
             write_json_line(
                 output,
-                &assistant_item_completed_notification(&thread_id, &active_turn_id, &response_text),
+                &assistant_item_completed_notification(&thread_id, &active_turn_id, response_text),
             )?;
             write_turn_usage_notifications(output, &thread_id, &active_turn_id)?;
             write_json_line(output, &terminal)?;

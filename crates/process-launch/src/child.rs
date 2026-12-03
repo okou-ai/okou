@@ -125,6 +125,35 @@ impl Child {
     }
 }
 
+/// Owns a child until a successful handoff.
+///
+/// A failed handoff reaps synchronously before the caller can release resources
+/// tied to the child, such as its placement cgroup.
+pub(super) struct ChildReapGuard(Option<Child>);
+
+impl ChildReapGuard {
+    pub(super) fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
+    #[cfg(feature = "tokio")]
+    pub(super) fn as_mut(&mut self) -> Option<&mut Child> {
+        self.0.as_mut()
+    }
+
+    pub(super) fn take(&mut self) -> Option<Child> {
+        self.0.take()
+    }
+}
+
+impl Drop for ChildReapGuard {
+    fn drop(&mut self) {
+        if let Some(child) = self.take() {
+            let _ = child.kill_and_reap();
+        }
+    }
+}
+
 fn reap_direct(
     pid: Pid,
     status: &mut Option<ExitStatus>,

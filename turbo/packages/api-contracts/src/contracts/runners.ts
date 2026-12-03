@@ -137,7 +137,6 @@ export const RUNNER_CANCELLATION_RECOVERY_GRACE_MS = 90_000;
 export const CANCELLATION_RECOVERY_STALE_AFTER_MS =
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS + 30_000;
 export const BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION = 1;
-export const RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX = 512;
 // Existing versioned writers stay on generation 2 until their activation slice.
 export const PI_MODEL_CONFIG_CURRENT_GENERATION = 2;
 export const PI_MODEL_CONFIG_DIALECT_TIER_GENERATION = 3;
@@ -369,13 +368,7 @@ const runnerBuiltinFirewallNameSchema = string()
   .min(1)
   .max(128)
   .regex(/^(?:[a-z0-9][a-z0-9-]*|model-provider:[a-z0-9][a-z0-9-]*)$/);
-const runnerBuiltinFirewallsResolveBodySchema = object({
-  names: array(runnerBuiltinFirewallNameSchema)
-    .min(1)
-    .max(RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX)
-    .optional(),
-}).strict();
-const runnerBuiltinFirewallsResolveResponseSchema = object({
+const runnerBuiltinFirewallCatalogResponseSchema = object({
   catalogDigest: string().regex(/^sha256:[a-f0-9]{64}$/),
   catalogVersion: string().min(1),
   firewalls: record(
@@ -876,7 +869,7 @@ const preparedExecutionContextObjectSchema = object({
   // in network logs
   captureNetworkBodies: boolean().optional(),
   // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
-  debugRun: boolean().optional(),
+  debugRun: boolean(),
   // Static external-channel typing heartbeat schedule for runs with typing targets.
   integrationHeartbeat: integrationHeartbeatConfigSchema.nullable().optional(),
   // Dispatch timestamp for E2E timing metrics, as Unix epoch milliseconds
@@ -966,7 +959,7 @@ const executionContextObjectSchema = object({
   // in network logs
   captureNetworkBodies: boolean().optional(),
   // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
-  debugRun: boolean().optional(),
+  debugRun: boolean(),
   // Static external-channel typing heartbeat schedule for runs with typing targets.
   integrationHeartbeat: integrationHeartbeatConfigSchema.nullable().optional(),
   // Dispatch timestamp for E2E timing metrics, as Unix epoch milliseconds
@@ -1191,19 +1184,20 @@ export const runnersConnectorRuntimeSyncContract = c.router({
   },
 });
 
-export const runnersBuiltinFirewallsResolveContract = c.router({
-  resolve: {
-    method: "POST",
-    path: "/api/runners/builtin-firewalls/resolve",
-    headers: authHeadersSchema,
-    body: runnerBuiltinFirewallsResolveBodySchema,
+export const runnersBuiltinFirewallCatalogContract = c.router({
+  get: {
+    method: "GET",
+    path: "/api/runners/builtin-firewalls",
+    headers: authHeadersSchema.extend({
+      "if-none-match": string().optional(),
+    }),
     responses: {
-      200: runnerBuiltinFirewallsResolveResponseSchema,
-      400: apiErrorSchema,
+      200: runnerBuiltinFirewallCatalogResponseSchema,
+      304: c.noBody(),
       401: apiErrorSchema,
       500: apiErrorSchema,
     },
-    summary: "Resolve builtin firewall definitions for runners",
+    summary: "Get the complete builtin firewall catalog for runners",
   },
 });
 
@@ -1268,8 +1262,8 @@ export type RunnersSteerContract = typeof runnersSteerContract;
 export type RunnersConnectorRuntimeSyncContract =
   typeof runnersConnectorRuntimeSyncContract;
 export type RunnersHeartbeatContract = typeof runnersHeartbeatContract;
-export type RunnersBuiltinFirewallsResolveContract =
-  typeof runnersBuiltinFirewallsResolveContract;
+export type RunnersBuiltinFirewallCatalogContract =
+  typeof runnersBuiltinFirewallCatalogContract;
 export type RunnerPreference = zInfer<typeof runnerPreferenceSchema>;
 export type ActiveReuseProducer = zInfer<typeof activeReuseProducerSchema>;
 export type HeldSandboxState = zInfer<typeof heldSandboxStateSchema>;
@@ -1307,11 +1301,8 @@ export type ConnectorRuntimeCustomAbsentReason = zInfer<
 export type ConnectorRuntimeSyncResult = zInfer<
   typeof connectorRuntimeSyncResultSchema
 >;
-export type RunnerBuiltinFirewallsResolveBody = zInfer<
-  typeof runnerBuiltinFirewallsResolveBodySchema
->;
-export type RunnerBuiltinFirewallsResolveResponse = zInfer<
-  typeof runnerBuiltinFirewallsResolveResponseSchema
+export type RunnerBuiltinFirewallCatalogResponse = zInfer<
+  typeof runnerBuiltinFirewallCatalogResponseSchema
 >;
 export type SecretConnectorMetadata = zInfer<
   typeof secretConnectorMetadataSchema

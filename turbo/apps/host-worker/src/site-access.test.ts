@@ -69,7 +69,7 @@ it("serves Public without consulting Clerk or forwarding visitor credentials", a
   const access = await authorizeSiteRequest(
     new Request(origin, {
       headers: {
-        Cookie: "__Host-okou-__session=expired; __session=foreign",
+        Cookie: `__Host-okou-site-session=${token}; __Host-okou-__session=expired; __session=foreign`,
         Authorization: "Bearer caller-supplied",
       },
     }),

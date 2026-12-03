@@ -1,3 +1,5 @@
+import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
+import type { ShareRecipientInput } from "../../signals/share-people.ts";
 import { ShareAudienceChoices } from "./share-audience-choices.tsx";
 import { SharePeople } from "./share-people.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -430,14 +432,18 @@ function ArtifactPeoplePermissions({
   readonly failed: boolean;
   readonly saving: boolean;
   readonly unavailable: boolean;
-  readonly onChange: (audience: ArtifactShareStatus["audience"]) => void;
-  readonly onShare: (email: string) => void;
+  readonly onChange: (
+    audience: ArtifactShareStatus["audience"],
+    role?: ArtifactShareRole,
+  ) => void;
+  readonly onShare: (email: string | ShareRecipientInput) => void;
   readonly onRemove: (id: string) => void;
 }) {
   const details = useLastResolved(session.details$);
   const pending = useGet(session.pendingAudience$);
   return (
     <ShareAudienceChoices
+      role={details?.status?.audienceRole}
       selected={details?.audience}
       pending={pending}
       organizationName={details?.status?.organization.name ?? null}
@@ -447,6 +453,11 @@ function ArtifactPeoplePermissions({
     >
       <SharePeople
         session={session}
+        roles={!!details?.status?.audienceRole}
+        workspaceEditors={
+          details?.audience === "organization" &&
+          details?.status?.audienceRole === "editor"
+        }
         busy={busy}
         failed={failed}
         onShare={onShare}
@@ -466,7 +477,7 @@ function useArtifactPeopleOperations(session: ArtifactShareSession) {
   return {
     busy: sharing.state === "loading" || removing.state === "loading",
     failed: sharing.state === "hasError" || removing.state === "hasError",
-    onShare: (email: string) => {
+    onShare: (email: string | ShareRecipientInput) => {
       detach(share(email, signal), Reason.DomCallback);
     },
     onRemove: (id: string) => {
@@ -541,8 +552,14 @@ function ShareSessionMenu({
               {...people}
               saving={audienceOperation.state === "loading"}
               unavailable={failed}
-              onChange={(audience) => {
-                detach(change(audience, signal), Reason.DomCallback);
+              onChange={(audience, role) => {
+                detach(
+                  change(
+                    role ? { visibility: audience, role } : audience,
+                    signal,
+                  ),
+                  Reason.DomCallback,
+                );
               }}
             />
           ) : undefined

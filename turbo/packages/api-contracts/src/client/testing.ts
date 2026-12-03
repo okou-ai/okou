@@ -23,6 +23,8 @@ import { artifactGoogleDriveContract as OriginalArtifactGoogleDriveContract } fr
 import { artifactGoogleDriveContract } from "./artifact-google-drive";
 import { artifactLibraryPreviewsContract as OriginalArtifactLibraryPreviewsContract } from "../contracts/artifact-library-previews";
 import { artifactLibraryPreviewsContract } from "./artifact-library-previews";
+import { artifactMentionCandidatesContract as OriginalArtifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
+import { artifactMentionCandidatesContract } from "./artifact-mention-candidates";
 import { artifactOgContract as OriginalArtifactOgContract } from "../contracts/artifact-og";
 import { artifactOgContract } from "./artifact-og";
 import { artifactReferencesContract as OriginalArtifactReferencesContract } from "../contracts/artifact-references";
@@ -581,6 +583,8 @@ import { phoneUseContract as OriginalPhoneUseContract } from "../contracts/phone
 import { phoneUseContract } from "./phone-use";
 import { posthogSurveysContract as OriginalPosthogSurveysContract } from "../contracts/posthog-surveys";
 import { posthogSurveysContract } from "./posthog-surveys";
+import { prefillsContract as OriginalPrefillsContract } from "../contracts/prefills";
+import { prefillsContract } from "./prefills";
 import { presentationTemplatesContract as OriginalPresentationTemplatesContract } from "../contracts/presentation-templates";
 import { presentationTemplatesContract } from "./presentation-templates";
 import { proactiveSuggestionsContract as OriginalProactiveSuggestionsContract } from "../contracts/proactive-suggestions";
@@ -638,14 +642,14 @@ import { runnersRunStartupContract } from "./runner-startup";
 import { runnerVncContract as OriginalRunnerVncContract } from "../contracts/runner-vnc";
 import { runnerVncContract } from "./runner-vnc";
 import {
-  runnersBuiltinFirewallsResolveContract as OriginalRunnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract as OriginalRunnersHeartbeatContract,
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import {
-  runnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract,
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract,
@@ -820,6 +824,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [artifactFavoritesContract, OriginalArtifactFavoritesContract],
   [artifactGoogleDriveContract, OriginalArtifactGoogleDriveContract],
   [artifactLibraryPreviewsContract, OriginalArtifactLibraryPreviewsContract],
+  [
+    artifactMentionCandidatesContract,
+    OriginalArtifactMentionCandidatesContract,
+  ],
   [artifactOgContract, OriginalArtifactOgContract],
   [artifactReferencesContract, OriginalArtifactReferencesContract],
   [atomSubscriptionGrantsContract, OriginalAtomSubscriptionGrantsContract],
@@ -1270,6 +1278,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [personalSubscriptionsContract, OriginalPersonalSubscriptionsContract],
   [phoneUseContract, OriginalPhoneUseContract],
   [posthogSurveysContract, OriginalPosthogSurveysContract],
+  [prefillsContract, OriginalPrefillsContract],
   [presentationTemplatesContract, OriginalPresentationTemplatesContract],
   [proactiveSuggestionsContract, OriginalProactiveSuggestionsContract],
   [projectChatContract, OriginalProjectChatContract],
@@ -1295,8 +1304,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],
   [
-    runnersBuiltinFirewallsResolveContract,
-    OriginalRunnersBuiltinFirewallsResolveContract,
+    runnersBuiltinFirewallCatalogContract,
+    OriginalRunnersBuiltinFirewallCatalogContract,
   ],
   [runnersCancellationContract, OriginalRunnersCancellationContract],
   [

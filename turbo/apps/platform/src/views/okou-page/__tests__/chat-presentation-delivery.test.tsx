@@ -1,7 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { presentationDeliveryContentSchema } from "@okouai/api-contracts/contracts/presentation-delivery";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import type { PresentationInspection } from "@okouai/api-contracts/contracts/presentation-inspection";
 import {
   click,
   fill,
@@ -111,6 +113,167 @@ test.each([false, true])(
     );
   },
 );
+
+test.each([
+  {
+    name: "notes on any slide",
+    notes: true,
+    animations: false,
+    expected: [labels[1], labels[2]],
+  },
+  {
+    name: "element animations",
+    notes: false,
+    animations: true,
+    expected: [labels[0], labels[2]],
+  },
+  {
+    name: "notes and element animations",
+    notes: true,
+    animations: true,
+    expected: [labels[2]],
+  },
+  {
+    name: "neither notes nor element animations",
+    notes: false,
+    animations: false,
+    expected: [...labels],
+  },
+])(
+  "offers only the remaining actions for a PPTX with $name",
+  async ({ notes, animations, expected }) => {
+    setMockFeatureSwitches({
+      [FeatureSwitchKey.PresentationDeliveryActions]: true,
+    });
+    installRunChat({ chatEvents: firstTurn() });
+    const inspection: PresentationInspection = {
+      hasSpeakerNotes: notes,
+      hasElementAnimations: animations,
+    };
+    context.mocks.api(
+      artifactReferencesContract.byUrl,
+      ({ query, respond }) => {
+        return respond(200, {
+          url: query.url,
+          filename: "deck.pptx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          preview: { kind: "file", fileUrl: query.url },
+          presentationInspection: inspection,
+        });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+    const footer = await screen.findByRole("group", { name: "Keep going" });
+    await waitFor(() => {
+      expect(
+        queryAllByRoleFast("button", footer).map((button) => {
+          return button.textContent?.trim();
+        }),
+      ).toStrictEqual(expected);
+    });
+    click(await findButton(expected[0]!));
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      expected[0]!,
+    );
+  },
+);
+
+test("shows only the resolved actions after inspection", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  const inspection = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactReferencesContract.byUrl,
+    async ({ query, respond }) => {
+      await inspection.promise;
+      return respond(200, {
+        url: query.url,
+        filename: "deck.pptx",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        preview: { kind: "file", fileUrl: query.url },
+        presentationInspection: {
+          hasSpeakerNotes: true,
+          hasElementAnimations: true,
+        },
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await screen.findByText(/Keep going/);
+  await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+
+  inspection.resolve();
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual([labels[2]]);
+});
+
+test("keeps advisory requests editable when the inspection read fails", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  context.mocks.api(artifactReferencesContract.byUrl, ({ respond }) => {
+    return respond(500, {
+      error: {
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Inspection unavailable",
+      },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  const composer = screen.getByRole("textbox", { name: "Message" });
+  await fill(composer, "Keep my draft.");
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual(labels);
+  click(await findButton(labels[0]));
+  expect(composer).toHaveTextContent("Keep my draft.");
+  expect(composer).toHaveTextContent(labels[0]);
+  expect(screen.getAllByText("Make a presentation.")).toHaveLength(1);
+});
+
+test("retains actions needed by any of the delivered PPTX files", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  const alternate = publicArtifactUrl("alternate.pptx");
+  installRunChat({
+    chatEvents: firstTurn(`${deliveredAnswer}\n\n[Alternate](${alternate})`),
+  });
+  context.mocks.api(artifactReferencesContract.byUrl, ({ query, respond }) => {
+    const hasContent = query.url !== alternate;
+    return respond(200, {
+      url: query.url,
+      filename: hasContent ? "deck.pptx" : "alternate.pptx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      preview: { kind: "file", fileUrl: query.url },
+      presentationInspection: {
+        hasSpeakerNotes: hasContent,
+        hasElementAnimations: hasContent,
+      },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual(labels);
+});
 
 test("inserts editable plain requests without submitting or replacing an existing draft", async () => {
   const footer = await openPresentation();

@@ -245,15 +245,9 @@ async fn assert_send_failure_recovers_unchanged_cache_without_axiom_warning(
     assert_eq!(failure.fields["failure_kind"], send_failure.kind());
     assert_eq!(failure.fields["consecutive_failures"], "1");
     assert_eq!(failure.fields["degraded"], "false");
-    assert_eq!(
-        failure.fields["endpoint"],
-        "builtin firewall catalog resolve"
-    );
-    assert_eq!(failure.fields["method"], "POST");
-    assert_eq!(
-        failure.fields["path"],
-        "/api/runners/builtin-firewalls/resolve"
-    );
+    assert_eq!(failure.fields["endpoint"], "builtin firewall catalog GET");
+    assert_eq!(failure.fields["method"], "GET");
+    assert_eq!(failure.fields["path"], "/api/runners/builtin-firewalls");
     assert_eq!(
         failure.fields["client_session_id"],
         "catalog-send-transport-test"

@@ -642,6 +642,7 @@
       "video": "ビデオ"
     },
     "library": {
+      "addToChat": "チャットに追加",
       "categories": {
         "all": "すべて",
         "audio": "音声",
@@ -679,15 +680,21 @@
     "people": {
       "accounts": "一致するワークスペースメンバー",
       "anyone": "全員",
+      "canEdit": "編集可",
+      "canView": "閲覧可",
       "invitationProcessed": "共有の招待を処理しました",
+      "invitePeople": "個別に招待",
+      "inviteRole": "招待時の権限",
       "label": "ユーザーに共有",
       "noAccounts": "一致するメンバーがいません。完全なメールアドレスで招待できます。",
       "owner": "オーナー",
       "placeholder": "名前またはメールアドレス",
       "remove": "{{email}} のアクセス権を削除",
+      "removeAccess": "アクセス権を削除",
       "removed": "アクセス権を削除しました",
       "restricted": "招待した人",
       "restrictedDescription": "あなたと招待した人のみ",
+      "scope": "共有範囲",
       "searching": "ワークスペースメンバーを検索中…",
       "searchUnavailable": "メンバー検索を一時的に利用できません。しばらくしてからもう一度お試しください。",
       "share": "招待",
@@ -696,6 +703,8 @@
       "workspace": "ワークスペース",
       "workspaceDescription": "{{organization}}のメンバーと招待した人",
       "workspaceDescriptionUnnamed": "ワークスペースのメンバーと招待した人",
+      "workspaceInherited": "ワークスペースのメンバーは引き続き編集できます。",
+      "workspaceMembers": "{{organization}} のメンバー",
       "you": "{{name}}（あなた）"
     },
     "preview": {
@@ -1647,11 +1656,10 @@
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
       "googleDrivePicker": {
-        "action": "Google Drive（デモ）",
+        "action": "Google Drive からアップロード",
         "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
-        "description": "Google 公式のファイル選択ツールをお試しください。このデモでは選択したファイルを表示するだけで、チャットにファイルをインポートすることはありません。",
-        "selected": "選択したファイル",
-        "setupError": "Google Picker が設定されていないか、読み込めませんでした。Google Cloud のクライアント、API キー、プロジェクト番号、許可された生成元を確認してください。"
+        "otherAccount": "別の Google アカウントを使用",
+        "switchAccount": "アカウントを切り替える"
       },
       "imageUnavailable": "[画像は利用できません: {{filename}}]",
       "loadingFile": "{{filename}} をロードしています",
@@ -1867,6 +1875,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "新機能を見る",
+      "quickActions": {
+        "title": "クイックアクション"
+      },
       "research": {
         "description": "トラフィック、広告、製品、トピック",
         "items": {
@@ -2058,17 +2069,19 @@
       "unsupportedIntelMac": "AppleシリコンMacが必要です",
       "yourComputer": "あなたのコンピュータ"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "コネクターアカウント",
-      "actionFailed": "アカウントを切り替えられませんでした。",
+      "actionFailed": "アカウントへのアクセスを確認できませんでした。",
+      "allowed": "{{account}} へのアクセスを許可済み",
       "allowForHour": "1時間許可",
+      "continuationSent": "続行リクエストを送信しました",
+      "continue": "続ける",
+      "continuing": "続行中…",
       "customConnector": "カスタムコネクター",
       "loadFailed": "このコネクターアカウントを読み込めませんでした。",
-      "memberScope": "すべてのチャットで許可し、このチャットでこのアカウントを選択します。",
+      "memberScope": "すべてのチャットでアクセスを許可します。",
       "reconnectRequired": "再接続が必要です。以降の実行では既存のフォールバックが使用される場合があります。",
-      "selected": "{{account}}に切り替えました",
-      "switching": "切り替え中...",
-      "title": "{{account}}に切り替えますか？",
+      "title": "{{account}} へのアクセスを許可しますか？",
       "unavailableDescription": "このアカウントは存在しないか、このコネクターでは利用できません。",
       "unavailableTitle": "アカウントを利用できません"
     },
@@ -2310,6 +2323,30 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "すべて折りたたむ",
+        "collapseEmail": "{{subject}} を折りたたむ",
+        "discard": "破棄",
+        "discarded": "破棄済み",
+        "discarding": "破棄中…",
+        "discardTitle": "下書き {{quantity}} 件を破棄しますか？",
+        "draftCount_other": "下書き {{count}} 通",
+        "emailCount_other": "{{count}} 通のメール",
+        "expandAll": "すべて展開",
+        "expandEmail": "{{subject}} を展開",
+        "failed": "失敗",
+        "fromSender": "差出人: {{sender}}",
+        "noDrafts": "下書きは残っていません",
+        "review": "一括メールを確認",
+        "selectEmail": "{{subject}} を選択",
+        "selectReady": "送信可能なメールをすべて選択",
+        "sendEmails_other": "{{count}} 通のメールを送信",
+        "sendTitle_other": "{{count}} 通のメールを送信しますか？",
+        "sentCount_other": "送信済み {{count}} 通",
+        "separateEmails": "下書きはそれぞれ個別に送信されます。",
+        "unknown": "結果不明",
+        "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
+      },
       "bcc": "BCC",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",
@@ -2528,10 +2565,8 @@
       "commentLabel": "追加のフィードバック（任意）",
       "commentPlaceholder": "期待していた結果を教えてください（任意）",
       "description": "理由を選ぶか、コメントを追加してください。何も入力せずに送信することもできます。",
-      "dislike": "回答を低評価する",
       "goodResponse": "良い回答",
       "label": "返信へのフィードバック",
-      "like": "回答を高評価する",
       "reasons": {
         "formatting": "書式が見づらい",
         "inaccurate": "結果が不正確",
@@ -2541,8 +2576,6 @@
         "slow": "遅すぎる、または途中で止まる"
       },
       "reasonsLabel": "理由（任意）",
-      "removeDislike": "低評価を取り消す",
-      "removeLike": "高評価を取り消す",
       "submit": "フィードバックを送信",
       "submitFailed": "フィードバックを送信できませんでした。もう一度お試しください。",
       "thanks": "フィードバックありがとうございます",
@@ -4572,6 +4605,8 @@
       "promptLabel": "オンボーディングプロンプト",
       "promptTitle": "タスクを自分に合わせて調整"
     },
+    "prefillSendFailed": "下書きを送信できませんでした。選択したファイルを確認して再試行してください。",
+    "prefillUnavailable": "リンクが無効か、有効期限が切れています。下の欄に新しい依頼を入力できます。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Okou でウェブを調べ、人を探し、画像を作れます。これらのツールは初期設定で有効になっており、今でも後からでも変更できます。",
@@ -6470,8 +6505,12 @@
       },
       "toasts": {
         "deleted": "ワークスペースが削除されました",
+        "invitationAlreadyAccepted": "この招待はすでに承諾されています。",
         "invitationRevoked": "招待が取り消されました",
+        "invitationRevokeRateLimited": "招待の操作が集中しています。しばらくしてから、もう一度招待を取り消してください。",
+        "invitationSendRateLimited": "招待の操作が集中しています。しばらくしてから、もう一度招待を送信してください。",
         "invitationSent": "招待状が {{email}} に送信されました",
+        "invitationUnavailable": "この招待はもう利用できません。",
         "left": "ワークスペースを離れました",
         "memberRemoved": "{{email}} を削除しました",
         "membershipRequestAccepted": "メンバーシップリクエストを受け付けました",
@@ -6512,10 +6551,6 @@
       "description": "もう一度試すか、お問い合わせください",
       "help": "私たちはお手伝いします",
       "title": "問題が発生しました"
-    },
-    "forceUpgrade": {
-      "description": "{{brandName}} に新機能が追加されました。再読み込みして最新バージョンをご利用ください。",
-      "title": "アップデートが必要です"
     },
     "mermaid": {
       "diagramLabel": "図",

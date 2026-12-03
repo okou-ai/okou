@@ -22,7 +22,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable {
     case connect(slug: String)
     case reconnect(target: ChatConnectorTarget, connectionID: String)
-    case select(target: ChatConnectorTarget, connectionID: String)
+    case memberApproval(target: ChatConnectorTarget, connectionID: String, requestID: String)
     case configuration(target: ChatConnectorTarget, connectionID: String?)
     case unavailable
   }
@@ -33,7 +33,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
   public let callbackPrompt: String?
 
   public var isMemberApproval: Bool {
-    if case .select = kind { return true }
+    if case .memberApproval = kind { return true }
     return false
   }
 
@@ -114,7 +114,7 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
     } else {
       guard path[4] == "member-approval", prompt != nil, callbackThread != nil,
         UUID(uuidString: String(path[3])) != nil,
-        param("requestId").flatMap(UUID.init(uuidString:)) != nil
+        let requestID = param("requestId").flatMap(UUID.init(uuidString:))
       else { return invalid() }
       let target: ChatConnectorTarget
       if param("kind") == "builtin", let slug = param("connectorSlug"),
@@ -129,7 +129,9 @@ public struct ChatConnectorAction: Equatable, Sendable, Identifiable {
       } else {
         return invalid()
       }
-      kind = .select(target: target, connectionID: String(path[3]).lowercased())
+      kind = .memberApproval(
+        target: target, connectionID: String(path[3]).lowercased(),
+        requestID: requestID.uuidString.lowercased())
     }
     return Self(id: value, kind: kind, threadID: threadID, callbackPrompt: prompt)
   }

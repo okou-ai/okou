@@ -642,6 +642,7 @@
       "video": "影片"
     },
     "library": {
+      "addToChat": "新增至對話",
       "categories": {
         "all": "全部",
         "audio": "音訊",
@@ -679,15 +680,21 @@
     "people": {
       "accounts": "符合的工作區成員",
       "anyone": "任何人",
+      "canEdit": "可編輯",
+      "canView": "可檢視",
       "invitationProcessed": "分享邀請已處理",
+      "invitePeople": "個別邀請",
+      "inviteRole": "邀請權限",
       "label": "分享給指定使用者",
       "noAccounts": "找不到符合的工作區成員。請輸入完整電子郵件地址邀請。",
       "owner": "擁有者",
       "placeholder": "姓名或電子郵件地址",
       "remove": "移除 {{email}} 的存取權限",
+      "removeAccess": "移除權限",
       "removed": "已移除存取權限",
       "restricted": "受邀人員",
       "restrictedDescription": "僅你和受邀人員",
+      "scope": "分享範圍",
       "searching": "正在搜尋工作區成員…",
       "searchUnavailable": "成員搜尋暫時無法使用，請稍後重試。",
       "share": "邀請",
@@ -696,6 +703,8 @@
       "workspace": "工作區",
       "workspaceDescription": "{{organization}} 成員和受邀人員",
       "workspaceDescriptionUnnamed": "工作區成員和受邀人員",
+      "workspaceInherited": "工作區成員仍可透過工作區權限編輯。",
+      "workspaceMembers": "{{organization}} 工作區成員",
       "you": "{{name}}（你）"
     },
     "preview": {
@@ -1647,11 +1656,10 @@
       "attach": "新增附件",
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
       "googleDrivePicker": {
-        "action": "Google Drive（示範）",
+        "action": "從 Google Drive 上傳",
         "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
-        "description": "試用 Google 官方檔案選擇器。此示範只會顯示您選取的檔案，不會將檔案匯入聊天。",
-        "selected": "已選取的檔案",
-        "setupError": "Google Picker 尚未設定或載入失敗。請檢查 Google Cloud 用戶端、API 金鑰、專案編號和允許的來源。"
+        "otherAccount": "使用其他 Google 帳戶",
+        "switchAccount": "切換帳號"
       },
       "imageUnavailable": "[圖片不可用：{{filename}}]",
       "loadingFile": "正在載入 {{filename}}",
@@ -1867,6 +1875,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "看看有什麼新功能",
+      "quickActions": {
+        "title": "快捷操作"
+      },
       "research": {
         "description": "流量、廣告、產品、話題",
         "items": {
@@ -2058,17 +2069,19 @@
       "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac",
       "yourComputer": "你的電腦"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "連接器帳戶",
-      "actionFailed": "帳戶切換失敗。",
+      "actionFailed": "無法確認帳號權限。",
+      "allowed": "已允許使用 {{account}}",
       "allowForHour": "允許 1 小時",
+      "continuationSent": "已傳送繼續請求",
+      "continue": "繼續",
+      "continuing": "正在繼續…",
       "customConnector": "自定義連接器",
       "loadFailed": "無法載入這個連接器帳戶。",
-      "memberScope": "允許在你的所有聊天中使用，並在此聊天中選擇此帳號。",
+      "memberScope": "允許在你的所有對話中使用。",
       "reconnectRequired": "需要重新連線。之後的執行可能會繼續使用現有的備用帳戶。",
-      "selected": "已切換到 {{account}}",
-      "switching": "正在切換…",
-      "title": "切換到 {{account}}？",
+      "title": "允許使用 {{account}}？",
       "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
       "unavailableTitle": "帳戶不可用"
     },
@@ -2310,6 +2323,30 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "全部收合",
+        "collapseEmail": "收合 {{subject}}",
+        "discard": "捨棄",
+        "discarded": "已捨棄",
+        "discarding": "正在捨棄…",
+        "discardTitle": "捨棄 {{quantity}} 封草稿？",
+        "draftCount_other": "{{count}} 封草稿",
+        "emailCount_other": "{{count}} 封郵件",
+        "expandAll": "全部展開",
+        "expandEmail": "展開 {{subject}}",
+        "failed": "失敗",
+        "fromSender": "寄件人：{{sender}}",
+        "noDrafts": "沒有剩餘草稿",
+        "review": "檢視批次郵件",
+        "selectEmail": "選取 {{subject}}",
+        "selectReady": "選取所有可傳送郵件",
+        "sendEmails_other": "傳送 {{count}} 封郵件",
+        "sendTitle_other": "傳送 {{count}} 封郵件？",
+        "sentCount_other": "已傳送 {{count}} 封",
+        "separateEmails": "每封草稿將個別傳送。",
+        "unknown": "結果未知",
+        "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
+      },
       "bcc": "密送",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",
@@ -2528,10 +2565,8 @@
       "commentLabel": "補充回饋（可選）",
       "commentPlaceholder": "說說你期望的結果（可選）",
       "description": "可以選擇原因或補充留言，也可以直接提交",
-      "dislike": "點踩回覆",
       "goodResponse": "回覆優秀",
       "label": "回覆意見回饋",
-      "like": "點讚回覆",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "結果不準確",
@@ -2541,8 +2576,6 @@
         "slow": "太慢或卡住"
       },
       "reasonsLabel": "原因（可選）",
-      "removeDislike": "取消點踩",
-      "removeLike": "取消點讚",
       "submit": "提交回饋",
       "submitFailed": "回饋提交失敗，請重試",
       "thanks": "謝謝你的回饋",
@@ -4572,6 +4605,8 @@
       "promptLabel": "新手引導提示詞",
       "promptTitle": "依你的需求調整任務"
     },
+    "prefillSendFailed": "草稿傳送失敗。請檢查所選附件並重試。",
+    "prefillUnavailable": "連結已失效。你可以在下方重新輸入。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "用 Okou 查資料、找人、產生圖片。這些工具預設開啟，你可以現在調整，也可以稍後再改。",
@@ -6470,8 +6505,12 @@
       },
       "toasts": {
         "deleted": "工作區已刪除",
+        "invitationAlreadyAccepted": "對方已接受邀請。",
         "invitationRevoked": "邀請已撤銷",
+        "invitationRevokeRateLimited": "邀請操作過於頻繁，這次未能撤銷邀請。請稍後再試。",
+        "invitationSendRateLimited": "邀請操作過於頻繁，這次未能送出邀請。請稍後再試。",
         "invitationSent": "邀請已傳送至{{email}}",
+        "invitationUnavailable": "此邀請已失效。",
         "left": "你已退出該工作區",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已透過加入申請",
@@ -6512,10 +6551,6 @@
       "description": "再試一次，或者聯絡我們",
       "help": "我們隨時為你提供幫助",
       "title": "哎呀，出了點小問題"
-    },
-    "forceUpgrade": {
-      "description": "{{brandName}} 推出了新功能，重新整理即可使用最新版本。",
-      "title": "需要更新"
     },
     "mermaid": {
       "diagramLabel": "圖表",

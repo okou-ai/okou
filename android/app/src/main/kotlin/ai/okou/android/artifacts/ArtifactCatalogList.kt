@@ -65,14 +65,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -175,15 +173,12 @@ internal fun ArtifactCatalogList(
     val canChooseAlternative =
         returnRequest != null && returnRow == null && page?.items?.isNotEmpty() == true
 
-    LaunchedEffect(model, page, failure, reading) {
-        if (page?.nextCursor != null && failure == null && reading == null) {
-            snapshotFlow {
-                val layout = position.layoutInfo
-                val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                last >= 0 && last >= layout.totalItemsCount - 5
-            }
-                .collect { if (it) model?.loadNext() }
-        }
+    if (model != null) {
+        LoadNextArtifactPage(
+            position,
+            page.takeIf { failure == null && reading == null },
+            model::loadNext,
+        )
     }
     Column(
         modifier
@@ -497,10 +492,8 @@ internal fun ArtifactRowPlaceholder(
     if (pageFailed) {
         // Reserve the same space after a failed page so the lower scroll bound stays stable.
         Box(bounds) {
-            ArtifactReadNotice(
-                ArtifactCatalogFailure.More.label(),
-                Modifier.padding(horizontal = if (chatResources) 0.dp else 16.dp)
-                    .padding(top = 12.dp),
+            ArtifactPageFailureNotice(
+                Modifier.padding(horizontal = if (chatResources) 0.dp else 16.dp),
             )
         }
         return

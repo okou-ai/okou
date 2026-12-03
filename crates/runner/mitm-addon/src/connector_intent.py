@@ -5,10 +5,7 @@ from typing import Final, Literal
 
 from mitmproxy import http
 
-HEADER_NAME: Final = "X-Okou-Connector-Intent"
-
-# Lowercase, because the field scan compares against ``name.lower()``.
-_RAW_HEADER_NAME: Final = b"x-okou-connector-intent"
+_HEADER_NAME: Final = b"x-okou-connector-intent"
 _MAX_CONNECTOR_INTENT_BYTES: Final = 64
 
 _INTENT_METADATA_KEY = "_connector_intent"
@@ -43,12 +40,12 @@ def _scan_raw_header(flow: http.HTTPFlow, raw_name: bytes) -> tuple[bytes | None
 
 
 def _read_request_intent(flow: http.HTTPFlow) -> ConnectorIntent:
-    raw_value, repeated = _scan_raw_header(flow, _RAW_HEADER_NAME)
+    raw_value, repeated = _scan_raw_header(flow, _HEADER_NAME)
     if raw_value is None:
         return ABSENT
     if repeated or len(raw_value) > _MAX_CONNECTOR_INTENT_BYTES:
         return MALFORMED
-    value = flow.request.headers.get_all(HEADER_NAME)[0].strip()
+    value = raw_value.decode("utf-8", "surrogateescape").strip()
     if value == "" or "," in value:
         return MALFORMED
     return ConnectorIntent("present", value)
@@ -65,7 +62,7 @@ def capture_and_strip(flow: http.HTTPFlow) -> None:
     if _INTENT_METADATA_KEY not in flow.metadata:
         flow.metadata[_INTENT_METADATA_KEY] = _read_request_intent(flow)
 
-    flow.request.headers.set_all(HEADER_NAME, [])
+    flow.request.headers.set_all(_HEADER_NAME, [])
 
 
 def from_flow(flow: http.HTTPFlow) -> ConnectorIntent:

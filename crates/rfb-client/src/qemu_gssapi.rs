@@ -1,4 +1,16 @@
-//! Explicit QEMU263/GSSAPI, distinct from SCRAM and every saved/API profile.
+//! QEMU VeNCrypt X509SASL subtype 263 with verified TLS and GSSAPI.
+//!
+//! Runner calls [`authenticate_qemu_gssapi`] for saved `qemu_kerberos_ticket`,
+//! `qemu_kerberos_keytab`, and `qemu_kerberos_password` profiles with
+//! `qemu_x509_gssapi` security. It advertises matching RFB and KDC transport
+//! combinations only after a successful native worker bootstrap and teardown
+//! probe during connection resolution.
+//!
+//! Imported service tickets run offline without a KDC route. Keytab and
+//! password profiles use a separately configured and authorized KDC route
+//! through the caller's [`KdcExchange`] implementation. QEMU SCRAM is selected
+//! through [`crate::authenticate`].
+
 use crate::{
     Authenticated, AuthenticatedStream, AuthenticationStage, Error, TrustRoots, authentication,
     qemu_sasl,

@@ -1,4 +1,3 @@
-import { CLIENT_FORCE_UPGRADE_STATUS } from "@okouai/api-contracts/contracts/client-headers";
 import { CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES } from "@okouai/api-contracts/validators/custom-connectors";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
@@ -17,8 +16,18 @@ interface AcceptErrorDetail {
   readonly message?: string;
 }
 
-function localizedAutomaticMcpOAuthError(code: string): string | undefined {
+function localizedApiError(code: string): string | undefined {
   switch (code) {
+    case "INVITATION_SEND_RATE_LIMITED": {
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.invitationSendRateLimited;
+      });
+    }
+    case "INVITATION_REVOKE_RATE_LIMITED": {
+      return i18n.t(($) => {
+        return $.settings.workspace.toasts.invitationRevokeRateLimited;
+      });
+    }
     case CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.AUTHENTICATION_RESPONSE_INVALID: {
       return i18n.t(($) => {
         return $.connectors.custom.connect.errors.authenticationResponseInvalid;
@@ -70,7 +79,7 @@ function localizedAutomaticMcpOAuthError(code: string): string | undefined {
       });
     }
     default: {
-      return undefined;
+      return localizedSshError(code) ?? localizedVncError(code);
     }
   }
 }
@@ -89,11 +98,7 @@ function presentAcceptError(detail: AcceptErrorDetail): string | undefined {
       return $.global.errors.requestFailed;
     });
   } else if (detail.code) {
-    message =
-      localizedSshError(detail.code) ??
-      localizedVncError(detail.code) ??
-      localizedAutomaticMcpOAuthError(detail.code) ??
-      message;
+    message = localizedApiError(detail.code) ?? message;
   }
   if (detail.show && message) {
     toast.error(message);
@@ -150,8 +155,8 @@ interface AcceptOptions {
 /**
  * Awaits a typed API response and returns it if the status code is in `codes`.
  * Otherwise throws an `ApiError` and, by default, shows a toast. A 401
- * propagates without a toast or request replay. A force-upgrade response is
- * presented by the blocking update dialog instead of a toast.
+ * propagates without a toast or request replay. A force-upgrade response (426)
+ * aborts the root lifecycle before reaching `accept()`.
  *
  * Browser network failures propagate without showing their raw error message.
  *
@@ -196,7 +201,6 @@ async function accept<
     show:
       showErrorToast &&
       result.status !== 401 &&
-      result.status !== CLIENT_FORCE_UPGRADE_STATUS &&
       (!expected || options.showExpectedErrorToast !== false),
   });
   throw new ApiError(

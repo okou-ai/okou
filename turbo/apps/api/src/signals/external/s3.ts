@@ -309,6 +309,19 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
     : get(privateArtifactsS3Client$);
 });
 
+// Dedicated read-only credentials for immutable drafts. Do not share legacy handoff write credentials.
+const prefillReader = createS3ClientGetter(() => {
+  const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
+  const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
+  if (!accessKeyId || !secretAccessKey) {
+    throw new Error("Prefill reader credentials are missing");
+  }
+  return { accessKeyId, secretAccessKey };
+});
+const prefillReader$ = computed(() => {
+  return prefillReader();
+});
+
 const marketingHandoffS3Client = createS3ClientGetter(() => {
   const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
@@ -340,6 +353,9 @@ function s3ClientForBucket(
     return usePublicEndpoint
       ? userArtifactsPublicS3Client$
       : userArtifactsS3Client$;
+  }
+  if (bucket === env("R2_PREFILL_BUCKET_NAME")) {
+    return prefillReader$;
   }
   return usePublicEndpoint ? publicS3Client$ : s3Client$;
 }
@@ -1034,6 +1050,7 @@ export function generatePresignedPutUrl(
     readonly contentLength?: number;
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
+    readonly immutableChecksum?: string;
   },
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1248,6 +1265,7 @@ function generatePresignedPutUrlWithClient(
     readonly metadata?: Readonly<Record<string, string>>;
     readonly contentLength?: number;
     readonly expiresInSeconds?: number;
+    readonly immutableChecksum?: string;
   },
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
@@ -1270,15 +1288,26 @@ function generatePresignedPutUrlWithClient(
       ContentType: contentType,
       Metadata: options.metadata,
       ContentLength: options.contentLength,
+      ...(options.immutableChecksum
+        ? { IfNoneMatch: "*", ChecksumSHA256: options.immutableChecksum }
+        : {}),
     });
     return getSignedUrl(client, command, {
       expiresIn: options.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
       ...(options.contentLength === undefined
         ? {}
-        : { signableHeaders: new Set(["content-length"]) }),
-      ...(metadataHeaders
-        ? { unhoistableHeaders: new Set(Object.keys(metadataHeaders)) }
-        : {}),
+        : {
+            signableHeaders: new Set([
+              "content-length",
+              ...(options.immutableChecksum
+                ? ["if-none-match", "content-type"]
+                : []),
+            ]),
+          }),
+      unhoistableHeaders: new Set([
+        ...Object.keys(metadataHeaders ?? {}),
+        ...(options.immutableChecksum ? ["x-amz-checksum-sha256"] : []),
+      ]),
     });
   });
 }
@@ -1288,6 +1317,10 @@ export function generateHostedSitesPresignedPutUrl(
   key: string,
   contentType: string,
   usePublicEndpoint = false,
+  immutable?: {
+    readonly contentLength: number;
+    readonly immutableChecksum: string;
+  },
 ): Computed<Promise<string>> {
   return generatePresignedPutUrlWithClient(
     usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
@@ -1295,6 +1328,7 @@ export function generateHostedSitesPresignedPutUrl(
       bucket,
       key,
       contentType,
+      ...immutable,
     },
   );
 }

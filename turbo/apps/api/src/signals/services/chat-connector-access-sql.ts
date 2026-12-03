@@ -50,7 +50,16 @@ export function saveChatConnectorCurrentSql(
     RETURNING connector_id`;
 }
 
-/** The approval and the requesting Chat's selection commit together. */
+export function approvalExpirySql(expiresAt: Date) {
+  return sql`CASE
+    WHEN ${connectors.chatAccessAllowed}
+      THEN CASE WHEN ${connectors.chatAccessExpiresAt} IS NULL THEN NULL
+        ELSE greatest(${connectors.chatAccessExpiresAt}, ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}) END
+    ELSE ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}
+  END`;
+}
+
+/** Compatibility for installed clients that verify the Chat selection. */
 export function approveMemberConnectorAccountSql(
   owner: ChatConnectorAccessOwner,
   connectionId: string,
@@ -60,12 +69,7 @@ export function approveMemberConnectorAccountSql(
   return sql`WITH approved AS (
     UPDATE ${connectors}
     SET chat_access_allowed = true,
-        chat_access_expires_at = CASE
-          WHEN chat_access_allowed
-            THEN CASE WHEN chat_access_expires_at IS NULL THEN NULL
-              ELSE greatest(chat_access_expires_at, ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}) END
-          ELSE ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}
-        END,
+        chat_access_expires_at = ${approvalExpirySql(expiresAt)},
         updated_at = ${sql.param(at, connectors.updatedAt)}
     FROM ${chatThreads}
     WHERE ${connectorAccessThreadOwner(owner)}

@@ -225,17 +225,17 @@ pub(super) fn agent_message_item_started_notification(
 pub(super) fn assistant_item_completed_notification(
     thread_id: &str,
     turn_id: &str,
-    text: &str,
+    text: impl Into<String>,
 ) -> Value {
     item_notification(
         thread_id,
         turn_id,
         ItemLifecycle::Completed(2),
-        json!({
-            "id": Uuid::now_v7().to_string(),
-            "type": "agentMessage",
-            "text": text
-        }),
+        Value::Object(serde_json::Map::from_iter([
+            ("id".into(), Uuid::now_v7().to_string().into()),
+            ("type".into(), "agentMessage".into()),
+            ("text".into(), Value::String(text.into())),
+        ])),
     )
 }
 
@@ -825,14 +825,6 @@ pub(super) fn secondary_token_usage_notification(thread_id: &str, turn_id: &str)
 
 pub(super) fn warning_notification(thread_id: &str, index: usize) -> Value {
     warning_with_message(thread_id, format!("codex-mock warning {index}"))
-}
-
-pub(super) fn large_warning_notification(
-    thread_id: &str,
-    index: usize,
-    message_bytes: usize,
-) -> Value {
-    warning_with_message(thread_id, format!("{index}:{}", "x".repeat(message_bytes)))
 }
 
 fn warning_with_message(thread_id: &str, message: String) -> Value {

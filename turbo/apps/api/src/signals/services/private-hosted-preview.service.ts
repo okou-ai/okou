@@ -103,7 +103,6 @@ export const createHostedSitePreviewGrant$ = command(
       ttlSeconds: PRIVATE_ARTIFACT_PREVIEW_TTL_SECONDS,
       presignedUrl: url,
       expiresAt,
-      lastRequestedAt: issuedAt,
       updatedAt: issuedAt,
     };
     await set(writeDb$)

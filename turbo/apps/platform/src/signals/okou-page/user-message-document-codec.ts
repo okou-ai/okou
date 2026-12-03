@@ -3,6 +3,7 @@ import { withoutPresentationPreferenceContext } from "@okouai/api-contracts/cont
 import {
   userMessageDocumentSchema,
   userMessageInputDocumentSchema,
+  artifactMentionSchema,
   projectMentionSchema,
   generationTemplateRequestSchema,
 } from "@okouai/api-contracts/validators/chat-threads";
@@ -30,6 +31,7 @@ import { formatFeedbackPrompt, type FeedbackSource } from "./chat-feedback.ts";
 import { serializeChatThreadMention } from "./chat-thread-suggestion-domain.ts";
 import { generationTemplateKind } from "@okouai/core/generation-template-kind";
 
+export const ARTIFACT_MENTION_NODE_NAME = "artifactMention";
 export const PROJECT_MENTION_NODE_NAME = "projectMention";
 export const CHAT_THREAD_MENTION_NODE_NAME = "chatThreadMention";
 export const TEMPLATE_ATTACHMENT_NODE_NAME = "templateAttachment";
@@ -193,6 +195,18 @@ function appendParagraphParts(
     }
     if (node.type.name === "hardBreak") {
       appendTextPart(parts, "\n");
+      continue;
+    }
+    if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
+      const parsed = artifactMentionSchema.safeParse({
+        type: "artifact",
+        artifactId: node.attrs.artifactId,
+        titleSnapshot: node.attrs.title,
+      });
+      if (!parsed.success) {
+        return false;
+      }
+      parts.push(parsed.data);
       continue;
     }
     if (node.type.name === PROJECT_MENTION_NODE_NAME) {
@@ -448,6 +462,7 @@ function feedbackPart(node: ProseMirrorNode): UserMessagePart | null {
       return (
         part.type === "text" ||
         part.type === "chat_thread" ||
+        part.type === "artifact" ||
         part.type === "project" ||
         part.type === "template"
       );
@@ -723,6 +738,9 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
       if (part.type === "project") {
         return `[${part.nameSnapshot}](/projects/${part.projectId})`;
       }
+      if (part.type === "artifact") {
+        return part.titleSnapshot;
+      }
       return `Select ${part.titleSnapshot} ${part.template.type} template`;
     })
     .join("");
@@ -743,6 +761,14 @@ function feedbackNoteContent(note: readonly FeedbackNotePart[]): JSONContent[] {
   };
 
   for (const part of note) {
+    if (part.type === "artifact") {
+      paragraphContent.push({
+        type: ARTIFACT_MENTION_NODE_NAME,
+        attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
+      });
+      trailingParagraph = false;
+      continue;
+    }
     if (part.type === "project") {
       paragraphContent.push({
         type: PROJECT_MENTION_NODE_NAME,
@@ -886,6 +912,14 @@ function restoredEditorDoc(userMessage: UserMessageDocument): JSONContent {
       state.trailingParagraph = false;
       continue;
     }
+    if (part.type === "artifact") {
+      state.paragraphContent.push({
+        type: ARTIFACT_MENTION_NODE_NAME,
+        attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
+      });
+      state.trailingParagraph = false;
+      continue;
+    }
     if (part.type === "project") {
       state.paragraphContent.push({
         type: PROJECT_MENTION_NODE_NAME,
@@ -1016,6 +1050,8 @@ export function messageDocumentToPrompt(value: unknown): string | null {
         part.threadId,
         part.titleSnapshot,
       );
+    } else if (part.type === "artifact") {
+      inlineText += part.titleSnapshot;
     } else if (part.type === "project") {
       inlineText += `[${part.nameSnapshot}](/projects/${part.projectId})`;
     } else if (part.type === "template") {
@@ -1115,6 +1151,10 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
       part.type === "model" ||
       part.type === "additional_info"
     ) {
+      continue;
+    }
+    if (part.type === "artifact") {
+      inlineText += part.titleSnapshot;
       continue;
     }
     if (part.type === "project") {

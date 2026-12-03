@@ -323,6 +323,47 @@ test("telegram-oauth-connect-001 A live connection shows the account and can be 
   expect(screen.queryByTestId("telegram-connected-indicator")).toBeNull();
   expect(location.pathname).toBe("/works");
 });
+test("telegram-oauth-connect-015 A connected card keeps its status while a realtime refresh is in flight", async () => {
+  const status = botState(context, "99002");
+  await openTelegram(context, "/works");
+  await expect(
+    screen.findByTestId("telegram-connected-indicator"),
+  ).resolves.toHaveTextContent(/actual_name/);
+  await waitFor(() => {
+    expect(context.mocks.ably.hasSubscription("telegram:changed")).toBeTruthy();
+  });
+  const requested = createDeferredPromise<void>(context.signal),
+    release = createDeferredPromise<void>(context.signal);
+  context.mocks.api(integrationsTelegramContract.list, async ({ respond }) => {
+    requested.resolve();
+    await release.promise;
+    return respond(200, {
+      bots: [
+        {
+          ...status,
+          connectedUser: {
+            telegramUserId: "99002",
+            telegramUsername: "updated_name",
+            telegramDisplayName: "Marin Ward",
+          },
+        },
+      ],
+    });
+  });
+  context.mocks.ably.trigger("telegram:changed", {});
+  await requested.promise;
+  expect(
+    screen.getByTestId("telegram-connected-indicator"),
+  ).toBeInTheDocument();
+  expect(screen.queryByTestId("telegram-connect-button")).toBeNull();
+  release.resolve();
+  await waitFor(() => {
+    expect(
+      screen.getByTestId("telegram-connected-indicator"),
+    ).toHaveTextContent(/updated_name/);
+  });
+  expect(location.pathname).toBe("/works");
+});
 test("telegram-oauth-connect-014 A membership update during subscription attachment is read back on Works", async () => {
   botState(context);
   const sub = context.mocks.ably.deferSubscribeOnChannel(

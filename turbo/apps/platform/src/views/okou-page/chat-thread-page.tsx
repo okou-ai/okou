@@ -100,6 +100,7 @@ import {
 } from "lucide-react";
 import {
   cn,
+  inlineReferenceVariants,
   getShortcutLabel,
   getShortcutParts,
   Button,
@@ -318,7 +319,11 @@ import {
 } from "../components/chat-thread-link-chip.tsx";
 import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
 import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
-import { hasPptxArtifact } from "../../signals/chat-page/markdown-artifacts.ts";
+import {
+  defaultPresentationActions,
+  emptyPresentationActions$,
+} from "../../signals/chat-page/markdown-artifacts.ts";
+import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
@@ -3952,14 +3957,19 @@ function RecommendedFollowupList({
 function PresentationSuggestions({
   thread,
   eventId,
+  actions,
 }: {
   readonly thread: ChatPanelSignals;
   readonly eventId: string;
+  readonly actions: readonly PresentationDeliveryAction[] | undefined;
 }) {
   const { t } = useTranslation();
   const selectOrAppendComposerText = useSet(
     thread.composer.editor.selectOrAppendText$,
   );
+  if (actions === undefined) {
+    return <div aria-hidden="true" className="h-8" />;
+  }
   const icons = { animation: Sparkles, notes: StickyNote, video: Play };
   const labels = {
     animation: t(($) => {
@@ -3972,7 +3982,6 @@ function PresentationSuggestions({
       return $.chat.presentationActions.video;
     }),
   };
-  const actions = ["notes", "animation", "video"] as const;
   const followups = actions.map((action): ChatRecommendedFollowup => {
     return { kind: "talk", prompt: labels[action] };
   });
@@ -4300,10 +4309,20 @@ function FinishedStatusRow({
   const switches = useLastResolved(featureSwitches$);
   const source = useRecommendedFollowupSource(thread.composer.followup);
   const sharingPhase = useGet(thread.sharing.phase$);
+  const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
     switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
     sharingPhase === "idle" &&
-    hasPptxArtifact(finalEvent?.tree);
+    presentationActions$ !== undefined;
+  const presentationActionsLoadable = useLoadable(
+    showPresentationActions ? presentationActions$ : emptyPresentationActions$,
+  );
+  const presentationActions =
+    presentationActionsLoadable.state === "hasData"
+      ? presentationActionsLoadable.data
+      : presentationActionsLoadable.state === "hasError"
+        ? defaultPresentationActions
+        : undefined;
   return (
     // Completed content also mounts when reopening a historical thread. Keep it
     // opaque so the PWA page-transition snapshot and the live page agree.
@@ -4319,6 +4338,7 @@ function FinishedStatusRow({
         presentationEventId={
           showPresentationActions ? finalEvent?.id : undefined
         }
+        presentationActions={presentationActions}
       />
     </div>
   );
@@ -4328,10 +4348,12 @@ function FinishedRunRow({
   thread,
   source,
   presentationEventId,
+  presentationActions,
 }: {
   thread: ChatPanelSignals;
   source: RecommendedFollowupSource | null;
   presentationEventId: string | undefined;
+  presentationActions: readonly PresentationDeliveryAction[] | undefined;
 }) {
   const { t } = useTranslation();
   const donePhrase =
@@ -4368,6 +4390,7 @@ function FinishedRunRow({
         <PresentationSuggestions
           thread={thread}
           eventId={presentationEventId}
+          actions={presentationActions}
         />
       ) : source ? (
         <RecommendedFollowupList thread={thread} source={source} />
@@ -7024,6 +7047,16 @@ function UserMessageFileReference({
   );
 }
 
+function UserMessageArtifactReference({
+  part,
+}: {
+  part: Extract<UserMessagePart, { type: "artifact" }>;
+}) {
+  return (
+    <span className={inlineReferenceVariants()}>{part.titleSnapshot}</span>
+  );
+}
+
 function UserMessageFeedbackNote({
   note,
 }: {
@@ -7044,6 +7077,11 @@ function UserMessageFeedbackNote({
               threadId={renderPart.part.threadId}
               title={renderPart.part.titleSnapshot}
             />
+          );
+        }
+        if (renderPart.type === "artifact") {
+          return (
+            <UserMessageArtifactReference key={key} part={renderPart.part} />
           );
         }
         if (renderPart.type === "project") {
@@ -7238,6 +7276,9 @@ function UserMessagePartView({
         title={renderPart.part.titleSnapshot}
       />
     );
+  }
+  if (renderPart.type === "artifact") {
+    return <UserMessageArtifactReference part={renderPart.part} />;
   }
   if (renderPart.type === "project") {
     return (

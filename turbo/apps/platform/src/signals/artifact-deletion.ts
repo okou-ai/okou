@@ -146,7 +146,9 @@ function createArtifactDeletionDetails(
             signal,
           );
           signal.throwIfAborted();
-          return result.status === 200 ? result.body : null;
+          return result.status === 200 && result.body.accessRole !== "editor"
+            ? result.body
+            : null;
         };
       });
     }),

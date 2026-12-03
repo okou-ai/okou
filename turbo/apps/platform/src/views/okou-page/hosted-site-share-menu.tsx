@@ -157,13 +157,20 @@ function HostedSitePermissions({
   return (
     <>
       <ShareAudienceChoices
+        role={current?.audienceRole}
         selected={current?.visibility}
         pending={pending}
         organizationName={organization?.name ?? null}
         saving={saving}
         unavailable={failed}
-        onChange={(visibility) => {
-          detach(change(visibility, signal), Reason.DomCallback);
+        onChange={(visibility, role) => {
+          detach(
+            change(
+              role ? { visibility: visibility, role } : visibility,
+              signal,
+            ),
+            Reason.DomCallback,
+          );
         }}
       >
         {children}
@@ -798,6 +805,18 @@ function HostedSiteShareActions({
   const copiedUrl = useGet(session.copiedUrl$);
   const edit = useSet(session.edit$);
   const copy = useSet(session.copy$);
+  const audience = useLoadable(session.visibility$);
+  let shareLink = link;
+  if (
+    link &&
+    audience.state === "hasData" &&
+    audience.data?.visibility === "public" &&
+    audience.data.audienceRole === "editor"
+  ) {
+    const target = new URL(link);
+    target.searchParams.set("okou-edit", "1");
+    shareLink = target.href;
+  }
   const banner = useLoadable(session.banner$);
   const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
   if (!signal) {
@@ -805,7 +824,9 @@ function HostedSiteShareActions({
   }
   const copyLink = () => {
     // Analytics must not prevent the user's copy operation from starting.
-    detach(copy(signal), Reason.DomCallback);
+    if (shareLink) {
+      detach(copy(shareLink, signal), Reason.DomCallback);
+    }
     captureArtifactAction({
       action: "banner_share",
       surface,
@@ -841,7 +862,7 @@ function HostedSiteShareActions({
       <ShareCopyButton
         className="mt-1.5 w-full"
         size="default"
-        copied={link !== null && copiedUrl === link}
+        copied={shareLink !== null && copiedUrl === shareLink}
         disabled={link === null}
         onCopy={copyLink}
       />
@@ -1019,6 +1040,7 @@ function HostedSiteShareSessionMenu({
   const [sharing, share] = useLoadableSet(session.people.share$);
   const [removing, remove] = useLoadableSet(session.people.remove$);
   const domainEditor = domainOpen || editing;
+  const permissions = useLastResolved(session.visibility$);
   if (!signal) {
     return null;
   }
@@ -1051,6 +1073,11 @@ function HostedSiteShareSessionMenu({
           permissions={
             <HostedSitePermissions session={session}>
               <SharePeople
+                roles={!!permissions?.audienceRole}
+                workspaceEditors={
+                  permissions?.visibility === "organization" &&
+                  permissions?.audienceRole === "editor"
+                }
                 session={session}
                 busy={
                   sharing.state === "loading" || removing.state === "loading"

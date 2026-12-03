@@ -1,88 +1,28 @@
 import { command } from "ccstate";
-import { writeDb$ } from "../external/db";
 import {
-  CONTENT_BUNDLE_URL_PRUNE_LIMIT,
-  PRESENTATION_TEMPLATE_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT,
-  PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT,
   pruneStoragePresignedUrls$,
-  READ_ONLY_STORAGE_PRESIGNED_URL_PRUNE_LIMIT,
-  SYSTEM_STORAGE_PRESIGNED_URL_PRUNE_LIMIT,
+  STORAGE_PRESIGNED_URL_PRUNE_LIMIT,
 } from "./system-storage-presigned-url-cache.service";
+
 export const pruneStoragePresignedUrlCache$ = command(
   async ({ set }, signal: AbortSignal) => {
-    set(writeDb$);
-    const [
-      system,
-      workflowSkill,
-      readOnly,
-      presentationTemplatePreview,
-      privateArtifactPreview,
-      hostedSitePreview,
-    ] = await Promise.all([
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          scope: "system_storage",
-          limit: SYSTEM_STORAGE_PRESIGNED_URL_PRUNE_LIMIT,
-        },
-        signal,
-      ),
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          // Expire retained rows from the retired Workflow Storage writer.
-          scope: "workflow_skill_storage",
-          limit: 100,
-        },
-        signal,
-      ),
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          scope: "readonly_storage",
-          limit: READ_ONLY_STORAGE_PRESIGNED_URL_PRUNE_LIMIT,
-        },
-        signal,
-      ),
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          scope: "presentation_template_preview",
-          limit: PRESENTATION_TEMPLATE_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT,
-        },
-        signal,
-      ),
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          scope: "private_artifact_preview",
-          limit: PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT,
-        },
-        signal,
-      ),
-      set(
-        pruneStoragePresignedUrls$,
-        {
-          scope: "hosted_site_preview",
-          limit: PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_PRUNE_LIMIT,
-        },
-        signal,
-      ),
-      // Shared disposable URL cleanup also owns the Storage-independent scope.
-      set(
-        pruneStoragePresignedUrls$,
-        { scope: "content_bundle", limit: CONTENT_BUNDLE_URL_PRUNE_LIMIT },
-        signal,
-      ),
-    ]);
+    const prunedByScope = await set(
+      pruneStoragePresignedUrls$,
+      { limit: STORAGE_PRESIGNED_URL_PRUNE_LIMIT },
+      signal,
+    );
     signal.throwIfAborted();
+    const pruned = (scope: string): number => {
+      return prunedByScope.get(scope) ?? 0;
+    };
     return {
-      system,
-      workflowSkill,
-      readOnly,
-      presentationTemplatePreview,
+      readOnly: { pruned: pruned("readonly_storage") },
+      presentationTemplatePreview: {
+        pruned: pruned("presentation_template_preview"),
+      },
       privateArtifactPreview: {
-        pruned: privateArtifactPreview.pruned + hostedSitePreview.pruned,
+        pruned:
+          pruned("private_artifact_preview") + pruned("hosted_site_preview"),
       },
     };
   },

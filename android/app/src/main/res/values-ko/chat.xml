@@ -20,7 +20,6 @@
     <string name="chat_inbox">받은편지함</string>
     <string name="chat_mark_all_read">모두 읽음으로 표시</string>
     <string name="chat_mark_all_read_failed">채팅을 읽음으로 표시하지 못했습니다.</string>
-    <string name="chat_mark_all_read_partial_failed">읽음으로 표시한 채팅: %1$d개, 업데이트하지 못한 채팅: %2$d개</string>
     <string name="chat_filter">필터</string>
     <string name="chat_back_to_inbox">받은편지함으로 돌아가기</string>
     <string name="chat_more_actions">추가 작업</string>

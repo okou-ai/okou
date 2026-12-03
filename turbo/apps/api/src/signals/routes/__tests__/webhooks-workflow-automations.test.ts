@@ -4,7 +4,7 @@ import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/cont
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createApp } from "../../../app-factory";
-import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
+import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";

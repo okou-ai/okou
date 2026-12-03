@@ -91,6 +91,9 @@ const concurrencySubscriptionSchema = object({
 });
 
 const billingStatusResponseSchema = object({
+  // Older API deployments omit these fields. A missing entitlement has no plan key.
+  orgId: string().optional(),
+  planKey: string().nullable().optional(),
   tier: string(),
   status: zEnum(["active", "suspended"]),
   canBuyConcurrency: boolean(),
@@ -157,8 +160,21 @@ const checkoutCompleteResponseSchema = object({
   completed: boolean(),
 });
 
+export const giftReceiptSchema = object({
+  planId: zEnum(["pro", "team"]).nullable(),
+  creditAmount: number().int().positive(),
+  subscriptionDurationMonths: number().int().positive().optional(),
+  subscriptionDurationDays: number().int().positive().optional(),
+}).refine((gift) => {
+  return (
+    (gift.subscriptionDurationMonths === undefined) !==
+    (gift.subscriptionDurationDays === undefined)
+  );
+});
+
 const redeemCodeResponseSchema = object({
   redeemed: boolean(),
+  gift: giftReceiptSchema.optional(),
 });
 
 const portalResponseSchema = object({
@@ -578,6 +594,7 @@ const redeemRequestSchema = object({
 });
 
 const redeemCodeRequestSchema = object({
+  expectedOrgId: string().min(1).optional(),
   code: string().trim().min(1),
 });
 
@@ -1286,7 +1303,7 @@ export const billingRedeemCodeContract = c.router({
       500: apiErrorSchema,
       503: apiErrorSchema,
     },
-    summary: "Redeem a billing code for a free workspace",
+    summary: "Redeem a billing gift for the selected workspace",
   },
 });
 

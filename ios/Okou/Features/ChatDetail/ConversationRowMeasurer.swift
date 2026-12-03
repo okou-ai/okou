@@ -128,7 +128,8 @@ final class ConversationRowMeasurer<Content: View> {
       else { return nil }
     }
     return ConversationHeightDiskCache.Key(
-      namespace: namespace, id: row.id, text: text, role: message.role.rawValue,
+      namespace: row.stacksImages ? namespace + ["image-stacks"] : namespace, id: row.id,
+      text: text, role: message.role.rawValue,
       showsAvatar: avatar, spacing: spacing, workHistory: work, layout: layout)
   }
 

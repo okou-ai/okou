@@ -977,7 +977,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
       });
 
-      it("guides ordinary runs to choose document formats by content", async () => {
+      it("guides ordinary runs to choose document formats by intended use", async () => {
         const api = createRunsApi(context);
         const { actor, runnerGroup } = await entitledRunActor();
         const run = await api.createThreadRun(actor, {
@@ -990,7 +990,19 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
           "Honor the user's explicitly requested delivery format.",
         );
         expect(appendSystemPrompt).toContain(
-          "use Markdown for text-focused documents and reports, and HTML for visual or interactive deliverables.",
+          "choose the format based on how the user will use the result.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Static text-and-image layouts are sufficient; interactivity is not required.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient.",
+        );
+        expect(appendSystemPrompt).toContain(
+          "Deliver HTML as an artifact; use Markdown for the accompanying chat reply.",
         );
         expect(appendSystemPrompt).toContain(
           "Keep Markdown as the source of truth and let the user export DOCX or PDF",
@@ -8682,54 +8694,43 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
       });
 
-      it.each([false, true])(
-        "gates presentation conversion CLI capabilities while preserving delivery guidance (%s)",
-        async (enabled) => {
-          const api = createRunsApi(context);
-          const connectors = createConnectorBddApi(context);
-          const webhooks = createWebhookCallbackApi(context);
-          const { actor, runnerGroup } = await entitledRunActor();
+      it("grants presentation conversion and preserves presentation delivery guidance", async () => {
+        const api = createRunsApi(context);
+        const webhooks = createWebhookCallbackApi(context);
+        const { actor, runnerGroup } = await entitledRunActor();
 
-          await connectors.updateFeatureSwitches(actor, {
-            [FeatureSwitchKey.PresentationConvert]: enabled,
-          });
-          const run = await api.createThreadRun(actor, {
-            prompt: "make me a deck about our quarterly plan",
-          });
-          expect(run.status).toBe("running");
-          await api.heartbeatRunner(runnerGroup);
-          const execution = await api.executionInput(run.runId);
-          const prompt = execution.appendSystemPrompt ?? "";
-          const token = execution.platformEnvironment.OKOU_TOKEN;
-          if (!token) {
-            throw new Error("Expected a minted Run token");
-          }
-          const capabilities = verifyOkouToken(token)?.capabilities;
-          expect(capabilities).toBeDefined();
-          expect(prompt).toContain("Presentation delivery:");
-          expect(prompt).toContain("Author HTML-only templates as HTML");
-          expect(prompt).toContain(
-            "then this input's frozen presentation default, then HTML",
-          );
-          expect(prompt).toContain(
-            "An existing HTML deck requires an explicit conversion request",
-          );
-          expect(prompt).toContain(
-            "Deliver one format unless the user requests multiple formats",
-          );
-          if (enabled) {
-            expect(capabilities).toContain("presentation-convert:write");
-          } else {
-            expect(capabilities).not.toContain("presentation-convert:write");
-          }
-          await api.requestCancelRun(actor, run.runId, [200]);
-          await webhooks.requestAgentComplete(
-            { runId: run.runId, exitCode: 1 },
-            { authorization: `Bearer ${execution.sandboxToken}` },
-            [200],
-          );
-        },
-      );
+        const run = await api.createThreadRun(actor, {
+          prompt: "make me a deck about our quarterly plan",
+        });
+        expect(run.status).toBe("running");
+        await api.heartbeatRunner(runnerGroup);
+        const execution = await api.executionInput(run.runId);
+        const prompt = execution.appendSystemPrompt ?? "";
+        const token = execution.platformEnvironment.OKOU_TOKEN;
+        if (!token) {
+          throw new Error("Expected a minted Run token");
+        }
+        const capabilities = verifyOkouToken(token)?.capabilities;
+        expect(capabilities).toBeDefined();
+        expect(prompt).toContain("Presentation delivery:");
+        expect(prompt).toContain("Author HTML-only templates as HTML");
+        expect(prompt).toContain(
+          "then this input's frozen presentation default, then HTML",
+        );
+        expect(prompt).toContain(
+          "An existing HTML deck requires an explicit conversion request",
+        );
+        expect(prompt).toContain(
+          "Deliver one format unless the user requests multiple formats",
+        );
+        expect(capabilities).toContain("presentation-convert:write");
+        await api.requestCancelRun(actor, run.runId, [200]);
+        await webhooks.requestAgentComplete(
+          { runId: run.runId, exitCode: 1 },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+      });
 
       it("includes batch permission approval guidance for the run", async () => {
         const api = createRunsApi(context);
@@ -10491,73 +10492,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
   }
   // oxlint-disable-next-line vitest/no-conditional-tests -- The entrypoint selects this group before collection.
   if (group === "chat-events") {
-    describe("HOOK-02: event-consumer dispatch failures", () => {
-      it("keeps Axiom trace failures outside the required event ACK", async () => {
-        const api = createRunsApi(context);
-        const webhooks = createWebhookCallbackApi(context);
-        const { actor, runnerGroup } = await entitledRunActor();
-        await createBillingMediaApi(context).updateFeatureSwitches(actor, {
-          [FeatureSwitchKey.OkouDebug]: true,
-        });
-
-        const run = await api.createThreadRun(actor, {
-          prompt: "report events",
-        });
-        await api.heartbeatRunner(runnerGroup);
-        const execution = await api.executionInput(run.runId);
-        const sandboxHeaders = {
-          authorization: `Bearer ${execution.sandboxToken}`,
-        };
-
-        let ingestRequests = 0;
-        server.use(
-          http.post(
-            "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-            async ({ request }) => {
-              ingestRequests += 1;
-              const events: unknown = await request.json();
-              if (!Array.isArray(events)) {
-                throw new Error("Expected an Axiom event array");
-              }
-              if (ingestRequests <= 2) {
-                return HttpResponse.text("axiom down", { status: 503 });
-              }
-              return HttpResponse.json({
-                ingested: events.length,
-                failed: 0,
-                processedBytes: 123,
-                blocksCreated: 1,
-                walLength: 456,
-              });
-            },
-          ),
-        );
-        const acceptedWithTraceFailure = await webhooks.requestAgentEvents(
-          {
-            runId: run.runId,
-            events: [{ type: "system", sequenceNumber: 0 }],
-          },
-          sandboxHeaders,
-          [200],
-        );
-        expect(acceptedWithTraceFailure.status).toBe(200);
-        await flushWaitUntilForTest();
-        expect(ingestRequests).toBe(2);
-
-        const recovered = await webhooks.requestAgentEvents(
-          {
-            runId: run.runId,
-            events: [{ type: "system", sequenceNumber: 1 }],
-          },
-          sandboxHeaders,
-          [200],
-        );
-        expect(recovered.status).toBe(200);
-        await flushWaitUntilForTest();
-        expect(ingestRequests).toBe(3);
-      });
-    });
-
     describe("HOOK-02/CHAT-02: assistant events reach optional chat consumers", () => {
       it("publishes authenticated assistant output to its chat thread", async () => {
         const api = createRunsApi(context);
@@ -10830,7 +10764,13 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          {
+            syncThroughSeqId: Math.max(
+              ...persisted.map((message) => {
+                return message.seqId;
+              }),
+            ),
+          },
         );
 
         // Codex item.completed batches persist non-blank agent_message text as
@@ -11178,7 +11118,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         expect(assistantContent[0]?.content).toBe("First real Codex output");
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          { syncThroughSeqId: assistantContent[0]?.seqId },
         );
 
         await api.requestCancelRun(actor, runId, [200]);
@@ -11268,16 +11208,17 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         await flushWaitUntilForTest();
 
         const messages = await chat.listThreadEvents(actor, threadId);
-        expect(messages.events).toContainEqual(
-          expect.objectContaining({
-            eventType: "output.message",
-            runId,
-            content: "Mixed-version visible text",
-          }),
-        );
+        const assistantMessage = messages.events.find((message) => {
+          return (
+            message.eventType === "output.message" &&
+            message.runId === runId &&
+            message.content === "Mixed-version visible text"
+          );
+        });
+        expect(assistantMessage).toBeDefined();
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          { syncThroughSeqId: assistantMessage?.seqId },
         );
 
         await api.requestCancelRun(actor, runId, [200]);

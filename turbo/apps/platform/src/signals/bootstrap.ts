@@ -33,7 +33,6 @@ import { refreshChatListLayout$ } from "./chat-page/chat-list-layout.ts";
 import "./pwa-install.ts";
 import { ROUTES, type RoutePath } from "./route-paths.ts";
 
-import { listenForceUpgradeDialog$ } from "./force-upgrade.ts";
 import { setupGlobalMethod$ } from "./bootstrap/global-method.ts";
 import { setupLoggers$ } from "./bootstrap/loggers.ts";
 import { setupSlackConnectPage$ } from "./okou-page/slack-connect-page.ts";
@@ -85,6 +84,7 @@ import { setupDesktopShellAuthorizationPage$ } from "./desktop-shell-authorizati
 import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-authorization-page-setup.ts";
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
+import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { THREAD_MAIL_SEARCH_PARAMS } from "./chat-page/thread-mail-location.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
@@ -265,6 +265,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.browser,
     setup: setupAuthPageWrapper(setupBrowserSessionPage$),
+  },
+  {
+    path: ROUTES.mailDraftBatch,
+    setup: setupAuthPageWrapper(setupMailDraftBatchPage$),
   },
   {
     path: ROUTES.mailDraft,
@@ -640,7 +644,6 @@ const completeBootstrap$ = command(
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
 
-    set(listenForceUpgradeDialog$, signal);
     const [features] = await Promise.allSettled([get(featureSwitches$)]);
     signal.throwIfAborted();
     if (features.status === "rejected") {

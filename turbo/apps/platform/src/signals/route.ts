@@ -508,9 +508,12 @@ export const setupAuthPageWrapper = (
       window.location.href = resolveAppAuthUrl(
         "/sign-in/tasks/choose-organization",
         {
-          redirectUrl: isIntegrationAuthContinuation(new URL(location.href))
-            ? location.href
-            : undefined,
+          redirectUrl:
+            isIntegrationAuthContinuation(new URL(location.href)) ||
+            (pathname() === ROUTES.onboarding &&
+              new URLSearchParams(search()).has("prefill"))
+              ? location.href
+              : undefined,
         },
       );
       return;

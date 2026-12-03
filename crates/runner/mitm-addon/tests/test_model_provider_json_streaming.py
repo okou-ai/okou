@@ -451,10 +451,18 @@ class TestModelProviderJsonStreaming:
         assert len(usage_warnings) == 1
         assert usage_warnings[0]["error"] == "decoded body limit exceeded"
 
+    @pytest.mark.parametrize(
+        "content_type",
+        [
+            pytest.param("application/json", id="json"),
+            pytest.param('application/json; profile="text/event-stream"', id="sse-like-parameter"),
+        ],
+    )
     def test_full_pipeline_small_zstd_model_json_uses_bounded_fallback(
         self,
         tmp_path,
         real_flow,
+        content_type,
     ):
         flow = model_provider_flow(
             real_flow,
@@ -466,12 +474,12 @@ class TestModelProviderJsonStreaming:
         compressed = zstandard.ZstdCompressor().compress(payload)
         flow.response = tutils.tresp(
             status_code=200,
-            headers=header_map({"content-type": "application/json", "content-encoding": "zstd"}),
+            headers=header_map({"content-type": content_type, "content-encoding": "zstd"}),
         )
 
         mitm_addon.responseheaders(flow)
         assert "model_json_usage_finish" in flow.metadata
-        response_stream(flow)(compressed)
+        assert response_stream(flow)(compressed) == compressed
         assert stream_capture.captured_response_stream_body(flow) is not None
 
         webhook = run_response(flow, self._usage_webhook_api)

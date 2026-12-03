@@ -178,6 +178,31 @@ pub struct CowLayer {
     bitmap_rename_attempts: Option<Arc<AtomicUsize>>,
 }
 
+/// COW storage prepared from a required snapshot sidecar for a pooled NBD device.
+///
+/// The layer retains the decoded bitmap and the COW descriptor checked during
+/// restore. Connect it with
+/// [`DevicePoolHandle::create_restored_cow_device`](crate::pool::DevicePoolHandle::create_restored_cow_device).
+pub struct RestoredCowLayer(pub(crate) CowLayer);
+
+impl RestoredCowLayer {
+    /// Open and validate a snapshot's COW layer using the pooled device defaults.
+    ///
+    /// A missing or invalid bitmap is an error. This performs synchronous file
+    /// I/O and must run on a blocking thread when called from async code.
+    pub fn open(base_path: &Path, cow_path: &Path, size: u64) -> Result<Self> {
+        CowLayer::open(
+            base_path,
+            cow_path,
+            size,
+            crate::BLOCK_SIZE,
+            crate::DEFAULT_FLUSH_THRESHOLD,
+            true,
+        )
+        .map(Self)
+    }
+}
+
 impl CowLayer {
     /// Create a new COW layer.
     ///
@@ -215,6 +240,24 @@ impl CowLayer {
         block_size: usize,
         flush_threshold: usize,
     ) -> Result<Self> {
+        Self::open(
+            base_path,
+            cow_path,
+            size,
+            block_size,
+            flush_threshold,
+            false,
+        )
+    }
+
+    fn open(
+        base_path: &Path,
+        cow_path: &Path,
+        size: u64,
+        block_size: usize,
+        flush_threshold: usize,
+        require_bitmap: bool,
+    ) -> Result<Self> {
         if block_size == 0 {
             return Err(NbdCowError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -236,25 +279,28 @@ impl CowLayer {
         let base_fd = File::open(base_path)?;
         let num_blocks = (size as usize).div_ceil(block_size);
 
-        // Auto-detect restore mode: load bitmap if a sidecar directory entry exists.
         let bitmap_path = bitmap_path_for(cow_path);
-        let dirty = match std::fs::symlink_metadata(&bitmap_path) {
-            Ok(_) => {
-                let bv = bitmap::load_bitmap(&bitmap_path, num_blocks)?;
-                tracing::info!(dirty_blocks = bv.count_ones(), "restored dirty bitmap");
-                bv
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => bitvec![0; num_blocks],
-            Err(e) => {
-                return Err(NbdCowError::Io(std::io::Error::new(
-                    e.kind(),
-                    format!("stat dirty bitmap sidecar {}: {e}", bitmap_path.display()),
-                )));
-            }
+        let restore = require_bitmap
+            || match std::fs::symlink_metadata(&bitmap_path) {
+                Ok(_) => true,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    return Err(NbdCowError::Io(io::Error::new(
+                        e.kind(),
+                        format!("stat dirty bitmap sidecar {}: {e}", bitmap_path.display()),
+                    )));
+                }
+            };
+        let dirty = if restore {
+            let dirty = bitmap::load_bitmap(&bitmap_path, num_blocks)?;
+            tracing::info!(dirty_blocks = dirty.count_ones(), "restored dirty bitmap");
+            dirty
+        } else {
+            bitvec![0; num_blocks]
         };
 
         // If bitmap has dirty bits, COW file must already exist — open it eagerly.
-        let cow_fd = if dirty.count_ones() > 0 {
+        let cow_fd = if dirty.any() {
             let fd = File::options()
                 .read(true)
                 .write(true)
@@ -284,6 +330,14 @@ impl CowLayer {
             #[cfg(test)]
             bitmap_rename_attempts: None,
         })
+    }
+
+    pub(crate) fn cow_path(&self) -> &Path {
+        &self.cow_path
+    }
+
+    pub(crate) fn size(&self) -> u64 {
+        self.size
     }
 
     /// Read `buf.len()` bytes starting at `offset`.

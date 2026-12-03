@@ -1,5 +1,122 @@
 # Changelog
 
+## [8.906.2](https://github.com/okou-ai/okou/compare/core-v8.906.1...core-v8.906.2) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.162.0
+
+## [8.906.1](https://github.com/okou-ai/okou/compare/core-v8.906.0...core-v8.906.1) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.1
+
+## [8.906.0](https://github.com/okou-ai/okou/compare/core-v8.905.1...core-v8.906.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+* **mail:** enable batch draft review for staff workspaces ([#53166](https://github.com/okou-ai/okou/issues/53166)) ([e82273f](https://github.com/okou-ai/okou/commit/e82273f842f45238941091cd6cabadfefd9e47d7))
+
+
+### Refactoring
+
+* remove the presentation convert feature switch ([#53167](https://github.com/okou-ai/okou/issues/53167)) ([c553383](https://github.com/okou-ai/okou/commit/c55338386f3fa3d72e17eb3ea64cae087aecfb81))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.0
+
+## [8.905.1](https://github.com/okou-ai/okou/compare/core-v8.905.0...core-v8.905.1) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.1
+
+## [8.905.0](https://github.com/okou-ai/okou/compare/core-v8.904.0...core-v8.905.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** redeem standalone member usage packs ([#53116](https://github.com/okou-ai/okou/issues/53116)) ([e60f4f7](https://github.com/okou-ai/okou/commit/e60f4f78bfb84d9cfa4e17593acec6401fa2a812))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.160.0
+
+## [8.904.0](https://github.com/okou-ai/okou/compare/core-v8.903.0...core-v8.904.0) (2026-12-03)
+
+
+### Features
+
+* review private marketing prefills before sending ([#52936](https://github.com/okou-ai/okou/issues/52936)) ([65374d2](https://github.com/okou-ai/okou/commit/65374d2f960208d93113f6ff27eb23d0796242db))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+
+## [8.903.0](https://github.com/okou-ai/okou/compare/core-v8.902.0...core-v8.903.0) (2026-12-02)
+
+
+### Features
+
+* **mail:** group email drafts in one review card ([#52911](https://github.com/okou-ai/okou/issues/52911)) ([553cd8a](https://github.com/okou-ai/okou/commit/553cd8a65b5cf524be9c2fdf6cafcf1062b8a492))
+
+## [8.902.0](https://github.com/okou-ai/okou/compare/core-v8.901.0...core-v8.902.0) (2026-12-02)
+
+
+### Features
+
+* enable slash actions for staff orgs ([#53034](https://github.com/okou-ai/okou/issues/53034)) ([1af2aed](https://github.com/okou-ai/okou/commit/1af2aed66880ff900e61485f207dd58cbaf27f1c))
+* serve atom gifts with workspace-bound redemption ([#53012](https://github.com/okou-ai/okou/issues/53012)) ([c86bb13](https://github.com/okou-ai/okou/commit/c86bb13f08fc2792867ca1e8bc87ccd78a13b979))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.158.0
+
+## [8.901.0](https://github.com/okou-ai/okou/compare/core-v8.900.0...core-v8.901.0) (2026-12-02)
+
+
+### Features
+
+* **ios:** stack consecutive chat images and swipe through attachments ([#52933](https://github.com/okou-ai/okou/issues/52933)) ([fe78bca](https://github.com/okou-ai/okou/commit/fe78bcab34ff360338e804b204b7192e1f133348))
+* **platform:** add quick actions composer shell behind a feature switch ([#52932](https://github.com/okou-ai/okou/issues/52932)) ([039c35e](https://github.com/okou-ai/okou/commit/039c35e25637fa759525fd7e0c8a00b1d872b69f))
+
+
+### Bug Fixes
+
+* **app:** stabilize response feedback and enable staff rollout ([#52913](https://github.com/okou-ai/okou/issues/52913)) ([beafb28](https://github.com/okou-ai/okou/commit/beafb28a7f82e071bcf6b068daaf9b0d3e5b78a9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.157.1
+
 ## [8.900.0](https://github.com/okou-ai/okou/compare/core-v8.899.1...core-v8.900.0) (2026-12-02)
 
 

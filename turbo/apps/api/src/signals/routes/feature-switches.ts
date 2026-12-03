@@ -3,7 +3,10 @@ import {
   featureSwitchesContract,
   type FeatureSwitchesResponse,
 } from "@okouai/api-contracts/contracts/feature-switches";
-import { getAllFeatureStates } from "@okouai/core/feature-switch";
+import {
+  getAllFeatureStates,
+  isFeatureSwitchAvailable,
+} from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isStaffOrg } from "@okouai/core/staff-org";
 
@@ -29,6 +32,9 @@ function featureSwitchResponseBody(params: {
   readonly switches: Record<string, boolean>;
 }) {
   const switches = { ...params.switches };
+  if (!isFeatureSwitchAvailable(FeatureSwitchKey.MailBatchSend, params)) {
+    delete switches[FeatureSwitchKey.MailBatchSend];
+  }
   if (!isStaffOrg(params.orgId)) {
     delete switches[FeatureSwitchKey.GeminiAntigravity];
   }
@@ -47,6 +53,9 @@ function featureSwitchResponseBody(params: {
       batchConnectorPermissions: true,
       // Older clients use this field to choose the member policy controls (#50170).
       memberConnectorAccountAccess: true,
+      // Older App builds use this field to show the format preference. Remove
+      // once the App floor excludes builds that still read it (#53169).
+      presentationOutputFormat: true,
     },
   };
 }
@@ -88,6 +97,20 @@ const updateFeatureSwitchesInner$ = command(
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
+    }
+    if (
+      bodyResult.data.switches[FeatureSwitchKey.MailBatchSend] !== undefined &&
+      !isFeatureSwitchAvailable(FeatureSwitchKey.MailBatchSend, auth)
+    ) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            message: "This feature is not available for this account.",
+            code: "FORBIDDEN",
+          },
+        },
+      };
     }
     if (
       bodyResult.data.switches[FeatureSwitchKey.GeminiAntigravity] &&

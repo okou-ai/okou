@@ -111,10 +111,16 @@ struct SubmitQueueEntry {
     result: PathBuf,
     cancel: PathBuf,
     claim: PathBuf,
+    active_input_enabled: bool,
 }
 
 impl SubmitQueueEntry {
-    fn for_job(group_dir: &Path, profile: &str, job_id: RunId) -> RunnerResult<Self> {
+    fn for_job(
+        group_dir: &Path,
+        profile: &str,
+        job_id: RunId,
+        active_input_enabled: bool,
+    ) -> RunnerResult<Self> {
         Ok(Self {
             job_id,
             group_dir: group_dir.to_path_buf(),
@@ -123,6 +129,7 @@ impl SubmitQueueEntry {
             result: local_queue::result_path(group_dir, job_id),
             cancel: local_queue::cancel_path(group_dir, job_id),
             claim: local_queue::claim_path(group_dir, job_id),
+            active_input_enabled,
         })
     }
 
@@ -145,7 +152,10 @@ impl SubmitQueueEntry {
         let has_claim =
             local_queue::marker_file_exists(&self.claim, "local claim marker").unwrap_or(true);
         if jobs_removed && !has_claim {
-            self.cleanup_active_inputs();
+            // Both the delayed producer and `local input` require this opt-in.
+            if self.active_input_enabled {
+                self.cleanup_active_inputs();
+            }
             let _ = remove_file_if_exists(&self.claim);
             let _ = remove_file_if_exists(&self.cancel);
             if let Some(marker) = marker {
@@ -338,7 +348,12 @@ impl SubmitPlan {
                 request_json.len()
             )));
         }
-        let queue = SubmitQueueEntry::for_job(&group_dir, &profile, job_id)?;
+        let queue = SubmitQueueEntry::for_job(
+            &group_dir,
+            &profile,
+            job_id,
+            request.active_input == Some(true),
+        )?;
 
         Ok(Self {
             group,
@@ -669,7 +684,7 @@ impl SubmitPlan {
 
 #[cfg(test)]
 pub(super) fn cleanup_completed_for_test(group_dir: &Path, profile: &str, job_id: RunId) {
-    SubmitQueueEntry::for_job(group_dir, profile, job_id)
+    SubmitQueueEntry::for_job(group_dir, profile, job_id, true)
         .unwrap()
         .cleanup_completed();
 }

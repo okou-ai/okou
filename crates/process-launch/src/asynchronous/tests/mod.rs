@@ -176,7 +176,7 @@ fn failed_adoption_reaps_before_returning_or_unwinding() {
         drop(writer);
         let child = pending.finish().unwrap();
         let result = std::panic::catch_unwind(|| {
-            let _guard = SpawnGuard(Some(child));
+            let _guard = ChildReapGuard::new(child);
             if unwind {
                 panic!("adoption failed before ownership transfer");
             }

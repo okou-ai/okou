@@ -61,7 +61,10 @@ export const googleDrivePickerContract = c.router({
     method: "POST",
     path: "/api/google-drive-picker/session",
     headers: authHeadersSchema,
-    body: strictObject({ chatThreadId: uuid().optional() }),
+    body: strictObject({
+      chatThreadId: uuid().optional(),
+      connectionId: uuid().optional(),
+    }),
     responses: {
       200: googleDrivePickerSessionSchema,
       400: apiErrorSchema,

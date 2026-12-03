@@ -3,9 +3,9 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListRowShape
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
-import ai.okou.android.chat.markAllReadTargets
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
 import ai.okou.android.updates.updateFocusOutline
@@ -453,8 +453,7 @@ internal fun WorkspaceToolbarActions(
                                 stringResource(R.string.chat_mark_all_read),
                                 R.drawable.ic_done_all,
                                 enabled =
-                                    markAllRead != null &&
-                                        remember(list) { list.markAllReadTargets().isNotEmpty() },
+                                    markAllRead != null && remember(list) { list.canMarkAllRead() },
                             ) {
                                 closeMenu()
                                 markAllRead?.invoke()

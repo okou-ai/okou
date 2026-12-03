@@ -111,8 +111,6 @@ impl FinalIdentityReason {
         match error {
             SessionHistoryIdentityError::MetadataTooLarge => Self::UnverifiableMetadata,
             SessionHistoryIdentityError::InvalidJson
-            | SessionHistoryIdentityError::InvalidFramework
-            | SessionHistoryIdentityError::InvalidHistoryRefKind
             | SessionHistoryIdentityError::InvalidSessionIdHash
             | SessionHistoryIdentityError::InvalidHistoryHash
             | SessionHistoryIdentityError::InvalidHistorySize
@@ -1429,7 +1427,9 @@ async fn populate_storage_plan(
     let result = if matches!(
         startup_path,
         SandboxStartupPath::Blank | SandboxStartupPath::Cold
-    ) {
+    ) || (startup_path == SandboxStartupPath::Home
+        && plan.can_inline_home_artifact_replacement())
+    {
         crate::storage_cache::populate_cache_retaining_warm_archives(
             plan,
             sandbox,

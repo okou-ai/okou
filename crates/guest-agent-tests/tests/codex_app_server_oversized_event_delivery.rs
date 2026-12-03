@@ -1,10 +1,11 @@
-//! Oversized Codex app-server events must retain a bounded webhook
-//! representation without changing the complete local normalized event.
+//! Oversized Codex app-server events retain bounded delivery payloads and
+//! complete local normalized events.
 
 use common::delivery_image;
 use guest_agent_tests as common;
 
 use base64::Engine as _;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use serde::{Serialize, ser::SerializeMap as _};
 use serde_json::Value;
@@ -240,17 +241,17 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     let encoded_secret = base64::engine::general_purpose::STANDARD.encode(SECRET);
     let masker = SecretMasker::from_raw(&encoded_secret);
 
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(30),
         common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
-    )
-    .await
-    .expect("oversized Codex delivery should finish promptly")?;
+    ))
+    .await;
+    let result = result.expect("oversized Codex delivery should finish promptly")?;
 
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
     assert!(result.event_delivery.is_none());
-    assert_eq!(result.last_event_sequence, Some(19));
+    assert_eq!(result.last_event_sequence, Some(2));
 
     // Execution joined delivery, and the server records before responding.
     let requests = server
@@ -265,19 +266,17 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
             .all(|request| request.body.len() <= MAX_REQUEST_BYTES)
     );
 
-    let mut delivered = Vec::new();
-    for request in requests {
-        let mut payload: Value = serde_json::from_str(&request.body)?;
-        delivered.append(
-            payload
-                .get_mut("events")
-                .and_then(Value::as_array_mut)
-                .ok_or("event request omitted events array")?,
-        );
+    assert_eq!(common::webhook_event_sequences(&requests)?, [0, 2]);
+    drop(requests);
+
+    let mut debug_events = Vec::new();
+    for payload in debug_payloads {
+        assert!(payload.len() < MAX_REQUEST_BYTES);
+        debug_events.push(serde_json::from_slice::<Value>(&payload)?);
     }
-    assert_eq!(delivered.len(), 20);
+    assert_eq!(debug_events.len(), 20);
     assert_eq!(
-        delivered
+        debug_events
             .iter()
             .map(|event| event["sequenceNumber"].as_u64())
             .collect::<Vec<_>>(),
@@ -292,12 +291,12 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         "oversized-file-change",
         "oversized-multi-change",
     ] {
-        let event = delivered_item(&delivered, item_id)?;
+        let event = debug_item(&debug_events, item_id)?;
         assert_eq!(event["item"]["id"], item_id);
         assert_eq!(event["type"], "item.completed");
     }
 
-    let agent_message = delivered_item(&delivered, "oversized-agent-message")?;
+    let agent_message = debug_item(&debug_events, "oversized-agent-message")?;
     let agent_text = agent_message["item"]["text"]
         .as_str()
         .ok_or("reduced agent message omitted text")?;
@@ -307,7 +306,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     assert!(!agent_text.contains(SECRET));
     assert_eq!(agent_message["item"]["type"], "agent_message");
 
-    let reasoning = delivered_item(&delivered, "oversized-reasoning")?;
+    let reasoning = debug_item(&debug_events, "oversized-reasoning")?;
     assert_eq!(reasoning["item"]["type"], "reasoning");
     assert!(reasoning["item"]["text"].as_str().is_some_and(|text| {
         text.starts_with("reasoning-head-")
@@ -315,7 +314,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
             && text.contains(DELIVERY_MARKER)
     }));
 
-    let plan = delivered_item(&delivered, "oversized-plan")?;
+    let plan = debug_item(&debug_events, "oversized-plan")?;
     assert_eq!(plan["item"]["type"], "plan");
     assert!(
         plan["item"]["text"]
@@ -325,7 +324,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
                 && text.contains(DELIVERY_MARKER))
     );
 
-    let command = delivered_item(&delivered, "oversized-command")?;
+    let command = debug_item(&debug_events, "oversized-command")?;
     assert_eq!(command["item"]["type"], "command_execution");
     assert_eq!(command["item"]["status"], "completed");
     assert_eq!(command["item"]["exit_code"], 0);
@@ -346,7 +345,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
                 && text.ends_with("-output-tail")
                 && text.contains(DELIVERY_MARKER))
     );
-    let file_change = delivered_item(&delivered, "oversized-file-change")?;
+    let file_change = debug_item(&debug_events, "oversized-file-change")?;
     assert_eq!(file_change["item"]["type"], "file_change");
     assert_eq!(file_change["item"]["status"], "completed");
     assert_eq!(file_change["item"]["changes"][0]["path"], "large.txt");
@@ -358,10 +357,10 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
                 && text.contains(DELIVERY_MARKER))
     );
 
-    let fallback_plan = delivered
+    let fallback_plan = debug_events
         .iter()
         .find(|event| event["type"] == "turn.plan.updated")
-        .ok_or("oversized plan update was not delivered")?;
+        .ok_or("oversized plan update was not offered for diagnostics")?;
     assert_eq!(fallback_plan["sequenceNumber"], 7);
     assert_eq!(
         fallback_plan["plan"],
@@ -372,7 +371,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     );
     assert_eq!(fallback_plan["explanation"], FALLBACK_MARKER);
 
-    let multi_change = delivered_items(&delivered, "oversized-multi-change");
+    let multi_change = debug_items(&debug_events, "oversized-multi-change");
     assert_eq!(multi_change.len(), 2);
     assert_eq!(
         multi_change
@@ -405,13 +404,13 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         );
     }
 
-    let warning = delivered
+    let warning = debug_events
         .iter()
         .find(|event| event["type"] == "warning")
-        .ok_or("normal warning was not delivered")?;
+        .ok_or("normal warning was not offered for diagnostics")?;
     assert_eq!(warning["message"], "codex-mock warning 999");
 
-    let failed = delivered_item(&delivered, "failed-command")?;
+    let failed = debug_item(&debug_events, "failed-command")?;
     assert_eq!(failed["item"]["status"], "failed");
     assert_eq!(failed["item"]["exit_code"], 7);
     assert_eq!(failed["item"]["duration_ms"], 42);
@@ -424,19 +423,19 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
                 && text.contains(DELIVERY_MARKER))
     );
 
-    let small = delivered_item(&delivered, "small-image")?;
+    let small = debug_item(&debug_events, "small-image")?;
     assert_eq!(
         small["item"]["output"],
         serde_json::json!([image(&small_image)])
     );
-    let large = delivered_item(&delivered, "large-image")?;
+    let large = debug_item(&debug_events, "large-image")?;
     assert_eq!(large["item"]["name"], "read");
     assert_eq!(large["item"]["namespace"], "tools");
     assert_eq!(
         large["item"]["output"],
         serde_json::json!([{"type":"input_text","text":"[image omitted for delivery]"}])
     );
-    let aggregate = delivered_item(&delivered, "aggregate-images")?;
+    let aggregate = debug_item(&debug_events, "aggregate-images")?;
     assert_eq!(
         aggregate["item"]["output"],
         Value::Array(vec![
@@ -445,7 +444,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
             owned_image(small_image),
         ])
     );
-    let structure = delivered_item(&delivered, "structure-output")?;
+    let structure = debug_item(&debug_events, "structure-output")?;
     assert_eq!(structure["item"]["name"], "read");
     assert_eq!(structure["item"]["namespace"], "tools");
     assert_eq!(
@@ -493,7 +492,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         let item_id = original["id"]
             .as_str()
             .ok_or("collaboration item omitted id")?;
-        let item = &delivered_item(&delivered, item_id)?["item"];
+        let item = &debug_item(&debug_events, item_id)?["item"];
         assert_eq!(item["type"], "collab_agent_tool_call");
         assert_eq!(item["tool"], "wait");
         assert_eq!(item["status"], original["status"]);
@@ -726,14 +725,14 @@ fn owned_codex_collaboration_fixture_preserves_canonical_bytes() {
     }
 }
 
-fn delivered_item<'a>(events: &'a [Value], item_id: &str) -> Result<&'a Value, String> {
+fn debug_item<'a>(events: &'a [Value], item_id: &str) -> Result<&'a Value, String> {
     events
         .iter()
         .find(|event| event.pointer("/item/id").and_then(Value::as_str) == Some(item_id))
         .ok_or_else(|| format!("missing item {item_id}"))
 }
 
-fn delivered_items<'a>(events: &'a [Value], item_id: &str) -> Vec<&'a Value> {
+fn debug_items<'a>(events: &'a [Value], item_id: &str) -> Vec<&'a Value> {
     events
         .iter()
         .filter(|event| event.pointer("/item/id").and_then(Value::as_str) == Some(item_id))

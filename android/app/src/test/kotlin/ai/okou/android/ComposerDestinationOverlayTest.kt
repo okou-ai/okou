@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -53,12 +54,15 @@ class ComposerDestinationOverlayTest {
     private fun showComposer(
         project: State<String?>,
         endInset: Dp = 0.dp,
+        onSelect: (() -> Unit)? = null,
         onConfirmationApplied: () -> Unit = {},
     ) {
         compose.setContent {
             val destination =
-                project.value?.let { ComposerDestination(it, R.drawable.ic_folder, endInset) }
-            MaterialTheme(colorScheme = lightColorScheme(surfaceContainerLow = Color.Black)) {
+                project.value?.let {
+                    ComposerDestination(it, R.drawable.ic_folder, endInset, onSelect)
+                }
+            MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {
                 Column(Modifier.fillMaxSize().background(Color.White).testTag("composer_host")) {
                     Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
                     ComposerDestinationOverlay(destination) { cardAnchor ->
@@ -95,7 +99,7 @@ class ComposerDestinationOverlayTest {
     @Test
     fun confirmationFadesInPlaceWithTheAcceleratingCurve() {
         val project = mutableStateOf<String?>("Research")
-        showComposer(project)
+        showComposer(project, onSelect = { error("The exiting chip must not open the picker") })
         val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
         val card = compose.onNodeWithTag("card")
         val transcript = compose.onNodeWithTag("transcript")
@@ -127,7 +131,10 @@ class ComposerDestinationOverlayTest {
             awaitFirstFadeFrame()
             compose.mainClock.advanceTimeBy(48)
             assertEquals("Accelerated exit at 64ms", 0.706f, opacity(), 0.035f)
-            assertEquals(initialHint, hint.assertIsDisplayed().getUnclippedBoundsInRoot())
+            assertEquals(
+                initialHint,
+                hint.assertIsDisplayed().assertHasNoClickAction().getUnclippedBoundsInRoot(),
+            )
             compose.mainClock.advanceTimeBy(80)
             assertTrue("The layer is still visible at 144ms", opacity() > 0f)
             compose.mainClock.advanceTimeBy(32)

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.33.19](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.18...guest-storage-apply-v0.33.19) (2026-12-03)
+
+## [0.33.18](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.17...guest-storage-apply-v0.33.18) (2026-12-03)
+
+## [0.33.17](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.16...guest-storage-apply-v0.33.17) (2026-12-03)
+
+## [0.33.16](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.15...guest-storage-apply-v0.33.16) (2026-12-03)
+
+## [0.33.15](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.14...guest-storage-apply-v0.33.15) (2026-12-02)
+
+
+### Bug Fixes
+
+* **guest-storage:** detect open archive readiness directory removal ([#53052](https://github.com/okou-ai/okou/issues/53052)) ([293daff](https://github.com/okou-ai/okou/commit/293daffb1b2161dd6f093d1de491377db6ad3c4b))
+
+## [0.33.14](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.13...guest-storage-apply-v0.33.14) (2026-12-02)
+
+
+### Bug Fixes
+
+* **storage:** bound archive extraction failure diagnostics ([#52980](https://github.com/okou-ai/okou/issues/52980)) ([0a28b37](https://github.com/okou-ai/okou/commit/0a28b37607170f5fc398c7f8c18e6d5ec23ce964))
+
 ## [0.33.13](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.12...guest-storage-apply-v0.33.13) (2026-12-02)
 
 

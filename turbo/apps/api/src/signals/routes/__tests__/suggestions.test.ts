@@ -3,6 +3,12 @@ import type { userMessageDocumentSchema } from "@okouai/api-contracts/validators
 import { Buffer } from "node:buffer";
 import { randomUUID, createHash } from "node:crypto";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
+import {
+  CLIENT_TYPE_ANDROID,
+  CLIENT_TYPE_IOS,
+  CLIENT_TYPE_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { chatEventsRoutes } from "../chat-events";
 import { describe, expect, it } from "vitest";
 import {
@@ -126,6 +132,245 @@ async function primaryRun() {
   };
 }
 describe("Agent suggestions", () => {
+  it.each([
+    [CLIENT_TYPE_IOS, "0.73.0"],
+    [CLIENT_TYPE_ANDROID, "0.83.2"],
+  ] as const)(
+    "authenticates %s projected feed snapshots for cached consume and undo",
+    async (native, version) => {
+      const api = (
+        await setupApp({
+          context,
+          routes: feedRoutes,
+          isolatePg: true,
+        })
+      )(feedContract);
+      mockEnv("CRON_SECRET", cronSecret);
+      const start = now();
+      mockNow(start);
+      const fixture = await primaryRun();
+      createRouteMocks(context).clerk.session(
+        fixture.actor.userId,
+        fixture.actor.orgId,
+      );
+      const extraHeaders = {
+        [CLIENT_TYPE_HEADER]: native,
+        [CLIENT_VERSION_HEADER]: version,
+      };
+      const artifactId = randomUUID();
+      const body = input();
+      body.expiresAt = new Date(start + 60_000).toISOString();
+      body.content.options = [
+        makeOption({
+          draft: {
+            draftUserMessage: {
+              version: 1,
+              parts: [
+                { type: "artifact", artifactId, titleSnapshot: "Launch brief" },
+                {
+                  type: "feedback",
+                  quote: "A quoted passage",
+                  note: [
+                    {
+                      type: "artifact",
+                      artifactId,
+                      titleSnapshot: "Reference",
+                    },
+                  ],
+                },
+              ],
+            },
+            draftAttachments: null,
+          },
+        }),
+      ];
+      await accept(api.create({ headers: fixture.headers, body }), [200]);
+      const page = await accept(api.list({ headers: humanHeaders }), [200]);
+      const card = page.body.items[0];
+      if (card?.type !== "suggestion") {
+        throw new Error("Expected the newly published suggestion");
+      }
+      expect(card.content).toStrictEqual(body.content);
+      const nativePage = await accept(
+        api.list({ headers: humanHeaders, extraHeaders }),
+        [200],
+      );
+      const nativeCard = nativePage.body.items[0];
+      if (nativeCard?.type !== "suggestion") {
+        throw new Error("Expected the native suggestion snapshot");
+      }
+      expect(nativeCard.consumeToken).toStrictEqual(expect.any(String));
+      expect(nativeCard.consumeToken).not.toBe(card.consumeToken);
+      const projected = {
+        ...card,
+        consumeToken: nativeCard.consumeToken,
+        content: {
+          ...card.content,
+          options: card.content.options.map((option) => {
+            return {
+              ...option,
+              draft: {
+                ...option.draft,
+                draftUserMessage: {
+                  version: 1 as const,
+                  parts: [
+                    { type: "text" as const, text: "[Artifact: Launch brief]" },
+                    {
+                      type: "feedback" as const,
+                      quote: "A quoted passage",
+                      note: [
+                        {
+                          type: "text" as const,
+                          text: "[Artifact: Reference]",
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            };
+          }),
+        },
+      };
+      expect(nativePage.body).toStrictEqual({
+        ...page.body,
+        items: [projected],
+      });
+      const summary = await accept(
+        api.summary({ headers: humanHeaders }),
+        [200],
+      );
+      const nativeSummary = await accept(
+        api.summary({ headers: humanHeaders, extraHeaders }),
+        [200],
+      );
+      expect(summary.body.firstItem).toStrictEqual(card);
+      expect(nativeSummary.body).toStrictEqual({
+        ...summary.body,
+        firstItem: nativeCard,
+      });
+      const current = await accept(
+        api.manage({ headers: fixture.headers }),
+        [200],
+      );
+      expect(current.body.items).toStrictEqual([card]);
+      expect(
+        (await accept(api.list({ headers: humanHeaders }), [200])).body,
+      ).toStrictEqual(page.body);
+
+      // Expiry alone can still consume the stored row. Cleanup removes that
+      // authority so only the signed snapshot received by the native client works.
+      mockNow(start + 60_000);
+      await accept(
+        cleanupClient().cleanup({
+          headers: { authorization: `Bearer ${cronSecret}` },
+        }),
+        [200],
+      );
+      expect(
+        (await accept(api.list({ headers: humanHeaders }), [200])).body.items,
+      ).toStrictEqual([]);
+      await accept(
+        api.consume({
+          headers: humanHeaders,
+          extraHeaders,
+          params: { id: nativeCard.id },
+          body: {
+            optionId: "review",
+            snapshot: {
+              ...nativeCard,
+              content: {
+                ...nativeCard.content,
+                title: "Tampered cached title",
+              },
+            },
+          },
+        }),
+        [409],
+      );
+      const consumed = await accept(
+        api.consume({
+          headers: humanHeaders,
+          extraHeaders,
+          params: { id: nativeCard.id },
+          body: { optionId: "review", snapshot: nativeCard },
+        }),
+        [200],
+      );
+      expect(consumed.body.content).toStrictEqual(projected.content);
+      expect(consumed.body.consumeToken).toBeUndefined();
+      expect(consumed.body.state).toMatchObject({
+        status: "consumed",
+        selectedOptionId: "review",
+      });
+
+      const undoSource = {
+        ...body,
+        id: randomUUID(),
+        expiresAt: new Date(start + 120_000).toISOString(),
+      };
+      await accept(
+        api.create({ headers: fixture.headers, body: undoSource }),
+        [200],
+      );
+      const undoSummary = await accept(
+        api.summary({ headers: humanHeaders, extraHeaders }),
+        [200],
+      );
+      const undoSnapshot = undoSummary.body.firstItem;
+      if (undoSnapshot?.type !== "suggestion") {
+        throw new Error("Expected the summary's active undo snapshot");
+      }
+      expect(undoSnapshot.content).toStrictEqual(projected.content);
+      const selected = await accept(
+        api.consume({
+          headers: humanHeaders,
+          extraHeaders,
+          params: { id: undoSnapshot.id },
+          body: { optionId: "review", snapshot: undoSnapshot },
+        }),
+        [200],
+      );
+      const choice = selected.body.state.feedbacks[0];
+      if (!choice) {
+        throw new Error("Expected the option selection receipt");
+      }
+      // Compact the consumed content while the original active snapshot is
+      // still within its lifetime. Undo must authenticate that original snapshot.
+      await accept(
+        cleanupClient().cleanup({
+          headers: { authorization: `Bearer ${cronSecret}` },
+        }),
+        [200],
+      );
+      const undone = await accept(
+        api.feedback({
+          headers: humanHeaders,
+          extraHeaders,
+          params: { id: undoSnapshot.id },
+          body: {
+            id: randomUUID(),
+            kind: "undo",
+            targetId: choice.id,
+            note: "",
+            snapshot: undoSnapshot,
+          },
+        }),
+        [200],
+      );
+      expect(undone.body).toStrictEqual({ restored: true });
+      const restored = await accept(
+        api.summary({ headers: humanHeaders, extraHeaders }),
+        [200],
+      );
+      expect(restored.body.firstItem).toMatchObject({
+        id: undoSnapshot.id,
+        content: undoSnapshot.content,
+        state: { status: "active", selectedOptionId: null },
+      });
+    },
+  );
+
   it("counts unread cards on the visible page and updates the count after read receipts", async () => {
     const fixture = await primaryRun();
     createRouteMocks(context).clerk.session(

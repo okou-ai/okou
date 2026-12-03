@@ -642,6 +642,7 @@
       "video": "비디오"
     },
     "library": {
+      "addToChat": "채팅에 추가",
       "categories": {
         "all": "전체",
         "audio": "오디오",
@@ -679,15 +680,21 @@
     "people": {
       "accounts": "일치하는 워크스페이스 멤버",
       "anyone": "모든 사람",
+      "canEdit": "편집 가능",
+      "canView": "보기 가능",
       "invitationProcessed": "공유 초대를 처리했습니다",
+      "invitePeople": "개별 초대",
+      "inviteRole": "초대 권한",
       "label": "사용자와 공유",
       "noAccounts": "일치하는 멤버가 없습니다. 전체 이메일 주소로 초대하세요.",
       "owner": "소유자",
       "placeholder": "이름 또는 이메일 주소",
       "remove": "{{email}}의 액세스 권한 삭제",
+      "removeAccess": "액세스 권한 삭제",
       "removed": "액세스 권한을 삭제했습니다",
       "restricted": "초대받은 사람",
       "restrictedDescription": "나와 초대받은 사람만",
+      "scope": "공유 범위",
       "searching": "워크스페이스 멤버 검색 중…",
       "searchUnavailable": "멤버 검색을 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
       "share": "초대",
@@ -696,6 +703,8 @@
       "workspace": "워크스페이스",
       "workspaceDescription": "{{organization}} 멤버와 초대받은 사람",
       "workspaceDescriptionUnnamed": "워크스페이스 멤버와 초대받은 사람",
+      "workspaceInherited": "워크스페이스 멤버는 계속 수정할 수 있습니다.",
+      "workspaceMembers": "{{organization}} 멤버",
       "you": "{{name}}(나)"
     },
     "preview": {
@@ -1647,11 +1656,10 @@
       "attach": "첨부",
       "fileTooLarge": "{{filename}} 파일이 5GB 제한을 초과했습니다",
       "googleDrivePicker": {
-        "action": "Google Drive(데모)",
+        "action": "Google Drive에서 업로드",
         "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
-        "description": "Google 공식 파일 선택기를 사용해 보세요. 이 데모는 선택한 파일만 표시하며, 채팅으로 파일을 가져오지는 않습니다.",
-        "selected": "선택한 파일",
-        "setupError": "Google Picker가 설정되지 않았거나 로드에 실패했습니다. Google Cloud 클라이언트, API 키, 프로젝트 번호 및 허용된 출처를 확인해 주세요."
+        "otherAccount": "다른 Google 계정 사용",
+        "switchAccount": "계정 전환"
       },
       "imageUnavailable": "[이미지 없음: {{filename}}]",
       "loadingFile": "{{filename}} 불러오는 중",
@@ -1867,6 +1875,9 @@
       },
       "explore": "탐색",
       "exploreWhatsNew": "새로운 소식 보기",
+      "quickActions": {
+        "title": "빠른 작업"
+      },
       "research": {
         "description": "트래픽, 광고, 제품, 주제",
         "items": {
@@ -2058,17 +2069,19 @@
       "unsupportedIntelMac": "Apple 실리콘 Mac 필요",
       "yourComputer": "내 컴퓨터"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "커넥터 계정",
-      "actionFailed": "계정을 전환할 수 없습니다.",
+      "actionFailed": "계정 접근을 확인하지 못했습니다.",
+      "allowed": "{{account}} 접근 허용됨",
       "allowForHour": "1시간 동안 허용",
+      "continuationSent": "계속 진행 요청을 보냈습니다",
+      "continue": "계속",
+      "continuing": "계속하는 중…",
       "customConnector": "사용자 지정 커넥터",
       "loadFailed": "이 커넥터 계정을 불러올 수 없습니다.",
-      "memberScope": "모든 채팅에서 허용하고 이 채팅에서 이 계정을 선택합니다.",
+      "memberScope": "모든 채팅에서 접근을 허용합니다.",
       "reconnectRequired": "다시 연결해야 합니다. 이후 실행에서는 기존 대체 계정을 사용할 수 있습니다.",
-      "selected": "{{account}}(으)로 전환됨",
-      "switching": "전환 중...",
-      "title": "{{account}}(으)로 전환하시겠습니까?",
+      "title": "{{account}} 접근을 허용할까요?",
       "unavailableDescription": "이 계정은 존재하지 않거나 이 커넥터에서 사용할 수 없습니다.",
       "unavailableTitle": "계정을 사용할 수 없음"
     },
@@ -2310,6 +2323,30 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "모두 접기",
+        "collapseEmail": "{{subject}} 접기",
+        "discard": "삭제",
+        "discarded": "삭제됨",
+        "discarding": "삭제 중…",
+        "discardTitle": "초안 {{quantity}}개를 삭제할까요?",
+        "draftCount_other": "임시보관 {{count}}통",
+        "emailCount_other": "이메일 {{count}}통",
+        "expandAll": "모두 펼치기",
+        "expandEmail": "{{subject}} 펼치기",
+        "failed": "실패",
+        "fromSender": "보낸 사람: {{sender}}",
+        "noDrafts": "남은 임시보관 메일이 없습니다",
+        "review": "일괄 이메일 검토",
+        "selectEmail": "{{subject}} 선택",
+        "selectReady": "발송 가능한 이메일 모두 선택",
+        "sendEmails_other": "이메일 {{count}}통 보내기",
+        "sendTitle_other": "이메일 {{count}}통 보낼까요?",
+        "sentCount_other": "{{count}}통 전송됨",
+        "separateEmails": "각 메일은 개별적으로 전송됩니다.",
+        "unknown": "결과 알 수 없음",
+        "unknownDescription": "재시도하기 전에 메일 서비스에서 상태를 확인하세요. 이 이메일은 자동으로 다시 발송되지 않습니다."
+      },
       "bcc": "숨은 참조",
       "cc": "참조",
       "closeDetails": "이메일 세부정보 닫기",
@@ -2528,10 +2565,8 @@
       "commentLabel": "추가 의견(선택 사항)",
       "commentPlaceholder": "기대했던 결과를 알려 주세요(선택 사항)",
       "description": "이유를 선택하거나 의견을 남겨 주세요. 아무것도 입력하지 않고 바로 제출해도 됩니다.",
-      "dislike": "답변에 싫어요 표시",
       "goodResponse": "좋은 응답",
       "label": "응답 피드백",
-      "like": "답변에 좋아요 표시",
       "reasons": {
         "formatting": "서식이 보기 불편함",
         "inaccurate": "결과가 부정확함",
@@ -2541,8 +2576,6 @@
         "slow": "너무 느리거나 멈춤"
       },
       "reasonsLabel": "이유(선택 사항)",
-      "removeDislike": "싫어요 취소",
-      "removeLike": "좋아요 취소",
       "submit": "피드백 제출",
       "submitFailed": "피드백을 제출하지 못했습니다. 다시 시도해 주세요.",
       "thanks": "피드백을 보내 주셔서 감사합니다",
@@ -4572,6 +4605,8 @@
       "promptLabel": "온보딩 프롬프트",
       "promptTitle": "필요에 맞게 작업 조정하기"
     },
+    "prefillSendFailed": "초안을 보내지 못했습니다. 선택한 파일을 확인하고 다시 시도하세요.",
+    "prefillUnavailable": "링크가 만료되었거나 유효하지 않습니다. 아래에 새 요청을 입력하세요.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Okou로 웹을 조사하고, 사람을 찾고, 이미지를 만드세요. 이 도구들은 기본으로 켜져 있으며, 지금이나 나중에 변경할 수 있습니다.",
@@ -6470,8 +6505,12 @@
       },
       "toasts": {
         "deleted": "워크스페이스가 삭제되었습니다",
+        "invitationAlreadyAccepted": "이미 수락한 초대입니다.",
         "invitationRevoked": "초대가 취소되었습니다",
+        "invitationRevokeRateLimited": "초대 요청이 너무 많습니다. 잠시 후 초대 취소를 다시 시도해 주세요.",
+        "invitationSendRateLimited": "초대 요청이 너무 많습니다. 잠시 후 초대를 다시 보내 주세요.",
         "invitationSent": "{{email}} 님께 초대장이 전송되었습니다",
+        "invitationUnavailable": "더 이상 사용할 수 없는 초대입니다.",
         "left": "워크스페이스를 나갔습니다",
         "memberRemoved": "{{email}} 님이 제거되었습니다",
         "membershipRequestAccepted": "멤버십 요청이 승인되었습니다",
@@ -6512,10 +6551,6 @@
       "description": "다시 시도하거나 문의해 주세요",
       "help": "도움을 드리겠습니다",
       "title": "앗! 문제가 발생했습니다"
-    },
-    "forceUpgrade": {
-      "description": "{{brandName}}에 새로운 기능이 추가되었습니다. 새로고침하여 최신 버전을 사용하세요.",
-      "title": "업데이트 필요"
     },
     "mermaid": {
       "diagramLabel": "다이어그램",

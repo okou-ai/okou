@@ -82,6 +82,48 @@ final class MessageAttachmentTests: XCTestCase {
     XCTAssertNil(viewer.preview)
   }
 
+  func testImageStackPagesUseOccurrenceOrderAndIgnoreSwipesFromRetiredPages() async throws {
+    let server = try ChatFileHTTPServer { request in
+      .init(body: Data((request.url?.lastPathComponent ?? "").utf8))
+    }
+    addTeardownBlock { await server.stop() }
+    let origin = try await server.start()
+    let fixture = ChatHTTPFixture { request in
+      guard let url = request.url, url.path == "/api/web/file-url",
+        let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+          .queryItems?.first(where: { $0.name == "file_id" })?.value
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
+        body: "{\"url\":\"\(origin)/\(id)\",\"downloadUrl\":\"\(origin)/\(id)\"}")
+    }
+    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    defer { commands.closeFileCache() }
+    let viewer = MessageAttachmentStore(
+      commands: commands, graph: makeTestWorkspaceGraph(), didFail: { _ in })
+    defer { viewer.close() }
+    let first = ChatMessageAttachment(id: "one", filename: "one.jpg", contentType: "image/jpeg")
+    let second = ChatMessageAttachment(
+      id: "two", filename: "two.png", contentType: "image/png", renderedFileID: "annotated")
+    viewer.open([first, second, first])
+    let opening = try XCTUnwrap(viewer.preview)
+    viewer.navigateImage(1, previewID: opening.id)
+    let secondURL = try await previewURL(in: viewer)
+    XCTAssertEqual(try Data(contentsOf: secondURL), Data("annotated".utf8))
+    viewer.navigateImage(1, previewID: opening.id)
+    XCTAssertEqual(viewer.preview?.attachment, second)
+    let middle = try XCTUnwrap(viewer.preview)
+    viewer.navigateImage(1, previewID: middle.id)
+    let thirdURL = try await previewURL(in: viewer)
+    XCTAssertEqual(try Data(contentsOf: thirdURL), Data("one".utf8))
+    let last = try XCTUnwrap(viewer.preview)
+    viewer.navigateImage(1, previewID: last.id)
+    viewer.navigateImage(-1, previewID: last.id)
+    XCTAssertEqual(viewer.preview?.attachment, second)
+    viewer.dismiss()
+    viewer.navigateImage(-1, previewID: middle.id)
+    XCTAssertNil(viewer.preview)
+  }
+
   func testLeavingDetailCancelsPendingDownloadAndReentryCannotPublishItsOldResult() async throws {
     let entered = expectation(description: "Attachment authorization started")
     let (stream, continuation) = AsyncStream<Void>.makeStream()

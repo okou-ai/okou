@@ -6,9 +6,8 @@ import {
 import { createRouteMocks } from "./helpers/route-test";
 import { randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import { array, number, object, string, type infer as zInfer } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -23,10 +22,6 @@ import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -76,7 +71,6 @@ async function summarize(actor: ApiTestUser, run: TestRun) {
 async function fixture(
   prompt = "Prepare a launch checklist",
   options?: {
-    readonly debugRun?: boolean;
     readonly activityReply?: NonNullable<
       Parameters<typeof runs.configureRunnerGroup>[0]
     >["activityReply"];
@@ -95,18 +89,6 @@ async function fixture(
   await runs.ensurePersonalSubscriptionModel(actor);
   // The activity suite needs a live Runner execution, not a Pi API-first turn.
   await runs.updateUserModelPreference(actor, "claude-fable-5-1");
-  if (options?.debugRun) {
-    if (actor.orgId === null) {
-      throw new Error("Debug activity fixture requires an organization");
-    }
-    const featureActor = { ...actor, orgId: actor.orgId };
-    await updateFeatureSwitchesForUser(context, featureActor, {
-      [FeatureSwitchKey.OkouDebug]: true,
-    });
-    onTestFinished(() => {
-      return deleteFeatureSwitchesForUser(context, featureActor);
-    });
-  }
   const sent = await chat.sendAndLaunch(actor, {
     model: "claude-fable-5-1",
     prompt,
@@ -650,12 +632,11 @@ describe("thread activity summary", () => {
     expect(inputs[0]!.activity[0]?.excerpt).toBe("Public commentary");
   });
 
-  it("pulls activity and delivers messages independently of Axiom ingestion", async () => {
+  it("pulls Runner activity and delivers messages through the webhook", async () => {
     const f = await fixture("Prepare a launch checklist", {
-      debugRun: true,
       activityReply: () => {
         return HttpResponse.json({
-          revision: "rev-axiom-1",
+          revision: "rev-runner-activity-1",
           entries: [
             {
               sequence: 0,
@@ -670,24 +651,16 @@ describe("thread activity summary", () => {
       },
     });
     const inputs = provider();
-    let ingestAttempts = 0;
-    server.use(
-      http.post(
-        "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-        () => {
-          ingestAttempts += 1;
-          return new HttpResponse(null, { status: 503 });
-        },
-      ),
-    );
     await deliver(f, [
-      tool(0),
       {
         type: "assistant",
         sequenceNumber: 1,
         message: {
           content: [
-            { type: "text", text: "Public commentary during the Axiom outage" },
+            {
+              type: "text",
+              text: "Public commentary for the launch checklist",
+            },
           ],
         },
       },
@@ -696,12 +669,11 @@ describe("thread activity summary", () => {
       status: "available",
     });
     expect(inputs[0]!.activity[0]?.name).toBe("bash");
-    expect(ingestAttempts).toBeGreaterThan(0);
     expect(
       JSON.stringify(
         (await chat.listThreadEvents(f.actor, f.run.threadId)).events,
       ),
-    ).toContain("Public commentary during the Axiom outage");
+    ).toContain("Public commentary for the launch checklist");
   });
 
   it("absorbs a rate limit before any summary exists", async () => {

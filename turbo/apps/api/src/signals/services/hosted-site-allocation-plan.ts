@@ -40,7 +40,9 @@ import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 function hostedSiteCondition(args: PrepareDeploymentArgs) {
   return and(
     eq(hostedSites.orgId, args.orgId),
-    eq(hostedSites.requestedSlug, args.body.site),
+    args.editSiteId
+      ? eq(hostedSites.id, args.editSiteId)
+      : eq(hostedSites.requestedSlug, args.body.site),
     eq(hostedSites.linkLayoutSegment, linkLayoutSegment(CURRENT_LINK_LAYOUT)),
     isNull(hostedSites.deletedAt),
   );
@@ -106,10 +108,12 @@ type HostedDeploymentRow = typeof hostedDeployments.$inferSelect;
 type HostedSiteFile = HostedSitePrepareRequest["files"][number];
 const MAX_PUBLIC_SLUG_ATTEMPTS = 5;
 export interface PrepareDeploymentArgs {
+  /** Content editing can allocate a version only on this existing site. */
+  readonly editSiteId?: string;
   readonly orgId: string;
   readonly userId: string;
   readonly runId?: string;
-  readonly body: HostedSitePrepareRequest;
+  readonly body: HostedSitePrepareRequest & { readonly title: string };
 }
 
 export type SiteDeploymentCreationResult =
@@ -218,8 +222,8 @@ function resolvedHostedSite(
   site: HostedSiteRow,
   args: PrepareDeploymentArgs,
 ): HostedSiteResolution {
-  // Redeploying replaces what a site serves, so only its creator may do it.
-  // Organization membership alone never carries that authority.
+  // Deployments are stored under the creator. An authorized shared edit enters
+  // allocation with that owner and the exact existing site ID.
   return site.userId === args.userId
     ? { kind: "ok", site, create: null }
     : { kind: "owner_conflict" };
@@ -322,6 +326,9 @@ function* hostedSiteAllocationPlan(
   }).site;
   if (existing) {
     return resolvedHostedSite(existing, args);
+  }
+  if (args.editSiteId) {
+    return { kind: "owner_conflict" };
   }
   for (let attempt = 0; attempt < MAX_PUBLIC_SLUG_ATTEMPTS; attempt += 1) {
     const publicSlug = publicSlugCandidate(

@@ -1410,10 +1410,10 @@ vi.mock("../signals/external/axiom", async () => {
         ? actual.ingestToAxiom(dataset, events)
         : apiTestMocks.axiom.ingest(dataset, events);
     },
-    flushAxiom: (options?: Parameters<typeof actual.flushAxiom>[0]) => {
+    flushAxiom: () => {
       return apiTestMocks.axiom.useRealTelemetry()
-        ? actual.flushAxiom(options)
-        : apiTestMocks.axiom.flush(options);
+        ? actual.flushAxiom()
+        : apiTestMocks.axiom.flush();
     },
   };
 });

@@ -756,6 +756,61 @@ async fn write_private_file_chunked_excludes_single_private_ordinary_and_batch_w
 }
 
 #[tokio::test]
+async fn cancelled_batch_releases_partially_acquired_destinations() {
+    let (host, mut guest) = setup_host_and_guest().await;
+    let host = Arc::new(host);
+    let earlier_path = "/tmp/batch-cancel-a.bin";
+    let later_path = "/tmp/batch-cancel-z.bin";
+    let later_write = spawn_write_private_file_with_small_chunks(
+        Arc::clone(&host),
+        later_path,
+        ChunkedWriteFixture::two_chunk_content(),
+    );
+    let first = expect_write_file(&mut guest).await;
+    assert_eq!(first.path, later_path);
+    assert!(first.private);
+    assert!(!first.append);
+
+    let entries = [
+        WriteFileEntry {
+            path: later_path,
+            content: b"later",
+        },
+        WriteFileEntry {
+            path: earlier_path,
+            content: b"earlier",
+        },
+    ];
+    // Acquisition sorts the paths, so the batch holds the earlier path while
+    // it waits for the private write to release the later path.
+    let mut batch = Box::pin(host.write_files(&entries));
+    poll_once_pending(batch.as_mut()).await;
+    drop(batch);
+
+    send_write_file_success(&mut guest, first.seq()).await;
+    let second = expect_write_file(&mut guest).await;
+    assert_eq!(second.path, later_path);
+    assert!(second.private);
+    assert!(second.append);
+    send_write_file_success(&mut guest, second.seq()).await;
+    later_write.await.unwrap().unwrap();
+
+    let earlier_write = spawn_write_private_file_with_small_chunks(
+        Arc::clone(&host),
+        earlier_path,
+        ChunkedWriteFixture::two_chunk_content(),
+    );
+    for append in [false, true] {
+        let frame = expect_write_file(&mut guest).await;
+        assert_eq!(frame.path, earlier_path);
+        assert!(frame.private);
+        assert_eq!(frame.append, append);
+        send_write_file_success(&mut guest, frame.seq()).await;
+    }
+    earlier_write.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn write_private_file_chunked_allows_independent_path_progress() {
     let (host, mut guest) = setup_host_and_guest().await;
     let private_content = ChunkedWriteFixture::two_chunk_content();

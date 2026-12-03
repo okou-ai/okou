@@ -1,3 +1,5 @@
+import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import { uuid } from "zod";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed, state } from "ccstate";
 import type { Context } from "hono";
@@ -58,6 +60,28 @@ export const request$ = computed((get) => {
   const context = get(innerHonoContext$);
   return context.req;
 });
+
+export interface RequestLogContext {
+  readonly route: string;
+  readonly x_client_request_id?: string;
+}
+
+const requestIdSchema = uuid();
+export const requestLogContext$ = computed(
+  (get): RequestLogContext | undefined => {
+    const route = get(innerRoute$);
+    if (!route) {
+      return undefined;
+    }
+    const id = requestIdSchema.safeParse(
+      get(request$).header(CLIENT_REQUEST_ID_HEADER),
+    );
+    return {
+      route: route.path,
+      ...(id.success && { x_client_request_id: id.data }),
+    };
+  },
+);
 
 export const route$ = computed((get): AppRoute => {
   const route = get(innerRoute$);

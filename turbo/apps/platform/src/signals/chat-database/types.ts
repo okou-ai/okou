@@ -33,6 +33,8 @@ export interface ChatDatabaseQuery<TKey extends ChatDatabaseDataKey> {
   readonly dataKey: TKey;
   readonly afterSeqId: number | null;
   readonly consistency: ChatDatabaseConsistency;
+  /** Optional chat-event sequence watermark; skip HTTP catch-up when cached cursor already covers it. */
+  readonly syncThroughSeqId?: number;
 }
 
 // IndexedDB holds materialized thread data, never a URL that expires

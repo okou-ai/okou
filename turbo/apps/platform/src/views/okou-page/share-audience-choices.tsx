@@ -1,3 +1,5 @@
+import { ShareRoleSelect } from "./share-role-select.tsx";
+import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ReactNode } from "react";
 import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hosted-site-access";
 import { SegmentControl, SegmentControlItem } from "@okouai/ui";
@@ -54,12 +56,10 @@ function useAudienceOptions(organizationName: string | null) {
  * size to their labels, and wrap to a second line instead of overflowing where
  * a locale's three labels exceed the popover (es, fr, pt-BR, id).
  *
- * Invitations grant access in every audience (the workspace description says
- * so), so the people section stays mounted for all three; the popover keeps
- * one height instead of collapsing when the audience widens.
  */
 export function ShareAudienceChoices({
   selected: saved,
+  role,
   pending,
   organizationName,
   saving,
@@ -68,12 +68,16 @@ export function ShareAudienceChoices({
   children,
 }: {
   readonly selected: HostedSiteVisibility | undefined;
+  readonly role?: ArtifactShareRole;
   /** The last submitted choice; shown only while it is being saved. */
   readonly pending: HostedSiteVisibility | null;
   readonly organizationName: string | null;
   readonly saving: boolean;
   readonly unavailable: boolean;
-  readonly onChange: (visibility: HostedSiteVisibility) => void;
+  readonly onChange: (
+    visibility: HostedSiteVisibility,
+    role?: ArtifactShareRole,
+  ) => void;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -86,6 +90,13 @@ export function ShareAudienceChoices({
   });
   return (
     <>
+      {role && (
+        <h3 className="mb-2 text-sm font-medium">
+          {t(($) => {
+            return $.artifacts.people.scope;
+          })}
+        </h3>
+      )}
       {/* `null` keeps the control controlled while the audience is unknown. */}
       <SegmentControl<HostedSiteVisibility | null>
         aria-label={t(($) => {
@@ -115,7 +126,37 @@ export function ShareAudienceChoices({
           );
         })}
       </SegmentControl>
-      {current && (
+      {role && selected && selected !== "private" && (
+        <div className="mt-3 flex items-center justify-between gap-2 text-sm">
+          <span>
+            {selected === "public"
+              ? t(($) => {
+                  return $.artifacts.sharing.publicOption;
+                })
+              : t(
+                  ($) => {
+                    return $.artifacts.people.workspaceMembers;
+                  },
+                  {
+                    organization:
+                      organizationName ??
+                      t(($) => {
+                        return $.artifacts.people.workspace;
+                      }),
+                  },
+                )}
+          </span>
+          <ShareRoleSelect
+            value={role}
+            label={current?.label ?? ""}
+            disabled={unavailable || saving}
+            onChange={(next) => {
+              return onChange(selected, next);
+            }}
+          />
+        </div>
+      )}
+      {!role && current && (
         <p className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
           <current.Icon size={14} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 truncate">{current.description}</span>
@@ -128,7 +169,18 @@ export function ShareAudienceChoices({
           )}
         </p>
       )}
-      <div className="mt-4">{children}</div>
+      {(!role || selected !== "public") && (
+        <div className={role ? "mt-4 border-t pt-4" : "mt-4"}>
+          {role && (
+            <h3 className="mb-2 text-sm font-medium">
+              {t(($) => {
+                return $.artifacts.people.invitePeople;
+              })}
+            </h3>
+          )}
+          {children}
+        </div>
+      )}
     </>
   );
 }

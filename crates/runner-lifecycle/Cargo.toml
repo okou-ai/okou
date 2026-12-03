@@ -1,6 +1,6 @@
 [package]
 name = "runner-lifecycle"
-version = "0.19.5"
+version = "0.19.12"
 edition.workspace = true
 description = "Runner active-run, idle sandbox, status, and home image lifecycle"
 

@@ -1,9 +1,33 @@
-//! Opt-in, run-scoped synchronization for native CLI integration tests.
+//! Opt-in, run-scoped fixtures for native CLI integration tests.
 
+use std::cell::RefCell;
+
+use bytes::Bytes;
 use tokio::sync::oneshot;
 
 use super::HeartbeatMonitor;
 use crate::error::AgentError;
+
+tokio::task_local! {
+    static DEBUG_EVENT_PAYLOADS: RefCell<Vec<Bytes>>;
+}
+
+/// Collect the diagnostic payloads offered by one CLI execution. This records
+/// the producer's output independently of best-effort transport admission.
+pub fn capture_debug_event_payloads<T>(
+    execution: impl Future<Output = T>,
+) -> impl Future<Output = (T, Vec<Bytes>)> {
+    // Keep the native CLI future out of the capture scope's stack frame.
+    let execution = Box::pin(execution);
+    DEBUG_EVENT_PAYLOADS.scope(RefCell::new(Vec::new()), async move {
+        let result = execution.await;
+        (result, DEBUG_EVENT_PAYLOADS.with(|events| events.take()))
+    })
+}
+
+pub(super) fn record_debug_event_payload(data: &Bytes) {
+    let _ = DEBUG_EVENT_PAYLOADS.try_with(|events| events.borrow_mut().push(data.clone()));
+}
 
 /// Suspend execution after `turn/start` and before event/heartbeat arbitration.
 ///

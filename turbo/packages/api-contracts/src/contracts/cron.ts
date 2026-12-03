@@ -276,11 +276,9 @@ const storagePresignedUrlPruneResultSchema = object({
 
 const cronPruneStoragePresignedUrlsResponseSchema = object({
   success: literal(true),
-  system: storagePresignedUrlPruneResultSchema,
-  workflowSkill: storagePresignedUrlPruneResultSchema,
   readOnly: storagePresignedUrlPruneResultSchema,
   presentationTemplatePreview: storagePresignedUrlPruneResultSchema,
-  privateArtifactPreview: storagePresignedUrlPruneResultSchema.optional(),
+  privateArtifactPreview: storagePresignedUrlPruneResultSchema,
 });
 export const cronProcessUsageEventsContract = c.router({
   process: {

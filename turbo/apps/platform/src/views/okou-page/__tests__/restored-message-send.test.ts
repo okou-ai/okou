@@ -1,8 +1,9 @@
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
+import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { installCorrespondence } from "./correspondence-test-fixtures.ts";
 import userEvent from "@testing-library/user-event";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -14,7 +15,15 @@ import {
 } from "./chat-continuity-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { findEnabledButton } from "./chat-run-test-fixtures.ts";
-import { findComposerEditor } from "./chat-composer-test-helpers.ts";
+import {
+  composerWorkflow,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
+import {
+  parseChatClipboardPayload,
+  readClipboardItemText,
+  readSingleRichClipboardWrite,
+} from "./chat-clipboard-test-helpers.ts";
 
 const context = testContext();
 
@@ -181,6 +190,115 @@ test("user-message-document-017 The editor and outgoing prompt keep both mention
     expect.objectContaining({ type: "model" }),
   ]);
   expect(sent.prompt.split("/projects/" + project.projectId)).toHaveLength(3);
+});
+
+test("artifact mentions survive draft restoration, repeated references and feedback notes", async () => {
+  const artifact = {
+    type: "artifact",
+    artifactId: "f18f2830-dff3-47ae-9046-551d85533aba",
+    titleSnapshot: "Quarterly review",
+  } as const;
+  const parts: UserMessageDocument["parts"] = [
+    { type: "text", text: "Compare " },
+    artifact,
+    { type: "text", text: " against " },
+    artifact,
+    {
+      type: "feedback",
+      quote: "Updated forecast",
+      note: [{ type: "text", text: "Keep " }, artifact],
+    },
+  ];
+  const draft = await openDraft(947, parts);
+  expect(draft.editor.textContent).toMatch(
+    /Compare Quarterly review against Quarterly review.*Updated forecast.*Keep Quarterly review/su,
+  );
+  await draft.saveAgain();
+  const sent = await draft.send();
+  expect(sent.userMessage?.parts).toStrictEqual([
+    ...parts,
+    expect.objectContaining({ type: "model" }),
+  ]);
+  expect(sent.prompt.split(artifact.titleSnapshot)).toHaveLength(4);
+});
+
+test.each([
+  [950, "Roadmap @Copy", false],
+  [951, "Roadmap /workflow", true],
+] as const)(
+  "artifact labels are opaque to query scanning in restored draft %i",
+  async (caseId, title, inFeedback) => {
+    context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+      return respond(200, [composerWorkflow("workflow", null)]);
+    });
+    const artifact = {
+      type: "artifact",
+      artifactId: "427d91aa-d8fa-45fc-a07e-48fd9b211696",
+      titleSnapshot: title,
+    } as const;
+    const draft = await openDraft(
+      caseId,
+      inFeedback
+        ? [{ type: "feedback", quote: "Forecast", note: [artifact] }]
+        : [artifact],
+    );
+    const user = userEvent.setup({ delay: null });
+    await user.click(draft.editor);
+    const atom = draft.editor.querySelector("[data-artifact-mention]");
+    const paragraph = atom?.parentElement;
+    if (!atom || !paragraph) {
+      throw new Error("The restored artifact must remain an inline node");
+    }
+    window
+      .getSelection()
+      ?.collapse(paragraph, Array.from(paragraph.childNodes).indexOf(atom) + 1);
+    fireEvent(document, new Event("selectionchange"));
+    await user.keyboard("x{Backspace}");
+    expect(
+      draft.editor.querySelector("[data-artifact-mention]"),
+    ).toHaveTextContent(title);
+    expect(screen.queryByTestId("chat-thread-suggestion-menu")).toBeNull();
+    expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
+    await user.keyboard(" @Copy");
+    await screen.findByTestId("chat-thread-suggestion-menu");
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(
+        draft.editor.querySelector("[data-chat-thread-mention]"),
+      ).toHaveTextContent("Copy review");
+    });
+    expect(
+      draft.editor.querySelector("[data-artifact-mention]"),
+    ).toHaveTextContent(title);
+  },
+);
+
+test("copying and pasting an artifact-only message retains its catalog reference and title-only plain text", async () => {
+  const artifact = {
+    type: "artifact",
+    artifactId: "7fa39f39-4010-4fc5-81d5-56b893aee055",
+    titleSnapshot: "Launch [final] \\ review",
+  } as const;
+  const clipboard = context.mocks.browser.clipboardWrite();
+  const draft = await openDraft(948, [artifact]);
+  expect(draft.editor).toHaveTextContent(artifact.titleSnapshot);
+  await draft.send();
+  click(await findEnabledButton("Copy message"));
+  const copied = await readSingleRichClipboardWrite(clipboard);
+  const plain = await readClipboardItemText(copied, "text/plain");
+  const html = await readClipboardItemText(copied, "text/html");
+  expect(plain).toBe(artifact.titleSnapshot);
+  expect(parseChatClipboardPayload(html).userMessage?.parts).toContainEqual(
+    artifact,
+  );
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", plain);
+  transfer.setData("text/html", html);
+  const user = userEvent.setup({ delay: null });
+  await user.click(draft.editor);
+  await user.paste(transfer);
+  expect(draft.editor).toHaveTextContent(artifact.titleSnapshot);
+  await draft.saveAgain();
 });
 
 test("user-message-document-012 Saving a restored multiline draft keeps its hard break, blank paragraph and edge spaces", async () => {

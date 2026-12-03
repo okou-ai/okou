@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.54.14](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.13...sandbox-firecracker-v0.54.14) (2026-12-03)
+
+## [0.54.13](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.12...sandbox-firecracker-v0.54.13) (2026-12-03)
+
+## [0.54.12](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.11...sandbox-firecracker-v0.54.12) (2026-12-03)
+
+## [0.54.11](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.10...sandbox-firecracker-v0.54.11) (2026-12-03)
+
+## [0.54.10](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.9...sandbox-firecracker-v0.54.10) (2026-12-03)
+
+## [0.54.9](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.8...sandbox-firecracker-v0.54.9) (2026-12-03)
+
+## [0.54.8](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.7...sandbox-firecracker-v0.54.8) (2026-12-03)
+
+## [0.54.7](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.6...sandbox-firecracker-v0.54.7) (2026-12-02)
+
+
+### Bug Fixes
+
+* **sandbox-firecracker:** settle home image preparation before cleanup ([#53017](https://github.com/okou-ai/okou/issues/53017)) ([a925274](https://github.com/okou-ai/okou/commit/a9252747ad30923f223db060639f87ed338422b4))
+
+## [0.54.6](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.5...sandbox-firecracker-v0.54.6) (2026-12-02)
+
 ## [0.54.5](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.4...sandbox-firecracker-v0.54.5) (2026-12-02)
 
 ## [0.54.4](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.3...sandbox-firecracker-v0.54.4) (2026-12-02)

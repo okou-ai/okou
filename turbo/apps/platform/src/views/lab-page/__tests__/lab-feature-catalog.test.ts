@@ -106,7 +106,7 @@ test("lab-page-002 Each staff-visible feature has exactly one switch under its r
   expect(getButtonByName("Reset all")).toBeEnabled();
 });
 
-test.each([[FeatureSwitchKey.PresentationOutputFormat, "Released"]] as const)(
+test.each([[FeatureSwitchKey.MailBatchSend, "Beta"]] as const)(
   "Staff see %s enabled by default in %s",
   async (key, stage) => {
     context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
@@ -130,7 +130,9 @@ test("lab-page-005 Filtering the Lab catalog preserves the All total and restore
   const original = screen.getAllByRole("switch").length;
   expect(all).toHaveTextContent(String(original));
   click(screen.getByText("bingjie", { exact: true }));
-  expect(screen.getByText(FeatureSwitchKey.PresentationConvert)).toBeVisible();
+  expect(
+    screen.getByText(FeatureSwitchKey.ArtifactThreePointTiming),
+  ).toBeVisible();
   expect(screen.queryByText(FeatureSwitchKey.Banking)).toBeNull();
   expect(screen.getAllByRole("switch").length).toBeLessThan(original);
   expect(all).toHaveTextContent(String(original));
@@ -170,62 +172,6 @@ test("lab-page-006 Reset all restores the test OAuth connector's original off st
   click(reset);
   await waitFor(() => {
     return expect(toggle).toHaveAttribute("aria-checked", "false");
-  });
-});
-
-test("Any Lab tester can find presentation format in Released, opt out, and reset it", async () => {
-  const featureKey = FeatureSwitchKey.PresentationOutputFormat;
-  let switches: Record<string, boolean> = { [FeatureSwitchKey.Lab]: true };
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, {
-      switches,
-      effectiveSwitches: getAllFeatureStates({ overrides: switches }),
-    });
-  });
-  context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
-    switches = { ...switches, ...body.switches };
-    return respond(200, {
-      switches,
-      effectiveSwitches: getAllFeatureStates({ overrides: switches }),
-    });
-  });
-  context.mocks.api(featureSwitchesContract.delete, ({ respond }) => {
-    switches = { [FeatureSwitchKey.Lab]: true };
-    return respond(200, { deleted: true });
-  });
-  await setupPage({
-    context,
-    path: "/_/lab",
-    auth: {
-      user: {
-        id: "presentation-format-tester",
-        fullName: "bingjie",
-        email: "bingjie-tester@example.test",
-      },
-    },
-  });
-
-  await screen.findByRole("heading", { name: "Lab" });
-  click(getButtonByName("bingjie"));
-  const row = screen.getByText(featureKey, { exact: true }).closest("li")!;
-  expect(row.closest("section")?.querySelector("h2")).toHaveTextContent(
-    "Released",
-  );
-  const control = within(row).getByRole("switch");
-  expect(control).toHaveAttribute("aria-checked", "true");
-
-  click(control);
-  await waitFor(() => {
-    expect(control).toHaveAttribute("aria-checked", "false");
-  });
-
-  const reset = getButtonByName("Reset all");
-  await waitFor(() => {
-    return expect(reset).toBeEnabled();
-  });
-  click(reset);
-  await waitFor(() => {
-    expect(control).toHaveAttribute("aria-checked", "true");
   });
 });
 

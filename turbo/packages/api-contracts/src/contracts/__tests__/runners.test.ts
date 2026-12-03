@@ -18,8 +18,6 @@ import {
   heartbeatBodySchema,
   heldHomeStateSchema,
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
-  RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX,
-  runnersBuiltinFirewallsResolveContract,
   runnersConnectorRuntimeSyncContract,
   sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
   storageMountEntrySchema,
@@ -156,6 +154,7 @@ it("ignores additional dispatch metadata and validates known fields", () => {
 function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
+    debugRun: false,
     seedSkillBundles: [],
     templateGuidanceBundles: [],
     storageMounts: [],
@@ -266,6 +265,7 @@ describe("runner execution context contract", () => {
     expect(context).toMatchObject({
       runId: "00000000-0000-4000-8000-000000020985",
       reuseKey: "thread:00000000-0000-4000-8000-000000020986",
+      debugRun: false,
       modelUsageProvider: "fixture-model",
       modelUsageLongContextMinTotalInputTokens: 272_001,
       platformEnvironment: { OKOU_CHAT_THREAD_ID: "fixture-thread-id" },
@@ -282,15 +282,16 @@ describe("runner execution context contract", () => {
   });
 
   it.each([
-    { featureFlags: { retainedDiagnosticFlag: false } },
+    { debugRun: false, featureFlags: { retainedDiagnosticFlag: false } },
     {
+      debugRun: true,
       featureFlags: {
         retainedDiagnosticFlag: true,
       },
     },
   ])(
     "preserves execution environments and captured admission decisions",
-    ({ featureFlags }) => {
+    ({ debugRun, featureFlags }) => {
       const preparedContext = preparedExecutionContextSchema.parse({
         ...preparedExecutionContextFixture(),
         cliAgentType: "codex",
@@ -298,6 +299,7 @@ describe("runner execution context contract", () => {
           USER_VALUE: "user-value",
         },
         platformEnvironment: { OKOU_CHAT_THREAD_ID: "prepared-thread-id" },
+        debugRun,
         featureFlags,
       });
       expect(preparedContext.platformEnvironment).toStrictEqual({
@@ -306,6 +308,7 @@ describe("runner execution context contract", () => {
       expect(preparedContext.environment).toStrictEqual({
         USER_VALUE: "user-value",
       });
+      expect(preparedContext.debugRun).toBe(debugRun);
       expect(preparedContext.featureFlags).toStrictEqual(featureFlags);
 
       const emptyTrustedContext = preparedExecutionContextSchema.parse({
@@ -1369,85 +1372,6 @@ describe("runner reuse preference contract", () => {
             homeAffinityVersion: 2,
           },
         ],
-      }).success,
-    ).toBe(false);
-  });
-});
-
-describe("runner builtin firewall resolve contract", () => {
-  it("accepts omitted names for full catalog resolution", () => {
-    const result =
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({});
-
-    expect(result.success).toBe(true);
-  });
-
-  it("accepts connector and model-provider names", () => {
-    const result =
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["github", "model-provider:openrouter-codex"],
-      });
-
-    expect(result.success).toBe(true);
-  });
-
-  it("rejects malformed and oversized requests", () => {
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse(null)
-        .success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse([]).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["ModelProvider:openrouter-codex"],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["model-provider:"],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: [],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: null,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: "github",
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: [""],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        name: ["github"],
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: ["github"],
-        extra: true,
-      }).success,
-    ).toBe(false);
-    expect(
-      runnersBuiltinFirewallsResolveContract.resolve.body.safeParse({
-        names: Array.from(
-          { length: RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX + 1 },
-          (_, index) => {
-            return `github-${index}`;
-          },
-        ),
       }).success,
     ).toBe(false);
   });

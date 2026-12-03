@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
 const api = createRunsApi(context);
+const chat = createChatFilesBddApi(context);
 const webhooks = createWebhookCallbackApi(context);
 
 function publishedTopics(): string[] {
@@ -99,6 +101,22 @@ describe("chat indicator realtime signal", () => {
       await expect(api.readRun(owned.actor, run.runId)).resolves.toMatchObject({
         status: "cancelled",
       });
+    });
+  });
+
+  it("does not signal indicator changes when archiving or unarchiving a thread", async () => {
+    const owned = await publicChatActor(context);
+    await owned.run(async () => {
+      const thread = await chat.createThread(owned.actor, {
+        title: "Archive realtime check",
+      });
+      context.mocks.ably.publish.mockClear();
+
+      await chat.requestSetThreadArchived(owned.actor, thread.id, true, [204]);
+      await chat.requestSetThreadArchived(owned.actor, thread.id, false, [204]);
+
+      expect(publishedTopics()).toContain("threadListChanged");
+      expect(indicatorSignalCount()).toBe(0);
     });
   });
 });

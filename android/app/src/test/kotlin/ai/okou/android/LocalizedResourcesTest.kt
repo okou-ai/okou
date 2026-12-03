@@ -103,10 +103,6 @@ class LocalizedResourcesTest {
         }
         val french = resourcesFor("fr-FR")
         assertEquals("Supprimer la discussion\u202F?", french.getString(R.string.chat_delete_title))
-        assertEquals(
-            "Marquées comme lues\u00A0: 2. Échecs\u00A0: 3.",
-            french.getString(R.string.chat_mark_all_read_partial_failed, 2, 3),
-        )
         assertEquals("2\u00A0h", french.getString(R.string.connector_access_hours, 2))
     }
 

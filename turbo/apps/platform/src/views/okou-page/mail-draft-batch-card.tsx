@@ -1,0 +1,140 @@
+import type { MailProvider } from "@okouai/api-contracts/contracts/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { ChevronRight, Mail } from "lucide-react";
+import { useTranslation } from "react-i18next";
+
+import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
+import { openThreadMailBatch$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
+import { useMailConnector } from "./use-mail-reconnect.ts";
+
+interface BatchProps {
+  readonly signals: MailDraftBatchSignals;
+}
+
+export function MailDraftBatchCard({ signals }: BatchProps) {
+  const switches = useLoadable(featureSwitches$);
+  const enabled =
+    switches.state === "hasData" &&
+    switches.data[FeatureSwitchKey.MailBatchSend];
+  return (
+    <div
+      data-testid="mail-draft-batch-card-shell"
+      className="h-[76px] w-full max-w-xl"
+    >
+      {enabled ? (
+        <MailDraftBatchCardContent signals={signals} />
+      ) : (
+        <a href={signals.originalUrl}>{signals.originalUrl}</a>
+      )}
+    </div>
+  );
+}
+
+function BatchProviderIcon({ provider }: { readonly provider: MailProvider }) {
+  const connector = useMailConnector(provider);
+  return <ConnectorIcon icon={connector?.icon} size={23} />;
+}
+
+function MailDraftBatchCardContent({ signals }: BatchProps) {
+  const { t } = useTranslation();
+  const rows = useLastLoadable(signals.rows$);
+  const open = useSet(openThreadMailBatch$);
+  const signal = useGet(pageSignal$);
+  const values = rows.state === "hasData" ? rows.data : [];
+  const count = signals.mailDraftIds.length;
+  const provider = values[0]?.draft?.provider;
+  const sharedProvider =
+    provider &&
+    values.every((row) => {
+      return row.draft?.provider === provider;
+    })
+      ? provider
+      : undefined;
+  const drafts = values.filter((row) => {
+    return row.status === "draft";
+  }).length;
+  const sent = values.filter((row) => {
+    return row.status === "sent";
+  }).length;
+  const allSent = sent === count;
+  const badge = allSent
+    ? t(($) => {
+        return $.chat.mail.status.sent;
+      })
+    : drafts === count
+      ? t(($) => {
+          return $.chat.mail.status.draft;
+        })
+      : drafts > 0
+        ? t(
+            ($) => {
+              return $.chat.mail.batch.draftCount;
+            },
+            { count: drafts },
+          )
+        : null;
+  const summary = [
+    t(
+      ($) => {
+        return $.chat.mail.batch.emailCount;
+      },
+      { count },
+    ),
+    sent > 0 && !allSent
+      ? t(
+          ($) => {
+            return $.chat.mail.batch.sentCount;
+          },
+          { count: sent },
+        )
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <button
+      type="button"
+      aria-label={t(($) => {
+        return $.chat.mail.batch.review;
+      })}
+      aria-description={[signals.title, summary, badge]
+        .filter(Boolean)
+        .join(" · ")}
+      onClick={() => {
+        detach(open({ signals }, signal), Reason.DomCallback);
+      }}
+      className="flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3 text-left hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+    >
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
+        {sharedProvider ? (
+          <BatchProviderIcon provider={sharedProvider} />
+        ) : (
+          <Mail size={23} />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium leading-5 text-foreground">
+          {signals.title}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          {summary}
+        </span>
+      </span>
+      <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
+        {badge ? (
+          <MailDraftStatusBadge status={allSent ? "sent" : "draft"}>
+            {badge}
+          </MailDraftStatusBadge>
+        ) : null}
+        <ChevronRight size={16} className="shrink-0" />
+      </span>
+    </button>
+  );
+}

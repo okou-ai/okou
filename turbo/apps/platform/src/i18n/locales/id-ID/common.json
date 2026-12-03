@@ -642,6 +642,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Tambahkan ke chat",
       "categories": {
         "all": "Semua",
         "audio": "Audio",
@@ -679,15 +680,21 @@
     "people": {
       "accounts": "Anggota ruang kerja yang cocok",
       "anyone": "Siapa saja",
+      "canEdit": "Dapat mengedit",
+      "canView": "Dapat melihat",
       "invitationProcessed": "Undangan berbagi telah diproses",
+      "invitePeople": "Undang orang",
+      "inviteRole": "Peran undangan",
       "label": "Bagikan dengan orang",
       "noAccounts": "Tidak ada anggota yang cocok. Masukkan email lengkap untuk mengundang.",
       "owner": "Pemilik",
       "placeholder": "Nama atau alamat email",
       "remove": "Hapus akses {{email}}",
+      "removeAccess": "Hapus akses",
       "removed": "Akses dihapus",
       "restricted": "Orang yang diundang",
       "restrictedDescription": "Hanya Anda dan orang yang diundang",
+      "scope": "Bagikan kepada",
       "searching": "Mencari anggota ruang kerja…",
       "searchUnavailable": "Pencarian anggota sementara tidak tersedia. Coba lagi sebentar.",
       "share": "Undang",
@@ -696,6 +703,8 @@
       "workspace": "Ruang kerja",
       "workspaceDescription": "Anggota {{organization}} dan orang yang diundang",
       "workspaceDescriptionUnnamed": "Anggota ruang kerja dan orang yang diundang",
+      "workspaceInherited": "Anggota ruang kerja tetap dapat mengedit.",
+      "workspaceMembers": "Anggota {{organization}}",
       "you": "{{name}} (Anda)"
     },
     "preview": {
@@ -1647,11 +1656,10 @@
       "attach": "Lampirkan",
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
       "googleDrivePicker": {
-        "action": "Google Drive (demo)",
+        "action": "Unggah dari Google Drive",
         "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
-        "description": "Coba pemilih file resmi Google. Demo ini hanya menampilkan file yang Anda pilih, tanpa mengimpornya ke chat Anda.",
-        "selected": "File yang dipilih",
-        "setupError": "Google Picker belum dikonfigurasi atau tidak dapat dimuat. Periksa klien Google Cloud, kunci API, nomor proyek, dan origin yang diizinkan."
+        "otherAccount": "Gunakan akun Google lain",
+        "switchAccount": "Ganti akun"
       },
       "imageUnavailable": "[Gambar tidak tersedia: {{filename}}]",
       "loadingFile": "Memuat {{filename}}",
@@ -1867,6 +1875,9 @@
       },
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
+      "quickActions": {
+        "title": "Tindakan cepat"
+      },
       "research": {
         "description": "Trafik, iklan, produk, topik",
         "items": {
@@ -2058,17 +2069,19 @@
       "unsupportedIntelMac": "Memerlukan Mac Apple silicon",
       "yourComputer": "Komputer Anda"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Akun konektor",
-      "actionFailed": "Tidak dapat beralih akun.",
+      "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
+      "allowed": "Akses ke {{account}} diizinkan",
       "allowForHour": "Izinkan selama 1 jam",
+      "continuationSent": "Permintaan untuk melanjutkan dikirim",
+      "continue": "Lanjutkan",
+      "continuing": "Melanjutkan…",
       "customConnector": "Konektor khusus",
       "loadFailed": "Akun konektor ini tidak dapat dimuat.",
-      "memberScope": "Izinkan di semua chat Anda. Pilih akun ini di sini.",
+      "memberScope": "Izinkan akses di semua chat Anda.",
       "reconnectRequired": "Perlu menghubungkan kembali. Proses berikutnya mungkin menggunakan cadangan yang ada.",
-      "selected": "Beralih ke {{account}}",
-      "switching": "Beralih...",
-      "title": "Beralih ke {{account}}?",
+      "title": "Izinkan akses ke {{account}}?",
       "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",
       "unavailableTitle": "Akun tidak tersedia"
     },
@@ -2310,6 +2323,30 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Ciutkan semua",
+        "collapseEmail": "Ciutkan {{subject}}",
+        "discard": "Buang",
+        "discarded": "Dibuang",
+        "discarding": "Membuang…",
+        "discardTitle": "Buang {{quantity}} draf?",
+        "draftCount_other": "{{count}} draf",
+        "emailCount_other": "{{count}} email",
+        "expandAll": "Perluas semua",
+        "expandEmail": "Perluas {{subject}}",
+        "failed": "Gagal",
+        "fromSender": "Dari: {{sender}}",
+        "noDrafts": "Tidak ada draf tersisa",
+        "review": "Tinjau kumpulan email",
+        "selectEmail": "Pilih {{subject}}",
+        "selectReady": "Pilih semua email siap kirim",
+        "sendEmails_other": "Kirim {{count}} email",
+        "sendTitle_other": "Kirim {{count}} email?",
+        "sentCount_other": "{{count}} terkirim",
+        "separateEmails": "Setiap draf akan dikirim secara terpisah.",
+        "unknown": "Hasil tidak diketahui",
+        "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
@@ -2528,10 +2565,8 @@
       "commentLabel": "Masukan tambahan (opsional)",
       "commentPlaceholder": "Ceritakan hasil yang Anda harapkan (opsional)",
       "description": "Pilih alasan atau tambahkan catatan. Anda juga bisa langsung mengirim tanpa mengisi apa pun.",
-      "dislike": "Tidak suka respons",
       "goodResponse": "Tanggapan bagus",
       "label": "Masukan tanggapan",
-      "like": "Sukai respons",
       "reasons": {
         "formatting": "Format kurang rapi",
         "inaccurate": "Hasil tidak akurat",
@@ -2541,8 +2576,6 @@
         "slow": "Terlalu lambat atau macet"
       },
       "reasonsLabel": "Alasan (opsional)",
-      "removeDislike": "Batalkan tidak suka",
-      "removeLike": "Batalkan suka",
       "submit": "Kirim masukan",
       "submitFailed": "Masukan tidak dapat dikirim. Silakan coba lagi.",
       "thanks": "Terima kasih atas masukan Anda",
@@ -4572,6 +4605,8 @@
       "promptLabel": "Prompt onboarding",
       "promptTitle": "Sesuaikan tugas ini"
     },
+    "prefillSendFailed": "Draf gagal dikirim. Periksa file yang dipilih dan coba lagi.",
+    "prefillUnavailable": "Tautan ini kedaluwarsa atau tidak valid. Anda dapat menulis permintaan baru di bawah.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Riset web, temukan orang, dan buat gambar dengan Okou. Alat-alat ini aktif secara default; Anda bisa menyesuaikannya sekarang atau nanti.",
@@ -6470,8 +6505,12 @@
       },
       "toasts": {
         "deleted": "Ruang kerja dihapus",
+        "invitationAlreadyAccepted": "Undangan ini sudah diterima.",
         "invitationRevoked": "Undangan dicabut",
+        "invitationRevokeRateLimited": "Terlalu banyak permintaan undangan. Coba batalkan undangan lagi nanti.",
+        "invitationSendRateLimited": "Terlalu banyak permintaan undangan. Coba kirim undangan lagi nanti.",
         "invitationSent": "Undangan dikirim ke {{email}}",
+        "invitationUnavailable": "Undangan ini sudah tidak tersedia.",
         "left": "Anda telah meninggalkan ruang kerja",
         "memberRemoved": "{{email}} dihapus",
         "membershipRequestAccepted": "Permintaan keanggotaan diterima",
@@ -6512,10 +6551,6 @@
       "description": "Coba lagi atau hubungi kami",
       "help": "Kami siap membantu",
       "title": "Ups! Ada yang salah"
-    },
-    "forceUpgrade": {
-      "description": "Kami telah merilis fitur baru di {{brandName}}. Muat ulang untuk menggunakan versi terbaru.",
-      "title": "Pembaruan diperlukan"
     },
     "mermaid": {
       "diagramLabel": "Diagram",

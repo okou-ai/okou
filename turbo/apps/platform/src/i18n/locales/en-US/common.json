@@ -643,6 +643,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Add to chat",
       "categories": {
         "all": "All",
         "audio": "Audio",
@@ -680,15 +681,21 @@
     "people": {
       "accounts": "Matching workspace members",
       "anyone": "Anyone",
+      "canEdit": "Can edit",
+      "canView": "Can view",
       "invitationProcessed": "Sharing invitation processed",
+      "invitePeople": "Invite people",
+      "inviteRole": "Invitation role",
       "label": "Share with people",
       "noAccounts": "No workspace matches. Enter a full email to invite.",
       "owner": "Owner",
       "placeholder": "Name or email address",
       "remove": "Remove access for {{email}}",
+      "removeAccess": "Remove access",
       "removed": "Access removed",
       "restricted": "Invited people",
       "restrictedDescription": "Only you and invited people",
+      "scope": "Share with",
       "searching": "Searching workspace members…",
       "searchUnavailable": "Member search is temporarily unavailable. Try again shortly.",
       "share": "Invite",
@@ -697,6 +704,8 @@
       "workspace": "Workspace",
       "workspaceDescription": "{{organization}} members and invited people",
       "workspaceDescriptionUnnamed": "Workspace members and invited people",
+      "workspaceInherited": "Workspace members can still edit.",
+      "workspaceMembers": "{{organization}} members",
       "you": "{{name}} (you)"
     },
     "preview": {
@@ -1651,11 +1660,10 @@
       "attach": "Attach",
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
       "googleDrivePicker": {
-        "action": "Google Drive (demo)",
+        "action": "Upload from Google Drive",
         "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
-        "description": "Try Google's official file picker. This demo only shows your selection; it does not import files into your chat.",
-        "selected": "Selected files",
-        "setupError": "Google Picker is not configured or could not load. Check the Google Cloud client, API key, project number, and allowed origins."
+        "otherAccount": "Use another Google account",
+        "switchAccount": "Switch account"
       },
       "imageUnavailable": "[Image unavailable: {{filename}}]",
       "loadingFile": "Loading {{filename}}",
@@ -1873,6 +1881,9 @@
       },
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
+      "quickActions": {
+        "title": "Quick actions"
+      },
       "research": {
         "description": "Traffic, ads, products, topics",
         "items": {
@@ -2064,17 +2075,19 @@
       "unsupportedIntelMac": "Requires an Apple silicon Mac",
       "yourComputer": "Your computer"
     },
-    "connectorAccountSwitch": {
+    "connectorAccountApproval": {
       "accountFallback": "Connector account",
-      "actionFailed": "Couldn't switch accounts.",
+      "actionFailed": "Couldn't confirm account access.",
+      "allowed": "{{account}} allowed",
       "allowForHour": "Allow for 1h",
+      "continuationSent": "Continuation sent",
+      "continue": "Continue",
+      "continuing": "Continuing…",
       "customConnector": "Custom connector",
       "loadFailed": "Couldn't load this connector account.",
-      "memberScope": "Allow across your chats. Select this account here.",
+      "memberScope": "Allow across your chats.",
       "reconnectRequired": "Reconnect required. Later runs may use the existing fallback.",
-      "selected": "Switched to {{account}}",
-      "switching": "Switching...",
-      "title": "Switch to {{account}}?",
+      "title": "Allow {{account}}?",
       "unavailableDescription": "This account does not exist or is not available for this connector.",
       "unavailableTitle": "Account unavailable"
     },
@@ -2319,6 +2332,35 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Collapse all",
+        "collapseEmail": "Collapse {{subject}}",
+        "discard": "Discard",
+        "discarded": "Discarded",
+        "discarding": "Discarding…",
+        "discardTitle": "Discard {{quantity}} drafts?",
+        "draftCount_one": "{{count}} draft",
+        "draftCount_other": "{{count}} drafts",
+        "emailCount_one": "{{count}} email",
+        "emailCount_other": "{{count}} emails",
+        "expandAll": "Expand all",
+        "expandEmail": "Expand {{subject}}",
+        "failed": "Failed",
+        "fromSender": "From: {{sender}}",
+        "noDrafts": "No drafts left",
+        "review": "Review batch emails",
+        "selectEmail": "Select {{subject}}",
+        "selectReady": "Select all ready emails",
+        "sendEmails_one": "Send {{count}} email",
+        "sendEmails_other": "Send {{count}} emails",
+        "sendTitle_one": "Send {{count}} email?",
+        "sendTitle_other": "Send {{count}} emails?",
+        "sentCount_one": "{{count}} sent",
+        "sentCount_other": "{{count}} sent",
+        "separateEmails": "Each draft will be sent separately.",
+        "unknown": "Outcome unknown",
+        "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Close email details",
@@ -2538,10 +2580,8 @@
       "commentLabel": "Additional feedback (optional)",
       "commentPlaceholder": "Tell us what you expected (optional)",
       "description": "Choose a reason or add a note. Both are optional.",
-      "dislike": "Dislike response",
       "goodResponse": "Good response",
       "label": "Response feedback",
-      "like": "Like response",
       "reasons": {
         "formatting": "Poor formatting",
         "inaccurate": "Inaccurate result",
@@ -2551,8 +2591,6 @@
         "slow": "Too slow or stuck"
       },
       "reasonsLabel": "Reasons (optional)",
-      "removeDislike": "Remove dislike",
-      "removeLike": "Remove like",
       "submit": "Submit feedback",
       "submitFailed": "Could not submit your feedback. Try again.",
       "thanks": "Thanks for your feedback",
@@ -4589,6 +4627,8 @@
       "promptLabel": "Onboarding prompt",
       "promptTitle": "Make this task your own"
     },
+    "prefillSendFailed": "Your draft could not be sent. Check the selected files and try again.",
+    "prefillUnavailable": "This link has expired or is invalid. You can write a new prompt below.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Research the web, find people, and create images with Okou. These tools are on by default; you can adjust them now or later.",
@@ -6491,8 +6531,12 @@
       },
       "toasts": {
         "deleted": "Workspace deleted",
+        "invitationAlreadyAccepted": "This invitation has already been accepted.",
         "invitationRevoked": "Invitation revoked",
+        "invitationRevokeRateLimited": "Too many invitation requests. Try revoking the invitation again later.",
+        "invitationSendRateLimited": "Too many invitation requests. Try sending the invitation again later.",
         "invitationSent": "Invitation sent to {{email}}",
+        "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",
@@ -6533,10 +6577,6 @@
       "description": "Give it another try or reach out",
       "help": "We're here to help",
       "title": "Oops! Something went sideways"
-    },
-    "forceUpgrade": {
-      "description": "We've released new features in {{brandName}}. Refresh to get the latest version.",
-      "title": "Update required"
     },
     "mermaid": {
       "diagramLabel": "Diagram",

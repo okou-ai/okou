@@ -1,4 +1,7 @@
-import { resolveInvitedArtifactFile$ } from "./artifact-file-share-access.service";
+import {
+  liveArtifactFile$,
+  resolveInvitedArtifactFile$,
+} from "./artifact-file-share-access.service";
 import { command } from "ccstate";
 import type { ArtifactDownloadResponse } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { parseArtifactReference } from "@okouai/api-contracts/contracts/artifact-references";
@@ -9,7 +12,7 @@ import {
   artifactReferenceRecord$,
   type SharedThreadArtifactReference,
 } from "./artifact-reference.service";
-import { privateArtifactRecord$ } from "./private-artifact-storage.service";
+
 import { resolveArtifactShareDownload$ } from "./artifact-shares.service";
 import { getHostedSiteFiles$ } from "./host.service";
 import {
@@ -159,7 +162,7 @@ export const resolveArtifactDownload$ = command(
       return null;
     }
     if (kind !== "html" && args.expectedKind !== "html") {
-      const file = await set(privateArtifactRecord$, id, signal);
+      const file = await set(liveArtifactFile$, id, signal);
       signal.throwIfAborted();
       if (file) {
         if (file.userId !== args.userId || file.orgId !== args.orgId) {

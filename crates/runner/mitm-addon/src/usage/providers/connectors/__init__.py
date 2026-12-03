@@ -30,7 +30,7 @@ from . import x
 from .response_parser import ConnectorResponseParser
 
 _ConnectorUsageHandler = Callable[[http.HTTPFlow, str, str], None]
-_ResponseParserFactory = Callable[[http.HTTPFlow, str], ConnectorResponseParser | None]
+_ResponseParserFactory = Callable[[http.HTTPFlow, str, bool], ConnectorResponseParser | None]
 _ResponseBufferFallbackPredicate = Callable[[http.HTTPFlow], bool]
 
 
@@ -137,12 +137,15 @@ def needs_connector_request_body_inspection(flow: http.HTTPFlow) -> bool:
     return registration.needs_request_body_inspection(flow)
 
 
-def create_connector_response_parser(flow: http.HTTPFlow) -> ConnectorResponseParser | None:
+def create_connector_response_parser(
+    flow: http.HTTPFlow, *, buffered_response: bool
+) -> ConnectorResponseParser | None:
     """Create the connector-specific response parser for this flow, if registered.
 
     The returned parser is wired into the response stream and may publish
     connector-owned ``flow.metadata`` state for ``report_connector_usage``.
     Non-billable flows never need connector billing parser state.
+    ``buffered_response`` is the response streaming layer's selected input mode.
     """
     if not flow_metadata.is_firewall_billable(flow.metadata):
         return None
@@ -151,7 +154,7 @@ def create_connector_response_parser(flow: http.HTTPFlow) -> ConnectorResponsePa
     if inspection is None:
         return None
     original_url = _require_original_url(flow)
-    return inspection.create_parser(flow, original_url)
+    return inspection.create_parser(flow, original_url, buffered_response)
 
 
 def needs_connector_response_buffer_fallback(flow: http.HTTPFlow) -> bool:

@@ -265,116 +265,61 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
     });
   });
 
-  it("skips chat_threads and user_feature_switches queries on non-assistant /run/events batches and honors static debugRun", async () => {
-    const owned = await publicChatActor(context);
-    owned.ownsFeatureSwitches();
-    const run = await owned.sendChatRun(owned.actor, {
-      prompt: "verify query elimination on /run/events",
-    });
-    const { sandboxHeaders, execution } = await owned.runExecution(run.runId);
-    expect(execution.debugRun).toBeFalsy();
-    expect(execution.integrationHeartbeat).toBeNull();
-
-    await owned.run(async () => {
-      const { statements } = await captureDbStatements(async () => {
-        await webhooks.requestAgentEvents(
-          {
-            runId: run.runId,
-            events: [
-              {
-                type: "usage",
-                sequenceNumber: 1,
-                usage: { input_tokens: 10 },
-              },
-            ],
-          },
-          sandboxHeaders,
-          [200],
+  it.each([false, true])(
+    "acknowledges a result event without extra ownership queries when debugRun is %s",
+    async (debugRun) => {
+      const owned = await publicChatActor(context);
+      if (debugRun) {
+        owned.ownsFeatureSwitches();
+        await createBillingMediaApi(context).updateFeatureSwitches(
+          owned.actor,
+          { [FeatureSwitchKey.OkouDebug]: true },
         );
-        await flushWaitUntilForTest();
+      }
+      const run = await owned.sendChatRun(owned.actor, {
+        prompt: "verify result event delivery",
       });
+      const { sandboxHeaders, execution } = await owned.runExecution(run.runId);
+      expect(execution.debugRun).toBe(debugRun);
+      expect(execution.integrationHeartbeat).toBeNull();
 
-      expect(statements.length).toBeGreaterThan(0);
-      expect(
-        statements.some((sql) => {
-          return sql.includes("chat_threads");
-        }),
-      ).toBeFalsy();
-      expect(
-        statements.some((sql) => {
-          return sql.includes("user_feature_switches");
-        }),
-      ).toBeFalsy();
-      expect(
-        statements.some((sql) => {
-          return sql.includes("agent_run_callbacks");
-        }),
-      ).toBeFalsy();
-      expect(
-        statements.some((sql) => {
-          return sql.includes("activity_entries");
-        }),
-      ).toBeFalsy();
-    });
-
-    // Enable OkouDebug before launching a second run: execution gets debugRun=true
-    // and /run/events ingests to Axiom with zero user_feature_switches reads.
-    const ownedDebug = await publicChatActor(context);
-    ownedDebug.ownsFeatureSwitches();
-    await createBillingMediaApi(context).updateFeatureSwitches(
-      ownedDebug.actor,
-      {
-        [FeatureSwitchKey.OkouDebug]: true,
-      },
-    );
-    const debugRun = await ownedDebug.sendChatRun(ownedDebug.actor, {
-      prompt: "verify static debugRun=true skips feature switch queries",
-    });
-    const debugExec = await ownedDebug.runExecution(debugRun.runId);
-    expect(debugExec.execution.debugRun).toBeTruthy();
-
-    let axiomCalls = 0;
-    server.use(
-      http.post(
-        "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-        () => {
-          axiomCalls += 1;
-          return HttpResponse.json({
-            ingested: 1,
-            failed: 0,
-            failures: [],
-            processedBytes: 1,
-          });
-        },
-      ),
-    );
-
-    await ownedDebug.run(async () => {
-      const { statements } = await captureDbStatements(async () => {
-        await webhooks.requestAgentEvents(
-          {
-            runId: debugRun.runId,
-            events: [
+      await owned.run(async () => {
+        const { result: receipt, statements } = await captureDbStatements(
+          async () => {
+            const response = await webhooks.requestAgentEvents(
               {
-                type: "usage",
-                sequenceNumber: 1,
-                usage: { input_tokens: 42 },
+                runId: run.runId,
+                events: [
+                  {
+                    type: "result",
+                    subtype: "success",
+                    sequenceNumber: 1,
+                    result: "Finished",
+                  },
+                ],
               },
-            ],
+              sandboxHeaders,
+              [200],
+            );
+            await flushWaitUntilForTest();
+            return response;
           },
-          debugExec.sandboxHeaders,
-          [200],
         );
-        await flushWaitUntilForTest();
-      });
 
-      expect(axiomCalls).toBe(1);
-      expect(statements.length).toBeGreaterThan(0);
-      expect(
-        statements.some((sql) => {
-          return sql.includes("user_feature_switches");
-        }),
-      ).toBeFalsy();
-    });
-  });
+        expect(receipt.body).toStrictEqual({
+          received: 1,
+          firstSequence: 1,
+          lastSequence: 1,
+        });
+        expect(statements.length).toBeGreaterThan(0);
+        expect(
+          statements.filter((sql) => {
+            return /chat_threads|active_agent_runs|user_feature_switches|agent_run_callbacks|activity_entries/u.test(
+              sql,
+            );
+          }),
+        ).toStrictEqual([]);
+      });
+    },
+  );
 });

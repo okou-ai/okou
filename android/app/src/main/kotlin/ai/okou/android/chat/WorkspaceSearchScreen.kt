@@ -11,6 +11,7 @@ import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactPageFailureNotice
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
@@ -714,13 +715,19 @@ private fun SearchResults(
                             .minByOrNull { abs(it.index - previous) }
                             ?.value
                     }
-            if (alternative != null)
+            if (alternative != null) {
                 search.returnFocus.returningFrom(
                     alternative.key,
                     inputMode.inputMode,
                     keyboardOnly = false,
                 )
-            else if (resultFocus.requestFocus()) search.returnFocus.finish(request)
+            } else {
+                search.returnFocus.restore(
+                    request,
+                    inputMode.inputMode,
+                    requestFocus = { resultFocus.requestFocus() },
+                )
+            }
         } else if (index >= 0 && anchor == null) {
             if (search.position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
                 search.position.scrollToItem(index)
@@ -844,10 +851,7 @@ private fun SearchResults(
                         }
                     }
                     if (showArtifactPageFailure) {
-                        ContentReadFeedback(
-                            R.string.artifact_catalog_page_failed,
-                            Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp),
-                        )
+                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 12.dp))
                     }
                 }
             }
@@ -952,12 +956,12 @@ private fun SearchResult(
             restoreResultFocus && it.rowKey == key && search.pendingAnchor == null
         }
     LaunchedEffect(request) {
-        if (
-            request != null &&
-                search.returnFocus.isCurrent(request, inputMode.inputMode) &&
-                rowFocus.requestFocus(FocusDirection.Enter)
-        ) {
-            search.returnFocus.finish(request)
+        if (request != null) {
+            search.returnFocus.restore(
+                request,
+                inputMode.inputMode,
+                requestFocus = { rowFocus.requestFocus(FocusDirection.Enter) },
+            )
         }
     }
     val activeShape = MaterialTheme.shapes.extraLarge

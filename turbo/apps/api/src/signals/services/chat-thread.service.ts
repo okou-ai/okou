@@ -25,6 +25,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   chatEventTerminalPredicate,
@@ -41,12 +42,13 @@ import {
   inArray,
   isNotNull,
   isNull,
-  max,
+  notExists,
   or,
   sql,
   is,
   SQL,
 } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { settle } from "../utils";
 import {
@@ -121,7 +123,6 @@ export function chatThreadDraft(args: {
   });
 }
 
-const ACTIVE_RUN_STATUSES = ["pending", "running"] as const;
 const INDICATOR_UNREAD_LIMIT = 50;
 /** Unread candidates read per request: the newest threads within the lookback. */
 export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
@@ -186,183 +187,173 @@ type IndicatorScope = {
 type IndicatorThreadRow = {
   readonly threadId: string;
 };
-type UnreadIndicatorRow = IndicatorThreadRow & {
-  readonly unreadAt: Date;
+type UnreadCandidateRow = IndicatorThreadRow & {
+  readonly lastTerminalAt: Date | null;
 };
 
-function newestUnreadIndicators(rows: UnreadIndicatorRow[]) {
-  rows.sort((left, right) => {
-    const byTime = right.unreadAt.getTime() - left.unreadAt.getTime();
-    if (byTime !== 0) {
-      return byTime;
-    }
-    return right.threadId < left.threadId ? -1 : 1;
-  });
-  return rows.slice(0, INDICATOR_UNREAD_LIMIT);
+const activeRunTerminalEvent = alias(chatEvents, "indicator_active_terminal");
+
+function activeRunWithoutTerminalPredicate() {
+  return notExists(
+    new QueryBuilder()
+      .select({ id: activeRunTerminalEvent.id })
+      .from(activeRunTerminalEvent)
+      .where(
+        and(
+          eq(activeRunTerminalEvent.runId, activeAgentRuns.runId),
+          chatEventTerminalPredicate(activeRunTerminalEvent.eventType),
+        ),
+      ),
+  );
 }
 
-function createIndicatorRows(args: IndicatorScope) {
-  const activeRows$ = computed(
-    async (get): Promise<readonly IndicatorThreadRow[]> => {
-      return await get(db$)
-        .select({ threadId: chatThreads.id })
-        .from(agentRuns)
-        .innerJoin(chatThreads, eq(chatThreads.id, agentRuns.chatThreadId))
-        .where(
-          and(
-            eq(agentRuns.userId, args.userId),
-            eq(agentRuns.orgId, args.orgId),
-            inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
-            isNotNull(agentRuns.triggerSource),
-            eq(chatThreads.userId, args.userId),
-            eq(chatThreads.hidden, false),
-            eq(chatThreads.orgId, args.orgId),
-          ),
-        )
-        .groupBy(chatThreads.id)
-        .orderBy(desc(max(agentRuns.createdAt)))
-        .limit(args.activeLimit);
-    },
-  );
-  const unreadRows$ = computed(
-    async (get): Promise<readonly UnreadIndicatorRow[]> => {
-      const db = get(db$);
-      const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
-      // The newest threads with messages after their read watermark are the only
-      // candidates, so the per-thread reads below have a fixed upper bound.
-      const candidates = await db
-        .select({
-          threadId: chatThreads.id,
-          lastReadAt: chatThreads.lastReadAt,
-        })
-        .from(chatThreads)
-        .where(
-          and(
-            eq(chatThreads.userId, args.userId),
-            eq(chatThreads.orgId, args.orgId),
-            eq(chatThreads.muted, false),
-            eq(chatThreads.hidden, false),
-            gte(chatThreads.lastMessageAt, unreadCutoff),
-            or(
-              isNull(chatThreads.lastReadAt),
-              gt(chatThreads.lastMessageAt, chatThreads.lastReadAt),
-            ),
-          ),
-        )
-        .orderBy(desc(chatThreads.lastMessageAt), desc(chatThreads.id))
-        .limit(INDICATOR_UNREAD_CANDIDATE_LIMIT);
-      if (candidates.length === 0) {
-        return [];
-      }
-      const candidateIds = candidates.map((row) => {
-        return row.threadId;
-      });
-
-      const [terminalRows, activeCandidates] = await Promise.all([
-        db
-          .selectDistinctOn([chatEvents.chatThreadId], {
-            threadId: chatEvents.chatThreadId,
-            createdAt: chatEvents.createdAt,
-          })
-          .from(chatEvents)
-          .where(
-            and(
-              inArray(chatEvents.chatThreadId, candidateIds),
-              chatEventTerminalPredicate(chatEvents.eventType),
-              gte(chatEvents.createdAt, unreadCutoff),
-            ),
-          )
-          .orderBy(
-            chatEvents.chatThreadId,
-            desc(chatEvents.createdAt),
-            desc(chatEvents.id),
-          ),
-        // The default projection excludes active candidates before the unread limit.
-        args.includeActiveUnread
-          ? []
-          : db
-              .selectDistinct({ threadId: agentRuns.chatThreadId })
-              .from(agentRuns)
-              .where(
-                and(
-                  inArray(agentRuns.chatThreadId, candidateIds),
-                  inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
-                  isNotNull(agentRuns.triggerSource),
-                ),
-              ),
-      ]);
-
-      const latestTerminalAt = new Map<string, Date>();
-      for (const row of terminalRows) {
-        latestTerminalAt.set(row.threadId, row.createdAt);
-      }
-      const activeIds = new Set(
-        activeCandidates.map((row) => {
-          return row.threadId;
-        }),
-      );
-
-      const unreadRows: UnreadIndicatorRow[] = [];
-      for (const candidate of candidates) {
-        const unreadAt = latestTerminalAt.get(candidate.threadId);
-        if (
-          unreadAt === undefined ||
-          activeIds.has(candidate.threadId) ||
-          (candidate.lastReadAt !== null &&
-            unreadAt.getTime() <= candidate.lastReadAt.getTime())
-        ) {
-          continue;
-        }
-        unreadRows.push({
-          threadId: candidate.threadId,
-          unreadAt,
-        });
-      }
-      return newestUnreadIndicators(unreadRows);
-    },
-  );
-  return { activeRows$, unreadRows$ };
+function buildIndicatorsResult(args: {
+  readonly activeRows: readonly IndicatorThreadRow[];
+  readonly candidates: readonly UnreadCandidateRow[];
+  readonly activeIds: ReadonlySet<string>;
+  readonly includeActiveUnread: boolean;
+}): Indicators {
+  const threads: Record<string, Indicator> = {};
+  const unreadAt: Record<string, string> = {};
+  for (const row of args.activeRows) {
+    threads[row.threadId] = "active";
+  }
+  let unreadCount = 0;
+  for (const candidate of args.candidates) {
+    if (unreadCount >= INDICATOR_UNREAD_LIMIT) {
+      break;
+    }
+    if (
+      candidate.lastTerminalAt === null ||
+      args.activeIds.has(candidate.threadId)
+    ) {
+      continue;
+    }
+    const active = threads[candidate.threadId] === "active";
+    if (active && !args.includeActiveUnread) {
+      continue;
+    }
+    unreadAt[candidate.threadId] = candidate.lastTerminalAt.toISOString();
+    if (!active) {
+      threads[candidate.threadId] = "unread";
+    }
+    unreadCount += 1;
+  }
+  return { threads, unreadAt };
 }
 
 /**
  * Bounded, non-atomic presentation indicators, not per-Run lifecycle status.
- * Active reflects eligible pending/running Runs; unread reflects unread terminal
- * markers, including failed and cancelled Runs. Independent reads can observe
- * different states during transitions. Missing entries do not prove inactivity
- * or completion, and exclusions do not promise eventual appearance.
+ * Active reflects eligible active Runs; unread reflects unread terminal
+ * markers, including failed and cancelled Runs, read directly from the
+ * denormalized `chat_threads.last_terminal_at` column and its partial index.
+ * Independent reads can observe different states during transitions. Missing
+ * entries do not prove inactivity or completion, and exclusions do not promise
+ * eventual appearance.
  *
- * Each indicator source returns at most 50 rows. Only Run terminal markers
- * contribute unread indicators; they are resolved for at most 128 candidate
- * threads with uncorrelated reads. Active wins for a thread in the active
- * window. Clients can request unread watermarks independently from that window.
+ * Each indicator source returns at most 50 rows with sequential reads on one
+ * pooled connection to avoid cold connection fan-out in serverless pools.
+ * Active wins for a thread in the active window. Clients can request unread
+ * watermarks independently from that window.
  */
 export function chatIndicators(
   args: IndicatorScope,
 ): Computed<Promise<Indicators>> {
-  const { activeRows$, unreadRows$ } = createIndicatorRows(args);
   return computed(async (get): Promise<Indicators> => {
-    const [activeRows, unreadRows] = await Promise.all([
-      get(activeRows$),
-      get(unreadRows$),
-    ]);
+    const db = get(db$);
+    const activeRows: readonly IndicatorThreadRow[] = await db
+      .select({ threadId: chatThreads.id })
+      .from(activeAgentRuns)
+      .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
+      .where(
+        and(
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.hidden, false),
+          eq(chatThreads.orgId, args.orgId),
+          activeRunWithoutTerminalPredicate(),
+        ),
+      )
+      .orderBy(desc(activeAgentRuns.createdAt), desc(activeAgentRuns.runId))
+      .limit(args.activeLimit);
 
-    const threads: Record<string, Indicator> = {};
-    const unreadAt: Record<string, string> = {};
-    for (const row of activeRows) {
-      threads[row.threadId] = "active";
+    const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
+    const unreadCandidateLimit = args.includeActiveUnread
+      ? INDICATOR_UNREAD_LIMIT
+      : activeRows.length < args.activeLimit
+        ? INDICATOR_UNREAD_LIMIT + activeRows.length
+        : INDICATOR_UNREAD_CANDIDATE_LIMIT;
+    const candidates = await db
+      .select({
+        threadId: chatThreads.id,
+        lastTerminalAt: chatThreads.lastTerminalAt,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+          eq(chatThreads.muted, false),
+          eq(chatThreads.hidden, false),
+          isNotNull(chatThreads.lastTerminalAt),
+          gte(chatThreads.lastTerminalAt, unreadCutoff),
+          or(
+            isNull(chatThreads.lastReadAt),
+            gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
+          ),
+        ),
+      )
+      .orderBy(desc(chatThreads.lastTerminalAt), desc(chatThreads.id))
+      .limit(unreadCandidateLimit);
+
+    if (candidates.length === 0) {
+      return buildIndicatorsResult({
+        activeRows,
+        candidates,
+        activeIds: new Set(),
+        includeActiveUnread: args.includeActiveUnread,
+      });
     }
-    for (const row of unreadRows) {
-      const active = threads[row.threadId] === "active";
-      if (active && !args.includeActiveUnread) {
-        continue;
-      }
-      unreadAt[row.threadId] = row.unreadAt.toISOString();
-      if (active) {
-        continue;
-      }
-      threads[row.threadId] = "unread";
+
+    // When activeRows did not saturate activeLimit, it already contains every
+    // active visible thread in scope, so a separate active-candidate lookup is
+    // unnecessary. Only query active candidates when activeLimit was reached.
+    let activeIds: ReadonlySet<string>;
+    if (args.includeActiveUnread) {
+      activeIds = new Set();
+    } else if (activeRows.length < args.activeLimit) {
+      activeIds = new Set(
+        activeRows.map((row) => {
+          return row.threadId;
+        }),
+      );
+    } else {
+      const candidateIds = candidates.map((row) => {
+        return row.threadId;
+      });
+      const activeCandidates = await db
+        .select({ threadId: activeAgentRuns.chatThreadId })
+        .from(activeAgentRuns)
+        .where(
+          and(
+            inArray(activeAgentRuns.chatThreadId, candidateIds),
+            activeRunWithoutTerminalPredicate(),
+          ),
+        );
+      activeIds = new Set(
+        activeCandidates.flatMap((row) => {
+          return row.threadId === null ? [] : [row.threadId];
+        }),
+      );
     }
-    return { threads, unreadAt };
+
+    return buildIndicatorsResult({
+      activeRows,
+      candidates,
+      activeIds,
+      includeActiveUnread: args.includeActiveUnread,
+    });
   });
 }
 

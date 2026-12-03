@@ -2,8 +2,8 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
@@ -11,7 +11,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,7 +136,7 @@ internal class ProactiveSettingOwner(
                             initialReadStartedAt = startedAt,
                         )
                 }
-                publish(readPreference())
+                publish(readWithBoundedRetry(authorized, ::readOnce))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -191,18 +190,6 @@ internal class ProactiveSettingOwner(
         requireCurrent()
         restored = true
         mutable.value = mutable.value.copy(confirmed = saved?.value)
-    }
-
-    private suspend fun readPreference(): ProactivePreference? {
-        var retries = 0
-        while (true) {
-            try {
-                return readOnce()
-            } catch (error: ApiFailure) {
-                val wait = error.boundedApiRetryDelayMillis(retries++) ?: throw error
-                delay(wait)
-            }
-        }
     }
 
     private suspend fun readOnce(): ProactivePreference? {

@@ -1,4 +1,3 @@
-import type { ChatResponseFeedbackRequest } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { command } from "ccstate";
 
 import { env } from "../../lib/env";
@@ -11,19 +10,19 @@ import {
 
 const L = logger("chat-response-feedback-telemetry");
 
-interface FeedbackChange {
+interface ResponseDownvote {
   readonly userId: string;
   readonly orgId: string;
   readonly threadId: string;
   readonly runId: string;
-  readonly feedback: ChatResponseFeedbackRequest | null;
+  readonly comment: string;
 }
 
-/** Mirror confirmed state only; the database remains authoritative. */
-export const captureChatResponseFeedback$ = command(
+/** Capture a saved downvote. The database holds the current feedback state. */
+export const captureChatResponseDownvote$ = command(
   async (
     _context,
-    change: FeedbackChange,
+    downvote: ResponseDownvote,
     signal: AbortSignal,
   ): Promise<void> => {
     const key = env("POSTHOG_KEY");
@@ -31,7 +30,6 @@ export const captureChatResponseFeedback$ = command(
     if (env("ENV") !== "production" || !key) {
       return;
     }
-    const operation = change.feedback ? "set" : "remove";
     const result = await settleIncludingAbort(() => {
       return fetch(new URL("/capture/", host), {
         method: "POST",
@@ -39,16 +37,14 @@ export const captureChatResponseFeedback$ = command(
         body: JSON.stringify({
           api_key: key,
           event: "chat_response_feedback_changed",
-          distinct_id: change.userId,
+          distinct_id: downvote.userId,
           timestamp: nowDate().toISOString(),
           properties: {
-            org_id: change.orgId,
-            thread_id: change.threadId,
-            run_id: change.runId,
-            operation,
-            rating: change.feedback?.rating ?? null,
-            reasons: change.feedback?.reasons ?? [],
-            comment: change.feedback?.comment ?? "",
+            org_id: downvote.orgId,
+            thread_id: downvote.threadId,
+            run_id: downvote.runId,
+            rating: "down",
+            comment: downvote.comment,
             source: "api",
             surface: "chat_thread",
             environment: env("ENV"),
@@ -65,8 +61,7 @@ export const captureChatResponseFeedback$ = command(
     if (!result.ok || !result.value.ok) {
       // Never log the payload, provider body, or error: feedback may be private.
       L.warn("PostHog feedback capture failed", {
-        runId: change.runId,
-        operation,
+        runId: downvote.runId,
         ...(result.ok ? { status: result.value.status } : {}),
       });
     }

@@ -5,7 +5,6 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -61,7 +60,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -448,103 +446,6 @@ class ConversationRouteTest {
         compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 6 } }
         assertEquals(6, fixture.readRequests.get())
         assertEquals(List(6) { HISTORY_LAST_EVENT }, readBoundaries)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun aCompletedTurnShowsTheFollowupRequestedForItsLatestInput() {
-        val secondRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-        fun input(sequence: Int, text: String, run: String) =
-            historyEventWire(
-                scrollEventId(sequence),
-                sequence.toLong(),
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-                run = run,
-            )
-        val rows =
-            listOf(
-                input(1, "Prepare the release.", HISTORY_RUN),
-                historyEventWire(
-                    scrollEventId(2),
-                    2,
-                    payload = """{"content":"The release is ready."}""",
-                ),
-                historyEventWire(scrollEventId(3), 3, type = "run.completed", payload = "null"),
-                input(4, "Announce it.", secondRun),
-                historyEventWire(
-                    scrollEventId(5),
-                    5,
-                    payload = """{"content":"The announcement is drafted."}""",
-                    run = secondRun,
-                ),
-                historyEventWire(
-                    scrollEventId(6),
-                    6,
-                    type = "run.completed",
-                    payload = "null",
-                    run = secondRun,
-                ),
-            )
-        val published = AtomicInteger(3)
-        serveConversationRows(rows, published::get)
-        val requested = CopyOnWriteArrayList<String>()
-        val secondResponse = CountDownLatch(1)
-        fixture.followup = { request ->
-            val key =
-                Json.parseToJsonElement(request.body.clone().readUtf8())
-                    .jsonObject
-                    .getValue("userEventId")
-                    .jsonPrimitive
-                    .content
-            requested += key
-            val prompt =
-                if (key == scrollEventId(1)) "Draft the announcement"
-                else {
-                    secondResponse.await(5, TimeUnit.SECONDS)
-                    "Schedule the launch"
-                }
-            jsonResponse(
-                """{"userEventId":"$key","followup":{"prompt":"$prompt","kind":"email"},"status":"available"}""",
-            )
-        }
-        val model = createListModel()
-        var inserted: String? = null
-        compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
-            OkouTheme {
-                ConversationRoute(
-                    model.history,
-                    CHAT_PERSONAL,
-                    list,
-                    onFollowup = { inserted = it },
-                )
-            }
-        }
-        try {
-            openPersonalHistory(model)
-            val first = hasText("Draft the announcement") and hasClickAction()
-            compose.waitUntilExactlyOneExists(first, 5_000)
-            compose.onNode(first).performClick()
-            compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
-
-            compose.runOnIdle {
-                published.set(rows.size)
-                model.history.refresh()
-            }
-            compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
-            compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
-            // The previous key's suggestion never stands in while the current key is pending.
-            compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
-        } finally {
-            secondResponse.countDown()
-        }
-        compose.waitUntilExactlyOneExists(
-            hasText("Schedule the launch") and hasClickAction(),
-            5_000,
-        )
-        assertEquals(listOf(scrollEventId(1), scrollEventId(4)), requested.toList())
     }
 
     @Test

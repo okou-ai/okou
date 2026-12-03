@@ -93,7 +93,7 @@ async function deliverResult(result: AuxiliaryResult): Promise<void> {
     ]);
   });
   if ("ok" in ingested && ingested.ok) {
-    await flushAxiom({ client: "telemetry" });
+    await flushAxiom();
   }
 }
 

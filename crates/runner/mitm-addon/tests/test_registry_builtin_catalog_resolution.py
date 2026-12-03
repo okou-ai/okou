@@ -508,11 +508,11 @@ class TestRegistryBuiltinCatalogResolution:
 
         with pytest.raises(
             registry_firewalls.FirewallEntryResolutionError,
-            match='builtin firewall "fallback" catalog cache unavailable: '
+            match='builtin firewall "github" catalog cache unavailable: '
             f"cache_file_missing \\({cache_path}\\)",
         ):
             registry_firewalls.resolve_firewall_entries(
-                builtin_sandbox("run-fallback", "fallback"),
+                builtin_sandbox("run-github", "github"),
                 builtin_firewall_catalog_snapshot=snapshot,
             )
 
