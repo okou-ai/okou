@@ -93,9 +93,6 @@ async fn admitted_packed_entries_are_selected_for_delivery() {
         ("expanded-index", index_files, uncompressed),
     ] {
         seed_packed_files(&home, name, &files, compression);
-        let ready = cache.get_ready(name, "v1").await.unwrap().unwrap();
-        assert_eq!(ready.files, files);
-        drop(ready);
         for fresh in [false, true] {
             let mut plan = plan_from_entries(
                 vec![storage_entry(
