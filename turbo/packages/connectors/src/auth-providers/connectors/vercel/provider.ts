@@ -26,6 +26,8 @@ export const vercelProvider: AuthCodeConnectorAuthProvider<"vercel"> = {
         args.redirectUri,
       );
       const userInfo = await fetchVercelUserInfo(codeExchange.accessToken);
+      // The API deploys before the v2 catalog. Remove the v1 grant after the
+      // old catalog is no longer active or supported for rollback. See #53400.
       if (!Object.hasOwn(args.authCodeGrant.outputs, "installationId")) {
         return {
           outputs: { accessToken: codeExchange.accessToken },

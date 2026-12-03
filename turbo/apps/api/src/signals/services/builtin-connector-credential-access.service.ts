@@ -89,6 +89,9 @@ export function builtinConnectorCredentialStorageIsCompatible(args: {
   );
 }
 
+// The v2 catalog can serve retained v1 credentials during the rollout.
+// Remove after v1 credentials are reconciled and no supported rollback uses
+// them. See #53400.
 function vercelLegacyRuntimeMethod(
   runtimeMethod: ConnectorRuntimeMethod,
   storageVersion: number,

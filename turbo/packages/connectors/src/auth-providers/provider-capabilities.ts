@@ -2061,6 +2061,8 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   {
     connectorSlug: "vercel",
     authMethodId: "oauth",
+    // Accept the old catalog during the API rollout. Remove when only v2 is
+    // active or supported for rollback. See #53400.
     legacyContract: {
       client: {
         kind: "static-confidential-env",
