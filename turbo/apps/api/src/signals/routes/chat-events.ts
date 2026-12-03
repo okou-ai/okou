@@ -127,12 +127,16 @@ function prepareArtifactMentions(
   hasBootstrap: boolean,
 ) {
   const document = data.userMessage;
-  const references = document ? userMessageReferences(document).artifacts : [];
+  if (!document) {
+    return null;
+  }
+  const references = userMessageReferences(document).artifacts;
   if (references.length === 0) {
     return null;
   }
   if (
     !hasBootstrap ||
+    firstInputDestination?.kind === "new_project" ||
     !canAccessPersonalProjects(auth) ||
     (auth.tokenType === "agent" && !auth.capabilities.includes("artifact:read"))
   ) {
@@ -140,15 +144,18 @@ function prepareArtifactMentions(
   }
   const destination = data.threadId
     ? { threadId: data.threadId }
-    : firstInputDestination?.kind === "project"
-      ? { projectId: firstInputDestination.projectId }
-      : projectId
-        ? { projectId }
-        : null;
-  const input: ArtifactMentionInput | null =
-    destination && document
-      ? { orgId: auth.orgId, userId: auth.userId, document, destination }
-      : null;
+    : {
+        projectId:
+          firstInputDestination?.kind === "project"
+            ? firstInputDestination.projectId
+            : (projectId ?? null),
+      };
+  const input: ArtifactMentionInput = {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    document,
+    destination,
+  };
   return { references, input };
 }
 
@@ -214,21 +221,25 @@ export const sendValidatedChatEvent$ = command(
       if (mentions && bootstrap) {
         const featureContext = await get(bootstrap.context.featureSwitches$);
         signal.throwIfAborted();
+        const libraryReferences =
+          auth.tokenType === "session" &&
+          isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, featureContext);
         if (
+          !libraryReferences &&
           !isFeatureEnabled(
             FeatureSwitchKey.ProjectArtifactMentions,
             featureContext,
-          ) ||
-          !mentions.input
+          )
         ) {
           return resourceUnavailable("Artifact reference is unavailable");
         }
         const rows = await get(db$)
           .select()
           .from(
-            artifactMentionResourcesQuery(mentions.input).as(
-              "artifact_mention_resources",
-            ),
+            artifactMentionResourcesQuery({
+              ...mentions.input,
+              allowStandalone: libraryReferences,
+            }).as("artifact_mention_resources"),
           );
         signal.throwIfAborted();
         if (

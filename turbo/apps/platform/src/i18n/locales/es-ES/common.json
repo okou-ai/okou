@@ -665,6 +665,7 @@
       "video": "Vídeo"
     },
     "library": {
+      "addToChat": "Añadir al chat",
       "categories": {
         "all": "Todos",
         "audio": "Audio",

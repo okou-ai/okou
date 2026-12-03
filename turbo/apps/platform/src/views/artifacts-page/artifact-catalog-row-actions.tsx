@@ -3,11 +3,15 @@ import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-c
 import { DropdownMenuItem } from "@okouai/ui";
 import type { Computed } from "ccstate";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, MessageSquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { emptyArtifactDeletionDetail$ } from "../../signals/artifact-deletion.ts";
-import { artifactCatalogRowDeletionScope } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
+import {
+  addCatalogArtifactToChat$,
+  artifactCatalogRowDeletionScope,
+} from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import {
   ArtifactFavoriteButton,
   ArtifactFavoriteMenuItem,
@@ -68,6 +72,7 @@ export function ArtifactCatalogRowActions({
   const triggerRef = useSet(scope.menuTriggerRef$);
   const menuOpenChanged = useSet(scope.menuOpenChanged$);
   const requestDeletion = useSet(scope.requestFromMenu$);
+  const addToChat = useSet(addCatalogArtifactToChat$);
   const dismiss = useSet(scope.dismiss$);
   const session = useGet(scope.session$);
   const detail = useLoadable(session?.detail$ ?? emptyArtifactDeletionDetail$);
@@ -112,6 +117,19 @@ export function ArtifactCatalogRowActions({
           favorited$={favorited$}
           onSelected={dismiss}
         />
+        {artifact.chatReference && (
+          <DropdownMenuItem
+            onClick={() => {
+              dismiss();
+              detach(addToChat(artifact.id, pageSignal), Reason.DomCallback);
+            }}
+          >
+            <MessageSquarePlus aria-hidden="true" />
+            {t(($) => {
+              return $.artifacts.library.addToChat;
+            })}
+          </DropdownMenuItem>
+        )}
         {artifact.accessRole === "editor" && (
           <DropdownMenuItem
             nativeButton={false}

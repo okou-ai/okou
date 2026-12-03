@@ -648,6 +648,7 @@
       "video": "视频"
     },
     "library": {
+      "addToChat": "添加到对话",
       "categories": {
         "all": "全部",
         "audio": "音频",

@@ -65,6 +65,10 @@ interface ArtifactThumbnail {
   url: string;
 }
 
+export interface ArtifactChatReference {
+  readonly projectId: string | null;
+}
+
 interface ArtifactSummaryBase {
   id: string;
   kind: ArtifactCatalogKind;
@@ -78,6 +82,8 @@ interface ArtifactSummaryBase {
   sharedThreadId?: string;
   /** Unified artifact visibility (`private | organization | public`). */
   visibility?: "private" | "organization" | "public";
+  /** An eligible new chat destination, resolved for the current Library viewer. */
+  chatReference?: ArtifactChatReference;
   createdAt: string;
   updatedAt: string;
 }
@@ -191,12 +197,15 @@ export interface ArtifactCatalogGetQuery {
   readonly sourceKind?: "shared-thread";
   /** Current-view thread account context; does not change artifact ownership. */
   readonly chatThreadId?: string;
+  /** Recheck whether the artifact can be added to a new chat. */
+  readonly forChat?: "1";
 }
 
 export interface ArtifactCatalogGetClientQuery {
   readonly sourceKind?: "shared-thread";
   /** Current-view thread account context; does not change artifact ownership. */
   readonly chatThreadId?: string;
+  readonly forChat?: "1";
 }
 
 export interface ArtifactIdPathParams {
@@ -316,6 +325,7 @@ const artifactSummaryBaseSchema = object({
   aliasUrl: string().optional(),
   sharedThreadId: uuid().optional(),
   visibility: zEnum(["private", "organization", "public"]).optional(),
+  chatReference: object({ projectId: uuid().nullable() }).optional(),
   createdAt: string(),
   updatedAt: string(),
 });
@@ -348,6 +358,7 @@ const artifactCatalogListQuerySchema = object({
 const artifactCatalogGetQuerySchema = object({
   sourceKind: literal("shared-thread").optional(),
   chatThreadId: uuid().optional(),
+  forChat: literal("1").optional(),
 });
 
 const artifactCatalogListResponseSchema = object({
