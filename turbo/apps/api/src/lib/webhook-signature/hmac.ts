@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { now } from "../time";
 
 /**
- * Compute HMAC-SHA256 signature for an event-consumer payload.
+ * Compute HMAC-SHA256 signature for a webhook payload.
  *
  * The signed string is `${timestamp}.${payload}` so a captured signature
  * cannot be replayed against a different timestamp window.

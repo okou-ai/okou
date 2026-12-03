@@ -631,7 +631,7 @@
     "src/signals/external/email-message-reader.ts",
     "src/signals/services/email-prompt.ts",
     "src/lib/invocation-budget.ts",
-    "src/lib/event-consumer/hmac.ts",
+    "src/lib/webhook-signature/hmac.ts",
     "src/lib/thread-generation-template.ts",
     "src/signals/external/runner-dispatch-transport.ts",
     "src/signals/external/runner-ingress.ts",

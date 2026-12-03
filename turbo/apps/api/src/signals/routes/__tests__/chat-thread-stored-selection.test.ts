@@ -3,7 +3,7 @@ import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/wor
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createApp } from "../../../app-factory";
-import { computeHmacSignature } from "../../../lib/event-consumer/hmac";
+import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
