@@ -100,7 +100,6 @@ private const val TimelineEnd = "conversation_end"
 private const val TimelineStart = "conversation_start"
 private const val TimelineInitial = "conversation_initial"
 private const val TimelineActivity = "conversation_activity"
-private val TimelineEndPadding = 12.dp
 private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 
@@ -343,18 +342,22 @@ internal fun ConversationRoute(
                 timelineFocus.requestFocus()
             queueWasOpen = queueOpen
         }
+        // Defer status changes that would resize the row under an active reading gesture.
+        var presentedTimeline by remember { mutableStateOf(incomingTimeline) }
+        val previousTimeline = presentedTimeline
+        val completionAnchor = completion?.anchorKey
         val holdTimeline by
-            remember(position) {
+            remember(position, previousTimeline, completionAnchor) {
                 derivedStateOf {
                     position.isScrollInProgress &&
                         position.canScrollBackward &&
-                        position.firstVisibleRowIsStatus()
+                        (position.firstVisibleRowIsStatus() ||
+                            position.firstVisibleMessage()?.let { message ->
+                                previousTimeline.finishChangedFor(message, completionAnchor)
+                            } == true)
                 }
             }
-        // Compose anchors to the first row's key. If that key is a status row, defer row changes
-        // until its message can be re-anchored without cancelling the reader's gesture.
-        var presentedTimeline by remember { mutableStateOf(incomingTimeline) }
-        val timeline = if (holdTimeline && !missing) presentedTimeline else incomingTimeline
+        val timeline = if (holdTimeline && !missing) previousTimeline else incomingTimeline
         SideEffect { presentedTimeline = timeline }
         val runningRows =
             if (execution == HistoryExecution.Running) setOf(TimelineActivity) else emptySet()
@@ -398,19 +401,28 @@ internal fun ConversationRoute(
         var paneFeedbackHeight by remember(feedback, queueFeedback) { mutableIntStateOf(0) }
         val waitingForFeedbackLayout = paneFeedbackVisible && paneFeedbackHeight == 0
         val showFeedbackLane = paneFeedbackVisible || paneFeedbackHeight > 0
+        val alignTail = !showFeedbackLane
+        val tail = timeline.firstOrNull()
         val feedbackSpacerHeight =
-            if (paneFeedbackHeight > 0) {
-                paneFeedbackHeight +
-                    with(density) {
-                        ReadingEdgeFadeHeight.roundToPx() - TimelineEndPadding.roundToPx()
-                    }
-            } else 0
-        // Changing content padding would move the reading anchor with the last item.
+            if (paneFeedbackHeight > 0)
+                paneFeedbackHeight + with(density) { ReadingEdgeFadeHeight.roundToPx() }
+            else 0
+        // Reserve end space in the stable item so the reverse list's origin stays fixed.
         val endSpacerHeight =
-            if (feedbackSpacerHeight > 0 || timeline.firstOrNull() is ConversationCompletion) {
-                feedbackSpacerHeight
-            } else {
-                with(density) { defaultEndSpacerPx() }
+            with(density) {
+                when {
+                    feedbackSpacerHeight > 0 -> feedbackSpacerHeight
+                    tail is ConversationCompletion ->
+                        (ConversationTaskEndSpace - ConversationCompletionEndInset).roundToPx()
+                    !alignTail -> DefaultTimelineEndClearance.roundToPx()
+                    // Read confirmation requires the end item to be visible at the viewport edge.
+                    tail is ConversationActivityRow ||
+                        tail is ConversationMessage && tail.message.status == "run.cancelled" ->
+                        ConversationActivityEndInset.roundToPx()
+                    tail is ConversationMessage && tail.message.isTurnFeedback() ->
+                        ConversationTaskEndSpace.roundToPx()
+                    else -> DefaultTimelineEndClearance.roundToPx()
+                }
             }
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
@@ -488,7 +500,9 @@ internal fun ConversationRoute(
         val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
         val offset =
             if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
-                with(density) { restoredAnchor.offsetDp.dp.roundToPx() - defaultEndSpacerPx() }
+                with(density) {
+                    restoredAnchor.offsetDp.dp.roundToPx() - DefaultTimelineEndClearance.roundToPx()
+                }
             else 0
         if (showTimeline && hasContent && !missing && !transcriptShown) {
             SideEffect {
@@ -589,7 +603,6 @@ internal fun ConversationRoute(
                         ?.id
                 content.lastOrNull { it.includes(id) }?.key
             }
-        val completionAnchor = completion?.anchorKey
         val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
         val latestAtReadingEdge by
             remember(
@@ -632,7 +645,12 @@ internal fun ConversationRoute(
             if (readingReady) {
                 // At the end, the reverse list stays anchored as the completion row grows.
                 if (!atEnd) {
-                    position.keepMessageWhenStatusMoves(timeline, keepOffset = lateFollowup)
+                    position.keepMessageWhenStatusMoves(
+                        previousTimeline,
+                        timeline,
+                        completionAnchor,
+                        keepOffset = lateFollowup,
+                    )
                 }
                 if (visible && latestAtReadingEdge) {
                     hasSeenLatest = true
@@ -777,7 +795,6 @@ internal fun ConversationRoute(
                             start = messageInset,
                             end = messageInset,
                             top = 24.dp,
-                            bottom = TimelineEndPadding,
                         ),
                     verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
                 ) {
@@ -809,7 +826,14 @@ internal fun ConversationRoute(
                                 Column(
                                     trackSize
                                         .fillMaxWidth()
-                                        .padding(top = if (entry.showHeader) 20.dp else 8.dp),
+                                        .padding(
+                                            top =
+                                                when {
+                                                    index == timeline.lastIndex -> 0.dp
+                                                    entry.showHeader -> 20.dp
+                                                    else -> 8.dp
+                                                },
+                                        ),
                                 ) {
                                     if (entry.showHeader) {
                                         ConversationReplyHeader(
@@ -827,6 +851,7 @@ internal fun ConversationRoute(
                                         controls =
                                             controls.takeIf { it?.currentRunId == entry.runId },
                                         stopPlacement = stopPlacement,
+                                        alignTail = index == 0 && alignTail,
                                     )
                                 }
                             is ConversationMessage -> {
@@ -847,16 +872,24 @@ internal fun ConversationRoute(
                                         entry.message.runId == previous?.message?.runId &&
                                         previous.message.hasReplyBody() &&
                                         entry.message.isTurnFeedback()
+                                val followedByFinish =
+                                    (timeline.getOrNull(index - 1) as? ConversationCompletion)
+                                        ?.anchorKey == entry.key
                                 // Keep a message's lower edge independent of a new reply below it.
                                 Column(
-                                    trackSize.padding(
-                                        top =
-                                            when {
-                                                index == timeline.lastIndex -> 0.dp
-                                                statusWithReply -> 8.dp
-                                                else -> 20.dp
-                                            },
-                                    ),
+                                    trackSize
+                                        .padding(
+                                            top =
+                                                when {
+                                                    index == timeline.lastIndex -> 0.dp
+                                                    statusWithReply -> 8.dp
+                                                    else -> 20.dp
+                                                },
+                                        )
+                                        .then(
+                                            if (followedByFinish) Modifier.spaceAfterFinalFrame()
+                                            else Modifier,
+                                        ),
                                 ) {
                                     ConversationMessageRow(
                                         entry,
@@ -894,6 +927,7 @@ internal fun ConversationRoute(
                                             )
                                                 position.keepReplyTop(entry.key)
                                         },
+                                        alignStoppedTail = index == 0 && alignTail,
                                         failureContent = recovery,
                                     )
                                 }
@@ -1060,14 +1094,11 @@ private fun LazyListState.keepReplyTop(key: String) {
     requestScrollToItem(reply.index + 1, -(reply.offset + reply.size))
 }
 
-private fun Density.defaultEndSpacerPx(): Int =
-    DefaultTimelineEndClearance.roundToPx() - TimelineEndPadding.roundToPx()
-
 private fun LazyListItemInfo.readingAnchor(density: Density): ConversationAnchor =
-    // Save offsets relative to the original 16dp edge for existing cached anchors.
+    // The saved offset is relative to the original 16dp reference, including across upgrades.
     ConversationAnchor(
         key as String,
-        with(density) { (defaultEndSpacerPx() - offset).toDp().value },
+        with(density) { (DefaultTimelineEndClearance.roundToPx() - offset).toDp().value },
     )
 
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =
@@ -1078,15 +1109,33 @@ private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     return layoutInfo.visibleItemsInfo.any { it.index == index && it.key in TimelineFixedKeys }
 }
 
+private fun List<ConversationTimelineRow>.finishChangedFor(
+    message: LazyListItemInfo,
+    completionAnchor: String?,
+): Boolean {
+    // Convert the lazy index past the end spacer and inspect the next row toward the end.
+    val previousFinish = getOrNull(message.index - 2) as? ConversationCompletion
+    return (previousFinish?.anchorKey == message.key) != (completionAnchor == message.key)
+}
+
 private fun LazyListState.keepMessageWhenStatusMoves(
+    previousTimeline: List<ConversationTimelineRow>,
     timeline: List<ConversationTimelineRow>,
+    completionAnchor: String?,
     keepOffset: Boolean,
 ) {
-    if (isScrollInProgress || !firstVisibleRowIsStatus()) return
+    if (isScrollInProgress) return
+    val statusAtAnchor = firstVisibleRowIsStatus()
+    if (!statusAtAnchor && previousTimeline === timeline) return
     val message = firstVisibleMessage() ?: return
+    val finishChanged = previousTimeline.finishChangedFor(message, completionAnchor)
+    if (!statusAtAnchor && !finishChanged) return
     val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
-    // Preserve the message edge when the status moves or grows because a suggestion arrives.
-    if (newIndex > 0 && (keepOffset || newIndex != message.index)) {
+    if (newIndex == 0) return
+    if (finishChanged) {
+        // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
+        requestScrollToItem(newIndex + 1, -(message.offset + message.size))
+    } else if (keepOffset || newIndex != message.index) {
         requestScrollToItem(newIndex, -message.offset)
     }
 }

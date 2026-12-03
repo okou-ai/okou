@@ -964,6 +964,71 @@ class ConversationRouteTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h500dp")
+    fun completionAfterAFrameKeepsTheCurrentLongReplyInPlaceWhileReading() {
+        val body =
+            (1..30).joinToString("\n\n") { "Reading line $it" } +
+                "\n\n| State |\n| --- |\n| Ready |"
+        val rows =
+            listOf(
+                RecoveryApiFixture.input(),
+                historyEventWire(
+                    scrollEventId(2),
+                    2,
+                    payload = """{"content":${JsonPrimitive(body)}}""",
+                ),
+            )
+        fixture.setHistoryEvents(CHAT_PERSONAL, rows)
+        val model = createListModel()
+        compose.setContent {
+            val list by model.uiState.collectAsStateWithLifecycle()
+            OkouTheme { ConversationRoute(model.history, CHAT_PERSONAL, list) }
+        }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
+        }
+        compose.runOnIdle {
+            model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
+        }
+        compose.waitUntilExactlyOneExists(hasText("Ready"), 10_000)
+        val conversation = compose.onNodeWithTag("conversation")
+        conversation.performScrollToIndex(2)
+        val reading = compose.onNodeWithText("Reading line 24").assertIsDisplayed()
+        conversation.performTouchInput {
+            down(center)
+            moveBy(Offset(x = 0f, y = 22.dp.toPx()))
+        }
+        val duringDrag =
+            try {
+                val bounds = reading.getUnclippedBoundsInRoot()
+                fixture.setHistoryEvents(
+                    CHAT_PERSONAL,
+                    rows +
+                        historyEventWire(
+                            scrollEventId(3),
+                            3,
+                            type = "run.completed",
+                            payload = "null",
+                        ),
+                )
+                compose.runOnIdle { model.history.refresh() }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        model.history.uiState.value.transcript?.execution ==
+                            HistoryExecution.Completed
+                    }
+                }
+                assertEquals(bounds, reading.getUnclippedBoundsInRoot())
+                bounds
+            } finally {
+                conversation.performTouchInput { cancel() }
+            }
+        assertEquals(duringDrag, reading.getUnclippedBoundsInRoot())
+        conversation.performScrollToIndex(0)
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun newReplyKeepsTheCurrentMessageAfterASmallScrollAwayFromTheEnd() {
         val received = AtomicInteger(12)
