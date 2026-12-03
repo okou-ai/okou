@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -419,12 +420,13 @@ internal fun ConversationRoute(
         val followupClearance = (measuredFollowupHeight * followupOpacity.value).roundToInt()
         val overlayHeight = paneFeedbackHeight + followupClearance
         val endSpacerHeight = feedbackClearance + followupClearance
+        val currentFeedbackClearance by rememberUpdatedState(feedbackClearance)
         val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         LaunchedEffect(followupPrompt != null, hasMeasuredFollowup, fadeSpec) {
             val target = if (followupPrompt != null && hasMeasuredFollowup) 1f else 0f
             fun keepAnchor(progress: Float) {
                 val clearance = (measuredFollowupHeight * progress).roundToInt()
-                position.keepMessageAboveEndSpacer(feedbackClearance + clearance)
+                position.keepMessageAboveEndSpacer(currentFeedbackClearance + clearance)
             }
             // Wait for measurement, then drive both the drawing and the list from this value.
             if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
