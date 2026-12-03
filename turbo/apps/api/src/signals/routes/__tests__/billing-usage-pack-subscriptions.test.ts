@@ -1322,13 +1322,34 @@ describe("legacy subscription usage pack migration", () => {
     });
 
     await mockScheduleFromCurrentSubscription();
-    await accept(
-      setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).revoke({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { invitationId: fixture.invitation.id },
-      }),
-      [200],
+    const client = setupApp({ context, routes: orgInviteRoutes })(
+      orgInviteContract,
     );
+    const request = {
+      headers: { authorization: "Bearer clerk-session" },
+      body: { invitationId: fixture.invitation.id },
+    };
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockRejectedValueOnce(
+      new ClerkApiResponseTestError(9),
+    );
+    const directoryLimited = await accept(client.revoke(request), [429]);
+    expect(directoryLimited.body.error.code).toBe(
+      "INVITATION_REVOKE_RATE_LIMITED",
+    );
+    expect(directoryLimited.headers.get("Retry-After")).toBe("9");
+    expect(
+      context.mocks.clerk.organizations.revokeOrganizationInvitation,
+    ).not.toHaveBeenCalled();
+    expect(context.mocks.stripe.refunds.create).not.toHaveBeenCalled();
+
+    context.mocks.clerk.organizations.revokeOrganizationInvitation.mockRejectedValueOnce(
+      new ClerkApiResponseTestError(7),
+    );
+    const limited = await accept(client.revoke(request), [429]);
+    expect(limited.body.error.code).toBe("INVITATION_REVOKE_RATE_LIMITED");
+    expect(context.mocks.stripe.refunds.create).not.toHaveBeenCalled();
+
+    await accept(client.revoke(request), [200]);
 
     expect(context.mocks.stripe.refunds.create).toHaveBeenCalledWith(
       expect.objectContaining({

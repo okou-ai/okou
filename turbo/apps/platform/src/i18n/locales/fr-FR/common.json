@@ -6587,6 +6587,8 @@
       "toasts": {
         "deleted": "Espace de travail supprimé",
         "invitationRevoked": "Invitation révoquée",
+        "invitationRevokeRateLimited": "Trop de demandes d’invitation. Réessayez de révoquer l’invitation plus tard.",
+        "invitationSendRateLimited": "Trop de demandes d’invitation. Réessayez d’envoyer l’invitation plus tard.",
         "invitationSent": "Invitation envoyée à {{email}}",
         "left": "Vous avez quitté l'espace de travail",
         "memberRemoved": "{{email}} supprimé(e)",
