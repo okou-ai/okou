@@ -117,7 +117,7 @@ final class ConversationHistoryFixture: Sendable {
   ) async throws -> ChatHTTPResponse {
     if request.url?.path == path + "/followup" {
       if let followup { return try await followup(request) }
-      return try unavailableFollowupResponse(request)
+      return try unavailableFollowupResponse(request, threadID: Self.threadID)
     }
     if let additional { return try await additional(request) }
     throw URLError(.unsupportedURL)

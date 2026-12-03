@@ -174,17 +174,22 @@ final class RecommendedFollowupTests: XCTestCase {
   }
 
   func testUpgradeRequiredReachesTheWorkspaceAndStaysInTheOriginalRead() async throws {
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade required"}}"#)
+    let thread = ConversationHistoryFixture.threadID
+    let input = ConversationHistoryFixture.id(1)
+    let fixture = ChatHTTPFixture { request in
+      guard try followupRequestEventID(request, threadID: thread) == input else {
+        throw URLError(.unsupportedURL)
+      }
+      return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade required"}}"#)
     }
     let upgrades = FollowupUpgradeLog()
     let followup = ConversationRecommendedFollowup(
-      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.threadID,
+      sync: ChatSync(client: fixture.client), threadID: thread,
       graph: makeTestWorkspaceGraph(),
       didRequireUpgrade: { upgrades.statuses.append(($0 as? APIClientError)?.statusCode) })
     defer { followup.close() }
 
-    followup.demand(ConversationHistoryFixture.id(1))
+    followup.demand(input)
     let original = try followup.store.get(followup.value)
     guard case .failure(let error) = await original.result else {
       return XCTFail("The original read must keep its upgrade failure")
@@ -198,19 +203,25 @@ final class RecommendedFollowupTests: XCTestCase {
     defer { gate.open() }
     let started = expectation(description: "The follow-up request reached HTTP")
     let cancelled = expectation(description: "Closing cancelled the follow-up request")
-    let fixture = ChatHTTPFixture { _ in
+    let thread = ConversationHistoryFixture.threadID
+    let input = ConversationHistoryFixture.id(1)
+    let fixture = ChatHTTPFixture { request in
+      guard try followupRequestEventID(request, threadID: thread) == input else {
+        throw URLError(.unsupportedURL)
+      }
       started.fulfill()
       await gate.wait()
       if Task.isCancelled { cancelled.fulfill() }
-      return ChatHTTPResponse(body: #"{"userEventId":"","followup":null,"status":"ineligible"}"#)
+      return ChatHTTPResponse(
+        body: #"{"userEventId":"\#(input)","followup":null,"status":"ineligible"}"#)
     }
     let followup = ConversationRecommendedFollowup(
-      sync: ChatSync(client: fixture.client), threadID: ConversationHistoryFixture.threadID,
+      sync: ChatSync(client: fixture.client), threadID: thread,
       graph: makeTestWorkspaceGraph(),
       didRequireUpgrade: { _ in XCTFail("A cancelled read must not require an upgrade") })
     defer { followup.close() }
 
-    followup.demand(ConversationHistoryFixture.id(1))
+    followup.demand(input)
     let original = try followup.store.get(followup.value)
     await fulfillment(of: [started], timeout: 3)
     followup.close()

@@ -19,20 +19,39 @@ final class ConnectorExternalBrowserTests: XCTestCase {
     let accepted = Mutex(false)
     let prompts = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      let path = request.url!.path
-      if path == "/api/custom-connectors/\(FixtureData.customID)/oauth2/start" {
+      switch (request.httpMethod, request.url?.path) {
+      case ("POST", "/api/custom-connectors/\(FixtureData.customID)/oauth2/start"):
+        guard
+          let body = try? JSONDecoder().decode(
+            [String: [String: String]].self, from: chatRequestBody(request)),
+          body["account"] == ["intent": "reconnect", "connectionId": FixtureData.accountID]
+        else { throw URLError(.unsupportedURL) }
         let id = accepted.withLock { $0 } ? FixtureData.accountID : FixtureData.siblingID
         return ChatHTTPResponse(
           body: """
             {"result":"connected","connectionId":"\(id)"}
             """)
-      }
-      if path == "/api/chat/events" {
-        struct Message: Decodable { let prompt: String }
-        let message = try JSONDecoder().decode(Message.self, from: chatRequestBody(request))
+      case ("POST", "/api/chat/events"):
+        struct Message: Decodable {
+          let threadId: String
+          let prompt: String
+        }
+        guard let message = try? JSONDecoder().decode(Message.self, from: chatRequestBody(request)),
+          message.threadId == FixtureData.threadID
+        else { throw URLError(.unsupportedURL) }
         prompts.withLock { $0.append(message.prompt) }
+      case ("GET", "/api/connector-accounts/\(FixtureData.accountID)"):
+        let query =
+          request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+          .queryItems ?? []
+        guard query.contains(URLQueryItem(name: "kind", value: "custom")),
+          query.contains(URLQueryItem(name: "customConnectorId", value: FixtureData.customID))
+        else { throw URLError(.unsupportedURL) }
+      case ("GET", "/api/custom-connectors/\(FixtureData.customID)"),
+        ("GET", "/api/chat-threads/\(FixtureData.threadID)/metadata"):
+        break
+      default: throw URLError(.unsupportedURL)
       }
-      XCTAssertNotEqual(path, "/api/connector-accounts/connections")
       return try XCTUnwrap(
         FixtureData.response(request, connected: accepted.withLock { $0 }, customMode: "oauth"))
     }
