@@ -126,10 +126,10 @@ class ScreenshotScenario {
         var activity: ActivityScenario<MainActivity>? = null
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
-            device.executeShellCommand("settings put system time_12_24 24")
+            device.executeShellCommand("settings put system time_12_24 ${if (largeText) 12 else 24}")
             device.executeShellCommand("settings put system font_scale ${if (largeText) 2.0 else 1.0}")
             device.executeShellCommand("wm density 160")
-            device.executeShellCommand("wm size ${if (largeText) "320x892" else "412x892"}")
+            device.executeShellCommand("wm size ${if (largeText) "320x892" else "440x892"}")
             device.executeShellCommand("cmd uimode night yes")
             val opened = ActivityScenario.launch(MainActivity::class.java)
             activity = opened
@@ -141,7 +141,8 @@ class ScreenshotScenario {
             }
             val chat = By.pkg(app.packageName).text("Personal chat")
             checkNotNull(device.wait(Until.findObject(chat), 10_000)).click()
-            assertTrue(device.wait(Until.hasObject(By.pkg(app.packageName).textContains("00:55")), 10_000))
+            val hour = if (largeText) "12:55" else "00:55"
+            assertTrue(device.wait(Until.hasObject(By.pkg(app.packageName).textContains(hour)), 10_000))
             assertTrue(requested.await(10, TimeUnit.SECONDS))
             assertTrue(device.wait(Until.hasObject(By.pkg(app.packageName).textContains(Reply)), 5_000))
             captureVisible(device, app, release)
