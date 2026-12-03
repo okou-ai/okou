@@ -157,8 +157,14 @@ async fn rejected_prefix_leaves_room_for_useful_first_warming() {
         .map(|index| format!("rejected-prefix-{index}"))
         .collect::<Vec<_>>();
     let rejected_archive = rejection_archive();
-    for name in &rejected {
-        seed_rejection_from_archive(&home, &cache, name, &rejected_archive).await;
+    // One warm verifies that the shared archive is rejected by the active policy.
+    // The remaining names start with the same persisted decision.
+    seed_rejection_from_archive(&home, &cache, &rejected[0], &rejected_archive).await;
+    for name in &rejected[1..] {
+        write_cached_archive(&home, name, VERSION, &rejected_archive);
+        write_storage_lock(&home, name, VERSION);
+        decoded::publish_rejection_fixture(&home, name, VERSION, rejected_archive.len());
+        assert!(entry_dir(&home, name, true).join("index.json").exists());
     }
     let api = telemetry_server().await;
     let bytes = tarball_bytes();
