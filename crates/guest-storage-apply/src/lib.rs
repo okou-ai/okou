@@ -66,6 +66,7 @@ mod download;
 mod error;
 mod files;
 mod http_failure;
+mod inline_paths;
 pub mod input_telemetry;
 mod instructions;
 mod manifest;
@@ -95,6 +96,8 @@ pub use guest_contracts::storage_manifest::TARGET_UNAVAILABLE_EXIT_CODE;
 pub enum ApplyFailure {
     /// A local cleanup or write to a managed target could not be completed.
     TargetUnavailable,
+    /// Inline delivery declined before any target was changed.
+    InlineArchiveStagingRequired,
     /// The input, its source, or the operation failed.
     Failed,
 }
@@ -252,8 +255,20 @@ fn run_framed_storage_batch(
             })?;
             return Ok((manifest, Vec::new(), Some(archives)));
         }
-        let files = measure_phase(InputPhase::DecodeValidate, || {
-            guest_contracts::storage_files::decode(payload)
+        let (files, archives) = measure_phase(InputPhase::DecodeValidate, || {
+            if let Some(mixed) = inline_archives::split_mixed_payload(payload)? {
+                if manifest.archive_readiness.is_some() {
+                    return Err(std::io::Error::other(
+                        "mixed Storage requires ready sources",
+                    ));
+                }
+                Ok((
+                    guest_contracts::storage_files::decode(mixed.decoded_files)?,
+                    Some(inline_archives::decode(mixed.archives)?),
+                ))
+            } else {
+                Ok((guest_contracts::storage_files::decode(payload)?, None))
+            }
         })?;
         measure_phase(InputPhase::Bindings, || {
             guest_contracts::storage_files::validate_bindings(
@@ -261,7 +276,7 @@ fn run_framed_storage_batch(
                 files.iter().map(|group| group.mount_path.as_str()),
             )
         })?;
-        Ok::<_, std::io::Error>((manifest, files, None))
+        Ok::<_, std::io::Error>((manifest, files, archives))
     })();
     let (manifest, files, archives) = parsed.map_err(invalid_binary_input)?;
     if archives.is_none() && packed_files::is_packed(&manifest) {
@@ -322,6 +337,8 @@ fn run_manifest_with_files_in_runtime(
     };
     let plan_start = Instant::now();
     let mut plan = RunPlan::from_manifest(&manifest);
+    let check_inline_paths =
+        archives.is_some() && !files.is_empty() && !plan.cleanup_paths.is_empty();
     if let Some(archives) = archives {
         let started = Instant::now();
         let bound = bind_inline_archives(&mut plan.download_tasks, &archives);
@@ -340,6 +357,17 @@ fn run_manifest_with_files_in_runtime(
             "Decoded storage target missing from execution plan"
         );
         return Err(ApplyFailure::Failed);
+    }
+    if check_inline_paths
+        && !inline_paths::on_home_filesystem(
+            plan.cleanup_paths.iter().map(String::as_str).chain(
+                plan.download_tasks
+                    .iter()
+                    .map(download::DownloadTask::mount_path),
+            ),
+        )
+    {
+        return Err(ApplyFailure::InlineArchiveStagingRequired);
     }
     let quarantine = match runtime_dir
         .map(|runtime| quarantine::Quarantine::for_manifest(&manifest, runtime))

@@ -470,6 +470,91 @@ async fn runner_pairs_only_ready_inline_archives_and_decoded_files_that_fit() {
 }
 
 #[tokio::test]
+async fn home_mixed_inline_delivery_stages_only_after_a_path_decline() {
+    use super::super::storage::download_storages_sequential;
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use guest_contracts::storage_files::inline_archives;
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    for exit_code in [0, inline_archives::STAGING_REQUIRED_EXIT_CODE, 1] {
+        let mut fixture = DeliveryFixture::new(2, 1, 604).await;
+        fixture.manifest.storages[0].mount_path = "/home/user/mixed-decoded".into();
+        let source = fixture.manifest.storages.pop().unwrap();
+        fixture.manifest.artifacts.push(api_artifact(
+            &source.vas_storage_name,
+            "/home/user/mixed-artifact",
+            "artifact-id",
+            &source.vas_version_id,
+            &source.archive_url,
+        ));
+        let archive = vec![42; 1024 * 1024];
+        let archive_dir = fixture
+            .config
+            .home
+            .storage_cache_dir(&source.vas_storage_name, &source.vas_version_id);
+        std::fs::write(archive_dir.join("archive.tar.gz"), &archive).unwrap();
+        let mut plan =
+            build_storage_plan(&fixture.manifest, Some(&StorageFingerprints::default())).unwrap();
+        assert!(plan.can_retain_home_archives());
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(
+            exit_code,
+            Vec::new(),
+            Vec::new(),
+        )));
+        let sandbox = MockSandbox::with_overrides("home-mixed-inline", overrides);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert!(!pending.is_empty());
+        let files = plan.take_decoded();
+        let result = download_storages_sequential(
+            &sandbox,
+            &context,
+            plan.into_guest_manifest(),
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await;
+        let declined = exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        assert_eq!(result.is_ok(), exit_code == 0 || declined);
+        let calls = sandbox.storage_manifest_calls();
+        assert_eq!(calls.len(), if declined { 2 } else { 1 });
+        let (manifest, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        let mixed = inline_archives::split_mixed_payload(payload)
+            .unwrap()
+            .unwrap();
+        let sources = inline_archives::decode(mixed.archives).unwrap();
+        assert_eq!(sources.values().copied().collect::<Vec<_>>(), [&archive]);
+        assert_eq!(
+            storage_files::decode(mixed.decoded_files).unwrap()[0].mount_path,
+            "/home/user/mixed-decoded"
+        );
+        if declined {
+            let (staged_manifest, decoded) =
+                storage_files::split_input(&calls[1].manifest_json).unwrap();
+            assert_eq!(staged_manifest, manifest);
+            assert_eq!(decoded, mixed.decoded_files);
+            assert_eq!(sandbox.write_files_calls().len(), 1);
+        } else {
+            assert!(sandbox.write_files_calls().is_empty());
+        }
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn guest_apply_telemetry_caps_large_batch_runs_and_retains_the_last_batch() {
     let fixture = DeliveryFixture::new(18, 18, 604).await;
     let sandbox = MockSandbox::new("storage-batch-attribution-cap");

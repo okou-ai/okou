@@ -153,6 +153,58 @@ fn binary_storage_rejects_an_inline_archive_with_a_corrupt_crc() {
 }
 
 #[test]
+fn mixed_storage_applies_both_sources_and_declines_an_unverified_cleanup() {
+    use guest_contracts::storage_files::{
+        PreparedInput, STAGED_ARCHIVE_DIR, StorageFile, inline_archives,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let archive = std::fs::read(shared_workflow_archive(
+        root.path(),
+        &[("file", b"archived")],
+    ))
+    .unwrap();
+    let source = format!("{STAGED_ARCHIVE_DIR}/mixed.tar.gz");
+    let archived = root.path().join("archived");
+    let decoded = root.path().join("decoded");
+    let files = [StorageFile {
+        path: "file".into(),
+        mode: 0o640,
+        mtime: 1234,
+        content: b"decoded".to_vec(),
+    }];
+    let make_input = |cleanup| {
+        let manifest = serde_json::to_vec(&json!({
+            "cleanupPaths": cleanup,
+            "storageMounts": [
+                {"mountPath": archived, "archiveUrl": format!("file://{source}")},
+                {"mountPath": decoded, "archiveUrl": "decoded://"},
+            ]
+        }))
+        .unwrap();
+        let decoded =
+            PreparedInput::new(manifest, vec![(decoded.to_str().unwrap(), &files)]).unwrap();
+        inline_archives::encode_mixed_input(&[(&source, &archive)], &decoded).unwrap()
+    };
+
+    assert!(super::run_storage_files_bytes(&make_input(Vec::new())));
+    assert_eq!(std::fs::read(archived.join("file")).unwrap(), b"archived");
+    assert_eq!(std::fs::read(decoded.join("file")).unwrap(), b"decoded");
+    std::fs::write(archived.join("file"), b"preserve on decline").unwrap();
+    std::fs::write(decoded.join("file"), b"preserve on decline").unwrap();
+    assert_eq!(
+        super::run_storage_files_in_context(&make_input(vec![&archived, &decoded]), None),
+        Err(super::ApplyFailure::InlineArchiveStagingRequired)
+    );
+    for mount in [&archived, &decoded] {
+        assert_eq!(
+            std::fs::read(mount.join("file")).unwrap(),
+            b"preserve on decline"
+        );
+    }
+}
+
+#[test]
 fn ordered_binary_storage_prepares_decoded_targets_after_archive_success() {
     use guest_contracts::storage_files::{
         PreparedInput, STAGED_ARCHIVE_DIR, StorageFile, inline_archives,
