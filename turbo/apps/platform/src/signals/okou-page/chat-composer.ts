@@ -215,6 +215,10 @@ function createPresentationTemplateThemeSignals() {
 
 export function createComposerUiSignals() {
   const internalAddMenuRestoreFocus$ = state(true);
+  const accountMenuId$ = state<string | null>(null);
+  const setAccountMenuId$ = command(({ set }, id: string | null) => {
+    set(accountMenuId$, id);
+  });
   const restoreFocus$ = command(({ get }) => {
     return get(internalAddMenuRestoreFocus$);
   });
@@ -225,7 +229,12 @@ export function createComposerUiSignals() {
   const document = createDocumentTemplateSignals();
   return {
     model: createBasicComposerUiSignals(),
-    addMenu: { restoreFocus$, setRestoreFocus$ },
+    addMenu: {
+      restoreFocus$,
+      setRestoreFocus$,
+      accountMenuId$,
+      setAccountMenuId$,
+    },
     template: {
       ...createTemplatePreviewSignals(presentation, document),
       ...document,

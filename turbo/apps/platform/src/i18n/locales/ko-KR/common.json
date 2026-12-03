@@ -1647,8 +1647,10 @@
       "attach": "첨부",
       "fileTooLarge": "{{filename}} 파일이 5GB 제한을 초과했습니다",
       "googleDrivePicker": {
+        "accountChoice": "이번 업로드에 사용할 계정",
         "action": "Google Drive에서 업로드",
-        "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요."
+        "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
+        "switchAccount": "계정 전환"
       },
       "imageUnavailable": "[이미지 없음: {{filename}}]",
       "loadingFile": "{{filename}} 불러오는 중",

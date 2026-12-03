@@ -203,121 +203,179 @@ export async function loadGoogleDrivePicker(
   return await loaded.promise;
 }
 
-/** Returns the selected metadata; the token is never persisted. */
-interface GoogleDriveSelection {
-  readonly files: readonly PickedGoogleDriveFile[];
-  readonly accessToken: string;
-}
+const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
-export async function pickGoogleDriveFiles(
-  config: GoogleDrivePickerConfig,
-  locale: SupportedLocale,
+async function authorizeGoogleDrive(
+  clientId: string,
+  accountEmail: string | undefined,
   signal: AbortSignal,
-): Promise<GoogleDriveSelection | null> {
-  signal.throwIfAborted();
-  const selected = createDeferredPromise<GoogleDriveSelection | null>(
+): Promise<string | null> {
+  const authorization = createDeferredPromise<string | null>(
     { rejection: "owner" },
     signal,
   );
-  let picker: google.picker.Picker | undefined;
-  const cleanup = () => {
-    picker?.dispose();
-    picker = undefined;
-    signal.removeEventListener("abort", cleanup);
-  };
   const fail = () => {
-    if (selected.settled()) {
-      return;
-    }
-    selected.reject(
-      new Error(
-        "Google Drive authorization or file selection was not completed",
-      ),
+    authorization.reject(
+      new Error("Google Drive authorization was not completed"),
     );
-    cleanup();
   };
-  const finish = (
-    files: readonly PickedGoogleDriveFile[] | null,
-    accessToken: string,
-  ) => {
-    if (selected.settled()) {
-      return;
-    }
-    selected.resolve(files ? { files, accessToken } : null);
-    cleanup();
-  };
-  signal.addEventListener("abort", cleanup, { once: true });
   const client = google.accounts.oauth2.initTokenClient({
-    client_id: config.clientId,
-    scope: "https://www.googleapis.com/auth/drive.file",
+    client_id: clientId,
+    scope: DRIVE_FILE_SCOPE,
     include_granted_scopes: false,
+    ...(accountEmail ? { login_hint: accountEmail } : {}),
     callback: (response) => {
-      if (selected.settled()) {
+      if (authorization.settled()) {
         return;
       }
       if (
         response.error ||
         !response.access_token ||
-        !google.accounts.oauth2.hasGrantedAllScopes(
-          response,
-          "https://www.googleapis.com/auth/drive.file",
-        )
+        !google.accounts.oauth2.hasGrantedAllScopes(response, DRIVE_FILE_SCOPE)
       ) {
         fail();
         return;
       }
-      const accessToken = response.access_token;
-      const files = new google.picker.DocsView(google.picker.ViewId.DOCS)
-        .setIncludeFolders(true)
-        .setSelectFolderEnabled(false)
-        .setMode(google.picker.DocsViewMode.LIST);
-      const sharedDrives = new google.picker.DocsView(google.picker.ViewId.DOCS)
-        .setEnableDrives(true)
-        .setIncludeFolders(true)
-        .setSelectFolderEnabled(false)
-        .setMode(google.picker.DocsViewMode.LIST);
-      picker = new google.picker.PickerBuilder()
-        .setAppId(config.appId)
-        .setDeveloperKey(config.developerKey)
-        .setOAuthToken(accessToken)
-        .setOrigin(window.location.origin)
-        .setLocale(PICKER_LOCALES[locale])
-        .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
-        .addView(files)
-        .addView(sharedDrives)
-        .setCallback((result) => {
-          if (result.action === google.picker.Action.CANCEL) {
-            finish(null, accessToken);
-          } else if (result.action === google.picker.Action.PICKED) {
-            if (!result.docs) {
-              fail();
-              return;
-            }
-            finish(
-              result.docs.map((file) => {
-                return {
-                  id: file.id,
-                  name: file.name ?? file.id,
-                  mimeType: file.mimeType,
-                  resourceKey: file.resourceKey,
-                  sizeBytes: file.sizeBytes,
-                };
-              }),
-              accessToken,
-            );
-          }
-        })
-        .build();
-      picker.setVisible(true);
+      authorization.resolve(response.access_token);
     },
     error_callback: (error) => {
+      if (authorization.settled()) {
+        return;
+      }
       if (error.type === "popup_closed") {
-        finish(null, "");
+        authorization.resolve(null);
       } else {
         fail();
       }
     },
   });
-  client.requestAccessToken({ prompt: "select_account" });
+  client.requestAccessToken({ prompt: accountEmail ? "" : "select_account" });
+  return await authorization.promise;
+}
+
+async function verifyGoogleDriveAccount(
+  accountEmail: string,
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<void> {
+  // The Google login hint can be ignored. Verify the granted account before
+  // displaying its files or remembering it as the chosen connection.
+  const response = await fetchResource(
+    "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      redirect: "error",
+    },
+    signal,
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Google Drive could not confirm the selected account (${response.status})`,
+    );
+  }
+  const account: { readonly user?: { readonly emailAddress?: string } } =
+    await response.json();
+  if (
+    account.user?.emailAddress?.toLowerCase() !== accountEmail.toLowerCase()
+  ) {
+    throw new Error("Google Drive authorized a different account");
+  }
+}
+
+async function openGoogleDriveFilePicker(
+  config: GoogleDrivePickerConfig,
+  locale: SupportedLocale,
+  accessToken: string,
+  onOpen: (() => void) | undefined,
+  signal: AbortSignal,
+): Promise<readonly PickedGoogleDriveFile[] | null> {
+  const selected = createDeferredPromise<
+    readonly PickedGoogleDriveFile[] | null
+  >({ rejection: "owner" }, signal);
+  const files = new google.picker.DocsView(google.picker.ViewId.DOCS)
+    .setIncludeFolders(true)
+    .setSelectFolderEnabled(false)
+    .setMode(google.picker.DocsViewMode.LIST);
+  const sharedDrives = new google.picker.DocsView(google.picker.ViewId.DOCS)
+    .setEnableDrives(true)
+    .setIncludeFolders(true)
+    .setSelectFolderEnabled(false)
+    .setMode(google.picker.DocsViewMode.LIST);
+  const dispose = () => {
+    picker.dispose();
+    signal.removeEventListener("abort", dispose);
+  };
+  const picker = new google.picker.PickerBuilder()
+    .setAppId(config.appId)
+    .setDeveloperKey(config.developerKey)
+    .setOAuthToken(accessToken)
+    .setOrigin(window.location.origin)
+    .setLocale(PICKER_LOCALES[locale])
+    .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+    .addView(files)
+    .addView(sharedDrives)
+    .setCallback((result) => {
+      if (selected.settled()) {
+        return;
+      }
+      if (result.action === google.picker.Action.CANCEL) {
+        selected.resolve(null);
+        dispose();
+      } else if (result.action === google.picker.Action.PICKED) {
+        if (!result.docs) {
+          selected.reject(
+            new Error("Google Drive did not return the selected files"),
+          );
+          dispose();
+          return;
+        }
+        selected.resolve(
+          result.docs.map((file) => {
+            return {
+              id: file.id,
+              name: file.name ?? file.id,
+              mimeType: file.mimeType,
+              resourceKey: file.resourceKey,
+              sizeBytes: file.sizeBytes,
+            };
+          }),
+        );
+        dispose();
+      }
+    })
+    .build();
+  signal.addEventListener("abort", dispose, { once: true });
+  picker.setVisible(true);
+  onOpen?.();
   return await selected.promise;
+}
+
+export async function pickGoogleDriveFiles(
+  config: GoogleDrivePickerConfig,
+  locale: SupportedLocale,
+  account: { readonly email: string; readonly onOpen: () => void } | undefined,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const accessToken = await authorizeGoogleDrive(
+    config.clientId,
+    account?.email,
+    signal,
+  );
+  if (!accessToken) {
+    return null;
+  }
+  if (account) {
+    await verifyGoogleDriveAccount(account.email, accessToken, signal);
+  }
+  signal.throwIfAborted();
+  const files = await openGoogleDriveFilePicker(
+    config,
+    locale,
+    accessToken,
+    account?.onOpen,
+    signal,
+  );
+  return files ? { files, accessToken } : null;
 }
