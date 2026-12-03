@@ -52,6 +52,7 @@ import {
 import { usageUnderbillingFields } from "../usage-underbilling";
 import { readUsageEventBody } from "./webhooks-usage-body";
 import { ingestXResourceUsage$ } from "../services/x-resource-usage.service";
+import { refreshIosLiveActivityProgress$ } from "../services/ios-live-activity-progress.service";
 import { XResourceUsageError } from "../services/x-resource-usage-values";
 
 const SANDBOX_TELEMETRY_SYSTEM_DATASET = "sandbox-telemetry-system";
@@ -498,6 +499,7 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     .select({
       triggerSource: agentRuns.triggerSource,
       chatThreadId: agentRuns.chatThreadId,
+      orgId: agentRuns.orgId,
       startedAt: agentRuns.startedAt,
     })
     .from(agentRuns)
@@ -533,6 +535,29 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
         ),
         (error) => {
           L.warn("Run heartbeat budget warning failed", {
+            runId: body.runId,
+            error,
+          });
+        },
+      ),
+    );
+  }
+  if (run?.chatThreadId) {
+    // A Live Activity that follows this chat shows what the run does now.
+    waitUntil(
+      tapError(
+        set(
+          refreshIosLiveActivityProgress$,
+          {
+            runId: body.runId,
+            threadId: run.chatThreadId,
+            userId: auth.userId,
+            orgId: run.orgId,
+          },
+          new AbortController().signal,
+        ),
+        (error) => {
+          L.warn("Live Activity progress refresh failed", {
             runId: body.runId,
             error,
           });

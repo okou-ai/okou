@@ -49,4 +49,26 @@ final class OkouTaskActivityTests: XCTestCase {
     XCTAssertEqual(
       try JSONDecoder().decode(OkouTaskActivityAttributes.ContentState.self, from: data), state)
   }
+
+  /// The API pushes this shape (`ios-live-activities.service.ts`): Swift reference-date seconds,
+  /// with an item's absent emoji, end and detail left out.
+  func testDecodesTheContentStateTheAPIPushes() throws {
+    let json = """
+      {"items":[{"id":"thread-1","title":"Summarize the Q4 pipeline","emoji":"📊","state":"working",\
+      "startedAt":786000000,"detail":"Pulling open opportunities"},{"id":"thread-2",\
+      "title":"Draft the launch brief","state":"finished","startedAt":786000100.5,\
+      "endedAt":786000200}],"needsYou":0,"working":1,"queued":0,"ended":1,"updatedAt":786000300}
+      """
+    let state = try JSONDecoder().decode(
+      OkouTaskActivityAttributes.ContentState.self, from: Data(json.utf8))
+
+    XCTAssertEqual(state.items.map(\.state), [.working, .finished])
+    XCTAssertEqual(state.items.first?.emoji, "📊")
+    XCTAssertEqual(state.items.first?.startedAt, Date(timeIntervalSinceReferenceDate: 786_000_000))
+    XCTAssertNil(state.items.last?.emoji)
+    XCTAssertNil(state.items.last?.detail)
+    XCTAssertEqual(state.items.last?.endedAt, Date(timeIntervalSinceReferenceDate: 786_000_200))
+    XCTAssertEqual(state.total, 2)
+    XCTAssertEqual(state.updatedAt, Date(timeIntervalSinceReferenceDate: 786_000_300))
+  }
 }

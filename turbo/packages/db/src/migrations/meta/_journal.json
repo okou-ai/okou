@@ -4229,6 +4229,13 @@
       "when": 1796298090746,
       "tag": "1682_free_image_quotas",
       "breakpoints": true
+    },
+    {
+      "idx": 1683,
+      "version": "7",
+      "when": 1796306285561,
+      "tag": "1683_add_ios_live_activities",
+      "breakpoints": true
     }
   ]
 }

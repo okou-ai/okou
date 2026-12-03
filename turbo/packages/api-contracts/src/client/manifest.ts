@@ -492,6 +492,10 @@ export const clientDescriptorManifest = [
     ],
   },
   {
+    module: "ios-live-activities",
+    contracts: ["iosLiveActivitiesContract"],
+  },
+  {
     module: "ios-notifications",
     contracts: ["iosNotificationsContract"],
   },

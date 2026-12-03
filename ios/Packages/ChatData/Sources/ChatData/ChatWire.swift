@@ -213,6 +213,7 @@ public struct SidebarFeatureSwitches: Codable, Sendable {
   public var stacksChatImages: Bool { effectiveSwitches["iosChatImageStacks"] == true }
   public var canLinkSubscriptions: Bool { effectiveSwitches["subscriptionLinkingEntry"] == true }
   public var usesRemoteDevices: Bool { effectiveSwitches["remoteDevices"] == true }
+  public var followsTasksInLiveActivity: Bool { effectiveSwitches["iosLiveActivities"] == true }
 }
 
 struct CreatedThread: Decodable, Sendable {

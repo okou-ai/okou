@@ -742,3 +742,10 @@ extension WorkspaceStore {
     }
   }
 }
+
+extension WorkspaceStore {
+  /// Whether chats sent from this phone are followed in the tasks Live Activity.
+  var followsTasksInLiveActivity: Bool {
+    resources.featureSnapshot.current?.followsTasksInLiveActivity == true
+  }
+}

@@ -482,6 +482,8 @@ import {
   integrationsTelegramUploadCompleteContract,
   integrationsTelegramUploadInitContract,
 } from "./integrations";
+import { iosLiveActivitiesContract as OriginalIosLiveActivitiesContract } from "../contracts/ios-live-activities";
+import { iosLiveActivitiesContract } from "./ios-live-activities";
 import { iosNotificationsContract as OriginalIosNotificationsContract } from "../contracts/ios-notifications";
 import { iosNotificationsContract } from "./ios-notifications";
 import { iosPushRegistrationsContract as OriginalIosPushRegistrationsContract } from "../contracts/ios-push-registrations";
@@ -1221,6 +1223,7 @@ export const clientDescriptorContracts: readonly (readonly [
     integrationsTelegramUploadInitContract,
     OriginalIntegrationsTelegramUploadInitContract,
   ],
+  [iosLiveActivitiesContract, OriginalIosLiveActivitiesContract],
   [iosNotificationsContract, OriginalIosNotificationsContract],
   [iosPushRegistrationsContract, OriginalIosPushRegistrationsContract],
   [larkOfficialReadContract, OriginalLarkOfficialReadContract],

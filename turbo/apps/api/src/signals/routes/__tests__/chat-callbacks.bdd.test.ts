@@ -1,9 +1,14 @@
 import { jwtVerify, decodeProtectedHeader } from "jose";
 import {
+  authenticateIosSession,
   createApnsFixture,
   reconcileIosNotifications,
   registerIosPush,
 } from "./helpers/ios-push";
+import { iosLiveActivitiesContract } from "@okouai/api-contracts/contracts/ios-live-activities";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { iosLiveActivitiesRoutes } from "../ios-live-activities";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { HttpResponse } from "msw";
 import type {
   ChatEvent,
@@ -5268,4 +5273,180 @@ describe("CHAT-02: push notification gating", () => {
     });
     expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
   }, 60_000);
+});
+
+describe("CHAT-02: iOS Live Activity", () => {
+  const features = createAuthDeviceSupportApi(context);
+  const sessionHeaders = { authorization: "Bearer clerk-session" };
+  const liveActivities = () => {
+    return setupApp({ context, routes: iosLiveActivitiesRoutes })(
+      iosLiveActivitiesContract,
+    );
+  };
+
+  interface ApnsRequest {
+    readonly headers: Readonly<Record<string, unknown>>;
+    readonly payload: unknown;
+  }
+
+  function apsOf(request: ApnsRequest): Record<string, unknown> {
+    const { payload } = request;
+    if (
+      typeof payload !== "object" ||
+      payload === null ||
+      !("aps" in payload) ||
+      typeof payload.aps !== "object" ||
+      payload.aps === null
+    ) {
+      throw new Error("Expected an APNs payload");
+    }
+    return { ...payload.aps };
+  }
+
+  function activityPushes(requests: readonly ApnsRequest[]): ApnsRequest[] {
+    return requests.filter((request) => {
+      return request.headers["apns-push-type"] === "liveactivity";
+    });
+  }
+
+  async function startFollowedChat(prompt: string) {
+    const fixture = await entitledChatActor();
+    const { actor } = fixture;
+    const orgId = actor.orgId!;
+    await features.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.IosLiveActivities]: true,
+    });
+    const provider = await createApnsFixture(context);
+    const push = await registerIosPush(context, { ...actor, orgId });
+    const run = await startChatRun(actor, { prompt });
+    const activity = {
+      installationId: push.installationId,
+      activityId: randomUUID(),
+    };
+    authenticateIosSession(context, actor.userId, orgId);
+    await accept(
+      liveActivities().register({
+        headers: sessionHeaders,
+        body: {
+          ...activity,
+          pushToken: "cd".repeat(32),
+          environment: "production",
+          threadIds: [run.threadId],
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    return { ...fixture, orgId, provider, run, activity };
+  }
+
+  it("follows a chat sent from iOS and alerts once through the activity when its run ends", async () => {
+    const { actor, orgId, runnerGroup, provider, run } =
+      await startFollowedChat("📊 Summarize the Q4 pipeline");
+    const [started] = activityPushes(provider.requests);
+    expect(started?.headers).toMatchObject({
+      "apns-topic": "ai.okou.ios.push-type.liveactivity",
+      "apns-priority": "10",
+    });
+    expect(started && apsOf(started)).toMatchObject({
+      event: "update",
+      "content-state": {
+        items: [{ id: run.threadId, state: "working" }],
+        working: 1,
+        needsYou: 0,
+        queued: 0,
+        ended: 0,
+      },
+      "stale-date": expect.any(Number),
+    });
+
+    const headers = await runExecution(runnerGroup, run.runId);
+    chatCallbacks.mockVertexCompletions(() => {
+      return new HttpResponse(null, { status: 503 });
+    });
+    chatCallbacks.mockChatOutputEvents([assistantEvent(0, "Completed answer")]);
+    await completeChatRunOk(run.runId, headers, { lastEventSequence: 0 });
+    await flushWaitUntilForTest();
+
+    const pushes = activityPushes(provider.requests);
+    const ends = pushes.filter((request) => {
+      return apsOf(request).event === "end";
+    });
+    expect(ends).toHaveLength(1);
+    expect(pushes.at(-1)).toBe(ends[0]);
+    const end = ends[0] ? apsOf(ends[0]) : {};
+    expect(end).toMatchObject({
+      alert: {
+        title: "📊 Summarize the Q4 pipeline",
+        body: "Your task is complete",
+        sound: "default",
+      },
+      "content-state": {
+        items: [{ id: run.threadId, state: "finished" }],
+        working: 0,
+        ended: 1,
+      },
+    });
+    expect(end["dismissal-date"]).toBe(Number(end.timestamp) + 15 * 60);
+    const notification = provider.requests.find((request) => {
+      return request.headers["apns-push-type"] === "alert";
+    });
+    expect(notification && apsOf(notification)).toMatchObject({
+      "interruption-level": "passive",
+      badge: 1,
+    });
+    expect(notification && apsOf(notification).sound).toBeUndefined();
+
+    // An ended activity takes no more updates.
+    authenticateIosSession(context, actor.userId, orgId);
+    const count = activityPushes(provider.requests).length;
+    const next = await startChatRun(actor, {
+      prompt: "Draft the launch brief",
+      threadId: run.threadId,
+    });
+    await runExecution(runnerGroup, next.runId);
+    await flushWaitUntilForTest();
+    expect(activityPushes(provider.requests)).toHaveLength(count);
+  });
+
+  it("is unavailable without the switch", async () => {
+    const actor = bdd.user();
+    authenticateIosSession(context, actor.userId, actor.orgId!);
+    const unavailable = await accept(
+      liveActivities().register({
+        headers: sessionHeaders,
+        body: {
+          installationId: randomUUID(),
+          activityId: randomUUID(),
+          pushToken: "cd".repeat(32),
+          environment: "production",
+          threadIds: [randomUUID()],
+        },
+      }),
+      [403],
+    );
+    expect(unavailable.body.error.code).toBe("FORBIDDEN");
+  });
+
+  it("stops alerting through an activity the App ended", async () => {
+    const { actor, orgId, runnerGroup, provider, run, activity } =
+      await startFollowedChat("Triage the failing CI on main");
+    expect(activityPushes(provider.requests)).toHaveLength(1);
+    authenticateIosSession(context, actor.userId, orgId);
+    await accept(
+      liveActivities().end({ headers: sessionHeaders, body: activity }),
+      [200],
+    );
+    const headers = await runExecution(runnerGroup, run.runId);
+    await failChatRun(run.runId, headers, "Task failed");
+    await flushWaitUntilForTest();
+
+    expect(activityPushes(provider.requests)).toHaveLength(1);
+    const notification = provider.requests.find((request) => {
+      return request.headers["apns-push-type"] === "alert";
+    });
+    expect(notification && apsOf(notification)).toMatchObject({
+      sound: "default",
+    });
+  });
 });
