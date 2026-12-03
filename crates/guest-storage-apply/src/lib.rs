@@ -358,15 +358,7 @@ fn run_manifest_with_files_in_runtime(
         );
         return Err(ApplyFailure::Failed);
     }
-    if check_inline_paths
-        && !inline_paths::on_home_filesystem(
-            plan.cleanup_paths.iter().map(String::as_str).chain(
-                plan.download_tasks
-                    .iter()
-                    .map(download::DownloadTask::mount_path),
-            ),
-        )
-    {
+    if check_inline_paths && !inline_paths::on_home_filesystem(&plan) {
         return Err(ApplyFailure::InlineArchiveStagingRequired);
     }
     let quarantine = match runtime_dir
