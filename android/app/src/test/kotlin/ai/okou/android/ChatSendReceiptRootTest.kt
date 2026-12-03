@@ -136,6 +136,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     fun rejectedExistingChatSendCanBeRetriedInTheSameSlot() {
         val app = compose.activity.application as ComposerRootApplication
         app.fixture.rejectSend = true
+        app.fixture.chats.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+        }
         app.contextGate.countDown()
         val target = ComposerTarget(CHAT_PERSONAL)
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
@@ -167,11 +170,17 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         compose.onAllNodes(hasText(prompt), useUnmergedTree = true).assertCountEquals(1)
 
         val retryGate = CountDownLatch(1)
+        val releaseHistory = CountDownLatch(1)
+        // The queued history row can otherwise take over before the receipt-only assertion.
+        app.fixture.beforeHistoryReturn = { threadId ->
+            if (threadId == target.threadId && app.fixture.inputs.containsKey(eventId))
+                releaseHistory.await()
+        }
         app.fixture.beforeSendReturn = { retryGate.await() }
         app.fixture.rejectSend = false
         val input = compose.onNodeWithTag("message_input")
-        input.performTextInput("Keep this newer draft")
         try {
+            input.performTextInput("Keep this newer draft")
             compose
                 .onNode(
                     androidx.compose.ui.test.hasContentDescription(
@@ -194,15 +203,34 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             assertEquals(2, sends.size)
             assertEquals(sends[0].body.clone().readUtf8(), sends[1].body.clone().readUtf8())
             input.assertTextContains("Keep this newer draft")
+
+            retryGate.countDown()
+            awaitConversation {
+                editor?.uiState?.value?.entry(target)?.receipt?.disposition ==
+                    TextDisposition.Accepted
+            }
+            messageDelivery(eventId, "Sending…").assertDoesNotExist()
+            messageText(eventId, prompt).assertIsDisplayed()
+            assertEquals(sendingBubble, bubble.getUnclippedBoundsInRoot())
+            input.assertTextContains("Keep this newer draft")
+            val queue = hasTestTag("open_conversation_queue")
+            compose.onNode(queue).assertDoesNotExist()
+
+            releaseHistory.countDown()
+            compose.waitUntilExactlyOneExists(queue, 10_000)
+            compose.onNode(queue).performClick()
+            compose
+                .onNode(
+                    hasText(prompt) and
+                        hasAnyAncestor(hasTestTag("message_$eventId")) and
+                        hasAnyAncestor(hasTestTag("conversation_queue")),
+                    useUnmergedTree = true,
+                )
+                .assertIsDisplayed()
         } finally {
             retryGate.countDown()
+            releaseHistory.countDown()
         }
-        awaitConversation {
-            editor?.uiState?.value?.entry(target)?.receipt?.disposition == TextDisposition.Accepted
-        }
-        messageDelivery(eventId, "Sending…").assertDoesNotExist()
-        messageText(eventId, prompt).assertIsDisplayed()
-        input.assertTextContains("Keep this newer draft")
     }
 
     @Test
