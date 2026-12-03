@@ -1647,7 +1647,6 @@
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
       "googleDrivePicker": {
-        "accountChoice": "本次上传使用的账号",
         "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。",
         "switchAccount": "切换账号"

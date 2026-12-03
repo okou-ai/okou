@@ -1,6 +1,5 @@
 import {
   DropdownMenuGroup,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
@@ -61,11 +60,6 @@ export function useGoogleDrivePickerMenuItem(
     },
     submenu: (
       <DropdownMenuGroup>
-        <DropdownMenuLabel>
-          {t(($) => {
-            return $.chat.attachments.googleDrivePicker.accountChoice;
-          })}
-        </DropdownMenuLabel>
         <DropdownMenuRadioGroup value={choice.selectedConnectionId ?? ""}>
           {choice.accounts.map((account) => {
             const label = accountLabel(account);

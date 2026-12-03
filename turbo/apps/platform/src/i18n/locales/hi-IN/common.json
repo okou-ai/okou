@@ -1651,7 +1651,6 @@
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
       "googleDrivePicker": {
-        "accountChoice": "इस अपलोड के लिए खाता",
         "action": "Google Drive से अपलोड करें",
         "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
         "switchAccount": "खाता बदलें"

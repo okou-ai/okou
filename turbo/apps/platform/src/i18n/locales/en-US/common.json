@@ -1651,7 +1651,6 @@
       "attach": "Attach",
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
       "googleDrivePicker": {
-        "accountChoice": "Account for this upload",
         "action": "Upload from Google Drive",
         "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
         "switchAccount": "Switch account"

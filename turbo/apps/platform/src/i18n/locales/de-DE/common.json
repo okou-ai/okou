@@ -1651,7 +1651,6 @@
       "attach": "Anhängen",
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
       "googleDrivePicker": {
-        "accountChoice": "Konto für diesen Upload",
         "action": "Aus Google Drive hochladen",
         "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
         "switchAccount": "Konto wechseln"
