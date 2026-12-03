@@ -151,6 +151,7 @@ internal fun conversationRunControls(
 }
 
 internal val ConversationStopTouchSize = 48.dp
+internal val ConversationStopGlyphSize = 20.dp
 
 internal class ConversationStopPlacement {
     var inline by mutableStateOf(false)
@@ -265,5 +266,10 @@ internal fun ConversationStopButton(
 
 @Composable
 private fun StopGlyph(tint: Color) {
-    Icon(painterResource(R.drawable.ic_stop_circle), null, Modifier.size(20.dp), tint)
+    Icon(
+        painterResource(R.drawable.ic_stop_circle),
+        null,
+        Modifier.size(ConversationStopGlyphSize),
+        tint,
+    )
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -217,6 +218,27 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
     )
 }
 
+internal val ConversationTaskEndSpace = 24.dp - ChatComposerTopInset
+internal val ConversationCompletionEndInset = 8.dp
+
+private val ConversationFrameBottom = HorizontalAlignmentLine(::maxOf)
+
+internal fun Modifier.conversationFrame() = layout { measurable, constraints ->
+    val frame = measurable.measure(constraints)
+    layout(frame.width, frame.height, mapOf(ConversationFrameBottom to frame.height)) {
+        frame.placeRelative(0, 0)
+    }
+}
+
+/** An outlined frame ends at its layout bounds. Text already has lower leading. */
+internal fun Modifier.spaceAfterFinalFrame() = layout { measurable, constraints ->
+    val message = measurable.measure(constraints)
+    val extra = if (message[ConversationFrameBottom] == message.height) 6.dp.roundToPx() else 0
+    layout(message.width, constraints.constrainHeight(message.height + extra)) {
+        message.placeRelative(0, 0)
+    }
+}
+
 @Composable
 internal fun ConversationCompletionRow(
     followup: ConversationFollowup?,
@@ -256,7 +278,7 @@ internal fun ConversationCompletionRow(
         // The native chip centers its outline inside the minimum touch target.
         val touchInset = chip?.get(MinimumInteractiveTopAlignmentLine)?.coerceAtLeast(0) ?: 0
         val chipTop = finishBottom + 24.dp.roundToPx() - touchInset
-        val visibleBottomGap = 8.dp.roundToPx()
+        val visibleBottomGap = ConversationCompletionEndInset.roundToPx()
         val height =
             if (chip == null) {
                 finishBottom + visibleBottomGap

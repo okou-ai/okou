@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
@@ -75,8 +76,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -113,6 +116,7 @@ internal fun ConversationMessageRow(
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
+    alignStoppedTail: Boolean = false,
     failureContent: @Composable (HistoryMessage) -> Unit = {
         AssistantFailureCard(it.failureReason)
     },
@@ -218,7 +222,7 @@ internal fun ConversationMessageRow(
                     "run.failed" -> failureContent(message)
                     "output.error" -> LegacyFailureCard(message)
                     else -> {
-                        MessageStatus(message)
+                        MessageStatus(message, alignStoppedTail && message.blocks.isEmpty())
                         if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
                     }
                 }
@@ -446,6 +450,9 @@ private suspend fun HistoryMessage.copyText(
     return copy
 }
 
+private val ActivityIndicatorSize = 16.dp
+private val ConversationMetaFontSize = 13.sp
+
 @Composable
 internal fun ConversationActivity(
     label: String,
@@ -455,19 +462,44 @@ internal fun ConversationActivity(
     runningFrame: LongState? = null,
     controls: ConversationRunControls? = null,
     stopPlacement: ConversationStopPlacement? = null,
+    alignTail: Boolean = false,
 ) {
     val color = MaterialTheme.colorScheme.primary
+    val endSpace =
+        if (alignTail) {
+            // The circular Material symbols paint 800 of their 960 viewport units.
+            val artworkHeight =
+                when {
+                    controls?.canStop == true && stopPlacement != null ->
+                        ConversationStopGlyphSize * (5f / 6f)
+                    queued -> ActivityIndicatorSize * (5f / 6f)
+                    stopped -> ActivityIndicatorSize / 2
+                    else -> 14.dp
+                }
+            Modifier.layout { measurable, constraints ->
+                val row = measurable.measure(constraints)
+                val visibleHeight = maxOf(artworkHeight.toPx(), ConversationMetaFontSize.toPx())
+                val belowContent = ((row.height - visibleHeight) / 2).roundToInt()
+                val space = (ConversationTaskEndSpace.roundToPx() - belowContent).coerceAtLeast(0)
+                layout(row.width, constraints.constrainHeight(row.height + space)) {
+                    row.placeRelative(0, 0)
+                }
+            }
+        } else Modifier
     Row(
-        modifier.fillMaxWidth().heightIn(min = if (stopped) 24.dp else ConversationStopTouchSize),
+        endSpace
+            .then(modifier)
+            .fillMaxWidth()
+            .heightIn(min = if (stopped) 24.dp else ConversationStopTouchSize),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(ActivityIndicatorSize), contentAlignment = Alignment.Center) {
             if (queued || stopped) {
                 Icon(
                     painterResource(if (queued) R.drawable.ic_schedule else R.drawable.ic_stop),
                     null,
-                    Modifier.size(16.dp),
+                    Modifier.size(ActivityIndicatorSize),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (runningFrame != null) {
@@ -511,7 +543,11 @@ private fun ConversationMeta(
     Text(
         text,
         modifier,
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp),
+        style =
+            MaterialTheme.typography.bodySmall.copy(
+                fontSize = ConversationMetaFontSize,
+                lineHeight = 20.sp,
+            ),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -749,13 +785,14 @@ internal fun Modifier.conversationFindHighlight(
 }
 
 @Composable
-private fun MessageStatus(message: HistoryMessage) {
+private fun MessageStatus(message: HistoryMessage, alignTail: Boolean = false) {
     when (message.status) {
         "run.cancelled" ->
             ConversationActivity(
                 stringResource(R.string.history_cancelled),
                 modifier = Modifier.testTag("conversation_stopped"),
                 stopped = true,
+                alignTail = alignTail,
             )
     }
 }
