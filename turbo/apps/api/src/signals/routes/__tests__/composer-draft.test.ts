@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import androidClientCompatibility from "../../../lib/android-client-compatibility.json";
 import { createRouteMocks } from "./helpers/route-test";
 import { composerDraftRoutes } from "../composer-draft";
 
@@ -139,7 +140,11 @@ describe("GET/PATCH /api/chat-drafts/composer", () => {
     for (const client of [CLIENT_TYPE_IOS, CLIENT_TYPE_ANDROID]) {
       const native = await accept(
         draftsClient().get({
-          headers: authHeaders("0.69.0"),
+          headers: authHeaders(
+            client === CLIENT_TYPE_ANDROID
+              ? (androidClientCompatibility.minimumSupportedVersion ?? "0.69.0")
+              : "0.69.0",
+          ),
           extraHeaders: { [CLIENT_TYPE_HEADER]: client },
         }),
         [200],
