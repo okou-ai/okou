@@ -100,7 +100,8 @@ private const val TimelineEnd = "conversation_end"
 private const val TimelineStart = "conversation_start"
 private const val TimelineInitial = "conversation_initial"
 private const val TimelineActivity = "conversation_activity"
-private val TimelineEndPadding = 16.dp
+private val TimelineEndPadding = 12.dp
+private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 
 private data class ConversationActivityRow(
@@ -397,13 +398,20 @@ internal fun ConversationRoute(
         var paneFeedbackHeight by remember(feedback, queueFeedback) { mutableIntStateOf(0) }
         val waitingForFeedbackLayout = paneFeedbackVisible && paneFeedbackHeight == 0
         val showFeedbackLane = paneFeedbackVisible || paneFeedbackHeight > 0
-        val endSpacerHeight =
+        val feedbackSpacerHeight =
             if (paneFeedbackHeight > 0) {
                 paneFeedbackHeight +
                     with(density) {
                         ReadingEdgeFadeHeight.roundToPx() - TimelineEndPadding.roundToPx()
                     }
             } else 0
+        // Changing content padding would move the reading anchor with the last item.
+        val endSpacerHeight =
+            if (feedbackSpacerHeight > 0 || timeline.firstOrNull() is ConversationCompletion) {
+                feedbackSpacerHeight
+            } else {
+                with(density) { defaultEndSpacerPx() }
+            }
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
         val recentKeys =
@@ -480,7 +488,7 @@ internal fun ConversationRoute(
         val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
         val offset =
             if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
-                with(density) { restoredAnchor.offsetDp.dp.roundToPx() }
+                with(density) { restoredAnchor.offsetDp.dp.roundToPx() - defaultEndSpacerPx() }
             else 0
         if (showTimeline && hasContent && !missing && !transcriptShown) {
             SideEffect {
@@ -588,7 +596,7 @@ internal fun ConversationRoute(
                 position,
                 latestConfirmed,
                 completionAnchor,
-                endSpacerHeight,
+                feedbackSpacerHeight,
                 waitingForFeedbackLayout,
             ) {
                 derivedStateOf {
@@ -597,8 +605,9 @@ internal fun ConversationRoute(
                     when {
                         waitingForFeedbackLayout -> false
                         latest == null && latestConfirmed != null -> false
-                        latest != null && endSpacerHeight > 0 && latest.offset < endSpacerHeight ->
-                            false
+                        latest != null &&
+                            feedbackSpacerHeight > 0 &&
+                            latest.offset < feedbackSpacerHeight -> false
                         atEnd -> laidOut.any { it.key == TimelineEnd }
                         latest != null && latest.key == completionAnchor ->
                             // Suggestions can fill a short viewport below the newest reply.
@@ -744,7 +753,8 @@ internal fun ConversationRoute(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val emptyViewport = (maxHeight - 24.dp - TimelineEndPadding).coerceAtLeast(0.dp)
+                val emptyViewport =
+                    (maxHeight - 24.dp - DefaultTimelineEndClearance).coerceAtLeast(0.dp)
                 LazyColumn(
                     contentWidth
                         .fillMaxSize()
@@ -791,7 +801,7 @@ internal fun ConversationRoute(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 20.dp),
+                                    trackSize.padding(top = 14.dp),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
                                 )
@@ -972,7 +982,7 @@ internal fun ConversationRoute(
                                             if (replyIndex >= 0)
                                                 position.scrollToItem(
                                                     replyIndex + 1,
-                                                    -endSpacerHeight,
+                                                    -feedbackSpacerHeight,
                                                 )
                                         }
                                         timelineFocus.requestFocus()
@@ -1050,8 +1060,15 @@ private fun LazyListState.keepReplyTop(key: String) {
     requestScrollToItem(reply.index + 1, -(reply.offset + reply.size))
 }
 
+private fun Density.defaultEndSpacerPx(): Int =
+    DefaultTimelineEndClearance.roundToPx() - TimelineEndPadding.roundToPx()
+
 private fun LazyListItemInfo.readingAnchor(density: Density): ConversationAnchor =
-    ConversationAnchor(key as String, with(density) { (-offset).toDp().value })
+    // Save offsets relative to the original 16dp edge for existing cached anchors.
+    ConversationAnchor(
+        key as String,
+        with(density) { (defaultEndSpacerPx() - offset).toDp().value },
+    )
 
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =
     layoutInfo.visibleItemsInfo.firstOrNull { it.key !in TimelineFixedKeys }

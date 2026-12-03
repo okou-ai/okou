@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -76,7 +77,9 @@ class ConversationFollowupRouteTest {
         val conversation = compose.onNodeWithTag("conversation")
         try {
             openConversation {}
-            compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+            val finishGroup = compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
+            val viewport = conversation.getUnclippedBoundsInRoot()
+            assertEquals(20f, (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value, 1f)
             compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
         } finally {
             response.countDown()
@@ -84,8 +87,10 @@ class ConversationFollowupRouteTest {
 
         val action = hasText(prompt) and hasClickAction()
         compose.waitUntilExactlyOneExists(action, 5_000)
-        val bounds = compose.onNode(action).getUnclippedBoundsInRoot()
+        val suggestion = compose.onNode(action).assertIsDisplayed()
         val viewport = conversation.getUnclippedBoundsInRoot()
+        assertEquals(20f, (viewport.bottom - suggestion.getBoundsInRoot().bottom).value, 1f)
+        val bounds = suggestion.getUnclippedBoundsInRoot()
         val finishRow = compose.onNodeWithTag("conversation_finish_row").getUnclippedBoundsInRoot()
         assertTrue(
             "Expected follow-up $bounds below the finish row $finishRow",
@@ -95,7 +100,6 @@ class ConversationFollowupRouteTest {
             "Expected follow-up $bounds inside the conversation viewport $viewport",
             bounds.top >= viewport.top && bounds.bottom <= viewport.bottom,
         )
-        compose.onNode(action).assertIsDisplayed()
     }
 
     @Test

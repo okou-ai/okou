@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +38,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -389,7 +390,9 @@ class ConversationTurnFeedbackTest {
         compose.setContent {
             OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
         }
-        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        val mark = compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        val footer = compose.onNodeWithTag(ConversationCompletionKey).getUnclippedBoundsInRoot()
+        assertEquals(8.dp, footer.bottom - mark.bottom)
         compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
         compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
     }
@@ -411,6 +414,7 @@ class ConversationTurnFeedbackTest {
             }
         }
         val row = compose.onNodeWithTag("conversation_finish_row")
+        val footer = compose.onNodeWithTag(ConversationCompletionKey)
         val mark = compose.onNodeWithTag("conversation_finish_mark")
         val timestamp = compose.onNodeWithTag("conversation_finish_time").assertHasNoClickAction()
         for (isCompact in listOf(false, true)) {
@@ -418,6 +422,12 @@ class ConversationTurnFeedbackTest {
             val rowBounds = row.getUnclippedBoundsInRoot()
             val markBounds = mark.getUnclippedBoundsInRoot()
             val timeBounds = timestamp.getUnclippedBoundsInRoot()
+            val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+            assertEquals(
+                8f,
+                (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value,
+                1f,
+            )
             assertTrue(timeBounds.left > markBounds.right)
             val rowCenter = (rowBounds.left + rowBounds.right) / 2
             val groupCenter = (markBounds.left + timeBounds.right) / 2
@@ -432,15 +442,9 @@ class ConversationTurnFeedbackTest {
     fun suggestionChipKeepsItsMinimumHeightAndPadsWrappedAndScaledText() {
         val prompt = mutableStateOf("Review release")
         val fontScale = mutableStateOf(1f)
-        val measureVisibleSize = mutableStateOf(false)
         compose.setContent {
             val density = Density(LocalDensity.current.density, fontScale.value)
-            val minimumTouchSize = LocalMinimumInteractiveComponentSize.current
-            CompositionLocalProvider(
-                LocalDensity provides density,
-                LocalMinimumInteractiveComponentSize provides
-                    if (measureVisibleSize.value) 0.dp else minimumTouchSize,
-            ) {
+            CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme {
                     ConversationCompletionRow(
                         ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
@@ -452,15 +456,11 @@ class ConversationTurnFeedbackTest {
         }
 
         val footer = compose.onNodeWithTag(ConversationCompletionKey)
+        val chip = compose.onNodeWithTag("conversation_followup")
         val finish = compose.onNodeWithTag("conversation_finish_row")
-        fun chipHeight() =
-            footer.getUnclippedBoundsInRoot().bottom -
-                finish.getUnclippedBoundsInRoot().bottom -
-                4.dp
-
-        assertEquals(48f, chipHeight().value, 1f)
-        compose.runOnIdle { measureVisibleSize.value = true }
-        assertEquals(32f, chipHeight().value, 1f)
+        chip.assertTouchHeightIsEqualTo(48.dp, tolerance = 1.dp)
+        val singleLineBounds = chip.getBoundsInRoot()
+        assertEquals(32f, (singleLineBounds.bottom - singleLineBounds.top).value, 1f)
 
         for (scale in listOf(1f, 2f)) {
             for ((label, lines) in listOf("Review release" to 1, "Review\nrelease" to 2)) {
@@ -468,6 +468,11 @@ class ConversationTurnFeedbackTest {
                     prompt.value = label
                     fontScale.value = scale
                 }
+                val visibleChip = chip.getBoundsInRoot()
+                val finishBottom = finish.getUnclippedBoundsInRoot().bottom
+                val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+                assertEquals(24f, (visibleChip.top - finishBottom).value, 1f)
+                assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
                     SemanticsActions.GetTextLayoutResult,
@@ -478,7 +483,8 @@ class ConversationTurnFeedbackTest {
                 assertEquals(lines, layout.lineCount)
                 assertFalse(layout.didOverflowHeight)
                 val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
-                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, chipHeight().value, 1f)
+                val visibleHeight = visibleChip.bottom - visibleChip.top
+                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, visibleHeight.value, 1f)
             }
         }
     }
