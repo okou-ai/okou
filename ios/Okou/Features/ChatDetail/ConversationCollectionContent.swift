@@ -141,7 +141,7 @@ final class ConversationCollectionContent<Content: View> {
     let source = input.source
     if case .work(let section, false, _, _) = row.content { return section.endTime != nil }
     guard case .message(let message, _, _, nil, false, false, _, let sources) = row.content,
-      source.addsNoDeliverables(sources, below: message),
+      sources.isEmpty,
       message.attachments.isEmpty, message.text.utf8.count <= 8_192
     else { return false }
     if message.role == .assistant {
@@ -224,8 +224,8 @@ final class ConversationCollectionContent<Content: View> {
       guard
         case .message(let message, _, _, nil, false, false, _, let sources) =
           displayedRows[id]?.content,
-        message.role == .assistant, source.addsNoDeliverables(sources, below: message),
-        message.attachments.isEmpty,
+        sources.isEmpty,
+        message.role == .assistant, message.attachments.isEmpty,
         (250...8_192).contains(message.text.utf8.count),
         let plan = source.markdown.cachedPlan(
           for: message.text, context: source.renderContext(message))
