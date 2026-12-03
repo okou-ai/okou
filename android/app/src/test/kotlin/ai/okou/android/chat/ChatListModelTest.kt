@@ -1278,7 +1278,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                 listOf(CHAT_PERSONAL),
                 chatListGroups(restored).flatMap { it.threads }.map { it.id },
             )
-            assertTrue(restored.markAllReadTargets().isEmpty())
+            assertFalse(restored.canMarkAllRead())
 
             relaunched.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead)
             runCurrent()
@@ -1675,299 +1675,102 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun bulkReadCompletesWhileIndicatorsRefreshAndKeepsNewerUnreadActivity() = runTest {
-        val write = CompletableDeferred<ReadState>()
-        val readback = CompletableDeferred<Indicators>()
-        val readbackStarted = CompletableDeferred<Unit>()
+    fun bulkReadUsesOneWriteAndRefreshesAfterAnOlderIndicatorRequest() = runTest {
         fun unread(time: String) =
             Indicators(
                 mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
                 mapOf(CHAT_PERSONAL to time),
             )
+
+        val original = unread(CHAT_DATE)
         val newer = unread("2026-11-13T00:01:00.000Z")
+        val write = CompletableDeferred<Unit>()
+        val olderRead = CompletableDeferred<Indicators>()
+        val readback = CompletableDeferred<Indicators>()
+        val readbackStarted = CompletableDeferred<Unit>()
+        var submissions = 0
         val source =
             object : Service() {
-                    override suspend fun markRead(
-                        threadId: String,
-                        throughEventId: String?,
-                    ): ReadState {
-                        assertNull(throughEventId)
-                        return write.await()
+                    override suspend fun markAllRead() {
+                        submissions++
+                        write.await()
                     }
                 }
-                .apply { statusRead = { unread(CHAT_DATE) } }
+                .apply { statusRead = { original } }
         withCatchUpModel(source) { model ->
             model.refresh()
             advanceUntilIdle()
+            source.statusRead = { olderRead.await() }
+            model.refreshIndicators()
+            runCurrent()
+
+            model.markAllRead()
             model.markAllRead()
             runCurrent()
-            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
+            val pending = model.uiState.value
+            assertEquals(1, submissions)
+            assertTrue(pending.markingAllRead)
+            assertFalse(pending.canMarkAllRead())
+            assertTrue(pending.isUnread(CHAT_PERSONAL))
+            assertTrue(pending.pendingRowActions.isEmpty())
 
-            source.statusRead = { newer }
-            model.refreshIndicators()
-            runCurrent()
-            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
-
-            source.statusRead = { throw ApiFailure.Http(503, null, null, null) }
-            model.refreshIndicators()
-            runCurrent()
             source.statusRead = {
                 readbackStarted.complete(Unit)
                 readback.await()
             }
-            write.complete(ReadState(CHAT_DATE))
+            write.complete(Unit)
             runCurrent()
-            val settled = model.uiState.value
-            assertTrue(readbackStarted.isCompleted)
-            assertEquals(ChatReadPhase.Loading, settled.indicatorsPhase)
-            assertFalse(settled.markingAllRead)
-            assertTrue(settled.markAllReadFailures.isEmpty())
-            assertTrue(settled.isUnread(CHAT_PERSONAL))
+            assertFalse(readbackStarted.isCompleted)
+            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
 
+            olderRead.complete(original)
+            runCurrent()
+            assertTrue(readbackStarted.isCompleted)
             readback.complete(newer)
             advanceUntilIdle()
-            assertTrue(model.uiState.value.markAllReadFailures.isEmpty())
-            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
-        }
-    }
 
-    @Test
-    fun bulkReadUpdatesEachConfirmedChatAndReportsPartialSuccess() = runTest {
-        val personal = CompletableDeferred<ReadState>()
-        val other = CompletableDeferred<ReadState>()
-        val unreadBefore =
-            Indicators(
-                mapOf(
-                    CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD,
-                    CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD,
-                ),
-                mapOf(CHAT_PERSONAL to CHAT_DATE, CHAT_IN_PROJECT to CHAT_DATE),
-            )
-        val unreadAfter =
-            Indicators(
-                mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD),
-                mapOf(CHAT_IN_PROJECT to CHAT_DATE),
-            )
-        val source =
-            object : Service() {
-                    override suspend fun markRead(threadId: String, throughEventId: String?) =
-                        if (threadId == CHAT_PERSONAL) personal.await() else other.await()
-                }
-                .apply {
-                    statusRead = { unreadBefore }
-                    listRead = {
-                        page(
-                            listOf(
-                                chatEventWire(),
-                                chatEventWire(
-                                    id = "77777777-7777-4777-8777-777777777777",
-                                    seq = 18,
-                                    thread = CHAT_IN_PROJECT,
-                                ),
-                            ),
-                        )
-                    }
-                }
-        withCatchUpModel(source) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.selectFilter(ChatListFilter.Unread)
-            model.markAllRead()
-            runCurrent()
-            assertTrue(model.uiState.value.unreadChatIds().isEmpty())
-
-            personal.complete(ReadState(CHAT_DATE))
-            runCurrent()
-            val partial = model.uiState.value
-            assertTrue(partial.markingAllRead)
-            assertTrue(partial.unreadChatIds().isEmpty())
-
-            source.statusRead = { unreadAfter }
-            other.completeExceptionally(ApiFailure.Http(409, null, null, null))
-            advanceUntilIdle()
             val settled = model.uiState.value
-            assertEquals(setOf(CHAT_IN_PROJECT), settled.unreadChatIds())
-            assertEquals(ChatMarkAllReadFailure(1, 1), settled.markAllReadFailures.single())
-        }
-    }
-
-    @Test
-    fun bulkReadRetainsAmbiguousWriteThroughAnInterveningRefresh() = runTest {
-        val otherWrite = CompletableDeferred<ReadState>()
-        val lookedUp = mutableListOf<String>()
-        val source =
-            object : Service() {
-                    override suspend fun markRead(
-                        threadId: String,
-                        throughEventId: String?,
-                    ): ReadState {
-                        if (threadId == CHAT_PERSONAL)
-                            throw ApiFailure.Network(IOException("response lost"))
-                        return otherWrite.await()
-                    }
-
-                    override suspend fun threadDetail(threadId: String): ThreadDetail {
-                        lookedUp.add(threadId)
-                        return ThreadDetail(CHAT_DATE, false)
-                    }
-                }
-                .apply {
-                    statusRead = {
-                        Indicators(
-                            mapOf(
-                                CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD,
-                                CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD,
-                            ),
-                            mapOf(CHAT_PERSONAL to CHAT_DATE, CHAT_IN_PROJECT to CHAT_DATE),
-                        )
-                    }
-                    listRead = {
-                        page(
-                            listOf(
-                                chatEventWire(),
-                                chatEventWire(
-                                    id = "77777777-7777-4777-8777-777777777777",
-                                    seq = 18,
-                                    thread = CHAT_IN_PROJECT,
-                                ),
-                            ),
-                        )
-                    }
-                }
-        withCatchUpModel(source) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.markAllRead()
-            runCurrent()
-
-            model.refreshIndicators()
-            runCurrent()
-            assertTrue(model.uiState.value.markingAllRead)
-            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
-            assertTrue(lookedUp.isEmpty())
-
-            source.statusRead = { Indicators(emptyMap(), emptyMap()) }
-            otherWrite.complete(ReadState(CHAT_DATE))
-            advanceUntilIdle()
-            assertEquals(listOf(CHAT_PERSONAL), lookedUp)
-            val settled = model.uiState.value
-            assertTrue(settled.unreadChatIds().isEmpty())
+            assertEquals(newer, settled.indicators)
+            assertFalse(settled.markingAllRead)
             assertTrue(settled.markAllReadFailures.isEmpty())
+            assertEquals(1, submissions)
         }
     }
 
     @Test
-    fun bulkReadDistinguishesFailedConnectionFromMissingReadbackEvidence() = runTest {
-        for (connectionFailed in listOf(false, true)) {
-            val source =
-                object : Service() {
-                        override suspend fun markRead(
-                            threadId: String,
-                            throughEventId: String?,
-                        ): ReadState {
-                            if (connectionFailed) throw ApiFailure.Network(ConnectException())
-                            statusRead = { Indicators(emptyMap(), emptyMap()) }
-                            throw IOException("response lost")
-                        }
-                    }
-                    .apply {
-                        statusRead = {
-                            Indicators(
-                                mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
-                                mapOf(CHAT_PERSONAL to CHAT_DATE),
-                            )
-                        }
-                    }
-            withCatchUpModel(source) { model ->
-                model.refresh()
-                advanceUntilIdle()
-                model.markAllRead()
-                advanceUntilIdle()
-                val state = model.uiState.value
-                assertEquals(connectionFailed, state.isUnread(CHAT_PERSONAL))
-                assertEquals(
-                    ChatMarkAllReadFailure(0, 1),
-                    state.markAllReadFailures.single(),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun bulkReadCountsAnAmbiguousWriteWhenTheServerCursorConfirmsIt() = runTest {
-        val lookedUp = mutableListOf<String>()
+    fun aLostBulkReadResponseReportsOneFailureAndUsesTheServerReadback() = runTest {
+        val original =
+            Indicators(
+                mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
+                mapOf(CHAT_PERSONAL to CHAT_DATE),
+            )
+        val readback = CompletableDeferred<Indicators>()
+        var submissions = 0
         val source =
             object : Service() {
-                    override suspend fun markRead(
-                        threadId: String,
-                        throughEventId: String?,
-                    ): ReadState {
+                    override suspend fun markAllRead() {
+                        submissions++
+                        statusRead = { readback.await() }
                         throw ApiFailure.Network(IOException("response lost"))
                     }
-
-                    override suspend fun threadDetail(threadId: String): ThreadDetail {
-                        lookedUp.add(threadId)
-                        return ThreadDetail(CHAT_DATE, false)
-                    }
                 }
-                .apply {
-                    statusRead = {
-                        Indicators(
-                            mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
-                            mapOf(CHAT_PERSONAL to CHAT_DATE),
-                        )
-                    }
-                }
+                .apply { statusRead = { original } }
         withCatchUpModel(source) { model ->
             model.refresh()
             advanceUntilIdle()
             model.markAllRead()
+            runCurrent()
+
+            val failed = model.uiState.value
+            assertFalse(failed.markingAllRead)
+            assertEquals(1, failed.markAllReadFailures.size)
+            assertTrue(failed.isUnread(CHAT_PERSONAL))
+
+            readback.complete(Indicators(emptyMap(), emptyMap()))
             advanceUntilIdle()
-            assertEquals(listOf(CHAT_PERSONAL), lookedUp)
-            assertTrue(model.uiState.value.markAllReadFailures.isEmpty())
+            assertEquals(1, submissions)
             assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
-        }
-    }
-
-    @Test
-    fun aBulkReadConnectionFailureCannotPublishAnEarlierUnconfirmedRead() = runTest {
-        var attempts = 0
-        val source =
-            object : Service() {
-                    override suspend fun markRead(
-                        threadId: String,
-                        throughEventId: String?,
-                    ): ReadState {
-                        if (++attempts == 1) throw ApiFailure.Network(IOException("Response lost"))
-                        throw ApiFailure.Network(ConnectException("Unreachable"))
-                    }
-                }
-                .apply {
-                    statusRead = {
-                        Indicators(
-                            mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
-                            mapOf(CHAT_PERSONAL to CHAT_DATE),
-                        )
-                    }
-                }
-        withCatchUpModel(source) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            source.statusRead = { throw IOException("Status unavailable") }
-            model.markAllRead()
-            advanceUntilIdle()
-            val failure = ChatMarkAllReadFailure(0, 1)
-            assertEquals(listOf(failure), model.uiState.value.markAllReadFailures)
-            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
-
-            model.markAllRead()
-            advanceUntilIdle()
-            assertEquals(2, attempts)
-            assertEquals(
-                listOf(failure, failure),
-                model.uiState.value.markAllReadFailures,
-            )
-            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertFalse(model.uiState.value.canMarkAllRead())
         }
     }
 }

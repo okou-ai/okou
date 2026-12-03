@@ -137,14 +137,15 @@ class ChatReplayTest {
             },
         )
         val active =
-            checkNotNull(state.indicators)
-                .copy(threads = mapOf(projectRow.id to IndicatorsThreadsValue.ACTIVE))
-        assertEquals(
-            projectRow,
-            chatListGroups(state.copy(indicators = active)).first().threads.single(),
-        )
-        val read = state.copy(indicators = active.copy(unreadAt = emptyMap()))
-        assertTrue(chatListGroups(read).all { it.threads.isEmpty() })
+            state.copy(
+                indicators =
+                    Indicators(mapOf(projectRow.id to IndicatorsThreadsValue.ACTIVE), emptyMap()),
+                readIntents =
+                    mapOf(projectRow.id to ChatReadIntent(ChatRowAction.MarkUnread, null)),
+            )
+        assertFalse(active.isUnread(projectRow.id))
+        assertTrue(chatListGroups(active).all { it.threads.isEmpty() })
+        assertTrue(ChatRowAction.MarkUnread in active.rowActions(projectRow))
     }
 
     @Test
@@ -311,7 +312,7 @@ class ChatReplayTest {
             collapsedProjectActivity(listOf(running, unread), indicators, unreadIds),
         )
         assertEquals(
-            ProjectActivity(unread = 1, running = 1),
+            ProjectActivity(unread = 0, running = 1),
             collapsedProjectActivity(
                 listOf(running.copy(muted = false), unread.copy(muted = true)),
                 indicators,
