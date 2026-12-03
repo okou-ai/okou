@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { MsgPack } from "ably/modular";
+import { http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it } from "vitest";
+import { array, literal, object, string } from "zod";
 import {
   chatThreadMarkReadContract,
   chatThreadsContract,
@@ -9,10 +12,11 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 
 import { testContext, accept } from "../../../__tests__/test-context";
-import { mockOptionalEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise } from "../../utils";
+import { createDeferredPromise, joinAll } from "../../utils";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -32,10 +36,87 @@ const runs = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
 const webhooks = createWebhookCallbackApi(context);
 
+beforeEach(() => {
+  // The REST client can cache this key during a case's setup traffic.
+  mockEnv("ABLY_API_KEY", "readcursor.key:fixture-secret");
+});
+
 interface CursorFixture {
   readonly actor: ApiTestUser;
   readonly threadId: string;
   readonly orgId: string;
+}
+
+interface AblyPublishRequest {
+  readonly channel: string;
+  readonly request: Request;
+}
+
+const ablyCursorMessages = array(
+  object({
+    name: string(),
+    encoding: literal("json"),
+    data: string().transform((data): unknown => {
+      return JSON.parse(data);
+    }),
+  }),
+);
+
+function captureAblyPublishes(): AblyPublishRequest[] {
+  const requests: AblyPublishRequest[] = [];
+  server.use(
+    http.post(
+      "https://main.realtime.ably.net/channels/:channelName/messages",
+      ({ request, params }) => {
+        requests.push({ channel: String(params.channelName), request });
+        return HttpResponse.json({ serials: [null] }, { status: 201 });
+      },
+    ),
+  );
+  context.mocks.ably.useRealPublish.mockReturnValue(true);
+  return requests;
+}
+
+async function expectReadCursorPublish(
+  requests: AblyPublishRequest[],
+  { actor, orgId, threadId }: CursorFixture,
+  lastReadAt: string | null,
+): Promise<void> {
+  await flushWaitUntilForTest();
+  if (
+    typeof MsgPack !== "object" ||
+    MsgPack === null ||
+    !("decode" in MsgPack) ||
+    typeof MsgPack.decode !== "function"
+  ) {
+    throw new Error("Expected the Ably MessagePack codec");
+  }
+  const { decode } = MsgPack;
+  const publications = await joinAll(
+    requests.splice(0).map(async ({ channel, request }) => {
+      const body = await request.arrayBuffer();
+      return { channel, messages: ablyCursorMessages.parse(decode(body)) };
+    }),
+  );
+  expect(publications).toStrictEqual([
+    {
+      channel: `user-org:${actor.userId}:${orgId}`,
+      messages: [
+        {
+          name: "chatThreadReadCursorUpdated",
+          encoding: "json",
+          data: { threadId, lastReadAt },
+        },
+      ],
+    },
+  ]);
+}
+
+async function countAblyPublishes(
+  requests: readonly AblyPublishRequest[],
+): Promise<number> {
+  await flushWaitUntilForTest();
+  return requests.length;
 }
 
 function actorOrgId(actor: ApiTestUser): string {
@@ -169,7 +250,7 @@ async function duringAuthentication<T, R>(
       resumed.resolve(undefined);
     }
   });
-  return await Promise.all([response, concurrent]);
+  return await joinAll([response, concurrent]);
 }
 
 async function createReplyThread(args: { readonly inProject?: boolean } = {}) {
@@ -301,37 +382,26 @@ describe("chat thread read cursor", () => {
   it("advances a read to the latest terminal marker and repeats without a second invalidation", async () => {
     const fixture = await createUnreadCursorFixture();
     const before = await readCursor(fixture);
-    context.mocks.ably.channelGet.mockClear();
-    context.mocks.ably.publish.mockClear();
+    const publications = captureAblyPublishes();
 
     const first = await chat.markThreadRead(fixture.actor, fixture.threadId);
     expect(first.lastReadAt).not.toBe(before);
-    expect(context.mocks.ably.channelGet.mock.calls).toStrictEqual([
-      [`user-org:${fixture.actor.userId}:${fixture.orgId}`],
-    ]);
-    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-      "chatThreadReadCursorUpdated",
-      {
-        threadId: fixture.threadId,
-        lastReadAt: first.lastReadAt,
-      },
-    );
+    await expectReadCursorPublish(publications, fixture, first.lastReadAt);
 
     // The repeat advances nothing, so it reports the stored cursor and
     // publishes no second invalidation.
-    context.mocks.ably.publish.mockClear();
     const repeated = await chat.markThreadRead(fixture.actor, fixture.threadId);
     expect(repeated.lastReadAt).toBe(first.lastReadAt);
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(countAblyPublishes(publications)).resolves.toBe(0);
     await expect(readCursor(fixture)).resolves.toBe(first.lastReadAt);
   });
 
   it("accepts competing marks and publishes only the committed cursor advance", async () => {
     const fixture = await createUnreadCursorFixture();
     const before = await readCursor(fixture);
-    context.mocks.ably.publish.mockClear();
+    const publications = captureAblyPublishes();
 
-    const responses = await Promise.all([
+    const responses = await joinAll([
       chat.markThreadRead(fixture.actor, fixture.threadId),
       chat.markThreadRead(fixture.actor, fixture.threadId),
     ]);
@@ -342,15 +412,7 @@ describe("chat thread read cursor", () => {
     for (const response of responses) {
       expect([before, stored]).toContain(response.lastReadAt);
     }
-    expect(context.mocks.ably.publish.mock.calls).toStrictEqual([
-      [
-        "chatThreadReadCursorUpdated",
-        {
-          threadId: fixture.threadId,
-          lastReadAt: stored,
-        },
-      ],
-    ]);
+    await expectReadCursorPublish(publications, fixture, stored);
     await expect(unreadThreadIds(fixture)).resolves.not.toContain(
       fixture.threadId,
     );
@@ -361,27 +423,27 @@ describe("chat thread read cursor", () => {
     const before = await readCursor(fixture);
     const orgless = bdd.user({ userId: fixture.actor.userId, orgId: null });
     const otherOrg = bdd.user({ userId: fixture.actor.userId });
-    context.mocks.ably.publish.mockClear();
+    const publications = captureAblyPublishes();
 
     await chat.requestMarkThreadRead(orgless, fixture.threadId, [400]);
     await chat.requestMarkThreadUnread(orgless, fixture.threadId, [400]);
     await chat.requestMarkThreadRead(otherOrg, fixture.threadId, [404]);
     await chat.requestMarkThreadUnread(otherOrg, fixture.threadId, [404]);
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(countAblyPublishes(publications)).resolves.toBe(0);
     await expect(readCursor(fixture)).resolves.toBe(before);
   });
 
   it("returns 404 for another user's thread and for a missing thread", async () => {
     const fixture = await createCursorFixture();
     const foreign = bdd.user({ orgId: fixture.orgId });
-    context.mocks.ably.publish.mockClear();
+    const publications = captureAblyPublishes();
 
     await chat.requestMarkThreadRead(foreign, fixture.threadId, [404]);
     await chat.requestMarkThreadUnread(foreign, fixture.threadId, [404]);
     await chat.requestMarkThreadRead(fixture.actor, randomUUID(), [404]);
     await chat.requestMarkThreadUnread(fixture.actor, randomUUID(), [404]);
 
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(countAblyPublishes(publications)).resolves.toBe(0);
   });
 
   it("clears the cursor on mark-unread and shows the thread as unread again", async () => {
@@ -403,6 +465,7 @@ describe("displayed chat read boundary", () => {
     const { actor, threadId, projectId } = await createReplyThread({
       inProject: true,
     });
+    const fixture = { actor, threadId, orgId: actorOrgId(actor) };
     const replyA = await startReply(actor, threadId, "A");
     const displayedA = await finishReply(actor, replyA, "A");
     const replyB = await startReply(actor, threadId, "B");
@@ -411,15 +474,13 @@ describe("displayed chat read boundary", () => {
       displayedA.createdAt,
     );
 
-    const [response, completedB] = await duringAuthentication(
+    const [response, { completedB, publications }] = await duringAuthentication(
       () => {
         return confirmDisplayed(actor, threadId, displayedA.id);
       },
       async () => {
-        const result = await finishReply(actor, replyB, "B");
-        context.mocks.ably.channelGet.mockClear();
-        context.mocks.ably.publish.mockClear();
-        return result;
+        const completedB = await finishReply(actor, replyB, "B");
+        return { completedB, publications: captureAblyPublishes() };
       },
     );
     expect(completedB.seqId).toBeGreaterThan(displayedA.seqId);
@@ -427,15 +488,7 @@ describe("displayed chat read boundary", () => {
       status: 200,
       body: { lastReadAt: displayedA.createdAt },
     });
-    expect(context.mocks.ably.channelGet.mock.calls).toStrictEqual([
-      [`user-org:${actor.userId}:${actorOrgId(actor)}`],
-    ]);
-    expect(context.mocks.ably.publish.mock.calls).toStrictEqual([
-      [
-        "chatThreadReadCursorUpdated",
-        { threadId, lastReadAt: displayedA.createdAt },
-      ],
-    ]);
+    await expectReadCursorPublish(publications, fixture, displayedA.createdAt);
     await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
       lastReadAt: displayedA.createdAt,
     });
@@ -454,13 +507,12 @@ describe("displayed chat read boundary", () => {
       }),
     );
 
-    context.mocks.ably.publish.mockClear();
     const repeat = await accept(
       confirmDisplayed(actor, threadId, displayedA.id),
       [200],
     );
     expect(repeat.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(countAblyPublishes(publications)).resolves.toBe(0);
     expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
       completedB.createdAt,
     );
@@ -477,18 +529,14 @@ describe("displayed chat read boundary", () => {
       [200],
     );
     expect(confirmedB.body).toStrictEqual({ lastReadAt: completedB.createdAt });
-    expect(context.mocks.ably.publish).toHaveBeenCalledExactlyOnceWith(
-      "chatThreadReadCursorUpdated",
-      { threadId, lastReadAt: completedB.createdAt },
-    );
+    await expectReadCursorPublish(publications, fixture, completedB.createdAt);
 
-    context.mocks.ably.publish.mockClear();
     const lateA = await accept(
       confirmDisplayed(actor, threadId, displayedA.id),
       [200],
     );
     expect(lateA.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(countAblyPublishes(publications)).resolves.toBe(0);
     await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
       lastReadAt: completedB.createdAt,
     });
@@ -543,7 +591,7 @@ describe("displayed chat read boundary", () => {
     });
     const otherOwner = bdd.user({ orgId });
     const otherWorkspace = bdd.user({ userId: actor.userId });
-    context.mocks.ably.publish.mockClear();
+    const publications = captureAblyPublishes();
 
     await accept(confirmDisplayed(actor, threadId, "not-a-uuid"), [400]);
     await accept(confirmDisplayed(actor, threadId, randomUUID()), [404]);
@@ -554,7 +602,7 @@ describe("displayed chat read boundary", () => {
       confirmDisplayed(otherWorkspace, threadId, terminal.id),
       [404],
     );
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
+    await expect(countAblyPublishes(publications)).resolves.toBe(0);
     await expect(chat.readThread(actor, threadId)).resolves.toStrictEqual(
       detail,
     );
