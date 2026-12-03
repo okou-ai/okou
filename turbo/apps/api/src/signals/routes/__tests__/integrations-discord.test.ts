@@ -6,7 +6,10 @@ import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/int
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -654,6 +657,215 @@ describe("verified Discord integration settings", () => {
     expect(published(admin.userId)).toBe(adminBefore + 1);
     expect(publishedTotal()).toBe(before + 1);
   });
+
+  it(
+    "integrations-discord-032 notifies only the disconnecting user and preserves peers and cached admins",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      configureDiscordApp();
+      const members = workspace();
+      const bdd = createBddApi(context);
+      const runs = createRunsApi(context);
+
+      const orgId = `org_${randomUUID()}`;
+      const otherOrgId = `org_${randomUUID()}`;
+      const ownerSpec: Member = {
+        userId: `user_${randomUUID()}`,
+        orgId,
+        role: "admin",
+      };
+      const peerSpec: Member = {
+        userId: `user_${randomUUID()}`,
+        orgId,
+        role: "member",
+      };
+      const unconnectedAdminSpec: Member = {
+        userId: `user_${randomUUID()}`,
+        orgId,
+        role: "admin",
+      };
+      const unconnectedMemberSpec: Member = {
+        userId: `user_${randomUUID()}`,
+        orgId,
+        role: "member",
+      };
+      const otherOwnerSpec: Member = {
+        userId: `user_${randomUUID()}`,
+        orgId: otherOrgId,
+        role: "admin",
+      };
+
+      for (const cached of [
+        ownerSpec,
+        unconnectedAdminSpec,
+        unconnectedMemberSpec,
+        otherOwnerSpec,
+      ]) {
+        await runs.createCliToken(
+          bdd.user({
+            userId: cached.userId,
+            orgId: cached.orgId,
+            orgRole: cached.role === "admin" ? "org:admin" : "org:member",
+          }),
+        );
+      }
+
+      const owner = await members.member(
+        "admin",
+        ownerSpec.orgId,
+        ownerSpec.userId,
+      );
+      const peer = await members.member(
+        "member",
+        peerSpec.orgId,
+        peerSpec.userId,
+      );
+      const unconnectedAdmin = await members.member(
+        "admin",
+        unconnectedAdminSpec.orgId,
+        unconnectedAdminSpec.userId,
+      );
+      await members.member(
+        "member",
+        unconnectedMemberSpec.orgId,
+        unconnectedMemberSpec.userId,
+      );
+      const otherOwner = await members.member(
+        "admin",
+        otherOwnerSpec.orgId,
+        otherOwnerSpec.userId,
+      );
+
+      const ownerBinding = await bind(owner, { flow: "install" });
+      const peerBinding = await bind(peer, {
+        flow: "connect",
+        guildId: ownerBinding.guildId,
+        guildName: ownerBinding.guildName,
+      });
+      const otherBinding = await bind(otherOwner, { flow: "install" });
+
+      const beforeAll = publishedTotal();
+      const ownerBefore = published(owner.userId);
+
+      const unconnectedStatus = await readStatus(unconnectedAdmin);
+      expect(unconnectedStatus.isConnected).toBeFalsy();
+      expect(publishedTotal()).toBe(beforeAll);
+
+      signIn(owner);
+      const firstDisconnect = await accept(
+        discordApi().disconnect({ headers: SESSION, query: {} }),
+        [200],
+      );
+      expect(firstDisconnect.status).toBe(200);
+      expect(published(owner.userId)).toBe(ownerBefore + 1);
+      expect(publishedTotal()).toBe(beforeAll + 1);
+      expect(channelsPublishedTo(context.mocks, TOPIC).at(-1)).toBe(
+        `user:${owner.userId}`,
+      );
+
+      const peerStatus = await readStatus(peer);
+      expect(peerStatus).toMatchObject({
+        isConnected: true,
+        discordUserId: peerBinding.discordUserId,
+        guildId: ownerBinding.guildId,
+      });
+
+      const otherStatus = await readStatus(otherOwner);
+      expect(otherStatus).toMatchObject({
+        isConnected: true,
+        discordUserId: otherBinding.discordUserId,
+        guildId: otherBinding.guildId,
+      });
+
+      signIn(owner);
+      const secondDisconnect = await accept(
+        discordApi().disconnect({ headers: SESSION, query: {} }),
+        [404],
+      );
+      expect(secondDisconnect.status).toBe(404);
+      expect(publishedTotal()).toBe(beforeAll + 1);
+    },
+  );
+
+  it(
+    "discord-lifecycle-001 removes a departed member's binding only in the affected organization",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      configureDiscordApp();
+      const members = workspace();
+      const webhooks = createWebhookCallbackApi(context);
+      const sharedDiscordUserId = uniqueDiscordSnowflake();
+
+      const departingOrgA = await members.member("admin");
+      const peer = await members.member("member", departingOrgA.orgId);
+      const departingOrgB = await members.member(
+        "admin",
+        `org_${randomUUID()}`,
+        departingOrgA.userId,
+      );
+
+      const orgABinding = await bind(departingOrgA, {
+        flow: "install",
+        discordUserId: sharedDiscordUserId,
+      });
+      const peerBinding = await bind(peer, {
+        flow: "connect",
+        guildId: orgABinding.guildId,
+        guildName: orgABinding.guildName,
+      });
+      const orgBBinding = await bind(departingOrgB, {
+        flow: "install",
+        discordUserId: sharedDiscordUserId,
+      });
+
+      signIn(departingOrgA);
+      await accept(
+        discordApi().setDmSelection({
+          headers: SESSION,
+          body: { connectionId: orgABinding.connectionId },
+        }),
+        [200],
+      );
+
+      context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
+        type: "organizationMembership.deleted",
+        data: {
+          organization: { id: departingOrgA.orgId },
+          public_user_data: { user_id: departingOrgA.userId },
+        },
+      });
+      await webhooks.requestClerkWebhook(
+        "{}",
+        { "content-type": "application/json" },
+        [200],
+      );
+      await flushWaitUntilForTest();
+      await members.revoke(departingOrgA);
+
+      const peerStatus = await readStatus(peer);
+      expect(peerStatus).toMatchObject({
+        isConnected: true,
+        discordUserId: peerBinding.discordUserId,
+        guildId: orgABinding.guildId,
+      });
+
+      const otherOrgStatus = await readStatus(departingOrgB);
+      expect(otherOrgStatus).toMatchObject({
+        isConnected: true,
+        discordUserId: sharedDiscordUserId,
+        guildId: orgBBinding.guildId,
+        dmSelectionConnectionId: null,
+        dmBindings: [
+          {
+            connectionId: orgBBinding.connectionId,
+            guildId: orgBBinding.guildId,
+            guildName: orgBBinding.guildName,
+            workspaceName: WORKSPACE_NAME,
+          },
+        ],
+      });
+    },
+  );
 });
 
 describe("Discord installation link run access", () => {
