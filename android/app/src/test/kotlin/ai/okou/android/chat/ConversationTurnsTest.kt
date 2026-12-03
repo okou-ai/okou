@@ -250,26 +250,22 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
+    fun aSuggestionAppendsVerbatimEveryTime() {
         val first = insertConversationFollowup("Make a checklist with timings", "Make a checklist")
-        assertEquals("Make a checklist with timings\nMake a checklist", first.text)
+        assertEquals("Make a checklist with timingsMake a checklist", first.text)
         assertEquals(TextRange(first.text.length), first.selection)
         val second = insertConversationFollowup(first.text, "Make a checklist")
-        assertEquals(first.text, second.text)
-        assertEquals(TextRange(first.text.indexOf('\n') + 1, first.text.length), second.selection)
+        assertEquals(first.text + "Make a checklist", second.text)
+        assertEquals(TextRange(second.text.length), second.selection)
     }
 
     @Test
-    fun aRepeatedMultilineSuggestionSelectsTheWholeDraftRange() {
-        val prompt = "Make a checklist.\nInclude the deadlines."
+    fun aMultilineSuggestionPreservesItsWhitespace() {
+        val prompt = " Make a checklist.\nInclude the deadlines. "
         val existing = "Existing notes"
         val first = insertConversationFollowup(existing, prompt)
-        assertEquals("$existing\n$prompt", first.text)
-
-        val draft = "${first.text}\nKeep this too."
-        val repeated = insertConversationFollowup(draft, prompt)
-        assertEquals(draft, repeated.text)
-        assertEquals(TextRange(existing.length + 1, first.text.length), repeated.selection)
+        assertEquals(existing + prompt, first.text)
+        assertEquals(TextRange(first.text.length), first.selection)
     }
 
     private fun row(

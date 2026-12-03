@@ -32,6 +32,29 @@ Project targeting and For You use a floating destination above the input.
 Keep text space, selection and neighboring message geometry consistent
 through initialization, focus and submission.
 
+### Reply follow-up
+
+In an existing chat, display the [eligible reply suggestion](conversation.md#completion-and-follow-ups)
+as a standard outlined Material 3 `SuggestionChip`. Show the Material
+Symbols Outlined `lightbulb` and the suggestion text. Use component defaults
+including the label style, icon size and touch target. Ellipsize after two
+lines and expose the complete text to accessibility.
+
+Float the chip at the start of the input frame, 6dp above it, using the
+same alignment as [Send to](#project-target). Keep existing inline draft
+recovery reachable above the input. A slash workflow panel takes precedence
+while open. The chip follows the IME and leaves the input frame in place.
+
+Each tap appends the original suggestion verbatim to the end of the
+current draft and focuses the editor with the caret at the end. Preserve
+existing text, attachments and references. Each tap adds another copy
+with zero added separators. The chip stays available for the same
+eligible reply, and only an explicit Send submits the draft.
+
+Verify repeated taps in a populated draft with attachments, the caret and
+keyboard, sending, returning to the same chat, and a short window with
+large text and conversation feedback.
+
 ## Short windows and keyboard
 
 Choose ordinary or compact composer from application window height before

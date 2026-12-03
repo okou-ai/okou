@@ -6,6 +6,7 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ComposerJournalStore
@@ -14,12 +15,14 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.plainText
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -73,6 +76,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -96,9 +100,10 @@ open class ComposerRootApplication : TestOkouApplication() {
     val sendGate = CountDownLatch(1)
     var preferencesResponse = CompletableDeferred(Unit)
     val journalDirectory by lazy { noBackupFilesDir.resolve("composer-root-${UUID.randomUUID()}") }
+    protected open val simulateHistory = true
 
     override fun onCreate() {
-        fixture = ComposerApiFixture()
+        fixture = ComposerApiFixture(simulateHistory)
         fixture.beforeContextReturn = { contextGate.await() }
         fixture.beforeSendReturn = { sendGate.await() }
         chatService = fixture.service
@@ -121,6 +126,10 @@ open class ComposerRootApplication : TestOkouApplication() {
             }
         }
     }
+}
+
+class FollowupComposerRootApplication : ComposerRootApplication() {
+    override val simulateHistory = false
 }
 
 class DraftModelRootApplication : ComposerRootApplication() {
@@ -208,6 +217,95 @@ internal abstract class ChatComposerRootTestFixture {
             }
         }
         MultipleFailureException.assertEmpty(failures)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = FollowupComposerRootApplication::class,
+)
+internal class FollowupComposerRootTest : ChatComposerRootTestFixture() {
+    @Test
+    fun everyTapAppendsToTheCurrentDraftAndSendKeepsTheAttachment() {
+        val app = compose.activity.application as FollowupComposerRootApplication
+        val fixture = app.fixture
+        val prompt = " Review the checklist."
+        val existing = "Draft"
+        val file =
+            ChatAttachmentReference(
+                "bbaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "checklist.txt",
+                "text/plain",
+                42,
+                "https://example.com/checklist.txt",
+            )
+        fixture.drafts["/api/chat-threads/$CHAT_PERSONAL/draft"] =
+            plainDraftDocument(existing, listOf(file))
+        fixture.chats.followup = { request ->
+            val key =
+                Json.parseToJsonElement(request.body.clone().readUtf8())
+                    .jsonObject
+                    .getValue("userEventId")
+            jsonResponse(
+                """{"userEventId":$key,"followup":{"prompt":${JsonPrimitive(prompt)},"kind":"talk"},"status":"available"}""",
+            )
+        }
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        captureOwners()
+        val input =
+            compose.onNode(
+                hasTestTag("message_input") and hasAnyAncestor(hasTestTag("chat_input_card")),
+            )
+        val chip = compose.onNodeWithTag("conversation_followup")
+        val send = compose.onNodeWithContentDescription("Send")
+        val target = ComposerTarget(CHAT_PERSONAL)
+        awaitConversation { editor?.uiState?.value?.entry(target)?.text == existing }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_followup"), 10_000)
+        chip.performSemanticsAction(SemanticsActions.OnClick) { tap ->
+            tap()
+            tap()
+        }
+        awaitConversation {
+            editor?.uiState?.value?.entry(target)?.text == existing + prompt + prompt
+        }
+        chip.performClick()
+        val updated = existing + prompt + prompt + prompt
+        awaitConversation { editor?.uiState?.value?.entry(target)?.text == updated }
+        input.assertIsFocused().assertTextContains(updated)
+        input.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.TextSelectionRange,
+                TextRange(updated.length),
+            ),
+        )
+        chip.assertIsDisplayed()
+        assertEquals(emptyMap<String, JsonObject>(), fixture.inputs)
+
+        val tap = checkNotNull(chip.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val submit =
+            checkNotNull(
+                send.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        compose.runOnIdle {
+            tap()
+            submit()
+        }
+        compose.waitUntilDoesNotExist(hasTestTag("conversation_followup"), 10_000)
+        app.sendGate.countDown()
+        awaitConversation { fixture.inputs.size == 1 }
+        val parts =
+            fixture.inputs.values
+                .single()
+                .getValue("userMessage")
+                .jsonObject
+                .getValue("parts")
+                .jsonArray
+        assertEquals(updated + prompt, parts[0].jsonObject.getValue("text").jsonPrimitive.content)
+        assertEquals(file.id, parts[1].jsonObject.getValue("fileId").jsonPrimitive.content)
     }
 }
 

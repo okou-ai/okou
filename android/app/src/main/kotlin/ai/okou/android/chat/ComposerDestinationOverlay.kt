@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.dp
 
 private val CardTop = HorizontalAlignmentLine(::minOf)
 private val DestinationExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
-private val DestinationGap = 6.dp
+internal val ComposerFloatingGap = 6.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)
     layout(card.width, card.height, mapOf(CardTop to 0)) { card.placeRelative(0, 0) }
@@ -72,7 +72,7 @@ internal fun composerDestinationHeadroom(interactive: Boolean = false): Dp {
         with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
     val touchHeight =
         if (interactive) LocalViewConfiguration.current.minimumTouchTargetSize.height else 0.dp
-    return maxOf(InputChipDefaults.Height, lineHeight, touchHeight) + DestinationGap
+    return maxOf(InputChipDefaults.Height, lineHeight, touchHeight) + ComposerFloatingGap
 }
 
 @Composable
@@ -119,7 +119,7 @@ internal fun ComposerDestinationOverlay(
                 val visibleCardTop = cardTop.coerceAtLeast(0)
                 destinationLabel.placeRelative(
                     0,
-                    visibleCardTop - destinationLabel.height - DestinationGap.roundToPx(),
+                    visibleCardTop - destinationLabel.height - ComposerFloatingGap.roundToPx(),
                 )
             }
         }

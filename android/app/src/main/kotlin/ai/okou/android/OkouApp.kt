@@ -2611,10 +2611,14 @@ internal fun OkouApp(
                                     composerTarget != null &&
                                         composer != null &&
                                         (newTarget != null || pendingNewChat == null)
-                                var followup by
-                                    remember(chatTarget, confirmedTarget) {
-                                        mutableStateOf<String?>(null)
-                                    }
+                                val followupAction =
+                                    if (
+                                        hasComposer && confirmedTarget != null && chatTarget != null
+                                    )
+                                        remember(composer, chatTarget, confirmedTarget) {
+                                            mutableStateOf<((String) -> Unit)?>(null)
+                                        }
+                                    else null
                                 when (target) {
                                     WorkspaceTarget.ForYou ->
                                         if (
@@ -2658,10 +2662,7 @@ internal fun OkouApp(
                                                 dismissQueue = { queueOpenState?.value = false },
                                                 codeReading = codeReading,
                                                 readVisit = conversationReadVisit,
-                                                onFollowup =
-                                                    if (hasComposer && confirmedTarget != null) {
-                                                        { prompt -> followup = prompt }
-                                                    } else null,
+                                                onFollowup = followupAction?.value,
                                                 artifactActions =
                                                     thread?.let {
                                                         conversationArtifactActions(it.id)
@@ -2812,8 +2813,7 @@ internal fun OkouApp(
                                             composer,
                                             composerTarget,
                                             modifier = contentWidth,
-                                            followup = followup,
-                                            onFollowupInserted = { followup = null },
+                                            followupAction = followupAction,
                                             beforeSend = {
                                                 if (wideWelcome)
                                                     startNewChat(null, resetDestination = false)

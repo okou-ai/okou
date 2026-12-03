@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -129,8 +130,7 @@ internal fun ChatComposerField(
     model: ChatComposerModel,
     target: ComposerTarget,
     modifier: Modifier = Modifier,
-    followup: String? = null,
-    onFollowupInserted: () -> Unit = {},
+    followupAction: MutableState<((String) -> Unit)?>? = null,
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
@@ -429,14 +429,20 @@ internal fun ChatComposerField(
             restoreKeyboard = false
         }
     }
-    LaunchedEffect(target, followup, hasDraft) {
-        if (followup == null || !hasDraft) return@LaunchedEffect
-        val editor = latestInput
-        val updated = insertConversationFollowup(editor.value.text, followup)
-        editor.edit(updated)
-        if (updated.text != editor.value.text) model.edit(target, updated.text)
-        onFollowupInserted()
-        editorFocus.requestFocus()
+    if (followupAction != null && hasDraft && editAvailable) {
+        val append by
+            rememberUpdatedState<(String) -> Unit> { prompt ->
+                val updated =
+                    insertConversationFollowup(model.uiState.value.entry(target).text, prompt)
+                latestInput.edit(updated)
+                model.edit(target, updated.text)
+                editorFocus.requestFocus()
+                keyboard?.show()
+            }
+        DisposableEffect(followupAction) {
+            followupAction.value = { append(it) }
+            onDispose { followupAction.value = null }
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(target.key, focusOnOpen, hasDraft) {
@@ -817,16 +823,7 @@ internal fun ChatComposerField(
 }
 
 internal fun insertConversationFollowup(text: String, prompt: String): TextFieldValue {
-    var start = text.indexOf(prompt)
-    while (start in text.indices) {
-        val end = start + prompt.length
-        val wholeLines =
-            (start == 0 || text[start - 1] == '\n') && (end == text.length || text[end] == '\n')
-        if (wholeLines) return TextFieldValue(text, TextRange(start, end))
-        start = text.indexOf(prompt, start + 1)
-    }
-    val separator = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
-    val result = text + separator + prompt
+    val result = text + prompt
     return TextFieldValue(result, TextRange(result.length))
 }
 
