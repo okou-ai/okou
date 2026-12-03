@@ -2583,10 +2583,8 @@
       "commentLabel": "Zusätzliches Feedback (optional)",
       "commentPlaceholder": "Was hattest du erwartet? (optional)",
       "description": "Wähle einen Grund aus oder schreibe einen Kommentar. Du kannst das Feedback auch ohne Angaben absenden.",
-      "dislike": "Antwort gefällt mir nicht",
       "goodResponse": "Gute Antwort",
       "label": "Antwort bewerten",
-      "like": "Antwort gefällt mir",
       "reasons": {
         "formatting": "Schlecht formatiert",
         "inaccurate": "Falsches Ergebnis",
@@ -2596,8 +2594,6 @@
         "slow": "Zu langsam oder hängt"
       },
       "reasonsLabel": "Gründe (optional)",
-      "removeDislike": "„Gefällt mir nicht“ zurücknehmen",
-      "removeLike": "„Gefällt mir“ zurücknehmen",
       "submit": "Feedback senden",
       "submitFailed": "Dein Feedback konnte nicht gesendet werden. Versuche es erneut.",
       "thanks": "Danke für dein Feedback",

@@ -2629,10 +2629,8 @@
       "commentLabel": "Commentaire supplémentaire (facultatif)",
       "commentPlaceholder": "Dites-nous ce que vous attendiez (facultatif)",
       "description": "Choisissez un motif ou ajoutez un commentaire. Vous pouvez aussi envoyer sans rien renseigner.",
-      "dislike": "Je n’aime pas cette réponse",
       "goodResponse": "Bonne réponse",
       "label": "Évaluer la réponse",
-      "like": "J’aime cette réponse",
       "reasons": {
         "formatting": "Mise en forme peu soignée",
         "inaccurate": "Résultat inexact",
@@ -2642,8 +2640,6 @@
         "slow": "Trop lent ou bloqué"
       },
       "reasonsLabel": "Motifs (facultatifs)",
-      "removeDislike": "Retirer la mention « Je n’aime pas »",
-      "removeLike": "Retirer la mention « J’aime »",
       "submit": "Envoyer mon avis",
       "submitFailed": "Impossible d’envoyer votre avis. Réessayez.",
       "thanks": "Merci pour votre avis",

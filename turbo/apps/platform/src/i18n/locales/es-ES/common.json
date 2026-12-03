@@ -2629,10 +2629,8 @@
       "commentLabel": "Comentario adicional (opcional)",
       "commentPlaceholder": "Cuéntanos qué esperabas (opcional)",
       "description": "Puedes elegir un motivo, añadir un comentario o enviar sin completar nada.",
-      "dislike": "No me gusta la respuesta",
       "goodResponse": "Buena respuesta",
       "label": "Valorar respuesta",
-      "like": "Me gusta la respuesta",
       "reasons": {
         "formatting": "Formato deficiente",
         "inaccurate": "Resultado incorrecto",
@@ -2642,8 +2640,6 @@
         "slow": "Demasiado lento o bloqueado"
       },
       "reasonsLabel": "Motivos (opcionales)",
-      "removeDislike": "Quitar «No me gusta»",
-      "removeLike": "Quitar «Me gusta»",
       "submit": "Enviar comentarios",
       "submitFailed": "No se pudieron enviar tus comentarios. Inténtalo de nuevo.",
       "thanks": "Gracias por tus comentarios",
