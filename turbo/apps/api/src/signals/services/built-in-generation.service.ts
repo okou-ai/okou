@@ -12,7 +12,7 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishBuiltInGenerationChanged } from "../external/realtime";
 import { artifactFileReference } from "./private-artifact-storage.service";
-import { recordFreeImageUsage$ } from "./free-image-quota.service";
+import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
 
 const ACTIVE_BUILT_IN_GENERATION_STATUSES = ["queued", "running"] as const;
 
@@ -540,41 +540,60 @@ export const completeBuiltInGenerationJob$ = command(
     const result = builtInGenerationIsPrivate(policy.request)
       ? privateGenerationResult(args.result)
       : args.result;
+    const completed = writeDb.$with("completed_job").as(
+      writeDb
+        .update(builtInGenerationJobs)
+        .set({
+          status: "completed",
+          result,
+          error: null,
+          completedAt: nowDate(),
+          updatedAt: nowDate(),
+        })
+        .where(
+          and(
+            eq(builtInGenerationJobs.id, args.generationId),
+            inArray(builtInGenerationJobs.status, [
+              ...ACTIVE_BUILT_IN_GENERATION_STATUSES,
+            ]),
+          ),
+        )
+        .returning({
+          id: builtInGenerationJobs.id,
+          type: builtInGenerationJobs.type,
+          status: builtInGenerationJobs.status,
+          userId: builtInGenerationJobs.userId,
+          result: builtInGenerationJobs.result,
+          request: builtInGenerationJobs.request,
+          error: builtInGenerationJobs.error,
+          createdAt: builtInGenerationJobs.createdAt,
+          startedAt: builtInGenerationJobs.startedAt,
+          completedAt: builtInGenerationJobs.completedAt,
+        }),
+    );
+    // Counted in the completing statement, so a failure leaves the job active
+    // for the provider retry and a replay that completes nothing counts nothing.
+    // Only free-plan members admitted under the limit have a usage row.
+    const counted = writeDb.$with("counted_free_image").as(
+      writeDb
+        .update(freeImageQuotas)
+        .set({ usedCount: sql`${freeImageQuotas.usedCount} + 1` })
+        .from(completed)
+        .where(
+          and(
+            eq(freeImageQuotas.userId, completed.userId),
+            eq(completed.type, "image"),
+          ),
+        )
+        .returning({ userId: freeImageQuotas.userId }),
+    );
     const [job] = await writeDb
-      .update(builtInGenerationJobs)
-      .set({
-        status: "completed",
-        result,
-        error: null,
-        completedAt: nowDate(),
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          eq(builtInGenerationJobs.id, args.generationId),
-          inArray(builtInGenerationJobs.status, [
-            ...ACTIVE_BUILT_IN_GENERATION_STATUSES,
-          ]),
-        ),
-      )
-      .returning({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      });
+      .with(completed, counted)
+      .select()
+      .from(completed);
     signal.throwIfAborted();
     if (!job) {
       return;
-    }
-    if (job.type === "image") {
-      await set(recordFreeImageUsage$, job.userId, signal);
     }
     await publishJobSafely(job);
   },

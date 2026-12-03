@@ -3,7 +3,7 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { builtInGenerationJobs } from "@okouai/db/schema/built-in-generation-job";
 import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
-import { and, count, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { nowDate } from "../../lib/time";
 import { clerk$ } from "../external/clerk";
@@ -90,9 +90,11 @@ const currentFreeImageUsage$ = command(
     }
     const user = await findClerkUser(get(clerk$), userId, signal);
     signal.throwIfAborted();
-    const registeredAt =
-      user?.createdAt === undefined ? now : new Date(user.createdAt);
-    const resetsAt = nextResetAt(registeredAt, now);
+    // Clerk owns the registration time; never admit without the cycle anchor.
+    if (user?.createdAt === undefined) {
+      throw new Error(`Clerk registration time is unavailable for ${userId}`);
+    }
+    const resetsAt = nextResetAt(new Date(user.createdAt), now);
     await db
       .insert(freeImageQuotas)
       .values({ userId, usedCount: 0, resetsAt })
@@ -137,35 +139,20 @@ export const checkFreeImageQuota$ = command(
     if (args.runId === undefined) {
       return null;
     }
-    // In-flight images count toward the Run so concurrent batches stop at four.
-    const [runImages] = await db
-      .select({ value: count() })
-      .from(builtInGenerationJobs)
-      .where(
-        and(
-          eq(builtInGenerationJobs.runId, args.runId),
-          eq(builtInGenerationJobs.type, "image"),
-          ne(builtInGenerationJobs.status, "failed"),
-        ),
-      );
+    // In-flight images count toward the Run. Requests admitted at the same
+    // moment can still pass together, which the limit accepts without locks.
+    const runImages = await db.$count(
+      builtInGenerationJobs,
+      and(
+        eq(builtInGenerationJobs.runId, args.runId),
+        eq(builtInGenerationJobs.type, "image"),
+        ne(builtInGenerationJobs.status, "failed"),
+      ),
+    );
     signal.throwIfAborted();
-    if ((runImages?.value ?? 0) >= FREE_IMAGE_RUN_LIMIT) {
+    if (runImages >= FREE_IMAGE_RUN_LIMIT) {
       return runLimitReached();
     }
     return null;
-  },
-);
-
-/**
- * Counts one completed image. Only members admitted under the free-plan limit
- * have a row, so paid generations leave usage unchanged.
- */
-export const recordFreeImageUsage$ = command(
-  async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
-    await set(writeDb$)
-      .update(freeImageQuotas)
-      .set({ usedCount: sql`${freeImageQuotas.usedCount} + 1` })
-      .where(eq(freeImageQuotas.userId, userId));
-    signal.throwIfAborted();
   },
 );

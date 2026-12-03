@@ -14,6 +14,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { userModelPreferenceRoutes } from "../user-model-preference";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -104,6 +105,40 @@ async function settleImage(
   await flushWaitUntilForTest();
 }
 
+/** Cancels a Plan through Stripe so the workspace returns to the free plan. */
+async function cancelPlan(
+  fixture: Awaited<ReturnType<typeof createImageRun>>,
+  subscriptionId: string,
+): Promise<void> {
+  await createWebhookCallbackApi(context).postStripeEvent(
+    {
+      id: `evt_free_image_plan_deleted_${randomUUID()}`,
+      type: "customer.subscription.deleted",
+      created: Math.floor(now() / 1000),
+      data: {
+        object: {
+          id: subscriptionId,
+          customer: fixture.customerId,
+          status: "canceled",
+          metadata: {},
+          items: { data: [{ price: { id: env("OKOU_PRICE_PRO")?.[0] } }] },
+        },
+      },
+    },
+    [200],
+    fixture.run,
+  );
+  await flushWaitUntilForTest();
+  mocks.clerk.session(fixture.userId, fixture.orgId);
+  const status = await accept(
+    setupApp({ context, routes: billingStatusRoutes })(
+      billingStatusContract,
+    ).get({ headers: authHeaders() }),
+    [200],
+  );
+  expect(status.body).toMatchObject({ tier: "limited-free-1" });
+}
+
 describe("free-plan built-in image limits", () => {
   beforeEach(() => {
     context.mocks.s3.send.mockResolvedValue({});
@@ -119,34 +154,8 @@ describe("free-plan built-in image limits", () => {
   it("allows four images per free-plan Run and does not count failed images", async () => {
     const fixture = await createImageRun(context, "gpt-image-1", 10_000);
     await fixture.run(async () => {
-      // Cancel the Plan through Stripe so the Run's workspace is on the free plan.
-      await createWebhookCallbackApi(context).postStripeEvent(
-        {
-          id: `evt_free_image_plan_deleted_${randomUUID()}`,
-          type: "customer.subscription.deleted",
-          created: Math.floor(now() / 1000),
-          data: {
-            object: {
-              id: fixture.subscriptionId,
-              customer: fixture.customerId,
-              status: "canceled",
-              metadata: {},
-              items: { data: [{ price: { id: env("OKOU_PRICE_PRO")?.[0] } }] },
-            },
-          },
-        },
-        [200],
-        fixture.run,
-      );
-      await flushWaitUntilForTest();
-      mocks.clerk.session(fixture.userId, fixture.orgId);
-      const status = await accept(
-        setupApp({ context, routes: billingStatusRoutes })(
-          billingStatusContract,
-        ).get({ headers: authHeaders() }),
-        [200],
-      );
-      expect(status.body).toMatchObject({ tier: "limited-free-1" });
+      await cancelPlan(fixture, fixture.subscriptionId);
+      mockClerkUsers(context, [{ id: fixture.userId, createdAt: now() }]);
       await enableFreeImageLimit(fixture);
 
       const requestUrls = serveFalImages();
@@ -237,6 +246,48 @@ describe("free-plan built-in image limits", () => {
       expect((await generate()).status).toBe(202);
       await settleImage(app, requestUrls[10]);
       expect(requestUrls).toHaveLength(11);
+    });
+  });
+
+  it("does not limit a paid workspace and clears the free-plan count it replaces", async () => {
+    const fixture = await createImageRun(context, "gpt-image-1", 10_000);
+    await fixture.run(async () => {
+      const registeredAt = now();
+      await enableFreeImageLimit(fixture);
+      const requestUrls = serveFalImages();
+      const app = createImageIoTestApp(context);
+      const generate = () => {
+        // Plan changes reset the Clerk mocks this request relies on.
+        mockClerkUsers(context, [
+          { id: fixture.userId, createdAt: registeredAt },
+        ]);
+        mocks.clerk.session(fixture.userId, fixture.orgId);
+        return fixture.request(app, GENERATE_PATH, {
+          method: "POST",
+          headers: authHeaders(),
+          body: IMAGE_REQUEST,
+        });
+      };
+      const generateCompletedImage = async () => {
+        expect((await generate()).status).toBe(202);
+        await settleImage(app, requestUrls.at(-1));
+      };
+
+      await cancelPlan(fixture, fixture.subscriptionId);
+      for (let image = 0; image < 10; image++) {
+        await generateCompletedImage();
+      }
+      expect((await generate()).status).toBe(402);
+
+      const plan = await createRunsApi(context).grantProEntitlement(
+        fixture.actor,
+        { customerId: fixture.customerId },
+      );
+      await generateCompletedImage();
+
+      await cancelPlan(fixture, plan.subscriptionId);
+      await generateCompletedImage();
+      expect(requestUrls).toHaveLength(12);
     });
   });
 });
