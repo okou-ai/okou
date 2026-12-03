@@ -2065,6 +2065,7 @@
       "actionFailed": "계정 접근을 확인하지 못했습니다.",
       "allowed": "{{account}} 접근 허용됨",
       "allowForHour": "1시간 동안 허용",
+      "continuationSent": "계속 진행 요청을 보냈습니다",
       "continue": "계속",
       "continuing": "계속하는 중…",
       "customConnector": "사용자 지정 커넥터",

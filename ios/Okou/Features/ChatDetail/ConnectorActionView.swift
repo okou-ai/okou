@@ -189,8 +189,10 @@ struct ConnectorAuthorizationSheet: View {
             Text("Connecting with this method replaces this account’s current authorization.")
               .okouSectionNote()
           } else if flow.action.isMemberApproval {
-            Text("Allow across your chats.")
-              .okouSectionNote()
+            if !flow.memberAccessAllowed {
+              Text("Allow across your chats.")
+                .okouSectionNote()
+            }
           } else if case .reconnect = flow.action.kind {
             Text("Reconnect this exact account to continue.").okouSectionNote()
           } else if let description = flow.status.builtin?.description {
@@ -321,12 +323,12 @@ struct ConnectorAuthorizationSheet: View {
   }
   private var confirmationTitle: LocalizedStringKey {
     if flow.busy {
-      if flow.operatedID != nil { return "Continuing chat…" }
+      if flow.operatedID != nil || flow.action.isMemberApproval { return "Continuing chat…" }
       return flow.isExternalCode ? "Submitting code…" : "Connecting…"
     }
     if flow.operatedID != nil { return "Retry continuation" }
     if flow.action.isMemberApproval {
-      return flow.status.memberAccessAllowed ? "Continue" : "Allow for 1h"
+      return flow.memberAccessAllowed ? "Continue" : "Allow for 1h"
     }
     if flow.isExternalCode { return "Submit code" }
     if flow.needsConnection { return flow.status.account == nil ? "Connect" : "Reconnect" }

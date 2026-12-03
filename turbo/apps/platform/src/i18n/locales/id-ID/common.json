@@ -2065,6 +2065,7 @@
       "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
       "allowed": "Akses ke {{account}} diizinkan",
       "allowForHour": "Izinkan selama 1 jam",
+      "continuationSent": "Permintaan untuk melanjutkan dikirim",
       "continue": "Lanjutkan",
       "continuing": "Melanjutkan…",
       "customConnector": "Konektor khusus",

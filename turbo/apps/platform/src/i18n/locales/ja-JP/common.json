@@ -2065,6 +2065,7 @@
       "actionFailed": "アカウントへのアクセスを確認できませんでした。",
       "allowed": "{{account}} へのアクセスを許可済み",
       "allowForHour": "1時間許可",
+      "continuationSent": "続行リクエストを送信しました",
       "continue": "続ける",
       "continuing": "続行中…",
       "customConnector": "カスタムコネクター",

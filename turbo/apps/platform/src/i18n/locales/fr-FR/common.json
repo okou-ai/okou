@@ -2101,6 +2101,7 @@
       "actionFailed": "Impossible de confirmer l’accès au compte.",
       "allowed": "Accès à {{account}} autorisé",
       "allowForHour": "Autoriser pendant 1 h",
+      "continuationSent": "Demande de reprise envoyée",
       "continue": "Continuer",
       "continuing": "Reprise en cours…",
       "customConnector": "Connecteur personnalisé",

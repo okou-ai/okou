@@ -2071,6 +2071,7 @@
       "actionFailed": "Couldn't confirm account access.",
       "allowed": "{{account}} allowed",
       "allowForHour": "Allow for 1h",
+      "continuationSent": "Continuation sent",
       "continue": "Continue",
       "continuing": "Continuing…",
       "customConnector": "Custom connector",

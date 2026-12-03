@@ -2071,6 +2071,7 @@
       "actionFailed": "खाते की पहुंच की पुष्टि नहीं हो सकी।",
       "allowed": "{{account}} की अनुमति है",
       "allowForHour": "1 घंटे के लिए अनुमति दें",
+      "continuationSent": "जारी रखने का अनुरोध भेजा गया",
       "continue": "जारी रखें",
       "continuing": "जारी है…",
       "customConnector": "कस्टम कनेक्टर",

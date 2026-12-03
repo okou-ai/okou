@@ -3,6 +3,7 @@ import {
   connectorAccountTargetKey,
 } from "@okouai/api-contracts/validators/connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
+import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type {
   ConnectorAccountConnection,
@@ -69,7 +70,10 @@ export interface ConnectorAccountActionSignals {
   readonly status$: Computed<Promise<ConnectorAccountActionStatus>>;
   readonly connector$: Computed<Promise<ConnectorAccountActionConnector>>;
   readonly continued$: Computed<boolean>;
-  readonly confirm$: Command<Promise<void>, [AbortSignal]>;
+  readonly confirm$: Command<
+    Promise<void>,
+    ["allow" | "continue", AbortSignal]
+  >;
 }
 
 type ConnectorAccountActionCardSignalsRegistry = CardSignalsRegistry<
@@ -187,14 +191,17 @@ export function createConnectorAccountActionSignals(
   connector?: ComposerConnectorSignals,
 ): ConnectorAccountActionSignals {
   const target = descriptor.selection.target;
+  const { threadId, memberApprovalRequestId: requestId } = descriptor;
   const connector$ =
     target.kind === "builtin"
       ? builtinActionConnector(target.connectorSlug)
       : customActionConnector(target.customConnectorId);
   const continued$ = state(false);
+  const statusRevision$ = state(0);
   const accessRevision$ = connector?.chatAccess.targetRevision(target);
   const status$ = computed(
     async (get): Promise<ConnectorAccountActionStatus> => {
+      get(statusRevision$);
       if (accessRevision$) {
         get(accessRevision$);
       }
@@ -237,7 +244,31 @@ export function createConnectorAccountActionSignals(
   );
 
   const confirm$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async (
+      { get, set },
+      action: "allow" | "continue",
+      signal: AbortSignal,
+    ): Promise<void> => {
+      if (get(continued$)) {
+        return;
+      }
+      const client = get(apiClient$);
+      const receipt = await accept(
+        client(chatInputStatusContract).get({
+          params: { threadId, eventId: requestId },
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (receipt.body.status !== "unavailable") {
+        set(continued$, true);
+        return;
+      }
+      set(statusRevision$, (revision) => {
+        return revision + 1;
+      });
       const status = await get(status$);
       signal.throwIfAborted();
       if (status.kind !== "ready" || get(continued$)) {
@@ -245,8 +276,11 @@ export function createConnectorAccountActionSignals(
       }
       const { connectionId } = descriptor.selection;
       if (!status.allowed) {
+        if (action !== "allow") {
+          return;
+        }
         await accept(
-          get(apiClient$)(chatConnectorAccessContract).approveAccount({
+          client(chatConnectorAccessContract).approveAccount({
             params: { connectionId },
             body: { target },
             fetchOptions: { signal },
@@ -256,11 +290,10 @@ export function createConnectorAccountActionSignals(
         );
         set(invalidateConnectorAccountProjection$, target);
       }
-      const requestId = descriptor.memberApprovalRequestId;
       await set(
         runChatActionCallback$,
         {
-          threadId: descriptor.threadId,
+          threadId,
           callbackPrompt: `Before using the approved connector account, run okou connector account switch ${connectorAccountTargetKey(target)} --connection-id ${connectionId}. Then continue: ${descriptor.callbackPrompt}`,
           callbackIds: {
             clientEventId: requestId,

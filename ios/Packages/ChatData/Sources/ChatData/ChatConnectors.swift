@@ -264,6 +264,22 @@ public struct ChatConnectorService: Sendable {
     }
     return account
   }
+  public func hasSubmittedContinuation(_ action: ChatConnectorAction) async throws -> Bool {
+    guard case .memberApproval(_, _, let requestID) = action.kind, let threadID = action.threadID
+    else { throw APIClientError.invalidResponse }
+    struct Receipt: Decodable {
+      let threadId: String
+      let eventId: String
+      let status: String
+    }
+    let receipt: Receipt = try await client.request(
+      "/api/chat-threads/\(threadID)/inputs/\(requestID)/status")
+    guard receipt.threadId.lowercased() == threadID.lowercased(),
+      receipt.eventId.lowercased() == requestID
+    else { throw APIClientError.invalidResponse }
+    return receipt.status != "unavailable"
+  }
+
   public func approve(_ action: ChatConnectorAction, status: ChatConnectorStatus) async throws {
     guard case .memberApproval(let target, let id, _) = action.kind, target == status.target else {
       throw APIClientError.invalidResponse

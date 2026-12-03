@@ -228,19 +228,23 @@ function ReadyConnectorAccountActionCard({
               />
             ) : null}
             <span className="truncate">
-              {allowed || continued
-                ? t(
-                    ($) => {
-                      return $.chat.connectorAccountApproval.allowed;
-                    },
-                    { account: accountLabel },
-                  )
-                : t(
-                    ($) => {
-                      return $.chat.connectorAccountApproval.title;
-                    },
-                    { account: accountLabel },
-                  )}
+              {continued
+                ? t(($) => {
+                    return $.chat.connectorAccountApproval.continuationSent;
+                  })
+                : allowed
+                  ? t(
+                      ($) => {
+                        return $.chat.connectorAccountApproval.allowed;
+                      },
+                      { account: accountLabel },
+                    )
+                  : t(
+                      ($) => {
+                        return $.chat.connectorAccountApproval.title;
+                      },
+                      { account: accountLabel },
+                    )}
             </span>
           </div>
           <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
@@ -269,7 +273,10 @@ function ReadyConnectorAccountActionCard({
           className="w-full shrink-0 @[640px]:w-auto"
           disabled={submitting}
           onClick={() => {
-            detach(confirm(pageSignal), Reason.DomCallback);
+            detach(
+              confirm(allowed ? "continue" : "allow", pageSignal),
+              Reason.DomCallback,
+            );
           }}
         >
           {submitting ? (

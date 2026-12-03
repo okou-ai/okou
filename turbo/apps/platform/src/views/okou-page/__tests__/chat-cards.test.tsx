@@ -17,6 +17,7 @@ import {
 } from "./chat-capability-connector-test-helpers.ts";
 import { manualAuthMethod } from "./chat-composer-connectors-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 import {
@@ -58,7 +59,11 @@ const github = "/connectors/github/authorize?threadId=" + RUN_THREAD_ID;
 const origin = "https://app.okou.ai";
 const ref = "https://handbook.example/references";
 const ticks = String.fromCharCode(96);
-type CallbackReceipt = { threadId?: string; prompt?: string };
+type CallbackReceipt = {
+  threadId?: string;
+  prompt?: string;
+  clientEventId?: string;
+};
 async function open(
   text: string,
   onSendRequest?: (body: CallbackReceipt) => void,
@@ -743,6 +748,24 @@ test("A standalone workspace bank review names the requested purpose and its rea
   ).not.toBeInTheDocument();
 });
 
+function mockMemberApprovalReceipt(requestId: string, submitted = false) {
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    expect(params.threadId).toBe(RUN_THREAD_ID);
+    expect(params.eventId).toBe(requestId);
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: submitted ? "queued" : "unavailable",
+      input: submitted
+        ? { eventId: requestId, seqId: 3, createdAt: new Date(0).toISOString() }
+        : null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+}
+
 test.each([
   { entry: "conversation", initiallyAllowed: false },
   { entry: "standalone", initiallyAllowed: false },
@@ -766,6 +789,7 @@ test.each([
         requestId,
       },
     );
+    mockMemberApprovalReceipt(requestId);
     let allowed: boolean = initiallyAllowed;
     context.mocks.api(
       connectorAccountsContract.connection,
@@ -801,8 +825,8 @@ test.each([
       },
     );
     const sent = context.mocks.deferred<CallbackReceipt>();
-    const receipt = ({ threadId, prompt }: CallbackReceipt) => {
-      sent.resolve({ threadId, prompt });
+    const receipt = (body: CallbackReceipt) => {
+      sent.resolve(body);
     };
     let conversation: Awaited<ReturnType<typeof open>> | undefined;
     if (entry === "conversation") {
@@ -811,7 +835,7 @@ test.each([
       mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
       await setupPage({ context, host: "app.okou.ai", path });
       context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
-        receipt({ threadId: body.threadId, prompt: body.prompt });
+        receipt(body);
         return respond(201, { threadId: RUN_THREAD_ID });
       });
     }
@@ -835,12 +859,13 @@ test.each([
         card,
       ),
     );
-    await expect(sent.promise).resolves.toStrictEqual({
+    await expect(sent.promise).resolves.toMatchObject({
       threadId: RUN_THREAD_ID,
+      clientEventId: requestId,
       prompt: `Before using the approved connector account, run okou connector account switch builtin:github --connection-id ${account.id}. Then continue: ${callback}`,
     });
     await expect(
-      within(card).findByText("Release team allowed"),
+      within(card).findByText("Continuation sent"),
     ).resolves.toBeVisible();
     expect(granted.settled()).toBe(!initiallyAllowed);
     expect(card.querySelector(githubIcon)).toBeInTheDocument();
@@ -859,6 +884,73 @@ test.each([
     await findEnabledButton("Allow for 1h", renewedCard);
   },
 );
+
+test.each([
+  {
+    scenario: "access was revoked after review",
+    submitted: false,
+    button: "Continue",
+    result: "Allow for 1h",
+  },
+  {
+    scenario: "this request already sent a continuation",
+    submitted: true,
+    button: "Allow for 1h",
+    result: "Continuation sent",
+  },
+])("Member approval does not grant when $scenario", async (scenario) => {
+  const account = workAccount();
+  const requestId = crypto.randomUUID();
+  const path = approvalPath(
+    `/connectors/accounts/${account.id}/member-approval`,
+    "Continue the account-specific task",
+    { kind: "builtin", connectorSlug: "github", requestId },
+  );
+  let allowed = !scenario.submitted;
+  mockMemberApprovalReceipt(requestId, scenario.submitted);
+  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, account);
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: account.id,
+          allowed,
+          enabled: allowed,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  const writes: string[] = [];
+  context.mocks.api(
+    chatConnectorAccessContract.approveAccount,
+    ({ respond }) => {
+      writes.push("grant");
+      return respond(200, {
+        connectionId: account.id,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    writes.push("continue");
+    return respond(201, { threadId: RUN_THREAD_ID });
+  });
+
+  await setupPage({ context, host: "app.okou.ai", path });
+  const card = await screen.findByTestId("connector-account-action-card");
+  const confirm = await findEnabledButton(scenario.button, card);
+  allowed = false;
+  click(confirm);
+  await expect(within(card).findByText(scenario.result)).resolves.toBeVisible();
+  expect(writes).toStrictEqual([]);
+});
 
 test("An old Chat-only approval cannot prompt for member-wide access", async () => {
   const path = approvalPath(

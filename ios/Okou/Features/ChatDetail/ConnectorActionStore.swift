@@ -9,6 +9,7 @@ final class ConnectorAuthorizationFlow: Identifiable {
   let id = UUID()
   let action: ChatConnectorAction
   let status: ChatConnectorStatus
+  fileprivate(set) var memberAccessAllowed: Bool
   var methodID: String
   var values: [String: String] = [:]
   var options: [String: String] = [:]
@@ -31,6 +32,7 @@ final class ConnectorAuthorizationFlow: Identifiable {
   init(action: ChatConnectorAction, status: ChatConnectorStatus) {
     self.action = action
     self.status = status
+    memberAccessAllowed = status.memberAccessAllowed
     methodID =
       status.account?.authMethod ?? status.builtin?.authMethods.first { $0.grantKind != "managed" }?
       .id ?? ""
@@ -207,13 +209,7 @@ final class ConnectorActionStore {
           status: 409, message: "The connector account changed. Close this card and refresh.")
       }
       if case .memberApproval = flow.action.kind {
-        if !current.memberAccessAllowed {
-          try await service.approve(flow.action, status: current)
-          try check(flow)
-        }
-        try await continueChat(flow)
-        let notice = String(localized: "Access allowed. Chat continued.")
-        await complete(flow, notice: notice)
+        try await performMemberApproval(flow, status: current)
         return
       }
       let reconnect: Bool
@@ -248,6 +244,24 @@ final class ConnectorActionStore {
       flow.presentsForm = true
       didFail(error)
     }
+  }
+  private func performMemberApproval(
+    _ flow: ConnectorAuthorizationFlow, status current: ChatConnectorStatus
+  ) async throws {
+    let alreadySent = try await service.hasSubmittedContinuation(flow.action)
+    try check(flow)
+    if !alreadySent {
+      let grantConfirmed = !flow.memberAccessAllowed
+      flow.memberAccessAllowed = current.memberAccessAllowed
+      if !current.memberAccessAllowed {
+        guard grantConfirmed else { return }
+        try await service.approve(flow.action, status: current)
+        try check(flow)
+        flow.memberAccessAllowed = true
+      }
+      try await continueChat(flow)
+    }
+    await complete(flow, notice: String(localized: "Continuation sent."))
   }
   private func startAuthorization(
     _ flow: ConnectorAuthorizationFlow, status current: ChatConnectorStatus

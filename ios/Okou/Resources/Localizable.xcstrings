@@ -186,40 +186,40 @@
         }
       }
     },
-    "Access allowed. Chat continued.": {
+    "Continuation sent.": {
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Zugriff erlaubt. Chat fortgesetzt." }
+          "stringUnit": { "state": "translated", "value": "Fortsetzung gesendet." }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Acceso permitido. Chat reanudado." }
+          "stringUnit": { "state": "translated", "value": "Solicitud para continuar enviada." }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Accès autorisé. Conversation reprise." }
+          "stringUnit": { "state": "translated", "value": "Demande de reprise envoyée." }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "पहुंच की अनुमति मिली। चैट जारी है।" }
+          "stringUnit": { "state": "translated", "value": "जारी रखने का अनुरोध भेजा गया।" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Akses diizinkan. Chat dilanjutkan." }
+          "stringUnit": { "state": "translated", "value": "Permintaan untuk melanjutkan dikirim." }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Accesso consentito. Chat ripresa." }
+          "stringUnit": { "state": "translated", "value": "Richiesta di continuare inviata." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "アクセスを許可しました。チャットを続行しました。" }
+          "stringUnit": { "state": "translated", "value": "続行リクエストを送信しました。" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "접근을 허용하고 채팅을 계속했습니다." }
+          "stringUnit": { "state": "translated", "value": "계속 진행 요청을 보냈습니다." }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Acesso permitido. Chat retomado." }
+          "stringUnit": { "state": "translated", "value": "Solicitação para continuar enviada." }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已授权，聊天已继续。" }
+          "stringUnit": { "state": "translated", "value": "已发送继续请求。" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已授權，聊天已繼續。" }
+          "stringUnit": { "state": "translated", "value": "已傳送繼續請求。" }
         }
       }
     },

@@ -2071,6 +2071,7 @@
       "actionFailed": "Kontozugriff konnte nicht bestätigt werden.",
       "allowed": "{{account}} ist zugelassen",
       "allowForHour": "1 Stunde zulassen",
+      "continuationSent": "Fortsetzung gesendet",
       "continue": "Fortfahren",
       "continuing": "Wird fortgesetzt…",
       "customConnector": "Benutzerdefinierter Connector",

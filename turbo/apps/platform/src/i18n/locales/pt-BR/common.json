@@ -2101,6 +2101,7 @@
       "actionFailed": "Não foi possível confirmar o acesso à conta.",
       "allowed": "Acesso a {{account}} permitido",
       "allowForHour": "Permitir por 1 hora",
+      "continuationSent": "Solicitação para continuar enviada",
       "continue": "Continuar",
       "continuing": "Continuando…",
       "customConnector": "Conector personalizado",

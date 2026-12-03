@@ -2065,6 +2065,7 @@
       "actionFailed": "无法确认账号权限。",
       "allowed": "已允许使用 {{account}}",
       "allowForHour": "允许 1 小时",
+      "continuationSent": "已发送继续请求",
       "continue": "继续",
       "continuing": "正在继续…",
       "customConnector": "自定义连接器",
