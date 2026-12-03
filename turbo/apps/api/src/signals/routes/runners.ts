@@ -454,10 +454,10 @@ const builtinFirewallsResolveInner$ = command(
       return body.response;
     }
 
-    const names =
-      body.data.names === undefined ? undefined : [...new Set(body.data.names)];
     const catalog = await get(connectorRunnerFirewallCatalog$);
     signal.throwIfAborted();
+    const names =
+      body.data.names === undefined ? undefined : [...new Set(body.data.names)];
     const missingNames = (names ?? []).filter((name) => {
       return !catalog.has(name);
     });

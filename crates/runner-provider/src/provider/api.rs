@@ -733,10 +733,9 @@ impl ApiClient {
             None => request,
         };
         let mut resp = send_api(request, LABEL).await?;
-        let legacy = matches!(
-            resp.status(),
-            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
-        );
+        // Older API builds return 404 for this route. Remove the fallback after
+        // all serving API deployments and supported rollback targets have GET.
+        let legacy = resp.status() == StatusCode::NOT_FOUND;
         if legacy {
             resp = send_api(self.builtin_firewall_catalog_resolve_request(), LABEL).await?;
         }

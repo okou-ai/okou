@@ -133,7 +133,13 @@ describe("runner builtin firewall resolver", () => {
   });
 
   it("requires runner authentication", async () => {
-    const response = await accept(
+    const get = await accept(
+      client().get({ headers: { "if-none-match": "*" } }),
+      [401],
+    );
+    expect(get.body.error.code).toBe("UNAUTHORIZED");
+
+    const resolve = await accept(
       client().resolve({
         headers: {},
         body: { names: ["github"] },
@@ -141,7 +147,7 @@ describe("runner builtin firewall resolver", () => {
       [401],
     );
 
-    expect(response.body.error.code).toBe("UNAUTHORIZED");
+    expect(resolve.body.error.code).toBe("UNAUTHORIZED");
   });
 
   it("rejects unknown builtin firewall names and preserves subsequent valid resolution", async () => {
@@ -335,21 +341,18 @@ describe("runner builtin firewall resolver", () => {
 
   it("keeps the complete serialized builtin firewall catalog within the Runner byte budget", async () => {
     const response = await rawApp().request(
-      "/api/runners/builtin-firewalls/resolve",
+      runnersBuiltinFirewallsResolveContract.get.path,
       {
-        method: "POST",
         headers: {
           authorization: OFFICIAL_RUNNER_AUTHORIZATION,
-          "content-type": "application/json",
         },
-        body: JSON.stringify({}),
       },
     );
 
     expect(response.status).toBe(200);
     const bodyBytes = Buffer.from(await response.arrayBuffer());
     const body =
-      runnersBuiltinFirewallsResolveContract.resolve.responses[200].parse(
+      runnersBuiltinFirewallsResolveContract.get.responses[200].parse(
         JSON.parse(bodyBytes.toString("utf8")),
       );
     expect(body.firewalls.github?.name).toBe("github");

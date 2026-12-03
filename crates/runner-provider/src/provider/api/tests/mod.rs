@@ -210,7 +210,7 @@ async fn api_client_sync_requires_complete_terminal_diagnostics() {
 }
 
 #[tokio::test]
-async fn api_client_resolves_builtin_firewall_catalog() {
+async fn api_client_resolves_builtin_firewall_catalog_from_older_api() {
     let server = MockServer::start_async().await;
     let missing_get = server
         .mock_async(|when, then| {
