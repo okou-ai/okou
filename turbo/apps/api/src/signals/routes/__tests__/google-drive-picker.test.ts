@@ -16,7 +16,7 @@ import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { googleDrivePickerRoutes } from "../google-drive-picker";
-import { createDeferredPromise } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { mockClerkMembership } from "./helpers/api-bdd-clerk";
@@ -537,7 +537,9 @@ test("reuses the published winner when concurrent sessions refresh the same acco
         firstStarted.resolve();
         await bothStarted.promise;
       } else if (requestNumber === 2) {
-        bothStarted.resolve();
+        if (!bothStarted.settled()) {
+          bothStarted.resolve();
+        }
         await releaseLoser.promise;
       } else {
         throw new Error("Picker must not retry a losing provider refresh");
@@ -552,17 +554,41 @@ test("reuses the published winner when concurrent sessions refresh the same acco
     }),
   );
   const first = client().getSession({ headers, body: {} });
-  await firstStarted.promise;
-  const second = client().getSession({ headers, body: {} });
-  await bothStarted.promise;
+  const requests = [first];
+  const coordinated = await settleIncludingAbort(async () => {
+    const beforeFirst = await Promise.race([firstStarted.promise, first]);
+    if (beforeFirst) {
+      throw new Error(
+        `First Picker session returned ${String(beforeFirst.status)} before refreshing`,
+      );
+    }
+    const second = client().getSession({ headers, body: {} });
+    requests.push(second);
+    const beforeBoth = await Promise.race([bothStarted.promise, first, second]);
+    if (beforeBoth) {
+      throw new Error(
+        `Picker session returned ${String(beforeBoth.status)} before both refreshes started`,
+      );
+    }
+    return { winner: await accept(first, [200]), second };
+  });
+  if (!bothStarted.settled()) {
+    bothStarted.resolve();
+  }
+  if (!releaseLoser.settled()) {
+    releaseLoser.resolve();
+  }
+  await Promise.allSettled(requests);
+  if (!coordinated.ok) {
+    throw coordinated.error;
+  }
+  const { winner, second } = coordinated.value;
   const expected = {
     kind: "ready",
     connectionId: account.id,
     accessToken: "winning-picker-access",
     expiresAt: new Date(now() + 3_600_000).toISOString(),
   };
-  const winner = await accept(first, [200]);
-  releaseLoser.resolve();
   const loser = await accept(second, [200]);
   expect(winner.body).toStrictEqual(expected);
   expect(winner.headers.get("cache-control")).toBe("no-store");
