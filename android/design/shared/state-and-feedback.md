@@ -10,7 +10,7 @@ remains current and authorized.
 | Pattern                                        | Use                                                                                                                                                                                                           |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart. |
-| Ten-minute memory cache and confirmed updates  | Personal Instructions, workflow management, automations, and connectors. Evaluate freshness at reopen per scope. Preserve usable content in an open page while it refreshes.                                  |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, and connectors. Evaluate freshness at reopen per scope.                                     |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                    |
 | One operation with bounded retry               | Preview, link creation, access changes and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                    |
 | Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                           |
@@ -38,10 +38,14 @@ catalog and account detail caches independently by account, workspace
 and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry
 immediately and refresh, coalescing overlapping requests for that range.
-Filter a loaded catalog locally. A cold, expired, or restarted open uses
-first-read feedback. Expiry within an open page leaves its contents in
-place. A terminal refresh failure preserves content, location and edits
-with the originating pane's Snackbar.
+Filter a loaded catalog locally. If the snapshot expires while the page
+stays open, retain its current content. On reentry after expiry, use
+[first-read feedback](#content-reads), as on a cold or restarted open,
+even if the previous visit still showed content. This entry-time expiry
+applies to catalog memory. Usable [persisted data](#data-patterns), such as
+chat list and history snapshots, stays eligible to display at any age.
+A terminal refresh failure preserves content, location and edits with the
+originating pane's Snackbar.
 
 Show previous confirmation and form input during writes. Apply confirmed
 scope, account, selection or enablement in place and re-read other
@@ -226,7 +230,7 @@ write budget intact.
 | Exception                                                                             | Original operation checked                                                                         |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [Send in an existing chat](../features/composer.md#send-and-queue)                    | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
-| [Create Project](../features/inbox.md#project-management)                             | Same creation, keeping its name if the bounded attempt fails                                       |
+| [Standalone Project creation](../features/inbox.md#project-management)                | Same creation and Project identity                                                                 |
 | [First send in a new chat](../features/composer.md#first-send-confirmation)           | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
 | [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                |
 | [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                            |
@@ -279,9 +283,12 @@ Bind Undo to the exact account, workspace, object and operation. Show
 `Undo` and `Dismiss` for the confirmed [eligible list actions](../features/inbox.md#list-writes-and-undo).
 Closing, timing out, replacing the offer, or leaving the pane preserves the
 committed action. Tapping Undo removes its offer and projects the reversal.
-Use the remaining bounded retry allowance when safe. On failure restore the
-latest confirmation and show `Could not undo the change.` once. If already confirmed in the
-intended state, use that result. Preserve newer changes and other settings.
+The reversal is a separate write with its own first attempt and bounded
+budget under [Automatic retries](#automatic-retries). Retry only a
+recoverable failure when repeating the write is safe, and honor a valid
+`Retry-After` for the next eligible retry. On failure restore the latest
+confirmation and show `Could not undo the change.` once. If already confirmed
+in the intended state, use that result. Preserve newer changes and other settings.
 Return focus to the original visible row or current list only when focus was
 inside the disappearing hint. Restore by normal sorting and stable anchors.
 
@@ -291,10 +298,16 @@ inside the disappearing hint. Restore by normal sorting and stable anchors.
   original scroll container. Exhaust retry and see a stable failure with
   title and Back. Let the next business read succeed and verify replacement
   of that content region. Repeat with a confirmed empty cache and a stale
-  nonempty cache.
+  nonempty persisted cache. Let a directory snapshot expire on an open
+  page and verify its content stays visible. Reenter with the read held and
+  verify first-read feedback. Repeat with usable persisted chat data and
+  verify it displays immediately on entry.
 - Begin a permitted retry with a valid one-second `Retry-After`. Check
   that the next attempt waits one second and still counts toward its budget.
   Switch scope or revoke access during the wait and verify it ends there.
+  Confirm a list action after a retry, tap Undo, and induce a recoverable
+  connection failure before the reversal reaches the server. Verify the
+  reversal follows its own bounded retry budget.
 - Begin editing a saved value and receive a newer server value. Compare
   with the new baseline while preserving the original edit and selection.
   Test Save becoming disabled on equality, confirmed Discard, and a
