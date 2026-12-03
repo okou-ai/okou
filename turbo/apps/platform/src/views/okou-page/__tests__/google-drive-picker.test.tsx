@@ -49,7 +49,15 @@ async function openAddMenu() {
 
 async function launchPicker() {
   const menu = await openAddMenu();
-  click(await findFastControl("menuitem", "Upload from Google Drive", menu));
+  const item = await findFastControl(
+    "menuitem",
+    "Upload from Google Drive",
+    menu,
+  );
+  await waitFor(() => {
+    expect(item).not.toHaveAttribute("aria-disabled", "true");
+  });
+  click(item);
   return await screen.findByRole("dialog", { name: "Google file picker" });
 }
 
@@ -105,14 +113,61 @@ test("a blocked Google SDK reports a toast when Drive is selected", async () => 
   await setupPage({ context, path: "/", featureSwitches });
   const menu = await openAddMenu();
   const script = await sdk.script();
-  click(await findFastControl("menuitem", "Upload from Google Drive", menu));
+  const item = await findFastControl(
+    "menuitem",
+    "Upload from Google Drive",
+    menu,
+  );
   await act(() => {
     sdk.failApi(script);
   });
+  await waitFor(() => {
+    expect(item).not.toHaveAttribute("aria-disabled", "true");
+  });
+  click(item);
   await expect(
     screen.findByText(/^Could not open Google Drive/),
   ).resolves.toBeInTheDocument();
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
+});
+
+test("after preparation, keyboard selection opens Drive and cancel returns focus to Add", async () => {
+  installGoogleSdk(context);
+  const configuration = context.mocks.deferred<typeof config>();
+  context.mocks.api(
+    googleDrivePickerContract.getConfig,
+    async ({ respond }) => {
+      return respond(200, await configuration.promise);
+    },
+  );
+  await setupPage({ context, path: "/", featureSwitches });
+  const add = await findFastControl("button", "Add");
+  const user = userEvent.setup();
+  await user.click(add);
+  const menu = await screen.findByRole("menu", { name: "Add" });
+  const item = await findFastControl(
+    "menuitem",
+    "Upload from Google Drive",
+    menu,
+  );
+  expect(item).toHaveAttribute("aria-disabled", "true");
+
+  await act(() => {
+    configuration.resolve(config);
+  });
+  await waitFor(() => {
+    expect(item).not.toHaveAttribute("aria-disabled", "true");
+  });
+  await user.keyboard("{Home}{ArrowDown}");
+  expect(item).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const picker = await screen.findByRole("dialog", {
+    name: "Google file picker",
+  });
+  click(await findFastControl("button", "Cancel", picker));
+  await waitFor(() => {
+    expect(add).toHaveFocus();
+  });
 });
 
 test("Picker authorizes independently and sends the uploaded file using the normal attachment path", async () => {
@@ -188,6 +243,28 @@ test("canceling the Drive Picker leaves no attachments", async () => {
   const picker = await launchPicker();
   click(await findFastControl("button", "Cancel", picker));
   expect(picker).not.toBeInTheDocument();
+  expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
+});
+
+test("leaving the composer closes Google Picker and ignores a late selection", async () => {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  await setupPage({ context, path: "/workflows", featureSwitches });
+  await expect(
+    screen.findByRole("heading", { name: "Workflows" }),
+  ).resolves.toBeInTheDocument();
+  click(await findFastControl("link", /^New chat/));
+  await findComposerEditor();
+  const picker = await launchPicker();
+
+  window.history.back();
+  await expect(
+    screen.findByRole("heading", { name: "Workflows" }),
+  ).resolves.toBeInTheDocument();
+  expect(picker).not.toBeInTheDocument();
+  await act(() => {
+    sdk.selectAfterDisposal();
+  });
   expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
 });
 

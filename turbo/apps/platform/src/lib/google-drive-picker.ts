@@ -83,7 +83,11 @@ export async function downloadGoogleDriveAttachment(
   }
   const { name, type } = googleDriveAttachmentMetadata(file);
   const format = googleWorkspaceExport(file.mimeType);
-  if (!format && (file.sizeBytes ?? 0) > MAX_ATTACHMENT_UPLOAD_BYTES) {
+  if (
+    !format &&
+    file.sizeBytes !== undefined &&
+    file.sizeBytes > MAX_ATTACHMENT_UPLOAD_BYTES
+  ) {
     return "too-large";
   }
   const url = new URL(`https://www.googleapis.com/drive/v3/files/${file.id}`);

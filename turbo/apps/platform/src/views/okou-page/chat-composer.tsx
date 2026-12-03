@@ -93,6 +93,7 @@ import {
   AlertTriangle,
   ArrowUp,
   AudioLines,
+  FolderOpen,
   Bolt,
   Check,
   Download,
@@ -102,7 +103,6 @@ import {
   Mic,
   Monitor,
   Paperclip,
-  FolderOpen,
   Plug,
   Plus,
   Square,
@@ -2867,6 +2867,7 @@ function useComposerAddMenuGroups(
             {
               id: "google-drive-picker",
               Icon: FolderOpen,
+              disabled: pickerPreparation === "loading",
               label: t(($) => {
                 return $.chat.attachments.googleDrivePicker.action;
               }),

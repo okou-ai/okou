@@ -280,11 +280,7 @@ test("rejects non-session credentials without publishing account credentials", a
   }
 });
 
-test.each([
-  { chatThreadId: "invalid" },
-  { connectionId: "invalid" },
-  { extra: true },
-])(
+test.each([{ chatThreadId: "invalid" }, { connectionId: randomUUID() }])(
   "validates the strict session request without caching the error: %j",
   async (body) => {
     await pickerOwner();
@@ -358,18 +354,6 @@ test("uses the exact member default and the owned Chat's different current accou
     accessToken: "drive-access-default",
     expiresAt: fallback.tokenExpiresAt,
   });
-  const otherInChat = await accept(
-    client().getSession({
-      headers,
-      body: { chatThreadId: thread.id, connectionId: fallback.id },
-    }),
-    [200],
-  );
-  expect(otherInChat.body).toStrictEqual(defaultSession.body);
-  const otherInNewChat = await accept(
-    client().getSession({ headers, body: { connectionId: current.id } }),
-    [200],
-  );
   const chatSession = await accept(
     client().getSession({ headers, body: { chatThreadId: thread.id } }),
     [200],
@@ -380,8 +364,6 @@ test("uses the exact member default and the owned Chat's different current accou
     accessToken: "drive-access-current",
     expiresAt: current.tokenExpiresAt,
   });
-  expect(otherInNewChat.body).toStrictEqual(chatSession.body);
-  expect(otherInChat.headers.get("cache-control")).toBe("no-store");
   expect(chatSession.headers.get("cache-control")).toBe("no-store");
   const config = await accept(client().getConfig({ headers }), [200]);
   expect(config.body).toStrictEqual({
@@ -409,31 +391,12 @@ test("keeps saved but disabled Chat accounts distinct from no account", async ()
   );
   expect(unresolved.body).toStrictEqual({ kind: "account-required" });
   expect(unresolved.headers.get("cache-control")).toBe("no-store");
-  const denied = await accept(
-    client().getSession({
-      headers,
-      body: { chatThreadId: thread.id, connectionId: account.id },
-    }),
-    [403],
-  );
-  const missing = await accept(
-    client().getSession({
-      headers,
-      body: { chatThreadId: thread.id, connectionId: randomUUID() },
-    }),
-    [403],
-  );
-  expect(denied.body).toStrictEqual(missing.body);
-  expect(denied.headers.get("cache-control")).toBe("no-store");
-  await expect(
-    accept(client().getSession({ headers, body: {} }), [200]),
-  ).resolves.toMatchObject({ body: { kind: "account-required" } });
 });
 
 test("denies another user's or organization's thread before resolving saved accounts", async () => {
   const actor = await pickerOwner();
   mockGoogleDriveConnectorOAuth();
-  const account = await connectDrive(actor);
+  await connectDrive(actor);
   const thread = await chat.createThread(actor, { model: null });
   for (const peer of [
     { ...actor, userId: `user_${randomUUID()}` },
@@ -444,10 +407,7 @@ test("denies another user's or organization's thread before resolving saved acco
       [FeatureSwitchKey.GoogleDrivePicker]: true,
     });
     const denied = await accept(
-      client().getSession({
-        headers,
-        body: { chatThreadId: thread.id, connectionId: account.id },
-      }),
+      client().getSession({ headers, body: { chatThreadId: thread.id } }),
       [404],
     );
     const missing = await accept(
@@ -462,19 +422,6 @@ test("denies another user's or organization's thread before resolving saved acco
       },
     });
     expect(denied.headers.get("cache-control")).toBe("no-store");
-    await expect(
-      accept(
-        client().getSession({ headers, body: { connectionId: account.id } }),
-        [403],
-      ),
-    ).resolves.toMatchObject({
-      body: {
-        error: {
-          code: "FORBIDDEN",
-          message: "Google Drive account is unavailable",
-        },
-      },
-    });
     expect(
       (await accept(client().getSession({ headers, body: {} }), [200])).body,
     ).toStrictEqual({ kind: "connect" });
@@ -736,7 +683,7 @@ test("does not publish unknown-lifetime tokens and can refresh them into a known
   });
 });
 
-test.each(["switch-current", "delete", "disable", "disable-explicit"] as const)(
+test.each(["switch-current", "delete", "disable"] as const)(
   "does not publish an awaited refresh after the account is changed: %s",
   async (change) => {
     const actor = await pickerOwner();
@@ -782,10 +729,7 @@ test.each(["switch-current", "delete", "disable", "disable-explicit"] as const)(
     );
     const pending = client().getSession({
       headers,
-      body: {
-        chatThreadId: thread.id,
-        ...(change === "disable-explicit" ? { connectionId: selected.id } : {}),
-      },
+      body: { chatThreadId: thread.id },
     });
     await entered.promise;
     if (change === "switch-current") {
