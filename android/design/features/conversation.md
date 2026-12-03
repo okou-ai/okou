@@ -270,7 +270,7 @@ at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
 Show up to one suggestion for the latest eligible normally completed reply.
-Request it once per eligible reply during a visit. Align the chip to the start
+Align the chip to the start
 of the footer, with its touch target 4dp below the finish row. It scrolls with
 the transcript. Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
@@ -294,11 +294,22 @@ message and its viewport offset. Keep the draft, input focus, and expanded work
 summary when the chip appears. Remove the footer on the next in-progress send,
 queued message or new turn. Stop, failure and confirmation use their own feedback.
 
+Keep the latest usable result per chat in the current account and workspace's
+[process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
+reuse it immediately when its user event is still the latest eligible completed
+input, even after ten minutes. On a cache miss, request the suggestion once for
+the eligible input during the visit. Empty and failed results can be requested
+again on the next eligible visit. Evict the affected entry on confirmed access
+loss. Clear the cache when its workspace owner retires or the process exits.
+
 Verify the finish row with and without a suggestion, including a failed request.
 Verify single-line and two-line chip layout at default and large text sizes.
 Verify a delayed suggestion at the end of a long transcript and while anchored
 above it. Verify that tapping the chip fills and focuses the draft and that
 tapping again selects the existing text.
+Verify same-event reentry after more than ten minutes, a new completed turn,
+reentry after an empty or failed result, and isolation across chats, accounts,
+and workspaces and after access loss.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow
