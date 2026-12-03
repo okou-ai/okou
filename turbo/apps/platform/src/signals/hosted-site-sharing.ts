@@ -555,6 +555,7 @@ function createHostedSiteShareScope() {
 const scopes = Object.freeze({
   dialog: createHostedSiteShareScope(),
   sidebar: createHostedSiteShareScope(),
+  "hover-card": createHostedSiteShareScope(),
 });
 export function getHostedSiteShareScope(surface: keyof typeof scopes) {
   return scopes[surface];

@@ -402,11 +402,12 @@ function createArtifactShareScope() {
   };
 }
 
-// These are the three existing singleton preview surfaces, not a URL cache.
+// These are the singleton preview surfaces, not a URL cache.
 const shareScopes = Object.freeze({
   dialog: createArtifactShareScope(),
   sidebar: createArtifactShareScope(),
   viewer: createArtifactShareScope(),
+  "hover-card": createArtifactShareScope(),
 });
 export function getArtifactShareScope(surface: keyof typeof shareScopes) {
   return shareScopes[surface];

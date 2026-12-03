@@ -39,6 +39,7 @@ export enum FeatureSwitchKey {
   RealAgentInPreview = "_realAgentInPreview",
   ArtifactSharingRoles = "artifactSharingRoles",
   ArtifactLibrary = "artifactLibrary",
+  ArtifactLinkHoverCard = "artifactLinkHoverCard",
   ProjectArtifactMentions = "projectArtifactMentions",
   LarkOfficialBot = "larkOfficialBot",
   FeishuIntegration = "_feishuIntegration",

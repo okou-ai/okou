@@ -34,10 +34,10 @@ import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-b
 import type { MailDraftBatchDescriptor } from "../../signals/chat-page/mail-draft-batch-url.ts";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
+import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
 import {
   ArtifactSidebar,
   ArtifactSidebarContent,
-  artifactSidebarSyncTarget,
 } from "./artifact-sidebar.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 

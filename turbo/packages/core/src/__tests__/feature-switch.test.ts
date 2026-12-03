@@ -23,6 +23,7 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.ArtifactLinkHoverCard,
     FeatureSwitchKey.ChatListAllFilter,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.PresentationSlideCountPaywall,
