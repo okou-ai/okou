@@ -1,4 +1,3 @@
-import { rememberNewPresentationPaywallThread$ } from "./presentation-paywall-notification.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
@@ -814,7 +813,6 @@ const sendNewThreadMessage$ = command(
     if (request.composerTask) {
       set(rememberComposerTaskForThread$, threadId, request.composerTask);
     }
-    set(rememberNewPresentationPaywallThread$, threadId);
     request.onOptimisticSend?.(threadId);
     const clearDraftResult = set(
       clearSubmittedNewThreadDraft$,

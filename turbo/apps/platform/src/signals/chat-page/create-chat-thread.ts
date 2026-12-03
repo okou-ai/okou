@@ -2388,10 +2388,10 @@ function createChatEventPresentationLifecycle({
   syncVisibleEventTrees$,
   enableSidebarEntryAnimations$,
   initialEventsReady$,
-  setupPresentationPaywallNotification$,
+  latestRunId$,
 }: {
   readonly chatEvents: ChatEventSignals;
-  readonly setupPresentationPaywallNotification$: Command<void, [AbortSignal]>;
+  readonly latestRunId$: Computed<string | null>;
   readonly eventChangeHandler: ChatEventChangeHandler;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
@@ -2400,6 +2400,8 @@ function createChatEventPresentationLifecycle({
   readonly enableSidebarEntryAnimations$: Command<void, []>;
   readonly initialEventsReady$: State<boolean>;
 }) {
+  const setupPresentationPaywallNotification$ =
+    createPresentationPaywallNotification(chatEvents, latestRunId$);
   const setup$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
       set(
@@ -2562,13 +2564,7 @@ function createChatThreadMessagePipeline({
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     enableSidebarEntryAnimations$: effects.sidebar.enableEntryAnimations$,
     initialEventsReady$,
-    setupPresentationPaywallNotification$:
-      createPresentationPaywallNotification(
-        threadId,
-        chatEvents.chatEvents$,
-        projections.latestRunId$,
-        initialEventsReady$,
-      ),
+    latestRunId$: projections.latestRunId$,
   });
   // Recovery belongs to the latest run even while its rows are outside the window.
   const assistantErrorRecovery = createAssistantErrorRecoverySignals({

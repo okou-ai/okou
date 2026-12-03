@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed, type State } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
 import { pathname$, searchParams$ } from "../route.ts";
 import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
@@ -13,45 +13,24 @@ import {
   registerChatEventChangeHandler$,
   type ChatEventChangeHandler,
 } from "./chat-event-change-registry.ts";
+import type { ChatEventSignals } from "./chat-event-signals.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 
-const pendingNewThread$ = state<string | null>(null);
-
-export const rememberNewPresentationPaywallThread$ = command(
-  ({ set }, threadId: string) => {
-    set(pendingNewThread$, threadId);
-  },
-);
-
-function latestPersistedSequence(
-  events: readonly ChatEvent[],
-): number | undefined {
-  for (let index = events.length - 1; index >= 0; index--) {
-    const sequence = events[index]?.seqId;
-    if (sequence !== undefined) {
-      return sequence;
-    }
-  }
-  return undefined;
-}
-
-function hasNewRunRefusal(
+function hasPresentationLimitRefusal(
   events: readonly ChatEvent[],
   threadId: string,
   runId: string,
-  since: number,
 ): boolean {
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index];
-    if (event?.seqId === undefined) {
+    if (event?.seqId === undefined || event.runId !== runId) {
       continue;
     }
-    if (event.seqId <= since) {
+    if (event.eventType === "input.prompt") {
       break;
     }
     if (
       event.eventType === "output.message" &&
-      event.runId === runId &&
       event.content?.includes(PRESENTATION_PAYWALL_RUN_PARAM) &&
       chatEventTreePlan(event, { threadId })?.descriptors.some((block) => {
         return (
@@ -68,14 +47,10 @@ function hasNewRunRefusal(
 
 /** Only new output from the displayed Chat can open a plans dialog. */
 export function createPresentationPaywallNotification(
-  threadId: string,
-  events$: Computed<ChatEvent[]>,
+  { threadId, chatEvents$: events$, newResponseRunIds$ }: ChatEventSignals,
   latestRunId$: Computed<string | null>,
-  initialEventsReady$: State<boolean>,
 ) {
-  const observedSequence$ = state(0);
   const openedRun$ = state<string | null>(null);
-  const newThread$ = state(false);
   const isDisplayed$ = computed((get) => {
     const pathname = get(pathname$);
     return (
@@ -86,26 +61,23 @@ export function createPresentationPaywallNotification(
   });
 
   const handleEvents$ = command(
-    async ({ get, set }, isNewThread: boolean, signal: AbortSignal) => {
-      const events = get(events$);
-      const since = get(observedSequence$);
-      const latest = latestPersistedSequence(events);
-      if (latest !== undefined && latest > since) {
-        set(observedSequence$, latest);
-      }
-
+    async (
+      { get, set },
+      _handler: ChatEventChangeHandler,
+      signal: AbortSignal,
+    ) => {
       const runId = get(latestRunId$);
       if (
-        (!get(newThread$) && !get(initialEventsReady$)) ||
         !runId ||
         get(openedRun$) === runId ||
-        !get(isDisplayed$)
+        !get(isDisplayed$) ||
+        !get(newResponseRunIds$).has(runId)
       ) {
         return;
       }
 
       if (
-        !hasNewRunRefusal(events, threadId, runId, since) ||
+        !hasPresentationLimitRefusal(get(events$), threadId, runId) ||
         !(await get(presentationSlideCountPaywallLocked$))
       ) {
         return;
@@ -129,12 +101,7 @@ export function createPresentationPaywallNotification(
     },
   );
 
-  return command(({ get, set }, signal: AbortSignal) => {
-    const isNewThread = get(pendingNewThread$) === threadId;
-    if (isNewThread) {
-      set(pendingNewThread$, null);
-    }
-    set(newThread$, isNewThread);
+  return command(({ set }, signal: AbortSignal) => {
     set(
       registerChatEventChangeHandler$,
       events$,

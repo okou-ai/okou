@@ -377,11 +377,7 @@ function renderMarkdownActionCard(
       return <DesktopShellAuthorizationCard signals={card.signals} />;
     }
     case "plan-upgrade": {
-      return card.signals.presentationRunId ? (
-        <></>
-      ) : (
-        <PlanUpgradeCard signals={card.signals} />
-      );
+      return <PlanUpgradeCard signals={card.signals} />;
     }
     case "mail-draft-batch": {
       return <MailDraftBatchCard signals={card.signals} />;
@@ -731,6 +727,10 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const pageSignal = useGet(pageSignal$);
   const open = useSet(signals.open$);
   const billing = useLastLoadable(billingStatusAsync$);
+
+  if (signals.presentationRunId) {
+    return null;
+  }
 
   const handleClick = () => {
     detach(open("chat_upgrade_card", pageSignal), Reason.DomCallback);
