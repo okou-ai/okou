@@ -1,3 +1,7 @@
+import {
+  chatThreadDraftArtifactTransforms,
+  threadComposerDraftArtifactTransforms,
+} from "@okouai/api-contracts/client-transforms/artifact-mentions";
 import { computed } from "ccstate";
 import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
 
@@ -42,6 +46,7 @@ export const chatThreadDraftGetRoutes: readonly RouteEntry[] = [
       { requireOrganization: true },
       getThreadDraft(chatThreadDraftContract.get),
     ),
+    responseTransforms: chatThreadDraftArtifactTransforms,
   },
   {
     route: chatThreadDraftContract.readComposer,
@@ -49,5 +54,6 @@ export const chatThreadDraftGetRoutes: readonly RouteEntry[] = [
       { requireOrganization: true },
       getThreadDraft(chatThreadDraftContract.readComposer),
     ),
+    responseTransforms: threadComposerDraftArtifactTransforms,
   },
 ];
