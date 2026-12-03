@@ -495,4 +495,22 @@ fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<Sto
 }
 
 #[cfg(test)]
+pub(super) fn publish_rejection_fixture(
+    home: &HomePaths,
+    name: &str,
+    version: &str,
+    compressed_bytes: usize,
+) {
+    disk::publish(
+        home,
+        name,
+        version,
+        compressed_bytes,
+        None,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+}
+
+#[cfg(test)]
 mod tests;
