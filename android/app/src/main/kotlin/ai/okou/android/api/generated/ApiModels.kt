@@ -15411,32 +15411,32 @@ data class SendRequestVariant1UserMessagePartsItemVariant11(
 
 @Serializable
 enum class SendRequestVariant1UserMessagePartsItemVariant12Type {
-    @SerialName("artifact") ARTIFACT,
-}
-
-@Serializable
-data class SendRequestVariant1UserMessagePartsItemVariant12(
-    val `type`: SendRequestVariant1UserMessagePartsItemVariant12Type,
-    val `artifactId`: String,
-    val `titleSnapshot`: String,
-) : SendRequestVariant1UserMessagePartsItem
-
-@Serializable
-enum class SendRequestVariant1UserMessagePartsItemVariant13Type {
     @SerialName("model") MODEL,
 }
 
 @Serializable
-enum class SendRequestVariant1UserMessagePartsItemVariant13ServiceTier {
+enum class SendRequestVariant1UserMessagePartsItemVariant12ServiceTier {
     @SerialName("priority") PRIORITY,
     @SerialName("ultrafast") ULTRAFAST,
 }
 
 @Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant12(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant12Type,
+    val `selectedModel`: String,
+    val `serviceTier`: SendRequestVariant1UserMessagePartsItemVariant12ServiceTier? = null,
+) : SendRequestVariant1UserMessagePartsItem
+
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant13Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant13(
     val `type`: SendRequestVariant1UserMessagePartsItemVariant13Type,
-    val `selectedModel`: String,
-    val `serviceTier`: SendRequestVariant1UserMessagePartsItemVariant13ServiceTier? = null,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
 ) : SendRequestVariant1UserMessagePartsItem
 
 object SendRequestVariant1UserMessagePartsItemSerializer :
@@ -15553,18 +15553,18 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                         (field is JsonPrimitive && field.isString && field.content == "voice")
                     }),
                 ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("model")
+                } == true && value.containsKey("selectedModel")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "model")
+                    }),
+                ((value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("artifact")
                 } == true &&
                     value.containsKey("artifactId") &&
                     value.containsKey("titleSnapshot")) &&
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "artifact")
-                    }),
-                ((value["type"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("model")
-                } == true && value.containsKey("selectedModel")) &&
-                    (value["type"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "model")
                     }),
             )
         if (matches.count { it } != 1)

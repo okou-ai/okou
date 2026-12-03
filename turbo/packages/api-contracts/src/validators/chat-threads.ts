@@ -491,7 +491,7 @@ const userMessageSourcePartSchema = discriminatedUnion("kind", [
   userMessageMcpSourcePartSchema,
 ]);
 
-export const userMessageInputPartSchema = discriminatedUnion("type", [
+const baseUserMessagePartSchemas = [
   userMessageTextPartSchema,
   userMessageChatThreadPartSchema.extend({ runId: uuid().optional() }),
   userMessageTemplatePartSchema,
@@ -551,7 +551,11 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
       },
     ),
   userMessageVoicePartSchema,
-  // Append new variants to preserve the existing generated Kotlin variant names.
+] as const;
+
+// Append the artifact part in both schemas so Kotlin keeps its existing variant names.
+export const userMessageInputPartSchema = discriminatedUnion("type", [
+  ...baseUserMessagePartSchemas,
   artifactMentionSchema,
 ]);
 
@@ -562,8 +566,9 @@ const userMessageModelPartSchema = object({
 }).strict();
 
 export const userMessagePartSchema = discriminatedUnion("type", [
-  ...userMessageInputPartSchema.options,
+  ...baseUserMessagePartSchemas,
   userMessageModelPartSchema,
+  artifactMentionSchema,
 ]);
 
 export const userMessageDocumentSchema = object({
