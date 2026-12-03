@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatMarkAllReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
@@ -438,7 +437,13 @@ internal fun WorkspaceChatFeedback(
                 },
                 batchError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
-                        MarkAllReadFailureSnackbar(chats, error, listSnackbar)
+                        PaneFeedbackFailure(
+                            listSnackbar,
+                            error,
+                            stringResource(R.string.chat_mark_all_read_failed),
+                        ) {
+                            chats.dismissMarkAllReadFailure(error)
+                        }
                     }
                 },
                 refreshError?.let { (order, messageId) ->
@@ -495,26 +500,6 @@ private fun ProjectDeleteSnackbar(
         } finally {
             chats.dismissProjectDeleteFeedback(feedback)
         }
-    }
-}
-
-@Composable
-private fun MarkAllReadFailureSnackbar(
-    chats: ChatListModel,
-    failure: ChatMarkAllReadFailure,
-    snackbar: SnackbarHostState,
-) {
-    val message =
-        if (failure.confirmed == 0) stringResource(R.string.chat_mark_all_read_failed)
-        else
-            stringResource(
-                R.string.chat_mark_all_read_partial_failed,
-                failure.confirmed,
-                failure.failed,
-            )
-    LaunchedEffect(chats, snackbar, failure.feedbackOrder, message) {
-        snackbar.showFeedbackFailure(message)
-        chats.dismissMarkAllReadFailure(failure)
     }
 }
 

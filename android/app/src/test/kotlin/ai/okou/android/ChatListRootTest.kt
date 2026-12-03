@@ -3281,17 +3281,14 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun markAllReadIncludesCollapsedArchivedChatsAndKeepsNewUnreadActivity() {
+    fun markAllReadUsesTheWorkspaceCommandAndRefreshesActiveAndUnreadChats() {
         val app = compose.activity.application as ChatListApplication
-        val running = UUID.randomUUID().toString()
+        val fixture = app.fixture
         val newer = "2026-11-13T00:01:00.000Z"
-        val personalUnread = AtomicReference<String?>(CHAT_DATE)
-        val projectUnread = AtomicBoolean(true)
-        val rejectProject = AtomicBoolean(true)
-        val activeUnreadQuery = AtomicReference<String?>()
-        val marked = CopyOnWriteArrayList<String>()
-        val releaseWrites = CountDownLatch(1)
-        val releaseRefresh = CountDownLatch(1)
+        val completed = AtomicBoolean(false)
+        val indicatorRequest = AtomicReference<RecordedRequest?>()
+        val writes = CopyOnWriteArrayList<RecordedRequest>()
+        val releaseWrite = CountDownLatch(1)
         val events =
             listOf(
                 chatEventWire(),
@@ -3299,7 +3296,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     id = UUID.randomUUID().toString(),
                     seq = 18,
                     thread = CHAT_IN_PROJECT,
-                    extra = ",\"projectId\":\"$CHAT_PROJECT\"",
+                    extra = ""","projectId":"$CHAT_PROJECT"""",
                     title = "Project chat",
                 ),
                 chatEventWire(
@@ -3308,160 +3305,82 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     thread = CHAT_IN_PROJECT,
                     kind = "archived",
                 ),
-                chatEventWire(
-                    id = UUID.randomUUID().toString(),
-                    seq = 20,
-                    thread = running,
-                    title = "Running chat",
-                ),
             )
-        app.fixture.events = { request ->
+        fixture.events = { request ->
             val rows =
-                if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
                     events.joinToString(",")
-                } else ""
+                else ""
             jsonResponse("""{"events":[$rows],"hasMore":false}""")
         }
-        app.fixture.indicators = {
-            if (personalUnread.get() == newer) releaseRefresh.await()
-            val unread = buildMap {
-                personalUnread.get()?.let { put(CHAT_PERSONAL, it) }
-                if (projectUnread.get()) put(CHAT_IN_PROJECT, CHAT_DATE)
-            }
-            val markers = unread.entries.joinToString(",") { (id, time) -> "\"$id\":\"$time\"" }
-            val personal = if (CHAT_PERSONAL in unread) ",\"$CHAT_PERSONAL\":\"unread\"" else ""
-            jsonResponse(
-                """{"threads":{"$running":"active","$CHAT_IN_PROJECT":"active"$personal},"unreadAt":{$markers}}""",
-            )
-        }
-        app.fixture.commandResponse = { request ->
-            val url = request.requestUrl
-            if (url?.encodedPath == "/api/indicators")
-                activeUnreadQuery.set(url.queryParameter("includeActiveUnread"))
-            val path = url?.pathSegments.orEmpty()
-            if (request.method != "POST" || path.lastOrNull() != "mark-read") {
-                null
+        fixture.indicators = {
+            if (completed.get()) {
+                jsonResponse(
+                    """{"threads":{"$CHAT_PERSONAL":"unread"},"unreadAt":{"$CHAT_PERSONAL":"$newer"}}""",
+                )
             } else {
-                val id = path[2]
-                marked.add(id)
-                releaseWrites.await()
-                when (id) {
-                    CHAT_PERSONAL -> {
-                        // A newer reply finishes before the client receives the first receipt.
-                        val receipt = personalUnread.getAndUpdate {
-                            if (it == CHAT_DATE) newer else null
-                        }
-                        jsonResponse("""{"lastReadAt":"$receipt"}""")
-                    }
-                    CHAT_IN_PROJECT ->
-                        if (rejectProject.get()) MockResponse().setResponseCode(409)
-                        else {
-                            projectUnread.set(false)
-                            jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
-                        }
-                    else -> MockResponse().setResponseCode(400)
+                jsonResponse(
+                    """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
+                )
+            }
+        }
+        fixture.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath.orEmpty()
+            when {
+                path == "/api/indicators" -> {
+                    indicatorRequest.set(request)
+                    null
                 }
+                request.method == "POST" && path.endsWith("/mark-read") -> {
+                    writes.add(request)
+                    check(releaseWrite.await(10, TimeUnit.SECONDS))
+                    completed.set(true)
+                    MockResponse().setResponseCode(204)
+                }
+                else -> null
             }
         }
         app.responseGate.countDown()
         awaitListAndNames()
-        val list = compose.onNodeWithTag("chat_list")
         val unread = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread")
-        val projectUnreadCount =
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1, Active 1")
+        val active = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Active")
         val filter = compose.onNodeWithContentDescription("Filter")
+        compose.waitUntilExactlyOneExists(hasText("Personal chat").and(active), 10_000)
+        assertEquals(
+            null,
+            checkNotNull(indicatorRequest.get()).requestUrl?.queryParameter("includeActiveUnread"),
+        )
+
         filter.performClick()
-        val enabled = !SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodes(hasText("Mark all as read").and(enabled))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        assertEquals("true", activeUnreadQuery.get())
         compose.onNodeWithText("Unread").performClick()
-        val backToInbox = compose.onNodeWithText("Back to Inbox").assertIsDisplayed()
-        val backBounds = backToInbox.getUnclippedBoundsInRoot()
-        setResearchExpanded(true)
-        list.performScrollToNode(hasText("Project chat"))
-        compose
-            .onNodeWithText("Project chat")
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Active, Unread",
-                ),
-            )
-        setResearchExpanded(false)
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodes(hasText("Research").and(projectUnreadCount))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        val projectUnreadCount =
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1")
+        compose.waitUntilExactlyOneExists(hasText("Research").and(projectUnreadCount), 10_000)
+        compose.onNodeWithText("Personal chat").assertDoesNotExist()
         compose.onNodeWithText("Project chat").assertDoesNotExist()
 
-        fun markAll() {
-            filter.performClick()
-            compose.onNodeWithText("Mark all as read").assertIsEnabled().performClick()
-        }
+        filter.performClick()
         try {
-            try {
-                markAll()
-                compose.waitUntil(10_000) { marked.size == 2 }
-                compose.onNodeWithText("Personal chat").assertDoesNotExist()
-                compose.onNodeWithText("Research").assertDoesNotExist()
-                compose.onNodeWithText("No unread chats").assertIsDisplayed()
-                assertEquals(backBounds, backToInbox.assertIsDisplayed().getUnclippedBoundsInRoot())
-            } finally {
-                releaseWrites.countDown()
-            }
-            compose.waitUntilExactlyOneExists(
-                hasText("Chats marked as read: 1. Failed: 1."),
-                10_000,
-            )
+            compose.onNodeWithText("Mark all as read").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { writes.isNotEmpty() }
+            val request = writes.single()
+            assertEquals("/api/chat-thread-unreads/mark-read", request.requestUrl?.encodedPath)
+            assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
+            assertEquals("{}", request.body.readUtf8())
+
+            compose.onNodeWithText("Research").assert(projectUnreadCount)
+            filter.performClick()
+            compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
+            compose
+                .onNode(hasText("Unread").and(hasAnyAncestor(hasTestTag("workspace_popup"))))
+                .performClick()
         } finally {
-            releaseRefresh.countDown()
+            releaseWrite.countDown()
         }
-        assertEquals(setOf(CHAT_PERSONAL, CHAT_IN_PROJECT), marked.toSet())
-        assertEquals(2, marked.size)
-        compose.waitUntil(10_000) {
-            currentList()?.indicators?.unreadAt?.get(CHAT_PERSONAL) == newer
-        }
-        list.performScrollToNode(hasText("Personal chat"))
-        compose.onNodeWithText("Personal chat").assert(unread)
-        compose.onNodeWithText("Research").assert(projectUnreadCount)
-        val feedbackNode = compose.onNodeWithTag("chat_list_feedback")
-        val feedback = feedbackNode.getUnclippedBoundsInRoot()
-        val newChat = compose.onNodeWithText("New chat").getUnclippedBoundsInRoot()
-        assertEquals(8f, (newChat.top - feedback.bottom).value, 1f)
-        assertTrue(feedback.bottom - feedback.top >= 48.dp)
-        compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
-        feedbackNode.assertDoesNotExist()
-        rejectProject.set(false)
-        markAll()
-        compose.waitUntil(10_000) {
-            marked.size == 4 && currentList()?.markingAllRead == false
-        }
-        compose.onNodeWithText("No unread chats").assertIsDisplayed()
-        feedbackNode.assertDoesNotExist()
-        compose.onNodeWithTag("chat_filter_heading").assert(hasText("Unread"))
-        filter.performClick()
-        compose
-            .onNode(hasText("Unread").and(hasAnyAncestor(hasTestTag("workspace_popup"))))
-            .assertIsSelected()
-        compose.onNodeWithText("Archived").performClick()
-        setResearchExpanded(true)
-        list.performScrollToNode(hasText("Project chat"))
-        compose
-            .onNodeWithText("Project chat")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Active"))
-        filter.performClick()
-        compose.onNodeWithText("Inbox").performClick()
-        list.performScrollToNode(hasText("Running chat"))
-        compose
-            .onNodeWithText("Running chat")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Active"))
+
+        compose.waitUntilExactlyOneExists(hasText("Personal chat").and(unread), 10_000)
+        compose.onNodeWithText("Research").assertDoesNotExist()
+        assertEquals(1, writes.size)
     }
 
     @Test
@@ -4275,8 +4194,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                 }
                 "/api/chat-threads/$CHAT_IN_PROJECT/unarchive" ->
                     MockResponse().setResponseCode(400)
-                "/api/chat-threads/$CHAT_IN_PROJECT/mark-read" ->
-                    MockResponse().setResponseCode(409)
+                "/api/chat-thread-unreads/mark-read" -> MockResponse().setResponseCode(409)
                 else -> null
             }
         }

@@ -15,6 +15,7 @@ import {
   chatThreadEventsContract,
   chatThreadByIdContract,
   chatThreadMetadataContract,
+  chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
   chatThreadMarkUnreadContract,
   chatThreadMuteContract,
@@ -663,6 +664,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   ...chatReadBindings,
   ...historyReadBindings,
+  {
+    name: "markAllRead",
+    request: "MarkAllReadRequest",
+    response: "Unit",
+    route: chatThreadMarkAllReadContract.markAllRead,
+  },
   {
     name: "markUnread",
     response: "ReadState",
@@ -1340,6 +1347,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "HistoryCatchUpRequest",
     schema: chatThreadEventsContract.catchUp.body,
+    direction: "input",
+  },
+  {
+    name: "MarkAllReadRequest",
+    schema: chatThreadMarkAllReadContract.markAllRead.body,
     direction: "input",
   },
   {

@@ -29,8 +29,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -76,10 +74,7 @@ enum class ChatListSource {
     Network,
 }
 
-data class ChatMarkAllReadFailure(
-    val confirmed: Int,
-    val failed: Int,
-) {
+class ChatMarkAllReadFailure internal constructor() {
     internal val feedbackOrder = nextPaneFeedbackOrder()
 }
 
@@ -312,6 +307,7 @@ private fun ChatListUiState.clearRefreshFailures() =
     )
 
 internal fun ChatListUiState.isUnread(threadId: String): Boolean {
+    if (indicators?.threads?.get(threadId) == IndicatorsThreadsValue.ACTIVE) return false
     val serverUnreadAt = displayUnreadAt?.get(threadId)
     val manual = readIntents[threadId]
     if (manual?.action == ChatRowAction.MarkUnread) return true
@@ -397,20 +393,19 @@ internal fun ChatListUiState.rowActions(
     }
 }
 
-internal fun ChatListUiState.markAllReadTargets(): Map<String, String> {
-    val unreadAt = indicators?.unreadAt ?: return emptyMap()
-    if (markingAllRead || unreadAt.isEmpty()) {
-        return emptyMap()
+internal fun ChatListUiState.canMarkAllRead(): Boolean {
+    val unreadAt = indicators?.unreadAt ?: return false
+    if (markingAllRead || unreadAt.isEmpty()) return false
+    val unread = projectUnreadChatIds()
+    val chats = threads.associateBy { it.id }
+    val archivedProjects = projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
+    return unreadAt.keys.any { id ->
+        val chat = chats[id]
+        id in unread &&
+            chat?.muted != true &&
+            chat?.hidden != true &&
+            chat?.projectId !in archivedProjects
     }
-    // The Unread view includes every matching chat before collapse or viewport filtering.
-    val targets = buildMap {
-        for (group in chatListGroups(this@markAllReadTargets, ChatListFilter.Unread)) {
-            for (thread in group.threads) {
-                unreadAt[thread.id]?.let { put(thread.id, it) }
-            }
-        }
-    }
-    return if (targets.keys.any { it in pendingRowActions }) emptyMap() else targets
 }
 
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
@@ -494,7 +489,6 @@ class ChatListModel(
     private var indicatorRetryAt: Long? = null
     private val indicatorReadReceipts = mutableMapOf<String, ChatTimestamp>()
     private val readConfirmations = mutableMapOf<String, ReadConfirmation>()
-    private var batchReadIntents: Map<String, ChatReadIntent>? = null
     private val writes = Mutex()
 
     private class DraftIndexRead {
@@ -513,18 +507,11 @@ class ChatListModel(
         val done: CompletableDeferred<Boolean>,
     )
 
-    private enum class ReadWriteOrigin {
-        Row,
-        Batch,
-    }
-
     private class ReadConfirmation(
         val intent: ChatReadIntent,
         val receiptCoversIntent: Boolean,
-        val retainUntilConfirmed: Boolean,
         val projectedIntent: ChatReadIntent? = null,
         val rejected: Boolean = false,
-        val connectionFailed: Boolean = false,
         val alreadySatisfied: Boolean = false,
         var unconfirmedInverse: ChatReadIntent? = null,
     ) {
@@ -738,91 +725,29 @@ class ChatListModel(
     }
 
     internal fun markAllRead() {
-        if (!current()) return
+        if (!current() || !remoteAccessVerified()) return
         val state = mutable.value
-        val targets = state.markAllReadTargets()
-        if (targets.isEmpty()) return
-        val intents = targets.mapValues { (_, time) ->
-            ChatReadIntent(ChatRowAction.MarkRead, time)
-        }
-
-        batchReadIntents = intents
-        val write = CompletableDeferred<Unit>()
-        intents.keys.forEach { readWrites[it] = write }
-        mutable.value =
-            state.copy(
-                pendingRowActions =
-                    state.pendingRowActions + targets.keys.associateWith { ChatRowAction.MarkRead },
-                readIntents = state.readIntents + intents,
-                markingAllRead = true,
-            )
+        if (!state.canMarkAllRead()) return
+        mutable.value = state.copy(markingAllRead = true)
         viewModelScope.launch {
-            var failure: ChatMarkAllReadFailure? = null
             try {
-                val confirmations =
-                    try {
-                        coroutineScope {
-                            intents
-                                .map { (id, intent) ->
-                                    async {
-                                        writeReadIntent(
-                                            id,
-                                            intent,
-                                            origin = ReadWriteOrigin.Batch,
-                                            priorProjection = state.readIntents[id],
-                                        )
-                                    }
-                                }
-                                .awaitAll()
-                        }
-                    } finally {
-                        targets.keys.forEach { readWrites.remove(it) }
-                        write.complete(Unit)
-                        if (current()) {
-                            val state = mutable.value
-                            mutable.value =
-                                state.copy(
-                                    pendingRowActions = state.pendingRowActions - targets.keys,
-                                )
-                        }
-                    }
-                if (confirmations.any { !it.rejected && !it.confirmed }) {
-                    readIndicatorsAfterWrite { id ->
-                        intents[id]?.let { readConfirmations[id]?.intent === it } == true
-                    }
-                } else if (confirmations.any { !it.connectionFailed }) {
-                    indicatorsRetry?.stopRetrying()
-                    invalidateIndicators()
-                }
                 requireCurrent()
-                val latest = mutable.value
-                val unsettled =
-                    confirmations.filterNot { it.confirmed }.mapTo(hashSetOf()) { it.intent }
-                val unverifiedProjections =
-                    intents.keys.filter { latest.readIntents[it] in unsettled }
-                if (unverifiedProjections.isNotEmpty()) {
-                    // If the indicator read failed, only remove this batch's unverified display.
-                    // A later indicator read still uses the original write confirmations.
-                    mutable.value =
-                        latest.copy(
-                            readIntents = latest.readIntents - unverifiedProjections.toSet(),
-                        )
-                }
-                val confirmed = confirmations.count { it.confirmed }
-                if (confirmed < targets.size) {
-                    failure = ChatMarkAllReadFailure(confirmed, targets.size - confirmed)
+                service.markAllRead()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                fail(error) { latest ->
+                    latest.copy(
+                        markAllReadFailures = latest.markAllReadFailures + ChatMarkAllReadFailure(),
+                    )
                 }
             } finally {
-                batchReadIntents = null
                 if (current()) {
-                    val state = mutable.value
-                    mutable.value =
-                        state.copy(
-                            markingAllRead = false,
-                            markAllReadFailures =
-                                failure?.let { state.markAllReadFailures + it }
-                                    ?: state.markAllReadFailures,
-                        )
+                    // The workspace command returns no per-chat receipts, even after a lost
+                    // response.
+                    indicatorsRetry?.stopRetrying()
+                    invalidateIndicators()
+                    mutable.value = mutable.value.copy(markingAllRead = false)
                 }
             }
         }
@@ -840,12 +765,10 @@ class ChatListModel(
     private suspend fun writeReadIntent(
         threadId: String,
         intent: ChatReadIntent,
-        origin: ReadWriteOrigin,
         conversationId: String? = null,
         priorProjection: ChatReadIntent? = null,
     ): ReadConfirmation {
-        val recover = origin != ReadWriteOrigin.Batch
-        val reportFailure = recover && intent.undoRequest == null
+        val reportFailure = intent.undoRequest == null
         var alreadySatisfied = false
         suspend fun writeRead(): Boolean {
             requireCurrent()
@@ -856,25 +779,19 @@ class ChatListModel(
         }
         val received =
             try {
-                if (recover) {
-                    ChatWriteRetries().run { retrying ->
-                        // The server can still show the old value while an inverse is unconfirmed.
-                        if (
-                            retrying &&
-                                readConfirmations[threadId].unconfirmedInverseOf(intent) == null
-                        ) {
-                            requireCurrent()
-                            alreadySatisfied =
-                                readThreadForConfirmation(threadId)?.let {
-                                    intent.matchesReadCursor(it.lastReadAt)
-                                } == true
-                        }
-                        // Preflight can stop the retry. The subsequent indicator read owns the
-                        // display.
-                        alreadySatisfied || writeRead()
+                ChatWriteRetries().run { retrying ->
+                    // The server can still show the old value while an inverse is unconfirmed.
+                    if (
+                        retrying && readConfirmations[threadId].unconfirmedInverseOf(intent) == null
+                    ) {
+                        requireCurrent()
+                        alreadySatisfied =
+                            readThreadForConfirmation(threadId)?.let {
+                                intent.matchesReadCursor(it.lastReadAt)
+                            } == true
                     }
-                } else {
-                    writeRead()
+                    // Preflight can stop the retry. The subsequent indicator read owns the display.
+                    alreadySatisfied || writeRead()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -907,36 +824,24 @@ class ChatListModel(
                     return ReadConfirmation(
                         intent,
                         receiptCoversIntent = false,
-                        retainUntilConfirmed = recover,
                         rejected = true,
-                        connectionFailed = connectionFailed,
                     )
                 }
                 false
             }
         requireCurrent()
-        val state = mutable.value
-        val publish = received && origin == ReadWriteOrigin.Batch
         // A write awaiting confirmation can leave an earlier projection visible until readback.
-        val projectedIntent = if (publish) intent else state.readIntents[threadId]
+        val projectedIntent = mutable.value.readIntents[threadId]
         val unconfirmedInverse =
-            if (recover && !received) readConfirmations[threadId].unconfirmedInverseOf(intent)
-            else null
+            if (!received) readConfirmations[threadId].unconfirmedInverseOf(intent) else null
         return ReadConfirmation(
                 intent,
                 received,
-                recover,
                 projectedIntent,
                 alreadySatisfied = alreadySatisfied,
                 unconfirmedInverse = unconfirmedInverse,
             )
-            .also {
-                readConfirmations[threadId] = it
-                if (publish) {
-                    mutable.value =
-                        state.copy(readIntents = state.readIntents + (threadId to intent))
-                }
-            }
+            .also { readConfirmations[threadId] = it }
     }
 
     private fun ReadConfirmation?.unconfirmedInverseOf(intent: ChatReadIntent): ChatReadIntent? =
@@ -1238,7 +1143,6 @@ class ChatListModel(
                             writeReadIntent(
                                 threadId,
                                 intent,
-                                origin = ReadWriteOrigin.Row,
                                 conversationId = conversationId,
                                 priorProjection = priorReadProjection,
                             )
@@ -2311,9 +2215,7 @@ class ChatListModel(
         if (!needsListRead || !remoteAccessVerified()) return
         val read = indicatorsJob
         if (read?.isCompleted != false) {
-            readIndicators(
-                verifyPendingRead = { readConfirmations[it]?.retainUntilConfirmed == true },
-            )
+            readIndicators(verifyPendingRead = { true })
         } else if (read.isCancelled) {
             // The old read still owns cleanup. Its replacement goes through the worker.
             requestIndicators(immediate = true, verifyReadCursors = true)
@@ -2431,9 +2333,8 @@ class ChatListModel(
                     for ((id, confirmation) in eligible) {
                         if (
                             confirmation.receiptCoversIntent ||
-                                (verifyPendingRead?.invoke(id) != true &&
-                                    (!verifyInvalidatedCursors ||
-                                        !confirmation.retainUntilConfirmed)) ||
+                                (!verifyInvalidatedCursors &&
+                                    verifyPendingRead?.invoke(id) != true) ||
                                 readConfirmations[id] !== confirmation
                         )
                             continue
@@ -2494,13 +2395,7 @@ class ChatListModel(
                                 } == true)
                     confirmation.confirmedByReadback =
                         confirmed && !confirmation.receiptCoversIntent
-                    // An intervening refresh must leave ambiguous writes for the batch's readback.
-                    if (
-                        !confirmed &&
-                            (confirmation.retainUntilConfirmed ||
-                                batchReadIntents?.get(id) === confirmation.intent)
-                    )
-                        continue
+                    if (!confirmed) continue
                     val projectedIntent = confirmation.projectedIntent
                     if (projectedIntent != null && state.readIntents[id] === projectedIntent) {
                         settledVisible.add(id)
