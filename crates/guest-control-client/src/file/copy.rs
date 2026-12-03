@@ -16,7 +16,7 @@ use crate::{
 
 use super::{
     MISSING_FILE_EXIT_CODE, file_exec_exit_code, normalize_file_exec_stderr,
-    read_regular_file_command, validate_guest_file_path,
+    read_regular_file_command, require_empty_file_result_stderr, validate_guest_file_path,
 };
 
 const COPY_TEMP_CREATE_ATTEMPTS: usize = 16;
@@ -317,22 +317,17 @@ fn validate_copy_exec_result(
         &stderr,
         &result.diagnostic,
     )? {
-        0 if stderr.is_empty() => Ok(CopyFileExecStatus::Present),
-        0 => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "copy_file result for {path} included stderr: {}",
-                String::from_utf8_lossy(&stderr)
-            ),
-        )),
-        MISSING_FILE_EXIT_CODE if stderr.is_empty() => Ok(CopyFileExecStatus::Missing),
-        MISSING_FILE_EXIT_CODE => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "copy_file missing result for {path} included stderr: {}",
-                String::from_utf8_lossy(&stderr)
-            ),
-        )),
+        0 => {
+            require_empty_file_result_stderr(format_args!("copy_file result for {path}"), &stderr)?;
+            Ok(CopyFileExecStatus::Present)
+        }
+        MISSING_FILE_EXIT_CODE => {
+            require_empty_file_result_stderr(
+                format_args!("copy_file missing result for {path}"),
+                &stderr,
+            )?;
+            Ok(CopyFileExecStatus::Missing)
+        }
         exit_code => Err(io::Error::other(format!(
             "copy_file failed for {path} with exit code {exit_code}: {}",
             String::from_utf8_lossy(&stderr)

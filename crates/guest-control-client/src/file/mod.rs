@@ -186,6 +186,19 @@ fn normalize_file_exec_stderr(mut stderr: Vec<u8>, stderr_truncated: bool) -> Ve
     stderr
 }
 
+fn require_empty_file_result_stderr(result: fmt::Arguments<'_>, stderr: &[u8]) -> io::Result<()> {
+    if stderr.is_empty() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{result} included stderr: {}",
+            String::from_utf8_lossy(stderr)
+        ),
+    ))
+}
+
 // Callers validate their own output contract and normalize stderr first, then
 // interpret exit codes locally. Only non-exit terminal diagnostics are shared.
 fn file_exec_exit_code(
