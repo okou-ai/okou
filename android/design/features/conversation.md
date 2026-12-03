@@ -114,8 +114,8 @@ indicators without moving the current viewport.
 ### Reading jump
 
 Place at most one control 4dp above the message region's visible bottom,
-centered normally and 12dp from the end in compact height. Leave 4dp
-between messages and composer. When there is more below or a feedback
+centered normally and 12dp from the end in compact height. Use a 4dp top
+inset on the composer. When there is more below or a feedback
 row, fade the last 24dp of the transcript to the page background. Make
 the final message and controls entirely visible at the end.
 
@@ -257,7 +257,7 @@ while a second reply turns a static row into an expandable one.
 
 Keep the reply header and its overflow menu.
 
-Center the finish row after the final reply and results, 20dp below the
+Center the finish row after the final reply and results, 14dp below the
 preceding item. From start to end, show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
@@ -269,12 +269,11 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-Leave 14dp of layout space between the preceding reply and the finish row.
 Show up to one suggestion for the latest eligible normally completed reply.
 Request it once per eligible reply during a visit. Align the chip to the start
 of the footer. Place its outline 24dp below the visible finish group for
-both single-line and multiline labels. It scrolls with
-the transcript. Use the standard outlined Material 3 `SuggestionChip` and
+both single-line and multiline labels. It scrolls with the transcript.
+Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
 style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
 4dp at the top and bottom inside the border for both single-line and
