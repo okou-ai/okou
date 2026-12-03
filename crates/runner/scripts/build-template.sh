@@ -119,7 +119,6 @@ CLAUDE_CODE_VERSION="2.1.335"
 CODEX_CLI_VERSION="0.173.0"
 AGY_VERSION="1.5.22"
 AGY_BUILD="5241614164164608"
-GWS_CLI_VERSION="0.22.5"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
 PNPM_VERSION="12.25.1"
@@ -569,10 +568,27 @@ install_runtimes() {
     test \"\$(/usr/local/bin/agent-browser --version)\" = \"agent-browser ${AGENT_BROWSER_VERSION}\"
   "
 
+  # Google distributes the official Workspace CLI through rolling downloads.
+  sudo chroot "$ROOTFS_DIR" bash -c '
+    set -euo pipefail
+    case "$(dpkg --print-architecture)" in
+      amd64) platform=linux ;;
+      arm64) platform=linux_arm64 ;;
+      *) echo "Unsupported Google Workspace CLI architecture" >&2; exit 1 ;;
+    esac
+    base_url=https://dl.google.com/workspace-cli
+    doc_dir=/usr/local/share/doc/gwscli
+    install -d "$doc_dir"
+    curl -fsSL "$base_url/$platform/gwscli" -o /usr/local/bin/gwscli
+    curl -fsSL "$base_url/README.md" -o "$doc_dir/README.md"
+    curl -fsSL "$base_url/NOTICES.txt" -o "$doc_dir/NOTICES.txt"
+    chmod 0755 /usr/local/bin/gwscli
+    /usr/local/bin/gwscli version
+  '
+
   # npm global packages (combined into one install)
   sudo chroot "$ROOTFS_DIR" bash -c "
     npm install -g \
-      @googleworkspace/cli@${GWS_CLI_VERSION} \
       @xdevplatform/xurl@${XURL_VERSION} \
       @openai/codex@${CODEX_CLI_VERSION} \
       pnpm@${PNPM_VERSION}
