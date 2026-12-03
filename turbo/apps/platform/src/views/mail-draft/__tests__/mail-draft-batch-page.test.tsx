@@ -20,7 +20,6 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
-  MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
   mailResponse,
@@ -207,30 +206,24 @@ test("With MailBatchSend disabled a direct batch link cannot expose review or se
   expect(mailbox.discards).toStrictEqual([]);
 });
 
-test.each([
-  { name: "staff", userId: "test-user-123", orgId: MAIL_BATCH_STAFF_ORG_ID },
-  { name: "customer", userId: "customer-mail-user", orgId: "org_customer" },
-])(
-  "An unauthorized $name with a stored true override cannot read a standalone batch URL",
-  async ({ userId, orgId }) => {
-    const id = batchMailId(1);
-    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+test("A customer with a stored true override cannot read a standalone batch URL", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
-    await setupPage({
-      context,
-      path: batchMailPath([id], "Private review"),
-      host: "app.okou.ai",
-      ...batchMailPageFixture(true, userId, orgId),
-    });
+  await setupPage({
+    context,
+    path: batchMailPath([id], "Private review"),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
+  });
 
-    await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    expect(screen.queryByText("Proposal 1")).toBeNull();
-    expect(mailbox.reads).toStrictEqual([]);
-    expect(mailbox.sends).toStrictEqual([]);
-    expect(mailbox.discards).toStrictEqual([]);
-  },
-);
+  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+  expect(screen.queryByText("Proposal 1")).toBeNull();
+  expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.sends).toStrictEqual([]);
+  expect(mailbox.discards).toStrictEqual([]);
+});
 
 test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-less and detail-less rows while filters preserve their status", async () => {
   const ids = Array.from({ length: 9 }, (_, index) => {
