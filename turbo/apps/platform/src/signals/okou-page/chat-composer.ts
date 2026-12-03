@@ -224,13 +224,15 @@ export function createComposerUiSignals() {
     },
   );
   // Switching panels removes the focused item while the popup stays open.
-  const focusAccountBack$ = onRef(
-    command((_, element: HTMLElement) => {
+  const focusAccountBack$ = onRef<HTMLElement>(
+    command((_, element, signal) => {
+      signal.throwIfAborted();
       element.focus();
     }),
   );
-  const focusAccountSwitch$ = onRef(
-    command(({ get, set }, element: HTMLElement) => {
+  const focusAccountSwitch$ = onRef<HTMLElement>(
+    command(({ get, set }, element, signal) => {
+      signal.throwIfAborted();
       if (get(returnToAccountSwitch$)) {
         set(returnToAccountSwitch$, false);
         element.focus();
