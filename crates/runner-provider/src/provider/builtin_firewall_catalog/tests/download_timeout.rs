@@ -77,7 +77,7 @@ impl CatalogBodyPeer {
 
     async fn wait_for_prefix<F>(&mut self, mut refresh: Pin<&mut F>)
     where
-        F: Future<Output = ProviderResult<()>>,
+        F: Future<Output = ProviderResult<Option<ValidatedCatalog>>>,
     {
         tokio::time::timeout(PEER_TIMEOUT, async {
             tokio::select! {
@@ -236,7 +236,7 @@ async fn incomplete_large_body_still_times_out_and_preserves_last_good_cache() {
         .await
         .unwrap();
     let original = tokio::fs::read(&cache_path).await.unwrap();
-    let refresh = refresh_once(&api, &cache_path, &lock_path, cancel.clone());
+    let refresh = refresh_once(&api, &cache_path, &lock_path, cancel.clone(), None);
     tokio::pin!(refresh);
 
     peer.wait_for_prefix(refresh.as_mut()).await;

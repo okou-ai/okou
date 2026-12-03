@@ -20,12 +20,14 @@ use crate::http::{ApiRequestBuilder, HttpClient};
 use crate::run_cancellation::RunCancellationRegistry;
 use api_contracts::generated::{
     constants::runners::{
-        BUILTIN_FIREWALL_CATALOG_MAX_BYTES, CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
+        BUILTIN_FIREWALL_CATALOG_MAX_BYTES, BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
+        CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
     },
     routes,
     types::runners::runs::steerable_inputs::next::Response as NextSteerableInputResponse,
 };
 pub use execution_inputs::decode_execution_publication;
+use reqwest::header::HeaderValue;
 use reqwest::{Response, StatusCode};
 use response_decode::{decode_api_json, decode_api_json_bytes};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
@@ -49,6 +51,15 @@ fn supports_thread_active_input(reuse_key: Option<&str>) -> bool {
 pub(super) enum ConnectorRuntimeSyncOutcome {
     Synced(ConnectorRuntimeSyncBatchResponse),
     RunTerminal,
+}
+
+#[derive(Debug)]
+pub(super) enum BuiltinFirewallCatalogResolveOutcome {
+    Unchanged,
+    Full {
+        catalog: BuiltinFirewallCatalog,
+        validator: Option<HeaderValue>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -709,12 +720,29 @@ impl ApiClient {
 
     pub(super) async fn resolve_builtin_firewall_catalog(
         &self,
-    ) -> ProviderResult<BuiltinFirewallCatalog> {
+        validator: Option<&HeaderValue>,
+    ) -> ProviderResult<BuiltinFirewallCatalogResolveOutcome> {
         const LABEL: &str = "builtin firewall catalog resolve";
 
-        let mut resp = send_api(self.builtin_firewall_catalog_resolve_request(), LABEL).await?;
+        let request = self.builtin_firewall_catalog_resolve_request();
+        let request = match validator {
+            Some(validator) => {
+                request.header(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER, validator.clone())
+            }
+            None => request,
+        };
+        let mut resp = send_api(request, LABEL).await?;
 
         let status = resp.status();
+        if status == StatusCode::NO_CONTENT {
+            return if validator.is_some() {
+                Ok(BuiltinFirewallCatalogResolveOutcome::Unchanged)
+            } else {
+                Err(ProviderError::Api(format!(
+                    "{LABEL} returned 204 without a request validator"
+                )))
+            };
+        }
         let max_bytes = BUILTIN_FIREWALL_CATALOG_MAX_BYTES;
         let content_length = resp.content_length();
         if content_length.is_some_and(|length| length > max_bytes) {
@@ -792,7 +820,18 @@ impl ApiClient {
                 "builtin firewall catalog resolve invalid catalog: {e}"
             ))
         })?;
-        Ok(catalog)
+        let validator = resp
+            .headers()
+            .get(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER)
+            .filter(|value| {
+                let bytes = value.as_bytes();
+                bytes.len() == 64
+                    && bytes
+                        .iter()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            })
+            .cloned();
+        Ok(BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator })
     }
 
     fn builtin_firewall_catalog_resolve_request(&self) -> ApiRequestBuilder {

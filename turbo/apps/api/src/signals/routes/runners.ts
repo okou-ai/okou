@@ -4,6 +4,7 @@ import {
 } from "../services/chat-event-publication.service";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
+  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
   CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
   runnersBuiltinFirewallsResolveContract,
   runnersConnectorRuntimeSyncContract,
@@ -32,7 +33,7 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { waitUntil } from "../context/wait-until";
 import { runnerAuth$, type RunnerAuthContext } from "../auth/runner-auth";
-import { authorization$ } from "../context/hono";
+import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { createRunnerGroupRealtimeToken } from "../external/realtime";
@@ -42,7 +43,10 @@ import {
   loadNextSteerableInput$,
 } from "../services/active-input-delivery.service";
 import { notifyRunningChatRunOfPendingInput$ } from "../services/chat-thread-queue-drain.service";
-import { connectorRunnerFirewallCatalog$ } from "../services/connector-runner-firewall-catalog.service";
+import {
+  connectorRunnerFirewallCatalog$,
+  connectorRunnerFirewallCatalogValidator$,
+} from "../services/connector-runner-firewall-catalog.service";
 import { resolveConnectorRuntimeTargets$ } from "../services/connector-runtime-sync.service";
 import { cleanupStaleRunnerState$ } from "../services/runner-state-cleanup.service";
 
@@ -395,10 +399,23 @@ const builtinFirewallsResolveInner$ = command(
       return body.response;
     }
 
-    const catalog = await get(connectorRunnerFirewallCatalog$);
-    signal.throwIfAborted();
     const names =
       body.data.names === undefined ? undefined : [...new Set(body.data.names)];
+    const validator =
+      names === undefined
+        ? await get(connectorRunnerFirewallCatalogValidator$)
+        : undefined;
+    signal.throwIfAborted();
+    if (
+      validator !== undefined &&
+      get(request$).header(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER) ===
+        validator
+    ) {
+      return { status: 204 as const, body: undefined };
+    }
+
+    const catalog = await get(connectorRunnerFirewallCatalog$);
+    signal.throwIfAborted();
     const missingNames = (names ?? []).filter((name) => {
       return !catalog.has(name);
     });
@@ -409,6 +426,10 @@ const builtinFirewallsResolveInner$ = command(
     }
     const firewalls = await catalog.load(names);
     signal.throwIfAborted();
+
+    if (validator !== undefined) {
+      set(setResHeader$, BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER, validator);
+    }
 
     return {
       status: 200 as const,

@@ -1,5 +1,6 @@
 import {
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
+  BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
   runnersBuiltinFirewallsResolveContract,
   type RunnerBuiltinFirewallsResolveResponse,
 } from "@okouai/api-contracts/contracts/runners";
@@ -14,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { mockEnv } from "../../../lib/env";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { runnersRoutes } from "../runners";
 
@@ -57,6 +59,49 @@ function rawApp() {
 }
 
 describe("runner builtin firewall resolver", () => {
+  it("validates a full catalog against both the active generation and the serving build", async () => {
+    mockEnv("GIT_COMMIT_SHA", "a".repeat(40));
+    const headers = { authorization: OFFICIAL_RUNNER_AUTHORIZATION };
+    const full = await accept(client().resolve({ headers, body: {} }), [200]);
+    const validator = full.headers.get(
+      BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
+    );
+    if (validator === null) {
+      throw new Error("expected full-catalog validator");
+    }
+    const conditionalHeaders = {
+      ...headers,
+      [BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER]: validator,
+    };
+
+    await accept(
+      client().resolve({ headers: conditionalHeaders, body: {} }),
+      [204],
+    );
+    const selected = await accept(
+      client().resolve({
+        headers: conditionalHeaders,
+        body: { names: ["github"] },
+      }),
+      [200],
+    );
+    expect(Object.keys(selected.body.firewalls)).toEqual(["github"]);
+    expect(selected.body.catalogDigest).toBe(full.body.catalogDigest);
+
+    // An API deploy can change the projection without changing the DB pointer.
+    mockEnv("GIT_COMMIT_SHA", "b".repeat(40));
+    const deployed = await accept(
+      client().resolve({ headers: conditionalHeaders, body: {} }),
+      [200],
+    );
+    expect(deployed.body).toEqual(full.body);
+    const deployedValidator = deployed.headers.get(
+      BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
+    );
+    expect(deployedValidator).toMatch(/^[a-f0-9]{64}$/u);
+    expect(deployedValidator).not.toBe(validator);
+  });
+
   it("publishes source-specific placeholders for authenticated MCP firewalls", async () => {
     const response = await accept(
       client().resolve({

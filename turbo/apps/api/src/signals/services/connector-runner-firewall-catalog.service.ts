@@ -12,7 +12,10 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { asc, eq } from "drizzle-orm";
 import { computed } from "ccstate";
+import { createHash } from "node:crypto";
 
+import { normalizeBuildCommitSha } from "../../lib/build-info";
+import { env } from "../../lib/env";
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
 import { ExternalConnectorCatalogUnavailableError } from "./connector-catalog-external-reader.service";
@@ -98,9 +101,8 @@ const catalogCache = singleton((): CatalogCache => {
   return { catalog: undefined, key: undefined };
 });
 
-export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
-  const db = get(db$);
-  const [captured] = await db
+const connectorRunnerFirewallCatalogPointer$ = computed(async (get) => {
+  const [captured] = await get(db$)
     .select({
       schemaVersion: connectorCatalog.schemaVersion,
       hash: connectorCatalog.hash,
@@ -113,6 +115,27 @@ export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
       "missing_current_identity",
     );
   }
+  return captured;
+});
+
+export const connectorRunnerFirewallCatalogValidator$ = computed(
+  async (get) => {
+    const captured = await get(connectorRunnerFirewallCatalogPointer$);
+    const commitSha = normalizeBuildCommitSha(env("GIT_COMMIT_SHA"));
+    if (commitSha === null) {
+      return undefined;
+    }
+    // The API build owns the model-provider rules and connector projection.
+    return createHash("sha256")
+      .update(capturedCatalogKey(captured))
+      .update("\0")
+      .update(commitSha)
+      .digest("hex");
+  },
+);
+
+export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
+  const captured = await get(connectorRunnerFirewallCatalogPointer$);
   const key = capturedCatalogKey(captured);
   const cache = catalogCache();
   if (cache.key === key && cache.catalog !== undefined) {
@@ -120,7 +143,7 @@ export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
   }
   // The digest covers every connector firewall, so read all entries at the
   // captured hash, including whether each entry is an MCP connector.
-  const connectors = await db
+  const connectors = await get(db$)
     .select({
       slug: connectorCatalogRuntimeColumns.slug,
       firewall: connectorCatalogRuntimeColumns.firewall,

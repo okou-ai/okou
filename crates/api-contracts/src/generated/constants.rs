@@ -116,6 +116,10 @@ pub mod runners {
     /// This Runner wire and cache boundary is independent of the larger full connector catalog source-ingestion limit.
     pub const BUILTIN_FIREWALL_CATALOG_MAX_BYTES: u64 = 16777216;
 
+    /// Full builtin firewall catalog conditional refresh validator header.
+    pub const BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER: &str =
+        "x-okou-builtin-firewall-catalog-validator";
+
     /// Maximum API admission hold after public user cancellation when recovery completion is lost.
     /// The stale queue sweep reconsiders expired recovery barriers independently of the generic queue-item age.
     pub const CANCELLATION_RECOVERY_STALE_AFTER_MS: u64 = 120000;

@@ -137,6 +137,8 @@ export const RUNNER_CANCELLATION_RECOVERY_GRACE_MS = 90_000;
 export const CANCELLATION_RECOVERY_STALE_AFTER_MS =
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS + 30_000;
 export const BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION = 1;
+export const BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER =
+  "x-okou-builtin-firewall-catalog-validator";
 export const RUNNER_BUILTIN_FIREWALL_RESOLVE_NAMES_MAX = 512;
 // Existing versioned writers stay on generation 2 until their activation slice.
 export const PI_MODEL_CONFIG_CURRENT_GENERATION = 2;
@@ -1195,10 +1197,13 @@ export const runnersBuiltinFirewallsResolveContract = c.router({
   resolve: {
     method: "POST",
     path: "/api/runners/builtin-firewalls/resolve",
-    headers: authHeadersSchema,
+    headers: authHeadersSchema.extend({
+      [BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER]: string().optional(),
+    }),
     body: runnerBuiltinFirewallsResolveBodySchema,
     responses: {
       200: runnerBuiltinFirewallsResolveResponseSchema,
+      204: c.noBody(),
       400: apiErrorSchema,
       401: apiErrorSchema,
       500: apiErrorSchema,

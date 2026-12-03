@@ -18,6 +18,7 @@ struct RefreshFixture {
     api: ApiClient,
     cache_path: PathBuf,
     lock_path: PathBuf,
+    validated: Option<ValidatedCatalog>,
     _dir: tempfile::TempDir,
 }
 
@@ -36,13 +37,15 @@ impl RefreshFixture {
             .unwrap(),
             "private-runner-token".to_string(),
         );
-        run_initial_refresh(&api, &cache_path, &lock_path, &CancellationToken::new())
-            .await
-            .unwrap();
+        let validated =
+            run_initial_refresh(&api, &cache_path, &lock_path, &CancellationToken::new())
+                .await
+                .unwrap();
         Self {
             api,
             cache_path,
             lock_path,
+            validated,
             _dir: dir,
         }
     }
@@ -54,6 +57,74 @@ fn catalog_response() -> Vec<u8> {
 
 fn catalog_response_for(catalog: &BuiltinFirewallCatalog) -> Vec<u8> {
     json_response("200 OK", &serde_json::to_string(catalog).unwrap())
+}
+
+#[tokio::test]
+async fn conditional_refresh_keeps_the_same_file_and_recovers_if_it_disappears() {
+    use api_contracts::generated::constants::runners::BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER;
+
+    let validator = "a".repeat(64);
+    let header = format!("{BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER}: {validator}\r\n");
+    let mut initial = catalog_response();
+    let header_start = "HTTP/1.1 200 OK\r\n".len();
+    initial.splice(header_start..header_start, header.bytes());
+    let unchanged = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".to_vec();
+    let (release, held) = tokio::sync::oneshot::channel();
+    let mut server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::Respond(initial),
+        RawHttpAction::Respond(unchanged.clone()),
+        RawHttpAction::WaitThenRespond {
+            release: held,
+            response: unchanged,
+        },
+        RawHttpAction::Respond(catalog_response_for(&catalog("replacement"))),
+    ])
+    .await;
+    let fixture = RefreshFixture::new(&server).await;
+    let startup = server.next_request("unconditional startup request").await;
+    assert!(!startup.contains(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER));
+    let before = CatalogFileIdentity::read(&fixture.cache_path)
+        .await
+        .unwrap();
+    let validated = refresh_once(
+        &fixture.api,
+        &fixture.cache_path,
+        &fixture.lock_path,
+        CancellationToken::new(),
+        fixture.validated,
+    )
+    .await
+    .unwrap();
+    let conditional = server.next_request("conditional refresh").await;
+    assert!(conditional.contains(&header));
+    assert_eq!(
+        CatalogFileIdentity::read(&fixture.cache_path).await,
+        Some(before)
+    );
+
+    let refresh = refresh_once(
+        &fixture.api,
+        &fixture.cache_path,
+        &fixture.lock_path,
+        CancellationToken::new(),
+        validated,
+    );
+    let replace = async {
+        let conditional = server.next_request("held conditional refresh").await;
+        assert!(conditional.contains(&header));
+        tokio::fs::remove_file(&fixture.cache_path).await.unwrap();
+        release.send(()).unwrap();
+        let full = server.next_request("full refresh for missing file").await;
+        assert!(!full.contains(BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER));
+    };
+    let (result, ()) = tokio::join!(refresh, replace);
+    assert!(result.unwrap().is_none());
+    let cache = read_catalog_cache(&fixture.cache_path)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(cache.firewalls.contains_key("replacement"));
+    server.assert_finished().await;
 }
 
 fn truncated_response(content_type: &str) -> Vec<u8> {
@@ -143,6 +214,7 @@ async fn periodic_body_read_failures_degrade_once_and_recover_unchanged_cache() 
         fixture.lock_path,
         cancel.clone(),
         BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+        fixture.validated,
     )
     .with_subscriber(subscriber);
     tokio::pin!(refresh);
@@ -243,6 +315,7 @@ async fn periodic_catalog_genuine_failures_warn_without_resetting_body_read_epis
         fixture.lock_path,
         cancel.clone(),
         BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+        fixture.validated,
     )
     .with_subscriber(subscriber);
     tokio::pin!(refresh);
@@ -301,6 +374,7 @@ async fn periodic_body_read_failure_with_unusable_cache_warns_immediately() {
             fixture.lock_path,
             cancel.clone(),
             BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+            fixture.validated,
         )
         .with_subscriber(subscriber);
         tokio::pin!(refresh);
@@ -340,6 +414,7 @@ async fn periodic_catalog_publication_failure_preserves_cache_and_warns() {
         fixture.lock_path,
         cancel.clone(),
         BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+        fixture.validated,
     )
     .with_subscriber(subscriber);
     tokio::pin!(refresh);
@@ -378,6 +453,7 @@ async fn periodic_refresh_rejects_untrusted_cache_and_repairs_unchanged_payload(
         fixture.lock_path,
         cancel.clone(),
         BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+        fixture.validated,
     )
     .with_subscriber(subscriber);
     tokio::pin!(refresh);
@@ -447,6 +523,7 @@ async fn periodic_catalog_cancellation_closes_request_without_failure_or_recover
         fixture.lock_path,
         cancel.clone(),
         BUILTIN_FIREWALL_CATALOG_REFRESH_INTERVAL,
+        fixture.validated,
     )
     .with_subscriber(subscriber);
     tokio::pin!(refresh);
@@ -777,7 +854,7 @@ async fn initial_refresh_stops_after_retry_delays_are_exhausted() {
         let attempts = Arc::clone(&attempts_for_refresh);
         async move {
             let attempt = attempts.fetch_add(1, Ordering::SeqCst) + 1;
-            Err(ProviderError::Api(format!("attempt {attempt} failed")))
+            Err::<(), _>(ProviderError::Api(format!("attempt {attempt} failed")))
         }
     };
 
@@ -817,7 +894,7 @@ async fn initial_refresh_stops_retrying_when_cancelled() {
         let attempts = Arc::clone(&attempts_for_refresh);
         async move {
             let attempt = attempts.fetch_add(1, Ordering::SeqCst) + 1;
-            Err(ProviderError::Api(format!("attempt {attempt} failed")))
+            Err::<(), _>(ProviderError::Api(format!("attempt {attempt} failed")))
         }
     };
 
@@ -853,7 +930,7 @@ async fn initial_refresh_cancels_in_flight_attempt() {
             attempts.fetch_add(1, Ordering::SeqCst);
             tokio::select! {
                 biased;
-                () = cancel.cancelled() => Err(initial_refresh_cancelled_error()),
+                () = cancel.cancelled() => Err::<(), _>(initial_refresh_cancelled_error()),
                 () = std::future::pending::<()>() => unreachable!(),
             }
         }
@@ -887,7 +964,7 @@ async fn periodic_refresh_cancels_in_flight_attempt() {
     let cancel = CancellationToken::new();
     let cache_path = PathBuf::from("builtin-firewall-catalog-cache.json");
     let attempts_for_refresh = Arc::clone(&attempts);
-    let refresh = move |cancel: CancellationToken| {
+    let refresh = move |cancel: CancellationToken, _| {
         let attempts = Arc::clone(&attempts_for_refresh);
         async move {
             attempts.fetch_add(1, Ordering::SeqCst);
@@ -899,8 +976,13 @@ async fn periodic_refresh_cancels_in_flight_attempt() {
         }
     };
 
-    let future =
-        run_periodic_refresh_with_interval(refresh, &cache_path, &cancel, Duration::from_secs(60));
+    let future = run_periodic_refresh_with_interval(
+        refresh,
+        &cache_path,
+        &cancel,
+        Duration::from_secs(60),
+        None,
+    );
     tokio::pin!(future);
 
     tokio::select! {
@@ -930,20 +1012,20 @@ async fn periodic_refresh_recovers_at_next_interval_after_failure() {
     let cancel = CancellationToken::new();
     let cache_path = PathBuf::from("builtin-firewall-catalog-cache.json");
     let attempts_for_refresh = Arc::clone(&attempts);
-    let refresh = move |_cancel: CancellationToken| {
+    let refresh = move |_cancel: CancellationToken, _| {
         let attempts = Arc::clone(&attempts_for_refresh);
         async move {
             let attempt = attempts.fetch_add(1, Ordering::SeqCst) + 1;
             if attempt == 1 {
                 Err(ProviderError::Api("periodic refresh failed".to_string()))
             } else {
-                Ok(())
+                Ok(None)
             }
         }
     };
 
     let interval = Duration::from_secs(60);
-    let future = run_periodic_refresh_with_interval(refresh, &cache_path, &cancel, interval);
+    let future = run_periodic_refresh_with_interval(refresh, &cache_path, &cancel, interval, None);
     tokio::pin!(future);
 
     tokio::select! {
@@ -993,7 +1075,7 @@ async fn periodic_refresh_finishes_in_progress_write_before_cancel_exit() {
     let attempts_for_refresh = Arc::clone(&attempts);
     let entered_for_refresh = Arc::clone(&entered);
     let finish_for_refresh = Arc::clone(&finish);
-    let refresh = move |_cancel: CancellationToken| {
+    let refresh = move |_cancel: CancellationToken, _| {
         let attempts = Arc::clone(&attempts_for_refresh);
         let entered = Arc::clone(&entered_for_refresh);
         let finish = Arc::clone(&finish_for_refresh);
@@ -1001,12 +1083,17 @@ async fn periodic_refresh_finishes_in_progress_write_before_cancel_exit() {
             attempts.fetch_add(1, Ordering::SeqCst);
             entered.notify_one();
             finish.notified().await;
-            Ok(())
+            Ok(None)
         }
     };
 
-    let future =
-        run_periodic_refresh_with_interval(refresh, &cache_path, &cancel, Duration::from_secs(60));
+    let future = run_periodic_refresh_with_interval(
+        refresh,
+        &cache_path,
+        &cancel,
+        Duration::from_secs(60),
+        None,
+    );
     tokio::pin!(future);
 
     tokio::select! {

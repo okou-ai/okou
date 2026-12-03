@@ -18,6 +18,7 @@ export const runnersBuiltinFirewallsResolveContract: ClientDescriptor<
     path: "/api/runners/builtin-firewalls/resolve",
     statuses: {
       200: true,
+      204: true,
       400: true,
       401: true,
       500: true,
