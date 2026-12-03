@@ -53,6 +53,9 @@ function featureSwitchResponseBody(params: {
       batchConnectorPermissions: true,
       // Older clients use this field to choose the member policy controls (#50170).
       memberConnectorAccountAccess: true,
+      // Older App builds use this field to show the format preference. Remove
+      // once the App floor excludes builds that still read it (#53169).
+      presentationOutputFormat: true,
     },
   };
 }

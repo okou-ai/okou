@@ -5,10 +5,7 @@ import { i18n } from "../../i18n/index.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { onDomEventFn, onRef } from "../utils.ts";
 import type { ComposerPrimaryAction } from "./composer-signals.ts";
-import {
-  presentationFormatPreference$,
-  presentationOutputFormatEnabled$,
-} from "./presentation-output-format.ts";
+import { presentationFormatPreference$ } from "./presentation-output-format.ts";
 import { updatePresentationFormat$ } from "./settings/presentation-format-preference.ts";
 import { openSettingsDialogAt$ } from "./settings/settings-dialog.ts";
 
@@ -82,14 +79,8 @@ function createSetupRequestSignals(options: SetupOptions) {
     }
     return (await get(presentationFormatPreference$)) === null;
   });
-  const open$ = computed(async (get) => {
-    const requested = get(request$) !== null;
-    const knownPresentation = get(options.knownPresentation$);
-    return (
-      requested &&
-      knownPresentation &&
-      (await get(presentationOutputFormatEnabled$))
-    );
+  const open$ = computed((get) => {
+    return get(request$) !== null && get(options.knownPresentation$);
   });
   const confirmation$ = computed((get) => {
     return get(operation$);
@@ -149,7 +140,7 @@ function createSaveAndSubmitCommand(
     ): Promise<boolean> => {
       const saveSignal = AbortSignal.any([signal, request.owner.signal]);
       saveSignal.throwIfAborted();
-      if (!(await get(open$)) || get(request$) !== request) {
+      if (!get(open$) || get(request$) !== request) {
         return false;
       }
       await set(updatePresentationFormat$, format, saveSignal);
@@ -188,7 +179,7 @@ function createSubmitAttemptCommand(
       additionalInfo: string | undefined,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      if (get(session.request$) && (await get(session.open$))) {
+      if (get(session.open$)) {
         return false;
       }
       set(session.request$, null);
