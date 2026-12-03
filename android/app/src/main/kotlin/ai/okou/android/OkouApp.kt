@@ -2628,7 +2628,6 @@ internal fun OkouApp(
                                                 composer,
                                                 attachmentPicker,
                                                 forYouPositions,
-                                                composerWidth = contentWidth,
                                                 wide = listWidth != null,
                                                 compactEditor = compactForYouEditor,
                                             )

@@ -19,6 +19,7 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
@@ -160,7 +161,6 @@ internal fun ForYouScreen(
     composer: ChatComposerModel,
     attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
-    composerWidth: Modifier,
     wide: Boolean,
     compactEditor: Boolean,
 ) {
@@ -232,7 +232,8 @@ internal fun ForYouScreen(
                     composer,
                     attachmentPicker,
                     direction,
-                    composerWidth.heightIn(max = editorHeight),
+                    Modifier.widthIn(max = ConversationContentMaxWidth)
+                        .heightIn(max = editorHeight),
                     snackbar,
                     compactEditor,
                 )
