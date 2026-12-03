@@ -98,6 +98,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     keyboardTap = KeyboardDismissTap(on: collection)
     collection.selfSizingInvalidation = .disabled
     collection.register(MessageSelectionCell.self, forCellWithReuseIdentifier: "message")
+    PerfProbe.shared.attach(collection)
     collection.delegate = self
     source.sendTransition?.attach(collection)
     source.sendTransition?.didBegin = { [weak self] in
@@ -380,8 +381,10 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       collection.layoutIfNeeded()
       loading.update()
       let firstItemID = rows.first(where: { $0.readingContentTopSpacing != nil })?.id
+      let probeRows = rows.count
       DispatchQueue.main.async { [weak self] in
         guard let self, !stopped else { return }
+        PerfProbe.shared.markPresented(rows: probeRows)
         source.rowsPresented(firstItemID)
         measurer.prepareEarlierMarkdown()
         content.prefetchNearbyContent()
