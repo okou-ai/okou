@@ -259,25 +259,38 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
         let [submitted] = calls.as_slice() else {
             panic!("expected one Storage apply");
         };
-        let json = if inline {
+        let (json, sources) = if inline {
             let (json, payload) = storage_files::split_input(&submitted.manifest_json).unwrap();
-            let sources = storage_files::inline_archives::decode(payload).unwrap();
-            assert_eq!(sources.len(), 1);
-            assert_eq!(sources.values().next().unwrap(), &archive.as_slice());
-            assert!(overrides.write_files_calls().is_empty());
-            json
+            (
+                json,
+                storage_files::inline_archives::decode(payload).unwrap(),
+            )
         } else {
-            let writes = overrides.write_files_calls();
-            assert_eq!(writes.len(), 1);
-            assert_eq!(writes[0].files[0].content, archive);
-            &submitted.manifest_json
+            (submitted.manifest_json.as_slice(), HashMap::new())
         };
         let manifest: Manifest = serde_json::from_slice(json).unwrap();
         assert_eq!(manifest.cleanup_paths, [mount]);
-        assert_eq!(
-            manifest.artifacts[0].vas_version_id.as_deref(),
-            Some(version)
-        );
+        let [artifact] = manifest.artifacts.as_slice() else {
+            panic!("expected one replacement Artifact");
+        };
+        assert_eq!(artifact.vas_version_id.as_deref(), Some(version));
+        let source = artifact
+            .archive_url
+            .as_deref()
+            .unwrap()
+            .strip_prefix("file://")
+            .unwrap();
+        if inline {
+            assert_eq!(sources.len(), 1);
+            assert_eq!(sources.get(source), Some(&archive.as_slice()));
+            assert!(overrides.write_files_calls().is_empty());
+        } else {
+            let writes = overrides.write_files_calls();
+            assert_eq!(writes.len(), 1);
+            assert_eq!(writes[0].files.len(), 1);
+            assert_eq!(writes[0].files[0].path, source);
+            assert_eq!(writes[0].files[0].content, archive);
+        }
         assert_eq!(overrides.start_agent_process_calls().len(), 1);
     }
     config.background_fill.shutdown().await;
