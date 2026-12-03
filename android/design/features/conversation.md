@@ -269,6 +269,7 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
+Leave 16dp of layout space between the preceding reply and the finish row.
 Show up to one suggestion for the latest eligible normally completed reply.
 Request it once per eligible reply during a visit. Align the chip to the start
 of the footer. Place its outline 28dp below the visible finish group for
