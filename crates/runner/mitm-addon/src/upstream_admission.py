@@ -494,33 +494,13 @@ def _bind_flow_upstream_destination(
     original_address = connection_endpoints.server_address(flow.server_conn)
     has_server_binding = upstream_destination_binding.has_server_binding(flow.server_conn)
 
-    if has_server_binding:
-        if upstream_destination_binding.add_server_binding_kind_if_matching(
-            flow.server_conn,
-            client=flow.client_conn,
-            destination=destination,
-            kind=kind,
-        ):
-            return True
-        if flow.server_conn.connected:
-            connected_address = _connected_verified_tls_destination_endpoint(
-                flow.server_conn,
-                host=destination.host,
-                port=destination.port,
-                extra_endpoints=(connection_endpoints.connection_sockname(flow.client_conn),),
-            )
-            if connected_address is None:
-                return False
-            return (
-                upstream_destination_binding.refresh_server_binding_connected_address_if_matching(
-                    flow.server_conn,
-                    client=flow.client_conn,
-                    destination=destination,
-                    kind=kind,
-                    connected_address=connected_address,
-                )
-            )
-        return False
+    if has_server_binding and upstream_destination_binding.add_server_binding_kind_if_matching(
+        flow.server_conn,
+        client=flow.client_conn,
+        destination=destination,
+        kind=kind,
+    ):
+        return True
 
     if flow.server_conn.connected:
         connected_address = _connected_verified_tls_destination_endpoint(
@@ -531,7 +511,19 @@ def _bind_flow_upstream_destination(
         )
         if connected_address is None:
             return False
+        if has_server_binding:
+            return (
+                upstream_destination_binding.refresh_server_binding_connected_address_if_matching(
+                    flow.server_conn,
+                    client=flow.client_conn,
+                    destination=destination,
+                    kind=kind,
+                    connected_address=connected_address,
+                )
+            )
         original_address = connected_address
+    elif has_server_binding:
+        return False
     else:
         flow.server_conn.address = (destination.host, destination.port)
 
