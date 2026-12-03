@@ -14,8 +14,9 @@ function reportForceUpgradeRequired(): never {
 }
 
 /**
- * Abort the running application lifecycle and reveal the static upgrade prompt
- * when the API rejects this client version with HTTP 426.
+ * Abort the running application lifecycle and reload (falling back to the
+ * static upgrade prompt on a repeat 426 loop) when the API rejects this client
+ * version with HTTP 426.
  */
 export function reportForceUpgradeResponse(response: {
   readonly status: number;

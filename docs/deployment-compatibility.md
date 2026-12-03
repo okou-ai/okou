@@ -19,9 +19,10 @@ The force-upgrade mechanism is API-driven. Standard App API clients advertise
 parseable version below the floor in
 [`web-client-compatibility.json`](../turbo/apps/api/src/lib/web-client-compatibility.json)
 with `426 Upgrade Required` and `Cache-Control: no-store`. The general floor does
-not reject a missing or unparseable version. Shared clients show a
-non-dismissible update dialog whose action reloads the page. An idle page does
-not discover the requirement until its next handled API request.
+not reject a missing or unparseable version. Shared clients abort the running
+lifecycle and reload automatically, falling back to a static refresh prompt if
+the same unsupported build reloads within 30 seconds. An idle page does not
+discover the requirement until its next handled API request.
 
 Service-worker code is another browser-resident deployment surface;
 `skipWaiting()` alone does not refresh already-controlled clients.

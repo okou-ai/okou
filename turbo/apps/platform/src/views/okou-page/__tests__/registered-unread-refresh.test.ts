@@ -97,12 +97,13 @@ test("A held indicators refresh can deliver the newly unread conversation", asyn
   await expect(screen.findByText(title)).resolves.toBeVisible();
 });
 
-test("message-port-018 Unread history indicators 426 aborts the app and shows the update dialog without logging an API error", async () => {
+test("message-port-018 Unread history indicators 426 aborts and reloads without logging an API error", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   const browserErrors = vi.spyOn(console, "error");
   const title = await refreshUnreadHistory("upgrade required");
-  await expect(
-    screen.findByRole("dialog", { name: "Update required" }),
-  ).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(screen.queryByText(title)).toBeNull();
   const apiErrors = browserErrors.mock.calls.flat().filter((value: unknown) => {

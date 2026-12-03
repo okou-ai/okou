@@ -25,6 +25,13 @@ const runLifecycle = new Function(
   source,
 ) as InlineLifecycle;
 
+const FORCE_UPGRADE_RELOAD_KEY = "okou:force-upgrade-reload";
+
+export function resetForceUpgradeReloadGuard(): void {
+  const platformWindow = window;
+  platformWindow.sessionStorage.removeItem(FORCE_UPGRADE_RELOAD_KEY);
+}
+
 /** Runs the deployed HTML script, with document disposal owned by the test. */
 export function installPlatformLifecycle(signal: AbortSignal): void {
   signal.throwIfAborted();

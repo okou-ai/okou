@@ -34,6 +34,37 @@
             controller.abort(
               new DOMException("Client upgrade required", "AbortError"),
             );
+            let shouldAutoReload = true;
+            try {
+              const key = "okou:force-upgrade-reload";
+              const version =
+                document
+                  .querySelector('meta[name="okou-app-version"]')
+                  ?.getAttribute("content") ?? "";
+              const raw = window.sessionStorage.getItem(key);
+              const now = Date.now();
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (
+                  parsed &&
+                  parsed.version === version &&
+                  typeof parsed.at === "number" &&
+                  now - parsed.at < 30000
+                ) {
+                  shouldAutoReload = false;
+                }
+              }
+              if (shouldAutoReload) {
+                window.sessionStorage.setItem(
+                  key,
+                  JSON.stringify({ version, at: now }),
+                );
+              }
+            } catch (_) {}
+            if (shouldAutoReload) {
+              window.location.reload();
+              return;
+            }
             const skeleton = document.getElementById("app-bootstrap-skeleton");
             if (skeleton) {
               skeleton.setAttribute("aria-hidden", "true");
@@ -48,6 +79,8 @@
               if (brand && brandSlot) {
                 brandSlot.textContent = brand;
               }
+              notice.setAttribute("role", "dialog");
+              notice.setAttribute("aria-modal", "true");
               notice.hidden = false;
               notice.removeAttribute("aria-hidden");
               notice.classList.remove("app-force-upgrade--hidden");
@@ -622,8 +655,6 @@
     <div
       id="app-force-upgrade"
       class="app-force-upgrade--hidden"
-      role="dialog"
-      aria-modal="true"
       aria-labelledby="app-force-upgrade-title"
       aria-describedby="app-force-upgrade-description"
       aria-hidden="true"

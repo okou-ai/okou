@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
@@ -12,7 +12,11 @@ import {
   setupPage,
   startPage,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import {
   findButton,
   RUN_THREAD_ID,
@@ -36,11 +40,12 @@ function upgrade() {
 
 const updateDialog = { name: "Update required" } as const;
 
-test("fetch-003 Searching the connector catalog reveals a required client refresh after delivery", async () => {
+test("fetch-003 Searching the connector catalog reloads on a required client upgrade after delivery", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   await setupPage({ context, path: "/connectors" });
   const search = await screen.findByPlaceholderText("Find connectors");
   await findButton("Connect GitHub");
-  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
   const request = context.mocks.deferred<void>();
   const reply = context.mocks.deferred<void>();
   context.mocks.http.get(
@@ -53,15 +58,17 @@ test("fetch-003 Searching the connector catalog reveals a required client refres
   );
   await fill(search, "quarterly ledger");
   await request.promise;
-  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
   reply.resolve();
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toHaveTextContent("Refresh to get the latest version.");
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
 });
 
-test("shared-database-browser-005 The indicator service requires the member to update", async () => {
+test("shared-database-browser-005 The indicator service reloads the page when an update is required", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   const received = context.mocks.deferred<void>();
   const reply = context.mocks.deferred<void>();
   context.mocks.http.get(
@@ -79,15 +86,16 @@ test("shared-database-browser-005 The indicator service requires the member to u
   await opening.content;
   click(await findButton("Open chat list menu"));
   await received.promise;
-  expect(screen.queryByRole("dialog", updateDialog)).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
   reply.resolve();
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toHaveTextContent("Refresh to get the latest version.");
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
 });
 
-test("worker-runtime-001 A chat database catch-up 426 aborts the app without reporting to Sentry", async () => {
+test("worker-runtime-001 A chat database catch-up 426 aborts and reloads without reporting to Sentry", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   const sentry = context.mocks.sentry();
   initSentry();
   context.mocks.http.get("https://api.instatus.com/issues", () => {
@@ -112,14 +120,13 @@ test("worker-runtime-001 A chat database catch-up 426 aborts the app without rep
   await received.promise;
   body.resolve();
   await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toBeVisible();
+  expect(reload).toHaveBeenCalledTimes(1);
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(sentry.reports).toStrictEqual([]);
 });
 
-test("message-port-017 A workspace snapshot 426 aborts startup without reporting to Sentry", async () => {
+test("message-port-017 A workspace snapshot 426 aborts and reloads without reporting to Sentry", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   const sentry = context.mocks.sentry();
   initSentry();
   context.mocks.http.get("https://api.instatus.com/issues", () => {
@@ -142,14 +149,13 @@ test("message-port-017 A workspace snapshot 426 aborts startup without reporting
   await arrived.promise;
   deliver.resolve();
   await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toBeVisible();
+  expect(reload).toHaveBeenCalledTimes(1);
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(sentry.reports).toStrictEqual([]);
 });
 
-test("realtime-token-001 Ably token renewal 426 aborts the app, closes realtime, and skips Sentry", async () => {
+test("realtime-token-001 Ably token renewal 426 aborts, closes realtime, reloads, and skips Sentry", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   const sentry = context.mocks.sentry();
   initSentry();
   context.mocks.http.get("https://api.instatus.com/issues", () => {
@@ -179,10 +185,39 @@ test("realtime-token-001 Ably token renewal 426 aborts the app, closes realtime,
   await renewalRequested.promise;
   await expect(reauth).rejects.toMatchObject({ name: "AbortError" });
 
-  await expect(
-    screen.findByRole("dialog", updateDialog),
-  ).resolves.toBeVisible();
+  expect(reload).toHaveBeenCalledTimes(1);
   expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(context.mocks.ably.hasChannelSubscription()).toBeFalsy();
   expect(sentry.reports).toStrictEqual([]);
+});
+
+test("force-upgrade-001 A repeat 426 for the same version within 30s falls back to the static refresh prompt instead of looping", async () => {
+  const reload = vi.spyOn(window.location, "reload");
+
+  const first = createTestRuntime(context);
+  installPlatformLifecycle(first.signal);
+  await setupPage({ context: first, path: "/connectors" });
+  const firstSearch = await screen.findByPlaceholderText("Find connectors");
+  await findButton("Connect GitHub");
+  context.mocks.http.get("*" + connectorCatalogContract.discovery.path, () => {
+    return upgrade();
+  });
+  await fill(firstSearch, "quarterly ledger");
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  first.dispose();
+
+  const second = createTestRuntime(context);
+  installPlatformLifecycle(second.signal);
+  await expect(
+    setupPage({ context: second, path: "/connectors" }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  await expect(
+    screen.findByRole("dialog", updateDialog),
+  ).resolves.toHaveTextContent("Refresh to get the latest version.");
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(reload).toHaveBeenCalledTimes(1);
+  click(await findButton("Refresh"));
+  expect(reload).toHaveBeenCalledTimes(2);
 });
