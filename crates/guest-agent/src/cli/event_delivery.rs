@@ -27,21 +27,20 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-/// Per-run options for event whitelist filtering and local activity snapshot persistence.
+/// Per-run options for debug delivery and local activity snapshot persistence.
 #[derive(Clone, Debug, Default)]
 pub(super) struct EventDeliveryOptions {
-    /// Static per-run debug flag (`false` applies the non-debug whitelist;
-    /// `true` streams all events).
+    /// Static per-run debug entitlement.
     pub(super) debug_run: bool,
     /// Optional path to persist the bounded local activity snapshot JSON.
     pub(super) activity_snapshot_path: Option<PathBuf>,
 }
 
-/// Non-debug event delivery whitelist.
+/// Required event webhook whitelist.
 ///
 /// Only events consumed by required API projections (`captureRunNativeSession$`,
-/// `assistantEventItems`, `resultText`) are pushed over HTTP when `debug_run == false`.
-pub(crate) fn should_deliver_event_in_non_debug_mode(event: &serde_json::Value) -> bool {
+/// `assistantEventItems`, `resultText`) are pushed over HTTP.
+pub(crate) fn should_deliver_event_over_http(event: &serde_json::Value) -> bool {
     let Some(event_type) = event.get("type").and_then(serde_json::Value::as_str) else {
         return false;
     };
@@ -108,7 +107,7 @@ pub(super) struct EventDeliverySender {
     byte_budget: Arc<Semaphore>,
     pressure: Arc<DeliveryPressure>,
     payload_envelope: Arc<events::EventPayloadEnvelope>,
-    debug_run: bool,
+    debug_events: Option<super::debug_events::Sender>,
     activity_snapshot: Arc<Mutex<ActivitySnapshotStore>>,
 }
 
@@ -158,9 +157,8 @@ impl EventDeliverySender {
         masker: &SecretMasker,
     ) -> Result<(), AgentError> {
         let event = events::prepare_event_for_delivery(event, sequence, masker);
-        // All masked canonical events feed the local activity ring buffer so
-        // the Runner can answer live activity queries even when non-debug runs
-        // suppress tool/result HTTP event streaming.
+        // The Runner can answer live activity queries for all masked canonical
+        // events, including those outside the HTTP whitelist.
         {
             let mut store = self
                 .activity_snapshot
@@ -168,7 +166,8 @@ impl EventDeliverySender {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             store.record_event(sequence, &event);
         }
-        if !self.debug_run && !should_deliver_event_in_non_debug_mode(&event) {
+        let send_http = should_deliver_event_over_http(&event);
+        if !send_http && self.debug_events.is_none() {
             return Ok(());
         }
         let framework = match framework {
@@ -184,7 +183,11 @@ impl EventDeliverySender {
         let envelope_bytes = self.payload_envelope.singleton_bytes(0);
         let budget = EVENT_DELIVERY_MAX_REQUEST_BYTES.saturating_sub(envelope_bytes);
         let prepared =
-            super::bounded_event_delivery::prepare_for_delivery(event, budget, framework)?;
+            match super::bounded_event_delivery::prepare_for_delivery(event, budget, framework) {
+                Ok(prepared) => prepared,
+                Err(error) if send_http => return Err(error),
+                Err(_) => return Ok(()),
+            };
         let Some(super::bounded_event_delivery::PreparedEvent {
             serialized,
             labels,
@@ -198,7 +201,13 @@ impl EventDeliverySender {
             );
             return Ok(());
         };
-        self.try_send_prepared(sequence, serialized, labels)?;
+        let data = Bytes::from(serialized.into_boxed_slice());
+        if let Some(debug_events) = &self.debug_events {
+            debug_events.offer(data.clone());
+        }
+        if send_http {
+            self.try_send_prepared(sequence, data, labels)?;
+        }
         if let Some(reduction) = reduction {
             log_info!(
                 LOG_TAG,
@@ -221,10 +230,9 @@ impl EventDeliverySender {
     fn try_send_prepared(
         &self,
         sequence: u32,
-        serialized_event: Vec<u8>,
+        event: Bytes,
         labels: EventLabels,
     ) -> Result<(), AgentError> {
-        let event = Bytes::from(serialized_event.into_boxed_slice());
         let conservative_bytes = self.payload_envelope.singleton_bytes(event.len());
         if conservative_bytes > EVENT_DELIVERY_MAX_REQUEST_BYTES {
             log_warn!(
@@ -297,6 +305,7 @@ pub(super) struct EventDeliveryReport {
 pub(super) struct EventDeliveryRuntime {
     sender: EventDeliverySender,
     worker: AbortOnDropHandle<Result<(), AgentError>>,
+    debug_worker: Option<AbortOnDropHandle<()>>,
     pressure: Arc<DeliveryPressure>,
     progress: Arc<Mutex<DeliveryProgress>>,
 }
@@ -316,12 +325,18 @@ impl EventDeliveryRuntime {
         let pressure = Arc::new(DeliveryPressure::default());
         let progress = Arc::new(Mutex::new(DeliveryProgress::default()));
         let payload_envelope = Arc::new(events::EventPayloadEnvelope::new(run_id)?);
+        let (debug_events, debug_worker) = if options.debug_run {
+            let (sender, worker) = super::debug_events::Sender::start();
+            (Some(sender), Some(worker))
+        } else {
+            (None, None)
+        };
         let sender = EventDeliverySender {
             queue: Arc::clone(&queue),
             byte_budget: Arc::new(Semaphore::new(EVENT_DELIVERY_MAX_BYTES)),
             pressure: Arc::clone(&pressure),
             payload_envelope: Arc::clone(&payload_envelope),
-            debug_run: options.debug_run,
+            debug_events,
             activity_snapshot: Arc::new(Mutex::new(ActivitySnapshotStore::new(
                 options.activity_snapshot_path,
             ))),
@@ -336,6 +351,7 @@ impl EventDeliveryRuntime {
         Ok(Self {
             sender,
             worker,
+            debug_worker,
             pressure,
             progress,
         })
@@ -371,6 +387,7 @@ impl EventDeliveryRuntime {
         let Self {
             sender,
             mut worker,
+            debug_worker: _debug_worker,
             pressure,
             progress,
         } = self;
@@ -418,11 +435,13 @@ impl EventDeliveryRuntime {
         let Self {
             sender,
             worker,
+            debug_worker,
             pressure: _,
             progress,
         } = self;
         sender.queue.close();
         drop(sender);
+        drop(debug_worker);
         worker.abort();
         let _ = worker.await;
         progress_report(&progress, None)

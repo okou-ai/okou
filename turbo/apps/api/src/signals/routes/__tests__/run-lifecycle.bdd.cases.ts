@@ -10491,73 +10491,6 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
   }
   // oxlint-disable-next-line vitest/no-conditional-tests -- The entrypoint selects this group before collection.
   if (group === "chat-events") {
-    describe("HOOK-02: event-consumer dispatch failures", () => {
-      it("keeps Axiom trace failures outside the required event ACK", async () => {
-        const api = createRunsApi(context);
-        const webhooks = createWebhookCallbackApi(context);
-        const { actor, runnerGroup } = await entitledRunActor();
-        await createBillingMediaApi(context).updateFeatureSwitches(actor, {
-          [FeatureSwitchKey.OkouDebug]: true,
-        });
-
-        const run = await api.createThreadRun(actor, {
-          prompt: "report events",
-        });
-        await api.heartbeatRunner(runnerGroup);
-        const execution = await api.executionInput(run.runId);
-        const sandboxHeaders = {
-          authorization: `Bearer ${execution.sandboxToken}`,
-        };
-
-        let ingestRequests = 0;
-        server.use(
-          http.post(
-            "https://api.axiom.co/v1/datasets/agent-run-events/ingest",
-            async ({ request }) => {
-              ingestRequests += 1;
-              const events: unknown = await request.json();
-              if (!Array.isArray(events)) {
-                throw new Error("Expected an Axiom event array");
-              }
-              if (ingestRequests <= 2) {
-                return HttpResponse.text("axiom down", { status: 503 });
-              }
-              return HttpResponse.json({
-                ingested: events.length,
-                failed: 0,
-                processedBytes: 123,
-                blocksCreated: 1,
-                walLength: 456,
-              });
-            },
-          ),
-        );
-        const acceptedWithTraceFailure = await webhooks.requestAgentEvents(
-          {
-            runId: run.runId,
-            events: [{ type: "system", sequenceNumber: 0 }],
-          },
-          sandboxHeaders,
-          [200],
-        );
-        expect(acceptedWithTraceFailure.status).toBe(200);
-        await flushWaitUntilForTest();
-        expect(ingestRequests).toBe(2);
-
-        const recovered = await webhooks.requestAgentEvents(
-          {
-            runId: run.runId,
-            events: [{ type: "system", sequenceNumber: 1 }],
-          },
-          sandboxHeaders,
-          [200],
-        );
-        expect(recovered.status).toBe(200);
-        await flushWaitUntilForTest();
-        expect(ingestRequests).toBe(3);
-      });
-    });
-
     describe("HOOK-02/CHAT-02: assistant events reach optional chat consumers", () => {
       it("publishes authenticated assistant output to its chat thread", async () => {
         const api = createRunsApi(context);
@@ -10830,7 +10763,13 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         );
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          {
+            syncThroughSeqId: Math.max(
+              ...persisted.map((message) => {
+                return message.seqId;
+              }),
+            ),
+          },
         );
 
         // Codex item.completed batches persist non-blank agent_message text as
@@ -11178,7 +11117,7 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         expect(assistantContent[0]?.content).toBe("First real Codex output");
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          { syncThroughSeqId: assistantContent[0]?.seqId },
         );
 
         await api.requestCancelRun(actor, runId, [200]);
@@ -11268,16 +11207,17 @@ export function registerRunLifecycleTests(group: RunLifecycleTestGroup): void {
         await flushWaitUntilForTest();
 
         const messages = await chat.listThreadEvents(actor, threadId);
-        expect(messages.events).toContainEqual(
-          expect.objectContaining({
-            eventType: "output.message",
-            runId,
-            content: "Mixed-version visible text",
-          }),
-        );
+        const assistantMessage = messages.events.find((message) => {
+          return (
+            message.eventType === "output.message" &&
+            message.runId === runId &&
+            message.content === "Mixed-version visible text"
+          );
+        });
+        expect(assistantMessage).toBeDefined();
         expect(context.mocks.ably.publish).toHaveBeenCalledWith(
           `chatThreadMessageCreated:${threadId}`,
-          null,
+          { syncThroughSeqId: assistantMessage?.seqId },
         );
 
         await api.requestCancelRun(actor, runId, [200]);

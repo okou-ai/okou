@@ -757,33 +757,6 @@ fn claude_result_mid_response_failures_log_structured_outcomes() {
 }
 
 #[test]
-fn claude_zero_turn_no_history_logs_job_execution_failed_at_info() {
-    let diagnostic = FailureDiagnostic::new(
-        FailureClass::ClaudeZeroTurnNoHistory,
-        AgentFramework::ClaudeCode,
-        PromptMetadata::from_prompt("/help"),
-    )
-    .with_cli_exit_code(0)
-    .with_claude_num_turns(Some(0))
-    .with_session_history_status(SessionHistoryStatus::Missing);
-    let failure = executor::ExecutionFailure::new(
-        1,
-        "Claude Code emitted a zero-turn result without creating session history; skipping history upload",
-        Some(diagnostic),
-    );
-
-    let event = capture_job_failure_log(&failure);
-
-    assert_eq!(event.level, Level::INFO);
-    assert_eq!(
-        event.fields.get("message").map(String::as_str),
-        Some("job execution failed")
-    );
-    assert_field_eq(&event, "failure_class", "claude_zero_turn_no_history");
-    assert_field_eq(&event, "session_history_status", "missing");
-}
-
-#[test]
 fn info_level_reason_on_non_cli_failure_logs_job_execution_failed_at_error() {
     for reason in [
         FailureReason::ProviderImageTooLarge,

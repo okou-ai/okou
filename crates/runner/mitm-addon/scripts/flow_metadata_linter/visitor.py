@@ -258,6 +258,13 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
     def _metadata_aliases(self) -> set[str]:
         return self._metadata_alias_scopes[-1]
 
+    def _named_expr_target_scope_index(self) -> int:
+        return (
+            self._named_expr_target_scope_indexes[-1]
+            if self._named_expr_target_scope_indexes
+            else len(self._metadata_alias_scopes) - 1
+        )
+
     def _add_violation(self, violation: str) -> None:
         if self._state_only or violation in self._violation_messages:
             return
@@ -396,12 +403,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self._add_violations(_metadata_key_expression_violations(self.path, node.slice))
 
     def _visit_argument_defaults(self, args: ast.arguments) -> set[str]:
-        bindings = list(_argument_default_bindings(args))
-        # Visiting a default can rebind an enclosing name. Classify all aliases first.
-        metadata_defaults = {
-            name for name, default in bindings if self._is_metadata_alias_value(default)
-        }
-        for _, default in bindings:
+        metadata_defaults: set[str] = set()
+        for name, default in _argument_default_bindings(args):
+            # Record the captured value before visiting effects on later defaults.
+            if self._is_metadata_alias_value(default):
+                metadata_defaults.add(name)
             self.visit(default)
         return metadata_defaults
 
@@ -485,11 +491,13 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         """Restore shadowed outer aliases and retain the expression's other writes."""
         outer_aliases = set(self._metadata_aliases)
         self._metadata_aliases.difference_update(shadowed_names)
-        self.visit(node)
-        expression_aliases = set(self._metadata_aliases)
-        self._replace_current_aliases(
-            (expression_aliases - shadowed_names) | (outer_aliases & shadowed_names)
-        )
+        try:
+            self.visit(node)
+        finally:
+            expression_aliases = set(self._metadata_aliases)
+            self._replace_current_aliases(
+                (expression_aliases - shadowed_names) | (outer_aliases & shadowed_names)
+            )
 
     def _visit_deferred_expression(
         self, node: ast.AST, shadowed_names: set[str] | None = None
@@ -837,11 +845,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if isinstance(node.target, ast.Name):
             is_metadata_alias = self._is_metadata_alias_value(node.value)
             self.visit(node.value)
-            target_scope_index = (
-                self._named_expr_target_scope_indexes[-1]
-                if self._named_expr_target_scope_indexes
-                else len(self._metadata_alias_scopes) - 1
-            )
+            target_scope_index = self._named_expr_target_scope_index()
             for aliases in self._metadata_alias_scopes[target_scope_index:]:
                 if is_metadata_alias:
                     aliases.add(node.target.id)
@@ -1356,26 +1360,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             if not finalbody_falls_through:
                 exit_aliases = set()
             exception_state.merge(finalbody_exception_state)
-            if (
-                outer_loop_control_state is not None
-                and try_loop_control_state is not None
-                and try_loop_control_state.breaks.aliases is not None
-            ):
-                break_aliases, break_falls_through = self._visit_finally_body_state_only(
-                    node.finalbody, try_loop_control_state.breaks.collected_aliases()
-                )
-                if break_falls_through:
-                    outer_loop_control_state.breaks.record(break_aliases)
-            if (
-                outer_loop_control_state is not None
-                and try_loop_control_state is not None
-                and try_loop_control_state.continues.aliases is not None
-            ):
-                continued_aliases, continued_falls_through = self._visit_finally_body_state_only(
-                    node.finalbody, try_loop_control_state.continues.collected_aliases()
-                )
-                if continued_falls_through:
-                    outer_loop_control_state.continues.record(continued_aliases)
+            if outer_loop_control_state is not None and try_loop_control_state is not None:
+                for source, destination in (
+                    (try_loop_control_state.breaks, outer_loop_control_state.breaks),
+                    (try_loop_control_state.continues, outer_loop_control_state.continues),
+                ):
+                    if source.aliases is None:
+                        continue
+                    aliases, exit_falls_through = self._visit_finally_body_state_only(
+                        node.finalbody, source.collected_aliases()
+                    )
+                    if exit_falls_through:
+                        destination.record(aliases)
         elif outer_loop_control_state is not None and try_loop_control_state is not None:
             outer_loop_control_state.merge(try_loop_control_state)
         self._replace_current_aliases(exit_aliases)
@@ -1517,11 +1513,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         if not first_generator.is_async and _iterable_is_statically_empty(first_generator.iter):
             return
 
-        named_expr_target_scope_index = (
-            self._named_expr_target_scope_indexes[-1]
-            if self._named_expr_target_scope_indexes
-            else len(self._metadata_alias_scopes) - 1
-        )
+        named_expr_target_scope_index = self._named_expr_target_scope_index()
         outer_scope_index = len(self._metadata_alias_scopes) - 1
         local_names: set[str] = set()
         for generator in generators:

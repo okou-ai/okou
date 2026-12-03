@@ -75,12 +75,19 @@ class ComposerJournalStore(
         val done = CompletableDeferred<ComposerCommit>()
     }
 
+    private data class FirstInputHandoff(
+        val sessionId: String,
+        val entries: Map<String, PendingText>,
+    )
+
     private val owner = SupervisorJob()
     private val scope = CoroutineScope(owner + dispatcher)
     private val io = Mutex()
     private val guard = Any()
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, ChatComposerOwner>()
+    // Atomic first sends survive workspace-owner recreation within this process.
+    private val detachedFirstInputs = mutableMapOf<String, FirstInputHandoff>()
     private var closed = false
     private val json = Json {
         ignoreUnknownKeys = true
@@ -98,7 +105,34 @@ class ComposerJournalStore(
         connection: ChatComposerOwner.Connection,
         editor: ChatComposerOwner,
     ) {
-        if (editor.detach(connection)) editors.remove(identity.workspaceStorageKey(), editor)
+        if (editor.detach(connection)) {
+            val key = identity.workspaceStorageKey()
+            editors.remove(key, editor)
+            val pending =
+                editor.uiState.value.journal
+                    ?.entries
+                    .orEmpty()
+                    .mapNotNull { (target, entry) ->
+                        entry.pending?.takeIf { it.firstInput != null }?.let { target to it }
+                    }
+                    .toMap()
+            if (pending.isNotEmpty())
+                detachedFirstInputs[key] = FirstInputHandoff(identity.sessionId, pending)
+        }
+    }
+
+    internal fun takeFirstInputs(identity: WorkspaceIdentity): Map<String, PendingText> =
+        detachedFirstInputs
+            .remove(identity.workspaceStorageKey())
+            ?.takeIf { it.sessionId == identity.sessionId }
+            ?.entries
+            .orEmpty()
+
+    internal fun discardFirstInputs(identity: WorkspaceIdentity) {
+        val key = identity.workspaceStorageKey()
+        if (detachedFirstInputs[key]?.sessionId == identity.sessionId)
+            detachedFirstInputs.remove(key)
+        editors[key]?.discardFirstInput(identity.sessionId)
     }
 
     internal fun persist(

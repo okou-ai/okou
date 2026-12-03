@@ -1650,8 +1650,7 @@
         "action": "Google Drive (demo)",
         "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
         "description": "Coba pemilih file resmi Google. Demo ini hanya menampilkan file yang Anda pilih, tanpa mengimpornya ke chat Anda.",
-        "selected": "File yang dipilih",
-        "setupError": "Google Picker belum dikonfigurasi atau tidak dapat dimuat. Periksa klien Google Cloud, kunci API, nomor proyek, dan origin yang diizinkan."
+        "selected": "File yang dipilih"
       },
       "imageUnavailable": "[Gambar tidak tersedia: {{filename}}]",
       "loadingFile": "Memuat {{filename}}",
@@ -1867,6 +1866,9 @@
       },
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
+      "quickActions": {
+        "title": "Tindakan cepat"
+      },
       "research": {
         "description": "Trafik, iklan, produk, topik",
         "items": {
@@ -2310,6 +2312,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Ciutkan semua",
+        "collapseEmail": "Ciutkan {{subject}}",
+        "discard": "Buang",
+        "discarded": "Dibuang",
+        "discarding": "Membuang…",
+        "discardTitle": "Buang {{quantity}} draf?",
+        "expandAll": "Perluas semua",
+        "expandEmail": "Perluas {{subject}}",
+        "failed": "Gagal",
+        "review": "Tinjau kumpulan email",
+        "selectEmail": "Pilih {{subject}}",
+        "selectReady": "Pilih semua email siap kirim",
+        "sendAllReady": "Kirim semua {{quantity}}",
+        "sendSelected": "Kirim {{quantity}} yang dipilih",
+        "sendTitle": "Kirim {{quantity}} email?",
+        "summary": "{{quantity}} email · {{drafts}} draf · {{sent}} terkirim",
+        "unknown": "Hasil tidak diketahui",
+        "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Tutup detail email",

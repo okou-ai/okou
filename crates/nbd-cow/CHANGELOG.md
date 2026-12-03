@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.35](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.34...nbd-cow-v0.5.35) (2026-12-02)
+
+
+### Performance Improvements
+
+* **rust:** reuse the snapshot COW bitmap when preparing Firecracker slots ([#53015](https://github.com/okou-ai/okou/issues/53015)) ([ff81a95](https://github.com/okou-ai/okou/commit/ff81a95f77edb725bb4517227f1f02f9d9cb9bce))
+
 ## [0.5.34](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.33...nbd-cow-v0.5.34) (2026-12-02)
 
 

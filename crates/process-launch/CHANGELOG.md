@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.10](https://github.com/okou-ai/okou/compare/process-launch-v0.1.9...process-launch-v0.1.10) (2026-12-02)
+
+
+### Refactoring
+
+* **process-launch:** share synchronous child rollback ownership ([#53038](https://github.com/okou-ai/okou/issues/53038)) ([81f96e1](https://github.com/okou-ai/okou/commit/81f96e1359f40694443cf2af85fd30fb35e88d2d))
+
 ## [0.1.9](https://github.com/okou-ai/okou/compare/process-launch-v0.1.8...process-launch-v0.1.9) (2026-12-01)
 
 

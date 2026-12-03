@@ -239,6 +239,16 @@ runs:
             echo "::error::R2_STATIC_BUCKET_NAME is missing from GitHub variables" >&2
             exit 1
           fi
+          prefill_suffix=""
+          if [[ "$INPUT_ENVIRONMENT" != "production" ]]; then
+            prefill_suffix="_DEV"
+          fi
+          prefill_bucket="$(repo_var "R2_PREFILL_BUCKET_NAME${prefill_suffix}")"
+          if [[ -n "$prefill_bucket" ]]; then
+            add_env R2_PREFILL_BUCKET_NAME "$prefill_bucket"
+            add_required_secret R2_PREFILL_ACCESS_KEY_ID "R2_PREFILL_ACCESS_KEY_ID${prefill_suffix}"
+            add_required_secret R2_PREFILL_SECRET_ACCESS_KEY "R2_PREFILL_SECRET_ACCESS_KEY${prefill_suffix}"
+          fi
           add_env R2_STATIC_BUCKET_NAME "$static_bucket"
           add_required_secret R2_STATIC_ACCESS_KEY_ID R2_STATIC_ACCESS_KEY_ID
           add_required_secret R2_STATIC_SECRET_ACCESS_KEY R2_STATIC_SECRET_ACCESS_KEY
@@ -285,14 +295,6 @@ runs:
         add_secret R2_ACCESS_KEY_ID R2_ACCESS_KEY_ID
         add_secret R2_SECRET_ACCESS_KEY R2_SECRET_ACCESS_KEY
         add_var R2_USER_STORAGES_BUCKET_NAME R2_USER_STORAGES_BUCKET_NAME
-        prefill_suffix=""
-        if [[ "$INPUT_ENVIRONMENT" != "production" ]]; then prefill_suffix="_DEV"; fi
-        prefill_bucket="$(repo_var "R2_PREFILL_BUCKET_NAME${prefill_suffix}")"
-        if [[ -n "$prefill_bucket" ]]; then
-          add_env R2_PREFILL_BUCKET_NAME "$prefill_bucket"
-          add_env R2_PREFILL_ACCESS_KEY_ID "$(repo_secret "R2_PREFILL_ACCESS_KEY_ID${prefill_suffix}")"
-          add_env R2_PREFILL_SECRET_ACCESS_KEY "$(repo_secret "R2_PREFILL_SECRET_ACCESS_KEY${prefill_suffix}")"
-        fi
         add_env R2_MARKETING_HANDOFF_BUCKET_NAME "$marketing_handoff_bucket"
         add_env R2_MARKETING_HANDOFF_ACCESS_KEY_ID "$marketing_handoff_access_key_id"
         add_env R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY "$marketing_handoff_secret_access_key"

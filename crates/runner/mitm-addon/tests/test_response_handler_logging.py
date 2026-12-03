@@ -1167,7 +1167,10 @@ def test_response_size_uses_content_length_without_stream_state(
 
 
 def test_response_size_accepts_max_safe_content_length(tmp_path, real_flow, mitm_ctx):
-    """response_size should accept the largest exactly representable JavaScript integer."""
+    """Accept ``Number.MAX_SAFE_INTEGER`` (2**53 - 1) in the ``Content-Length`` fallback.
+
+    Without a streamed byte count, this is the inclusive upper bound for the logged size.
+    """
     flow = real_flow(with_response=False, host="api.example.com")
     log_path = str(tmp_path / "network.jsonl")
 

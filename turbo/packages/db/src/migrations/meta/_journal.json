@@ -4145,6 +4145,41 @@
       "when": 1796201605592,
       "tag": "1670_chat_thread_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 1671,
+      "version": "7",
+      "when": 1796206166801,
+      "tag": "1671_workflow_automations_org_event_enabled_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 1672,
+      "version": "7",
+      "when": 1796209999380,
+      "tag": "1672_system_storage_presigned_url_cache_expires_at_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 1673,
+      "version": "7",
+      "when": 1796218003020,
+      "tag": "1673_chat_indicators_active_and_terminal_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 1674,
+      "version": "7",
+      "when": 1796222928480,
+      "tag": "1674_backfill_chat_threads_last_terminal_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 1675,
+      "version": "7",
+      "when": 1796227623861,
+      "tag": "1675_drop_connector_default_enabled_for_chats",
+      "breakpoints": true
     }
   ]
 }

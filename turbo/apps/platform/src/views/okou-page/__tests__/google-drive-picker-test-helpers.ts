@@ -164,6 +164,9 @@ export function installGoogleSdk(
       vi.stubGlobal("gapi", api);
       fireEvent.load(script);
     },
+    failApi: (script: HTMLScriptElement) => {
+      fireEvent.error(script);
+    },
     pickerModule: async () => {
       const options = await moduleRequested.promise;
       return () => {

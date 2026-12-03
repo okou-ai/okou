@@ -47,6 +47,7 @@ export interface MaterializedChatProjection {
     readonly orgId: string;
   };
   readonly insertedRowCount: number;
+  readonly syncThroughSeqId?: number;
   readonly eventPublished: boolean;
 }
 
@@ -54,9 +55,6 @@ type RunOutputMaterializationResult =
   | {
       readonly outcome: "accepted";
       readonly chatProjection: MaterializedChatProjection | null;
-      readonly payload: EventConsumerPayload;
-      readonly ownership: RunContentOwnership;
-      readonly debugRun: boolean | null;
     }
   | { readonly outcome: "ignored-timeout" };
 
@@ -204,6 +202,7 @@ function assistantEventItems(args: {
 
 interface AssistantEventInsertion {
   readonly insertedRowCount: number;
+  readonly syncThroughSeqId: number | undefined;
   readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
@@ -219,7 +218,6 @@ function preparedRunOutputProjection(payload: EventConsumerPayload): {
 
 interface AdmittedRunOutputArgs {
   readonly ownership: RunContentOwnership;
-  readonly debugRun: boolean | null;
   readonly payload: EventConsumerPayload;
   readonly thread: MaterializedChatProjection["thread"] | null;
   readonly latestResult: OutputCandidate | null;
@@ -300,9 +298,6 @@ const materializeAdmittedRunOutputEvents$ = command(
       return {
         outcome: "accepted",
         chatProjection: null,
-        payload,
-        ownership: args.ownership,
-        debugRun: args.debugRun,
       };
     }
 
@@ -361,12 +356,12 @@ const materializeAdmittedRunOutputEvents$ = command(
 
     return {
       outcome: "accepted",
-      payload,
-      ownership: args.ownership,
-      debugRun: args.debugRun,
       chatProjection: {
         thread,
         insertedRowCount,
+        ...(args.insertion?.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: args.insertion.syncThroughSeqId }
+          : {}),
         eventPublished: args.eventPublished,
       },
     };
@@ -437,6 +432,9 @@ const materializePreparedRunOutputEvents$ = command(
           userId: thread.userId,
           orgId: thread.orgId,
           threadId: thread.chatThreadId,
+          ...(insertion?.syncThroughSeqId !== undefined
+            ? { syncThroughSeqId: insertion.syncThroughSeqId }
+            : {}),
         },
         signal,
       );
@@ -445,7 +443,6 @@ const materializePreparedRunOutputEvents$ = command(
       materializeAdmittedRunOutputEvents$,
       {
         ownership,
-        debugRun: preparedOwnership.debugRun,
         payload: prepared.payload,
         thread,
         latestResult: prepared.latestResult,
@@ -523,6 +520,9 @@ export const publishMaterializedChatProjection$ = command(
         userId: projection.thread.userId,
         orgId: projection.thread.orgId,
         threadId: projection.thread.chatThreadId,
+        ...(projection.syncThroughSeqId !== undefined
+          ? { syncThroughSeqId: projection.syncThroughSeqId }
+          : {}),
       },
       signal,
     );

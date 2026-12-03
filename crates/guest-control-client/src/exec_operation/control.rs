@@ -13,12 +13,26 @@ use crate::{ConnectionState, FrameWriteObserver, RouteId, Shared};
 use super::frame::{
     mark_pending_exec_control_possible_guest_write, write_encoded_frame_with_pre_write,
 };
-use super::state::{PendingExecControl, PendingExecControlGuard};
+use super::state::PendingExecControl;
 use super::types::{ExecControlAck, ExecControlOutcome};
 
 // Leave time for dispatch and transport of the Guest's deadline result without
 // extending the Guest-local sink delivery budget.
 const EXEC_CONTROL_RESPONSE_ALLOWANCE: Duration = Duration::from_millis(250);
+
+struct PendingExecControlGuard {
+    shared: Arc<Shared>,
+    route_id: RouteId,
+}
+
+impl Drop for PendingExecControlGuard {
+    fn drop(&mut self) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let ConnectionState::Connected { operations, .. } = &mut *state {
+            operations.remove_pending_control(self.route_id);
+        }
+    }
+}
 
 /// Cloneable handle for sending control messages to a supervised exec operation.
 #[derive(Clone)]
@@ -188,7 +202,7 @@ pub(in crate::exec_operation) async fn exec_control_on_shared(
     .map_err(protocol_error::invalid_input)?;
     let normal_operation = shared.reserve_normal_operation()?;
     let (response_tx, response_rx) = oneshot::channel();
-    let (request_route_id, ()) = shared.register_route(|request_route_id, state| {
+    let (request_route_id, _pending_guard) = shared.register_route(|request_route_id, state| {
         let ConnectionState::Connected { operations, .. } = state else {
             return Err(io::Error::new(
                 io::ErrorKind::ConnectionReset,
@@ -206,9 +220,12 @@ pub(in crate::exec_operation) async fn exec_control_on_shared(
                 response_tx,
                 normal_operation,
             },
-        )
+        )?;
+        Ok(PendingExecControlGuard {
+            shared: Arc::clone(shared),
+            route_id: request_route_id,
+        })
     })?;
-    let _pending_guard = PendingExecControlGuard::new(Arc::clone(shared), request_route_id);
     let request_seq = request_route_id.wire_seq();
     let mut frame = Vec::new();
     guest_control_proto::encode_exec_control_frame_into(

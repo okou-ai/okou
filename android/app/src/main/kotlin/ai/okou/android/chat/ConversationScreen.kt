@@ -263,7 +263,7 @@ internal fun ConversationRoute(
                     activity == null &&
                     queue.isEmpty() &&
                     controls?.recoveryInProgress != true &&
-                    content.none { it.preview?.pendingDelivery != null })
+                    content.none { it.preview?.sending == true })
     val window = currentWindowSizeDp()
     val messageInset = if (isAtLeastMediumWindowWidth(window.width)) 32.dp else 24.dp
     val linkTarget = linkPosition?.destination
@@ -844,6 +844,17 @@ internal fun ConversationRoute(
                                     ConversationMessageRow(
                                         entry,
                                         artifactActions = visibleArtifacts,
+                                        retryRejectedSend =
+                                            composer
+                                                ?.takeIf { entry.preview?.rejectedSend != null }
+                                                ?.let {
+                                                    {
+                                                        it.retryRejectedSend(
+                                                            threadId,
+                                                            entry.message.id,
+                                                        )
+                                                    }
+                                                },
                                         findHighlight = highlight,
                                         links = links,
                                         code = code,

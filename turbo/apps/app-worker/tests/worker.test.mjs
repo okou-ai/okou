@@ -975,6 +975,134 @@ assert.equal(clerkCoreScript(okouPreview.html), expectedClerkCoreScript);
 assert.equal(okouPreview.html.includes(clerkUiScriptUrl), true);
 assert.equal(okouPreview.html.includes("__OKOU_CLERK_UI_SCRIPT_URL__"), false);
 
+// /gift belongs to Atom. Only the fixed static object is requested at its origin.
+const giftFetches = [];
+const giftWorker = workerModule.createWorker(
+  embeddedShell,
+  undefined,
+  (url, init) => {
+    giftFetches.push({ url: url.href, init });
+    if (url.pathname === "/gift/index.html") {
+      return new Response(
+        "__OKOU_GIFT_PUBLISHABLE_KEY__ __OKOU_GIFT_API_ORIGIN__",
+        {
+          headers: {
+            "Content-Type": "text/html",
+            "Set-Cookie": "upstream-cookie=invalid",
+          },
+        },
+      );
+    }
+    if (url.pathname === "/gift/assets/bundle-12345678.js") {
+      return new Response("export default 1;", {
+        headers: { "Content-Type": "text/javascript" },
+      });
+    }
+    return new Response("<html>Atom Admin</html>", {
+      headers: { "Content-Type": "text/html" },
+    });
+  },
+);
+const giftEnv = { CLERK_PUBLISHABLE_KEY: productionClerkPublishableKey };
+const gift = await giftWorker.fetch(
+  new Request("https://app.okou.ai/gift?redeemCode=DEMO", {
+    headers: { Cookie: "session=private", Authorization: "Bearer private" },
+  }),
+  giftEnv,
+);
+assert.equal(gift.status, 200);
+assert.equal(
+  await gift.text(),
+  `${productionClerkPublishableKey} https://api.okou.ai`,
+);
+assert.equal(gift.headers.get("Referrer-Policy"), "no-referrer");
+assert.equal(gift.headers.get("Cache-Control"), "no-store");
+assert.equal(gift.headers.get("Set-Cookie"), null);
+assert.deepEqual(giftFetches, [
+  {
+    url: "https://atom.vm6.ai/gift/index.html",
+    init: { method: "GET", redirect: "manual" },
+  },
+]);
+const giftAsset = await giftWorker.fetch(
+  new Request("https://app.okou.ai/gift/assets/bundle-12345678.js?ignored=1"),
+  giftEnv,
+);
+assert.equal(await giftAsset.text(), "export default 1;");
+assert.equal(
+  giftAsset.headers.get("Cache-Control"),
+  "public, max-age=31536000, immutable",
+);
+assert.equal(
+  giftFetches.at(-1).url,
+  "https://atom.vm6.ai/gift/assets/bundle-12345678.js",
+);
+const giftHead = await giftWorker.fetch(
+  new Request("https://app.okou.ai/gift/", { method: "HEAD" }),
+  giftEnv,
+);
+assert.equal(giftHead.status, 200);
+assert.equal(await giftHead.text(), "");
+const giftPost = await giftWorker.fetch(
+  new Request("https://app.okou.ai/gift", { method: "POST" }),
+  giftEnv,
+);
+assert.equal(giftPost.status, 405);
+assert.equal(
+  (
+    await giftWorker.fetch(
+      new Request("https://app.okou.ai/gift/api/admin"),
+      giftEnv,
+    )
+  ).status,
+  404,
+);
+assert.equal(
+  (await giftWorker.fetch(new Request("https://app.okou.ai/gift"), {})).status,
+  503,
+);
+assert.equal(giftFetches.length, 3);
+const redirectingGiftWorker = workerModule.createWorker(
+  embeddedShell,
+  undefined,
+  () => {
+    return Response.redirect("https://example.com/relocated", 302);
+  },
+);
+const giftRedirect = await redirectingGiftWorker.fetch(
+  new Request("https://app.okou.ai/gift"),
+  giftEnv,
+);
+assert.equal(giftRedirect.status, 502);
+assert.equal(giftRedirect.headers.get("Location"), null);
+assert.equal(
+  (
+    await giftWorker.fetch(
+      new Request("https://app.okou.ai/gift/assets/missing-12345678.css"),
+      giftEnv,
+    )
+  ).status,
+  404,
+);
+const fallbackGiftWorker = workerModule.createWorker(
+  embeddedShell,
+  undefined,
+  () => {
+    return new Response("<html>Atom Admin</html>", {
+      headers: { "Content-Type": "text/html" },
+    });
+  },
+);
+assert.equal(
+  (
+    await fallbackGiftWorker.fetch(
+      new Request("https://app.okou.ai/gift"),
+      giftEnv,
+    )
+  ).status,
+  503,
+);
+
 const serviceWorker = await worker.fetch(
   new Request("https://pr-25304-app-okou-app-preview.vm0.workers.dev/sw.js"),
   assetEnvironment(),

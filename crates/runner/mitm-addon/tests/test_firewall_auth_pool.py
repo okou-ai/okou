@@ -233,6 +233,62 @@ async def test_reset_retires_idle_siblings_and_drains_headers_body_and_late_fail
         assert len([r for _, r in peer.requests if r.target == "/late"]) == 1
 
 
+async def test_auth_returns_before_retired_tls_peer_processes_shutdown(
+    mitm_ctx, tmp_path, monkeypatch
+):
+    auth_path = "/api/webhooks/run/firewall/auth"
+    send_auth_response = asyncio.Event()
+    allow_tls_shutdown = asyncio.Event()
+
+    async def reply(identity, request, writer):
+        if request.target == "/reset":
+            _reset(writer)
+            return False
+        if request.target == auth_path:
+            await send_auth_response.wait()
+            # Pause TLS reads before writing the final response. The peer can
+            # send the HTTP body while its close_notify processing is gated.
+            writer.transport.pause_reading()
+            await _reply_success(identity, request, writer)
+            await allow_tls_shutdown.wait()
+            writer.transport.resume_reading()
+            return True
+        return await _reply_success(identity, request, writer)
+
+    peer = _Peer(reply)
+    context, ca = _create_tls_server(tmp_path)
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca))
+    monkeypatch.setenv("SSL_CERT_DIR", "")
+    async with _run_test_server(peer.serve, ssl_context=context) as port:
+        origin = f"https://localhost:{port}"
+        with mitm_ctx(api_url=origin):
+            async with asyncio.TaskGroup() as tasks:
+                auth = tasks.create_task(
+                    auth_client.fetch_firewall_headers(firewall_auth_request())
+                )
+                auth_identity, request = await asyncio.wait_for(peer.arrived.get(), 2)
+                assert (request.method, request.target) == ("POST", auth_path)
+
+                with pytest.raises(ConnectionResetError):
+                    await _send(origin, "/reset")
+                reset_identity, _ = await asyncio.wait_for(peer.arrived.get(), 2)
+                assert reset_identity != auth_identity
+                assert not auth.done()
+
+                send_auth_response.set()
+                result = await auth
+                assert result.payload.headers == {}
+                allow_tls_shutdown.set()
+
+            await asyncio.wait_for(peer.closed[auth_identity].wait(), 2)
+            await _send(origin, "/replacement")
+            replacement_identity, _ = await peer.arrived.get()
+            assert replacement_identity not in (auth_identity, reset_identity)
+        assert [request.method for _, request in peer.requests if request.target == auth_path] == [
+            "POST"
+        ]
+
+
 @pytest.mark.parametrize("stop", ["cancel", "deadline", "shutdown"])
 async def test_active_exchange_lifecycle_closes_only_its_owned_connection(stop, monkeypatch):
     release = asyncio.Event()

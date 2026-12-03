@@ -204,18 +204,23 @@ async fn invalid_read_limits_are_rejected_without_resolving_a_host() {
 
 #[tokio::test]
 async fn abandoned_wait_releases_its_guest_reservation_without_stopping_the_shell() {
+    const WAIT_MS: u64 = 1000;
+
     let mut h = Harness::new(Reply::Process).await;
     let _resolve = h.resolve(h.credential(true)).await;
     let id = start(&h, json!({"type":"shell"}), false).await;
     state(&h, &id, "running").await;
+    let idle_wait_capacity = h.ssh().sessions.available_read_waits_for_test();
     let mut guest = h.open().await;
-    let request = envelope("read", json!({"sessionId":id,"cursor":0,"waitMs":1000}));
+    let request = envelope("read", json!({"sessionId":id,"cursor":0,"waitMs":WAIT_MS}));
     guest.write_u32(request.len() as u32).await.unwrap();
     guest.write_all(request.as_bytes()).await.unwrap();
-    // Observe actual request ownership before disconnecting; a successful fence
-    // before dispatch would not establish cleanup of this abandoned reader.
-    wait_for(|| h.control.try_fence_normal_operations().is_err()).await;
+    // The stream owns a reservation before dispatch. Wait for the read's own
+    // permit to establish that its deadline has been armed.
+    wait_for(|| h.ssh().sessions.available_read_waits_for_test() < idle_wait_capacity).await;
+    assert!(h.control.try_fence_normal_operations().is_err());
     drop(guest);
+    raw_http_test_support::clock::advance_timer_phase(Duration::from_millis(WAIT_MS)).await;
     wait_for(|| h.control.try_fence_normal_operations().is_ok()).await;
     state(&h, &id, "running").await;
     write(&h, &id, "printf survived; exit\n", true).await;

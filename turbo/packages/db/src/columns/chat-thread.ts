@@ -101,6 +101,13 @@ export function chatThreadColumns() {
      * thread queries.
      */
     lastMessageAt: timestamp("last_message_at").defaultNow().notNull(),
+    /**
+     * Most recent Run terminal marker timestamp (`run.completed`, `run.failed`,
+     * or `run.cancelled`), denormalized from chat_events via GREATEST().
+     * Monotonic and nullable until a terminal marker commits or is backfilled.
+     * Powers unread indicator reads without scanning chat_events.
+     */
+    lastTerminalAt: timestamp("last_terminal_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   };

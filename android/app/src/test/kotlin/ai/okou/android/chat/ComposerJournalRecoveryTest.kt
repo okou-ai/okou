@@ -345,6 +345,41 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun firstSendStopsAtProcessRestartWhileTheNewerDraftSurvives() = check { fixture ->
+        val target = ComposerTarget()
+        val model = fixture.model()
+        model.open(target)
+        model.uiState.first {
+            it.context == ComposerContext.Ready && it.sync(target) == ComposerSync.Saved
+        }
+        val sent = CompletableDeferred<Unit>()
+        fixture.api.beforeSendReturn = {
+            sent.complete(Unit)
+            check(fixture.releaseSend.await(15, TimeUnit.SECONDS))
+        }
+        model.edit(target, "First message in flight")
+        model.send(target)
+        sent.await()
+        model.edit(target, "Newer workspace draft")
+        model.uiState.first { it.persistence == ComposerPersistence.Durable }
+        assertNotNull(model.uiState.value.entry(target).pending)
+        assertNull(fixture.store.load(fixture.api.identity).journal.entries[target.key]?.pending)
+
+        fixture.reopen()
+        fixture.releaseSend.countDown()
+        val restored = fixture.model()
+        restored.open(target)
+        val state =
+            restored.uiState.first {
+                it.context == ComposerContext.Ready && it.sync(target) == ComposerSync.Saved
+            }
+        assertEquals("Newer workspace draft", state.entry(target).text)
+        assertNull(state.entry(target).pending)
+        assertEquals(1, fixture.posts())
+        assertEquals(1, fixture.api.inputs.size)
+    }
+
+    @Test
     fun missingFileAndWriterProducedEmptyJournalBothAllowNormalUse() = check { fixture ->
         val model = fixture.model()
         model.open(target)

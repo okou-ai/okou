@@ -11,6 +11,16 @@ struct ConversationPositionInput<Content: View> {
   let displayedCategory: UIContentSizeCategory
   let traits: UITraitCollection
   let stopped: Bool
+
+  @MainActor func indexPath(for messageID: String) -> IndexPath? {
+    if let index = dataSource.indexPath(for: messageID) { return index }
+    guard
+      let stack = displayedRows.values.first(where: { row in
+        row.imageContinuations.contains { $0.id == messageID }
+      })
+    else { return nil }
+    return dataSource.indexPath(for: stack.id)
+  }
 }
 
 @MainActor
@@ -81,21 +91,18 @@ final class ConversationCollectionPosition<Content: View> {
   func restoreReadingPosition(_ position: ConversationReadingPosition) {
     guard let context = input() else { return }
     let collection = context.collection
-    let dataSource = context.dataSource
     let layout = context.layout
     let displayedRows = context.displayedRows
-    let displayedWidth = context.displayedWidth
-    let displayedCategory = context.displayedCategory
-    let traitCollection = context.traits
-    guard displayedWidth == collection.bounds.width,
-      displayedCategory == traitCollection.preferredContentSizeCategory,
-      let index = dataSource.indexPath(for: position.messageID),
-      let spacing = displayedRows[position.messageID]?.readingContentTopSpacing,
+    guard context.displayedWidth == collection.bounds.width,
+      context.displayedCategory == context.traits.preferredContentSizeCategory,
+      let index = context.indexPath(for: position.messageID),
+      let id = context.dataSource.itemIdentifier(for: index),
+      let spacing = displayedRows[id]?.readingContentTopSpacing,
       let frame = layout.layoutAttributesForItem(at: index)?.frame
     else { return }
     let insets = collection.adjustedContentInset
     let requested = frame.minY + spacing - insets.top - position.offset
-    if displayedRows[position.messageID]?.isShareSelection == true {
+    if displayedRows[id]?.isShareSelection == true {
       // Hidden work/usage/follow-up rows can shorten the transcript below the
       // reader. Retain only the trailing room needed to avoid clamping them away.
       let maximum = max(
@@ -130,7 +137,6 @@ final class ConversationCollectionPosition<Content: View> {
     }
     let source = context.source
     let collection = context.collection
-    let dataSource = context.dataSource
     let layout = context.layout
     guard source.sendTransition?.isActive != true else { return }
     let lastShareID = source.rows.last.flatMap { $0.isShareSelection ? $0.id : nil }
@@ -138,7 +144,7 @@ final class ConversationCollectionPosition<Content: View> {
     if id == "conversation-bottom", sharingTrailingSpace > 0 {
       setSharingTrailingSpace(0)
     }
-    guard let index = dataSource.indexPath(for: targetID) else {
+    guard let index = context.indexPath(for: targetID) else {
       pendingScroll = ConversationScrollRequest(id: id, anchor: anchor, animated: animated)
       return
     }

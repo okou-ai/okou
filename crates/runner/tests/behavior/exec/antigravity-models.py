@@ -1,10 +1,12 @@
-"""Exercise the installed CLI's model selection and NDJSON protocol entirely on loopback."""
+"""Exercise the installed CLI through the Guest's ACP interface on loopback."""
 
+import asyncio
 import json
 import os
-import subprocess
+import socket
 import tempfile
 import threading
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,19 +21,26 @@ class InferenceHandler(BaseHTTPRequestHandler):
             .get("thinkingConfig", {})
             .get("thinkingLevel")
         )
-        self.server.requests.append((path, effort))
-        self.server.last_contents = body["contents"]
-        parts = [{"text": self.server.reply}]
-        if self.server.tool_script is not None:
-            if not body.get("tools"):
-                # The real CLI can request a secondary safety assessment.
-                parts = [{"text": "{}"}]
-            else:
-                self.server.system_instructions.append(
-                    body.get("systemInstruction", {})
-                )
-                if self.server.tool_script:
-                    parts = [{"functionCall": self.server.tool_script.pop(0)}]
+        if (path, effort) == (
+            "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
+            None,
+        ):
+            # ACP can generate a title independently of the prompt.
+            parts = [{"text": "Fixture conversation"}]
+        else:
+            self.server.requests.append((path, effort))
+            self.server.last_contents = body["contents"]
+            parts = [{"text": self.server.reply}]
+            if self.server.tool_script is not None:
+                if not body.get("tools"):
+                    # The real CLI can request a secondary safety assessment.
+                    parts = [{"text": "{}"}]
+                else:
+                    self.server.system_instructions.append(
+                        body.get("systemInstruction", {})
+                    )
+                    if self.server.tool_script:
+                        parts = [{"functionCall": self.server.tool_script.pop(0)}]
         response = {
             "candidates": [
                 {
@@ -59,12 +68,114 @@ class InferenceHandler(BaseHTTPRequestHandler):
         pass
 
 
-def run_turn(slug, home, endpoint, *extra_args, workspace=None, settings=None):
+class AcpClient:
+    def __init__(self, process):
+        self.process = process
+        self.request_id = 0
+
+    async def request(self, method, params, *, error_code=None):
+        self.request_id += 1
+        request = {
+            "jsonrpc": "2.0",
+            "id": self.request_id,
+            "method": method,
+            "params": params,
+        }
+        self.process.stdin.write((json.dumps(request) + "\n").encode())
+        await self.process.stdin.drain()
+        updates = []
+        while line := await self.process.stdout.readline():
+            message = json.loads(line)
+            assert message["jsonrpc"] == "2.0", (method, message)
+            if message.get("method") == "session/update" and "id" not in message:
+                notification = message["params"]
+                if "sessionId" in params:
+                    assert notification["sessionId"] == params["sessionId"], (
+                        method,
+                        notification["sessionId"],
+                        params["sessionId"],
+                    )
+                if method == "session/prompt":
+                    update = notification["update"]
+                    if update["sessionUpdate"] in (
+                        "agent_message_chunk",
+                        "tool_call_update",
+                    ):
+                        updates.append(update)
+                continue
+            assert "method" not in message and message.get("id") == self.request_id, (
+                method,
+                message,
+            )
+            if error_code is not None:
+                assert message.get("error", {}).get("code") == error_code, message
+                return None, updates
+            assert "error" not in message, (method, message)
+            return message["result"], updates
+        raise AssertionError(f"agy closed stdout before answering {method}")
+
+
+async def prompt_session(client, model, effort, workspace, resume, reject_effort):
+    result, _ = await client.request(
+        "initialize",
+        {"protocolVersion": 1, "clientCapabilities": {}},
+    )
+    assert result["protocolVersion"] == 1, result
+
+    params = {"cwd": str(workspace), "mcpServers": []}
+    if resume is None:
+        result, _ = await client.request("session/new", params)
+    else:
+        result, _ = await client.request(
+            "session/resume", {**params, "sessionId": resume}
+        )
+    session_id = result["sessionId"]
+    assert session_id and (resume is None or session_id == resume), (resume, result)
+
+    await client.request(
+        "session/set_mode", {"sessionId": session_id, "modeId": "accept-edits"}
+    )
+    await client.request(
+        "session/set_config_option",
+        {"sessionId": session_id, "configId": "model", "value": model},
+    )
+    await client.request(
+        "session/set_config_option",
+        {"sessionId": session_id, "configId": "thought_level", "value": effort},
+        error_code=-32602 if reject_effort else None,
+    )
+    if reject_effort:
+        return session_id, None, []
+    # The matching response completes this prompt after its ordered updates.
+    result, updates = await client.request(
+        "session/prompt",
+        {
+            "sessionId": session_id,
+            "prompt": [{"type": "text", "text": "Reply briefly."}],
+        },
+    )
+    return session_id, result, updates
+
+
+async def run_turn(
+    model,
+    effort,
+    home,
+    endpoint,
+    *extra_args,
+    workspace=None,
+    resume=None,
+    settings=None,
+    reject_effort=False,
+):
+    config = home / ".gemini/antigravity-cli/settings.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"modelProvider": "gemini", **(settings or {})}))
     # This synthetic key selects the local Gemini protocol fixture. Never inherit
     # a real key, a Google account, a keyring session, or a remote model endpoint.
     env = {
         "PATH": os.environ["PATH"],
-        "HOME": home,
+        "HOME": str(home),
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
         "GEMINI_API_KEY": "loopback-fixture",
         "GOOGLE_GEMINI_BASE_URL": endpoint,
@@ -72,101 +183,118 @@ def run_turn(slug, home, endpoint, *extra_args, workspace=None, settings=None):
         "HTTPS_PROXY": endpoint,
         "NO_PROXY": "127.0.0.1",
     }
-    # Each process submits one turn, even when it continues a conversation.
-    completed = subprocess.run(
-        [
-            "agy",
-            *extra_args,
-            "--settings",
-            json.dumps({"modelProvider": "gemini", **(settings or {})}),
-            "--model",
-            slug,
-            "--print",
-            "Reply briefly.",
-            "--output-format",
-            "stream-json",
-        ],
-        check=False,
-        env=env,
-        cwd=workspace or home,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=15,
+    workspace = workspace or home
+    with tempfile.TemporaryFile() as stderr:
+        try:
+            async with asyncio.timeout(15):
+                process = await asyncio.create_subprocess_exec(
+                    "agy",
+                    "acp",
+                    "--disable-telemetry",
+                    *extra_args,
+                    env=env,
+                    cwd=workspace,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=stderr,
+                )
+                try:
+                    outcome = await prompt_session(
+                        AcpClient(process),
+                        model,
+                        effort,
+                        workspace,
+                        resume,
+                        reject_effort,
+                    )
+                    # Let agy checkpoint the conversation before another process resumes it.
+                    process.stdin.close()
+                    await process.communicate()
+                    assert process.returncode == 0, process.returncode
+                    return outcome
+                finally:
+                    if process.returncode is None:
+                        with suppress(ProcessLookupError):
+                            process.kill()
+                        await process.communicate()
+        except (AssertionError, TimeoutError) as error:
+            stderr_size = stderr.seek(0, os.SEEK_END)
+            stderr.seek(max(0, stderr_size - 4096))
+            raise AssertionError(
+                {
+                    "model": model,
+                    "effort": effort,
+                    "error": repr(error),
+                    "stderr": stderr.read().decode(errors="replace"),
+                }
+            ) from error
+
+
+def assert_answer(server, result, updates, expected):
+    response = "".join(
+        update["content"]["text"]
+        for update in updates
+        if update["sessionUpdate"] == "agent_message_chunk"
+        and update["content"]["type"] == "text"
     )
-    events = [json.loads(line) for line in completed.stdout.splitlines()]
-    return completed.returncode, events
+    assert result["stopReason"] == "end_turn" and response.strip() == expected, {
+        "expected_response": expected,
+        "response": response,
+        "result": result,
+        "updates": updates,
+        "fixture_requests": server.requests,
+    }
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
-    server.tool_script = None
-    server.system_instructions = []
-    server.requests = []
+async def check_models(server, endpoint):
     server.reply = "fixture answer"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    endpoint = f"http://127.0.0.1:{server.server_port}"
     for family in ("neon", "carbon", "hydrogen"):
         model = f"gemini-4-{family}"
         for effort in ("low", "medium", "high", "xhigh"):
-            slug = f"{model}-{effort}"
             server.requests.clear()
+            reject_effort = family == "carbon" and effort == "xhigh"
             with tempfile.TemporaryDirectory(prefix="agy-model-") as home:
-                status, events = run_turn(slug, home, endpoint)
-            results = [e["result"] for e in events if e["event"] == "result"]
-            assert len(results) == 1 and events[-1]["event"] == "result", slug
-            result = results[0]
-            if family == "carbon" and effort == "xhigh":
-                assert status != 0 and result["status"] == "ERROR", slug
+                _, result, updates = await run_turn(
+                    model, effort, Path(home), endpoint, reject_effort=reject_effort
+                )
+            if reject_effort:
                 assert not server.requests, server.requests
                 continue
-            assert status == 0 and result["status"] == "SUCCESS", (slug, result)
-            assert (
-                events[0]["event"] == "init" and events[0]["init"]["model"] == slug
-            ), slug
-            assert (
-                result["conversation_id"]
-                and result["conversation_id"] == events[0]["conversation_id"]
-            ), slug
-            # A headless turn can deliver its answer only in the terminal result.
-            response = result.get("response")
-            assert isinstance(response, str) and response.strip() == "fixture answer", {
-                "model": slug,
-                "expected_response": "fixture answer",
-                "result": result,
-                "events": [
-                    event.get("step_update", event["event"]) for event in events
-                ],
-                "fixture_requests": server.requests,
-            }
-            assert result["usage"]["total_tokens"] == 16, slug
             assert server.requests == [
                 (f"/v1beta/models/{model}:streamGenerateContent", effort.upper())
-            ], server.requests
+            ], (model, effort, server.requests)
+            assert_answer(server, result, updates, "fixture answer")
+            assert result["usage"]["totalTokens"] == 16, (model, effort, result)
+
+
+async def check_resume(server, endpoint):
     # A fresh process with the explicitly selected conversation must receive
     # the previous answer, even if another conversation was started meanwhile.
-    with tempfile.TemporaryDirectory(prefix="agy-resume-") as home:
-        slug = "gemini-4-neon-medium"
+    server.requests.clear()
+    with tempfile.TemporaryDirectory(prefix="agy-resume-") as directory:
+        home = Path(directory)
+        model, effort = "gemini-4-neon", "medium"
         server.reply = "original conversation"
-        status, first = run_turn(slug, home, endpoint)
-        assert status == 0, first
-        conversation = first[-1]["result"]["conversation_id"]
+        conversation, result, updates = await run_turn(model, effort, home, endpoint)
+        assert_answer(server, result, updates, "original conversation")
         server.reply = "other conversation"
-        status, other = run_turn(slug, home, endpoint)
-        assert status == 0 and other[-1]["result"]["conversation_id"] != conversation, (
-            other
+        other, result, updates = await run_turn(model, effort, home, endpoint)
+        assert other != conversation, conversation
+        assert_answer(server, result, updates, "other conversation")
+        server.reply = "resumed conversation"
+        _, result, updates = await run_turn(
+            model, effort, home, endpoint, resume=conversation
         )
-        status, resumed = run_turn(slug, home, endpoint, "--conversation", conversation)
-        terminal = resumed[-1]["result"]
-        assert status == 0 and terminal["status"] == "SUCCESS", terminal
-        assert (
-            terminal["conversation_id"] == conversation and terminal["num_turns"] == 2
-        ), terminal
+        assert_answer(server, result, updates, "resumed conversation")
         assert any(
             part.get("text", "").strip() == "original conversation"
             for content in server.last_contents
             if content.get("role") == "model"
             for part in content["parts"]
         ), "the resumed model request did not include the earlier answer"
+
+
+async def check_tools(server, endpoint):
     for family in ("neon", "carbon", "hydrogen"):
         with tempfile.TemporaryDirectory(prefix="agy-tools-") as root:
             # Match the Guest ordering where /home/user/workspace precedes /tmp.
@@ -198,19 +326,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
                 },
             ]
             server.reply = "Finished the workspace test."
+            server.requests.clear()
             server.system_instructions.clear()
-            status, events = run_turn(
-                f"gemini-4-{family}-medium",
-                str(home),
+            _, result, updates = await run_turn(
+                f"gemini-4-{family}",
+                "medium",
+                home,
                 endpoint,
-                "--mode",
-                "accept-edits",
-                "--disable-slash-commands",
                 "--add-dir",
                 str(rules),
                 "--add-dir",
                 str(work),
-                workspace=str(work),
+                workspace=work,
                 settings={
                     "toolPermission": "proceed-in-sandbox",
                     "enableTerminalSandbox": True,
@@ -218,7 +345,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
                     "useG1Credits": False,
                 },
             )
-            assert status == 0 and events[-1]["result"]["status"] == "SUCCESS", family
+            assert_answer(server, result, updates, "Finished the workspace test.")
             assert (work / "answer.py").read_text().strip() == "answer = 42", family
             assert not server.tool_script, family
             assert any(
@@ -226,10 +353,33 @@ with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
                 for s in server.system_instructions
             ), family
             assert any(
-                step.get("tool_name") == "run_command"
-                and step.get("state") == "DONE"
-                and "AGY_TEST_PASSED" in step.get("tool_info", {}).get("output", "")
-                for event in events
-                if (step := event.get("step_update"))
-            ), family
-    server.shutdown()
+                update["sessionUpdate"] == "tool_call_update"
+                and update.get("name") == "run_command"
+                and update.get("status") == "completed"
+                and "AGY_TEST_PASSED" in update.get("rawOutput", {}).get("output", "")
+                for update in updates
+            ), (family, updates)
+
+
+async def main():
+    with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
+        server.tool_script = None
+        server.system_instructions = []
+        server.requests = []
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            endpoint = f"http://127.0.0.1:{server.server_port}"
+            await check_models(server, endpoint)
+            await check_resume(server, endpoint)
+            await check_tools(server, endpoint)
+        finally:
+            try:
+                # Wake the listener so shutdown does not wait for the next poll.
+                server.socket.shutdown(socket.SHUT_RDWR)
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+asyncio.run(main())

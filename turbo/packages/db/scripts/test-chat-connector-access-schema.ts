@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
+
+import { schema } from "../src/index";
+import { connectors } from "../src/runtime/connector";
 
 export async function validateConnectorDefaultPromotion(
   databaseUrl: string,
@@ -14,10 +19,10 @@ export async function validateConnectorDefaultPromotion(
     await client.query(
       `INSERT INTO connectors
         (id, connector_slug, org_id, user_id, auth_method, storage_version,
-         is_default, default_enabled_for_chats, chat_access_allowed, created_at)
-        VALUES ($1, 'schema-default-promotion', $3, $3, 'api-token', 1, true, true, true, '2026-01-01'),
-               ($2, 'schema-default-promotion', $3, $3, 'api-token', 1, false, false, false, '2026-01-02'),
-               (gen_random_uuid(), 'schema-default-promotion', $3, $3, 'api-token', 1, false, true, true, '2026-01-03')`,
+         is_default, chat_access_allowed, created_at)
+        VALUES ($1, 'schema-default-promotion', $3, $3, 'api-token', 1, true, true, '2026-01-01'),
+               ($2, 'schema-default-promotion', $3, $3, 'api-token', 1, false, false, '2026-01-02'),
+               (gen_random_uuid(), 'schema-default-promotion', $3, $3, 'api-token', 1, false, true, '2026-01-03')`,
       [previous, oldest, owner],
     );
     const deletion = await client.query(
@@ -35,13 +40,12 @@ export async function validateConnectorDefaultPromotion(
     );
     assert.equal(deletion.rows[0].result.promotedDefaultConnectionId, oldest);
     const saved = await client.query(
-      "SELECT is_default, default_enabled_for_chats, chat_access_allowed FROM connectors WHERE id=$1",
+      "SELECT is_default, chat_access_allowed FROM connectors WHERE id=$1",
       [oldest],
     );
     assert.deepEqual(saved.rows, [
       {
         is_default: true,
-        default_enabled_for_chats: false,
         chat_access_allowed: false,
       },
     ]);
@@ -63,50 +67,50 @@ export async function validateChatConnectorAccessSchema(
 ): Promise<void> {
   const client = new Client({ connectionString: databaseUrl });
   await client.connect();
+  const db = drizzle(client, { schema });
   const accountId = randomUUID();
   const threadId = randomUUID();
   const grantId = randomUUID();
   const owner = `chat-access-${randomUUID()}`;
   try {
+    const legacyColumn = await client.query(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'connectors'
+         AND column_name = 'default_enabled_for_chats'`,
+    );
+    assert.deepEqual(legacyColumn.rows, []);
     await client.query(
       "INSERT INTO chat_threads (id,user_id,org_id) VALUES ($1,$2,$2)",
       [threadId, owner],
     );
-    // Existing account writers omit the policy and use the database default.
-    const preceding = await client.query(
-      `INSERT INTO connectors
-      (id,connector_slug,custom_connector_id,display_name,is_default,auth_method,automatic_auth_type,
-       storage_version,external_id,external_username,external_email,oauth_scopes,oauth_granted_scopes,
-       token_expires_at,user_id,org_id,needs_reconnect,reconnect_reason,created_at,updated_at)
-      VALUES ($1,'schema-chat-access',NULL,'Schema account',true,'api-token',NULL,1,NULL,NULL,NULL,NULL,NULL,NULL,$2,$2,false,NULL,now(),now())
-      RETURNING id,connector_slug,custom_connector_id,display_name,is_default,auth_method,automatic_auth_type,
-       storage_version,external_id,external_username,external_email,oauth_scopes,oauth_granted_scopes,
-       token_expires_at,user_id,org_id,needs_reconnect,reconnect_reason,created_at,updated_at`,
-      [accountId, owner],
-    );
-    assert.equal(preceding.rows[0].id, accountId);
+    const insertAccount = db
+      .insert(connectors)
+      .values({
+        id: accountId,
+        connectorSlug: "schema-chat-access",
+        displayName: "Schema account",
+        authMethod: "api-token",
+        storageVersion: 1,
+        userId: owner,
+        orgId: owner,
+      })
+      .returning();
+    const [inserted] = await insertAccount;
+    assert.ok(inserted);
+    assert.equal(inserted.id, accountId);
+    assert.equal(inserted.isDefault, true);
+    assert.equal(inserted.chatAccessAllowed, true);
+    const readAccount = db
+      .select()
+      .from(connectors)
+      .where(eq(connectors.id, accountId));
+    assert.deepEqual(await readAccount, [inserted]);
     assert.deepEqual(
-      (
-        await client.query(
-          "SELECT chat_access_allowed,default_enabled_for_chats,is_default FROM connectors WHERE id=$1",
-          [accountId],
-        )
-      ).rows,
-      [
-        {
-          chat_access_allowed: true,
-          default_enabled_for_chats: true,
-          is_default: true,
-        },
-      ],
+      await db.query.connectors.findFirst({
+        where: eq(connectors.id, accountId),
+      }),
+      inserted,
     );
-    const legacyDefault = await client.query(
-      "UPDATE connectors SET default_enabled_for_chats=false WHERE id=$1 RETURNING is_default,chat_access_allowed",
-      [accountId],
-    );
-    assert.deepEqual(legacyDefault.rows, [
-      { is_default: true, chat_access_allowed: true },
-    ]);
     await assert.rejects(
       client.query(
         "UPDATE connectors SET chat_access_allowed=NULL WHERE id=$1",

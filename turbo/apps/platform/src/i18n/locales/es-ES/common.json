@@ -1679,8 +1679,7 @@
         "action": "Google Drive (demostración)",
         "authorizationError": "No se pudo abrir Google Drive. Revisa los permisos de las ventanas emergentes y la configuración de orígenes permitidos en Google Cloud y vuelve a intentarlo.",
         "description": "Prueba el selector de archivos oficial de Google. Esta demostración solo muestra tu selección; no importa archivos a tu chat.",
-        "selected": "Archivos seleccionados",
-        "setupError": "Google Picker no está configurado o no se pudo cargar. Revisa el cliente de Google Cloud, la clave de API, el número de proyecto y los orígenes permitidos."
+        "selected": "Archivos seleccionados"
       },
       "imageUnavailable": "[Imagen no disponible: {{filename}}]",
       "loadingFile": "Cargando {{filename}}",
@@ -1903,6 +1902,9 @@
       },
       "explore": "Explorar",
       "exploreWhatsNew": "Descubre las novedades",
+      "quickActions": {
+        "title": "Acciones rápidas"
+      },
       "research": {
         "description": "Tráfico, anuncios, productos, temas",
         "items": {
@@ -2355,6 +2357,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Contraer todo",
+        "collapseEmail": "Contraer {{subject}}",
+        "discard": "Descartar",
+        "discarded": "Descartado",
+        "discarding": "Descartando…",
+        "discardTitle": "¿Descartar {{quantity}} borradores?",
+        "expandAll": "Expandir todo",
+        "expandEmail": "Expandir {{subject}}",
+        "failed": "Error",
+        "review": "Revisar lote de correos",
+        "selectEmail": "Seleccionar {{subject}}",
+        "selectReady": "Seleccionar todos los correos listos",
+        "sendAllReady": "Enviar todos: {{quantity}}",
+        "sendSelected": "Enviar {{quantity}} seleccionados",
+        "sendTitle": "¿Enviar {{quantity}} correos?",
+        "summary": "{{quantity}} correos · {{drafts}} borradores · {{sent}} enviados",
+        "unknown": "Resultado desconocido",
+        "unknownDescription": "Comprueba el estado en el proveedor antes de volver a intentarlo. Este correo no se reenviará automáticamente."
+      },
       "bcc": "BCC",
       "cc": "cc",
       "closeDetails": "Cerrar detalles del correo",

@@ -665,7 +665,8 @@ fn systemd_run_preserves_literal_dollar_paths_and_environment() {
         &service_unit(),
         Path::new("/opt/vm0-${BUILD}/vm0-runner"),
         Path::new("/srv/vm0-${TENANT}/runner.yaml"),
-        &["LITERAL=${VALUE}".to_string()],
+        &["PATH=/runner/bin".to_string()],
+        &["AXIOM_TOKEN_SESSIONS=${VALUE}".to_string()],
         true,
     );
     let args = command
@@ -691,7 +692,8 @@ fn systemd_run_preserves_literal_dollar_paths_and_environment() {
             "--property=Delegate=cpu",
             "--property=DelegateSubgroup=control",
             "--property=SyslogIdentifier=vm0-runner-test",
-            "--setenv=LITERAL=${VALUE}",
+            "--setenv=PATH=/runner/bin",
+            "--setenv=AXIOM_TOKEN_SESSIONS",
             "/opt/vm0-${BUILD}/vm0-runner",
             "start",
             "--config",
@@ -699,6 +701,18 @@ fn systemd_run_preserves_literal_dollar_paths_and_environment() {
             "--local",
         ]
     );
+    assert!(command.as_std().get_envs().any(|(key, value)| {
+        key == "AXIOM_TOKEN_SESSIONS" && value.is_some_and(|value| value == "${VALUE}")
+    }));
+    assert!(!command.as_std().get_envs().any(|(key, _)| key == "PATH"));
+}
+
+#[test]
+fn service_environment_from_stdin_preserves_values_and_rejects_excess_bytes() {
+    let environment =
+        read_service_environment("AXIOM_TOKEN_SESSIONS=example=value\n".as_bytes()).unwrap();
+    assert_eq!(environment, ["AXIOM_TOKEN_SESSIONS=example=value"]);
+    assert!(read_service_environment(&vec![b'x'; 65_537][..]).is_err());
 }
 
 #[test]

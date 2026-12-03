@@ -38,10 +38,12 @@ from firewall_matching.patterns import (
     SegmentError,
     SegmentLiteral,
     SegmentParam,
+    ValidatedRulePath,
     _compiled_path_segments_match,
     _iter_path_segments,
     _match_compiled_path_segments,
     _split_path_segments,
+    compile_validated_rule_path,
 )
 from firewall_matching.placeholders import CredentialHints, compile_credential_hints
 from path_automaton import (
@@ -220,7 +222,7 @@ class _PrefixTrieBuilder[T]:
 class _CompiledRule(NamedTuple):
     method: str
     raw: str
-    path: CompiledPathPattern
+    path: ValidatedRulePath
     query_requirements: tuple[tuple[str, str | None], ...]
     aws_query_selector_keys: frozenset[str]
     aws_predicates: Mapping[str, str] | None
@@ -492,7 +494,7 @@ def _api_routing_identity(api_entry: dict) -> str | None:
 
 
 def _path_specificity(
-    pattern: CompiledPathPattern,
+    pattern: ValidatedRulePath,
 ) -> _PathSpecificity:
     literal_segments = 0
     mixed_param_segments = 0
@@ -840,10 +842,8 @@ def _compile_rule(rule_str: str) -> _CompiledRule | None:
     if parsed is None:
         return None
     method, path, query_requirements, aws_predicates = parsed
-    pattern = compile_path_pattern(path)
+    pattern = compile_validated_rule_path(path)
     if pattern is None:
-        return None
-    if not _compiled_rule_path_is_valid(pattern):
         return None
     return _CompiledRule(
         method,
@@ -1214,15 +1214,10 @@ def compile_firewall_core(fw_entry: object) -> CompiledFirewallCore | None:
                 )
                 rule_forms: dict[int, tuple[CompiledForm, ...]] = {}
                 for entry in rule_index.all_rules:
-                    parsed_path = _split_rule_path_and_aws_predicates(
-                        entry.rule.raw.split(" ", 1)[1]
-                    )
-                    if parsed_path is None:
-                        raise InvalidPathError("compiled source rule lost its path")
                     rule_forms[entry.order] = path_compiler.compile_api(
                         raw_path,
                         parameterized=base.has_params,
-                        rule=parsed_path[0],
+                        rule=entry.rule.path,
                         typed_base=typed_base,
                     )
                 paths = _CompiledApiPaths(base_forms, MappingProxyType(rule_forms))

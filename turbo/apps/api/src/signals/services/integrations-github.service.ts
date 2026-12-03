@@ -3,7 +3,7 @@ import type {
   GithubConnectUserBody,
   GithubInstallationResponse,
 } from "@okouai/api-contracts/contracts/integrations-github";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { githubInstallations } from "@okouai/db/schema/github-installation";
 import { githubUserLinks } from "@okouai/db/schema/github-user-link";
 import { and, eq } from "drizzle-orm";

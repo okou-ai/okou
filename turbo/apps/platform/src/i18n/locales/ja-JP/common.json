@@ -1650,8 +1650,7 @@
         "action": "Google Drive（デモ）",
         "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
         "description": "Google 公式のファイル選択ツールをお試しください。このデモでは選択したファイルを表示するだけで、チャットにファイルをインポートすることはありません。",
-        "selected": "選択したファイル",
-        "setupError": "Google Picker が設定されていないか、読み込めませんでした。Google Cloud のクライアント、API キー、プロジェクト番号、許可された生成元を確認してください。"
+        "selected": "選択したファイル"
       },
       "imageUnavailable": "[画像は利用できません: {{filename}}]",
       "loadingFile": "{{filename}} をロードしています",
@@ -1867,6 +1866,9 @@
       },
       "explore": "探索",
       "exploreWhatsNew": "新機能を見る",
+      "quickActions": {
+        "title": "クイックアクション"
+      },
       "research": {
         "description": "トラフィック、広告、製品、トピック",
         "items": {
@@ -2310,6 +2312,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "すべて折りたたむ",
+        "collapseEmail": "{{subject}} を折りたたむ",
+        "discard": "破棄",
+        "discarded": "破棄済み",
+        "discarding": "破棄中…",
+        "discardTitle": "下書き {{quantity}} 件を破棄しますか？",
+        "expandAll": "すべて展開",
+        "expandEmail": "{{subject}} を展開",
+        "failed": "失敗",
+        "review": "一括メールを確認",
+        "selectEmail": "{{subject}} を選択",
+        "selectReady": "送信可能なメールをすべて選択",
+        "sendAllReady": "全{{quantity}}件を送信",
+        "sendSelected": "選択した{{quantity}}件を送信",
+        "sendTitle": "メール {{quantity}} 件を送信しますか？",
+        "summary": "メール {{quantity}} 件 · 下書き {{drafts}} 件 · 送信済み {{sent}} 件",
+        "unknown": "結果不明",
+        "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
+      },
       "bcc": "BCC",
       "cc": "cc",
       "closeDetails": "メールの詳細を閉じる",

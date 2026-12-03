@@ -7,23 +7,15 @@ use api_contracts::generated::constants::runners::RESUME_SESSION_HISTORY_MAX_BYT
 use guest_contracts::codex_thread_id::canonical_codex_thread_id;
 use guest_contracts::env::CliFramework;
 use guest_contracts::session_history_identity::{
-    FINAL_SESSION_HISTORY_IDENTITY_MAX_BYTES,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_EXPECTED_MISMATCH,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FRAMEWORK_MISMATCH,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_MISMATCH,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_READ,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_TOO_LARGE,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_METADATA,
-    SESSION_HISTORY_IDENTITY_VERIFY_EXIT_METADATA_READ, SessionHistoryFramework,
-    SessionHistoryIdentity, SessionHistoryIdentityError, SessionHistoryIdentityExpectation,
-    SessionHistoryRefKind, SessionHistorySourceRef,
+    FINAL_SESSION_HISTORY_IDENTITY_MAX_BYTES, SessionHistoryFramework, SessionHistoryIdentity,
+    SessionHistoryIdentityError, SessionHistoryRefKind, SessionHistorySourceRef,
 };
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io;
 use std::path::Path;
 
-/// Build final session-history identity metadata for a successful finalization.
+/// Build final session-history identity metadata for history retained in the Guest home.
 pub(crate) fn build_final_session_history_identity(
     framework: env::Framework,
     cli_agent_session_id: &str,
@@ -38,7 +30,7 @@ pub(crate) fn build_final_session_history_identity(
     SessionHistoryIdentity::new(
         framework,
         session_id_hash,
-        SessionHistoryRefKind::Blob,
+        SessionHistoryRefKind::LocalHome,
         history_hash,
         history_size_bytes,
         history_source.clone(),
@@ -54,20 +46,6 @@ fn session_id_hash(framework: env::Framework, session_id: &str) -> Option<String
         env::Framework::Antigravity => session_id.to_owned(),
     };
     Some(hex::encode(Sha256::digest(normalized.as_bytes())))
-}
-
-/// Verify the current guest session history matches final identity metadata.
-pub fn verify_final_session_history_identity_file(
-    metadata_path: impl AsRef<Path>,
-    expected: Option<&SessionHistoryIdentityExpectation>,
-) -> Result<(), SessionHistoryIdentityVerifyError> {
-    let identity = read_final_session_history_identity(metadata_path)?;
-    if let Some(expected) = expected
-        && !expected.matches_identity(&identity)
-    {
-        return Err(SessionHistoryIdentityVerifyError::ExpectedIdentityMismatch);
-    }
-    verify_final_session_history_identity(&identity)
 }
 
 pub(crate) fn read_final_session_history_identity(
@@ -98,19 +76,6 @@ pub(crate) fn read_final_session_history_identity(
     }
     SessionHistoryIdentity::from_json_slice(&bytes)
         .map_err(SessionHistoryIdentityVerifyError::InvalidMetadata)
-}
-
-pub(crate) fn verify_final_session_history_identity(
-    identity: &SessionHistoryIdentity,
-) -> Result<(), SessionHistoryIdentityVerifyError> {
-    let history_source = validated_history_source(identity)?;
-    verify_final_session_history_identity_constraints(identity)?;
-    let digest = session_history::digest_session_history_from_source_bounded(
-        history_source,
-        identity.history_size_bytes,
-    )
-    .map_err(map_session_history_digest_error)?;
-    verify_final_session_history_digest(identity, &digest)
 }
 
 /// Verify the actual named file belongs to the retained home mount, including
@@ -287,38 +252,19 @@ impl std::error::Error for SessionHistoryIdentityBuildError {}
 
 /// Error returned while verifying final identity metadata.
 #[derive(Debug)]
-pub enum SessionHistoryIdentityVerifyError {
+pub(crate) enum SessionHistoryIdentityVerifyError {
     /// Metadata file could not be read.
     MetadataRead,
     /// Metadata failed shared contract validation.
     InvalidMetadata(SessionHistoryIdentityError),
     /// Metadata framework does not match its history source.
     FrameworkMismatch,
-    /// Metadata does not match the identity runner expected to verify.
-    ExpectedIdentityMismatch,
     /// Session history could not be resolved, read, or decoded.
     HistoryRead(AgentError),
     /// Session history size or hash does not match metadata.
     HistoryMismatch,
     /// Session history exceeds the guest helper verification budget.
     HistoryTooLarge,
-}
-
-impl SessionHistoryIdentityVerifyError {
-    /// Return the stable helper exit code for this verification failure.
-    pub fn helper_exit_code(&self) -> i32 {
-        match self {
-            Self::MetadataRead => SESSION_HISTORY_IDENTITY_VERIFY_EXIT_METADATA_READ,
-            Self::InvalidMetadata(_) => SESSION_HISTORY_IDENTITY_VERIFY_EXIT_INVALID_METADATA,
-            Self::FrameworkMismatch => SESSION_HISTORY_IDENTITY_VERIFY_EXIT_FRAMEWORK_MISMATCH,
-            Self::ExpectedIdentityMismatch => {
-                SESSION_HISTORY_IDENTITY_VERIFY_EXIT_EXPECTED_MISMATCH
-            }
-            Self::HistoryRead(_) => SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_READ,
-            Self::HistoryMismatch => SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_MISMATCH,
-            Self::HistoryTooLarge => SESSION_HISTORY_IDENTITY_VERIFY_EXIT_HISTORY_TOO_LARGE,
-        }
-    }
 }
 
 impl fmt::Display for SessionHistoryIdentityVerifyError {
@@ -329,9 +275,6 @@ impl fmt::Display for SessionHistoryIdentityVerifyError {
             Self::FrameworkMismatch => {
                 f.write_str("final session history identity framework mismatch")
             }
-            Self::ExpectedIdentityMismatch => {
-                f.write_str("final session history identity did not match expected identity")
-            }
             Self::HistoryRead(_) => f.write_str("final session history could not be read"),
             Self::HistoryMismatch => f.write_str("final session history did not match identity"),
             Self::HistoryTooLarge => {
@@ -341,7 +284,15 @@ impl fmt::Display for SessionHistoryIdentityVerifyError {
     }
 }
 
-impl std::error::Error for SessionHistoryIdentityVerifyError {}
+impl std::error::Error for SessionHistoryIdentityVerifyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidMetadata(error) => Some(error),
+            Self::HistoryRead(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;

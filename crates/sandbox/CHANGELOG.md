@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.29.6](https://github.com/okou-ai/okou/compare/sandbox-v0.29.5...sandbox-v0.29.6) (2026-12-02)
+
 ## [0.29.5](https://github.com/okou-ai/okou/compare/sandbox-v0.29.4...sandbox-v0.29.5) (2026-12-02)
 
 ## [0.29.4](https://github.com/okou-ai/okou/compare/sandbox-v0.29.3...sandbox-v0.29.4) (2026-12-02)

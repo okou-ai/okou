@@ -87,13 +87,6 @@ impl ResolvedSessionHistory {
         read_open_codex_content_bounded(self.path, self.file, self.is_zstd, max_bytes)
     }
 
-    fn into_decoded_reader(
-        self,
-        max_bytes: u64,
-    ) -> Result<DecodedSessionHistoryReader, AgentError> {
-        DecodedSessionHistoryReader::open(self.path, self.file, max_bytes)
-    }
-
     /// Digest the actual named source only while it remains on the retained home mount.
     pub(crate) fn digest_retained_home(
         self,
@@ -257,15 +250,6 @@ pub(crate) fn resolve_session_history_from_source(
             open_exact_session_history(&conversations_dir, &[], OsStr::new(&leaf))
         }
     }
-}
-
-pub(crate) fn digest_session_history_from_source_bounded(
-    source: &SessionHistorySourceRef,
-    max_bytes: u64,
-) -> Result<SessionHistoryDigest, SessionHistoryDigestError> {
-    resolve_session_history_from_source(source)?
-        .into_decoded_reader(max_bytes)?
-        .digest(max_bytes)
 }
 
 fn validated_absolute_source_path(value: &str) -> Result<PathBuf, AgentError> {

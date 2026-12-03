@@ -93,7 +93,8 @@ function trustedOrigin(origin: string | undefined): boolean {
     return true;
   }
   if (env("ENV") === "production") {
-    // Existing tabs on the previous Marketing origin can still hold a handoff.
+    // Old Marketing tabs still submit GA hash handoffs. Remove the previous
+    // origin only after those clients and retained rollback builds have drained.
     return origin === "https://www.okou.ai" || origin === "https://www.vm0.ai";
   }
   if (!URL.canParse(origin)) {

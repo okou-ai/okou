@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.83.2](https://github.com/okou-ai/okou/compare/android-v0.83.1...android-v0.83.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** show first-send failures in the shared snackbar ([#53064](https://github.com/okou-ai/okou/issues/53064)) ([4c23d0f](https://github.com/okou-ai/okou/commit/4c23d0f01a87eef8895720deeff3e30dd3893ccb))
+* **android:** show folder-add for pending Project destination ([#53067](https://github.com/okou-ai/okou/issues/53067)) ([3a6b18f](https://github.com/okou-ai/okou/commit/3a6b18ffee2ca4239f00d03aa04f6f1e0af48670))
+
+## [0.83.1](https://github.com/okou-ai/okou/compare/android-v0.83.0...android-v0.83.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **android:** keep one send indicator through automatic confirmation ([#53032](https://github.com/okou-ai/okou/issues/53032)) ([68f6ad8](https://github.com/okou-ai/okou/commit/68f6ad82b4ba7889dbf4c686812fa0f51088ff11))
+* **android:** retry rejected sends from the error icon ([#53054](https://github.com/okou-ai/okou/issues/53054)) ([e39b1f7](https://github.com/okou-ai/okou/commit/e39b1f7d72ffb29b27a5107dcd97e446bc2da686))
+
+## [0.83.0](https://github.com/okou-ai/okou/compare/android-v0.82.1...android-v0.83.0) (2026-12-02)
+
+
+### Features
+
+* **chat:** suggest one follow-up per completed turn on demand ([#52880](https://github.com/okou-ai/okou/issues/52880)) ([8a4e9b4](https://github.com/okou-ai/okou/commit/8a4e9b43e3cd7a2cd0fe82de0dcf54f365e35af0))
+
+
+### Bug Fixes
+
+* **android:** keep save confirmations on their originating preview ([#52904](https://github.com/okou-ai/okou/issues/52904)) ([885ea1f](https://github.com/okou-ai/okou/commit/885ea1fd25a2619b27af469b391d2b9dad0032e3))
+* **android:** restore credit expiry acknowledgement after failure ([#52908](https://github.com/okou-ai/okou/issues/52908)) ([1518bde](https://github.com/okou-ai/okou/commit/1518bde2527907e2669d1f826e5a681fe7c9198c))
+* **android:** unify first-content skeleton timing ([#52907](https://github.com/okou-ai/okou/issues/52907)) ([01f9d9a](https://github.com/okou-ai/okou/commit/01f9d9a1e6f3d100691e6197851918154b1d71fb))
+
+
+### Performance Improvements
+
+* **android:** narrow inbox observation to the for you unread count ([#52930](https://github.com/okou-ai/okou/issues/52930)) ([c37e52e](https://github.com/okou-ai/okou/commit/c37e52e5f1a004a166f5a4a533797bb4f584e83b))
+
 ## [0.82.1](https://github.com/okou-ai/okou/compare/android-v0.82.0...android-v0.82.1) (2026-12-02)
 
 

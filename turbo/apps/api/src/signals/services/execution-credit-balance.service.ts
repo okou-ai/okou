@@ -1,6 +1,6 @@
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
-import { and, eq, gt, lte, sum } from "drizzle-orm";
+import { and, eq, gt, lte, sum, type SQLWrapper } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
   pgInt8ToSafeIntegerDecoder,
@@ -14,7 +14,10 @@ export interface ExecutionCreditBalance {
 
 /** Pure query definitions; the owning computed executes both reads. */
 export function executionCreditQueries(
-  owner: { readonly orgId: string; readonly userId: string },
+  owner: {
+    readonly orgId: string | SQLWrapper;
+    readonly userId: string | SQLWrapper;
+  },
   at: Date,
 ) {
   return {

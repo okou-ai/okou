@@ -63,6 +63,8 @@ final class ApprovalCardRegistry {
       interactions[key] = card
     }
 
+    mutating func release(_ key: Key) { interactions[key] = nil }
+
     mutating func forEachLive(_ body: (Card) -> Void) {
       live = live.filter { $0.value.value != nil }
       for card in live.values.compactMap(\.value) { body(card) }
@@ -90,7 +92,12 @@ final class ApprovalCardRegistry {
   private let sync: ChatSync
   private let didFail: @MainActor (Error) -> Void
 
+  var stateStore: CCState.Store { graph }
+  let mailBatchEnabled: Computed<Bool>
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
+  private var mailDraftBatches = RetainedCards<
+    ChatMailDraftBatchAction.Identity, MailDraftBatchStore
+  >()
   private var computers = RetainedCards<
     ChatComputerAuthorizationAction, ComputerAuthorizationStore
   >()
@@ -114,6 +121,7 @@ final class ApprovalCardRegistry {
 
   init(
     thread: ChatThread, commands: ChatCommands, sync: ChatSync, graph: CCState.Store,
+    featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     remoteDevices: RemoteDeviceResources? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void
@@ -126,6 +134,15 @@ final class ApprovalCardRegistry {
     self.didFail = didFail
     self.client = commands.approvalClient
     self.didContinue = didContinue
+    mailBatchEnabled = Computed { get in
+      guard let featureSwitches else { return false }
+      return try get(featureSwitches).switches?.effectiveSwitches["mailBatchSend"] == true
+    }
+  }
+
+  var isBusy: Bool {
+    mailDraftBatches.liveCards().contains(where: \.isWorking)
+      || mailDrafts.liveCards().contains(where: \.isWorking)
   }
 
   private var lifecycleState: LifecycleState {
@@ -134,15 +151,55 @@ final class ApprovalCardRegistry {
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {
+    let card = resolveMailDraft(id)
+    card.retainStandaloneDemand()
+    return card
+  }
+
+  private func resolveMailDraft(_ id: String) -> MailDraftCardStore {
     let key = id.lowercased()
     return mailDrafts.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftCardStore(
           id: key, client: client, graph: graph, didFail: didFail,
-          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) })
+          didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
+          batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true })
       },
       activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  func mailDraftBatch(_ action: ChatMailDraftBatchAction) -> MailDraftBatchStore {
+    let key = action.identity
+    let cards = action.ids.map(resolveMailDraft)
+    return mailDraftBatches.resolve(
+      key, state: lifecycleState,
+      make: {
+        MailDraftBatchStore(
+          action: action, cards: cards, graph: graph, enabled: mailBatchEnabled,
+          didBeginOperation: { [weak self] card in self?.mailDraftBatches.retain(card, for: key) },
+          didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  private var allowsMailBatchReads: Bool {
+    do { return try graph.get(mailBatchEnabled) } catch {
+      didFail(error)
+      return false
+    }
+  }
+
+  /// Existing live per-ID resources only: an event never registers arbitrary draft IDs.
+  func refreshMailDrafts(ids: Set<String>? = nil) async {
+    guard !closed else { return }
+    let normalized = ids.map { Set($0.map { $0.lowercased() }) }
+    let cards = mailDrafts.liveCards().filter {
+      $0.isActive && $0.hasDemand && (normalized == nil || normalized?.contains($0.id) == true)
+    }
+    await withTaskGroup(of: Void.self) { group in
+      for card in cards { group.addTask { await card.invalidate() } }
+    }
   }
 
   func computer(_ action: ChatComputerAuthorizationAction) -> ComputerAuthorizationStore {
@@ -267,6 +324,7 @@ final class ApprovalCardRegistry {
     active = true
     deviceApprovals.forEachLive { $0.activate() }
     mailDrafts.forEachLive { $0.activate() }
+    mailDraftBatches.forEachLive { $0.activate() }
     computers.forEachLive { $0.activate() }
     sshCards.forEachLive { $0.activate() }
     vncCards.forEachLive { $0.activate() }
@@ -281,6 +339,7 @@ final class ApprovalCardRegistry {
   func deactivate() {
     active = false
     deviceApprovals.forEachLive { $0.deactivate() }
+    mailDraftBatches.forEachLive { $0.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
     sshCards.forEachLive { $0.deactivate() }
@@ -308,6 +367,7 @@ final class ApprovalCardRegistry {
     closed = true
     active = false
     deviceApprovals.closeAll { $0.deactivate() }
+    mailDraftBatches.closeAll { $0.close() }
     mailDrafts.closeAll { $0.close() }
     computers.closeAll { $0.close() }
     sshCards.closeAll { $0.close() }

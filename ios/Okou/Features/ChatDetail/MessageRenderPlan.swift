@@ -18,12 +18,14 @@ struct MessageRenderPlan: Sendable {
     let action: MessageActionContext?
     let permissionMember: WorkspaceMemberID?
     let artifacts: ArtifactOrigin?
+    let stacksImages: Bool
 
     @MainActor
     init(
       webURL: URL, action: MessageActionContext?, permissionMember: WorkspaceMemberID?,
-      artifacts: MessageArtifactStore?
+      artifacts: MessageArtifactStore?, stacksImages: Bool = false
     ) {
+      self.stacksImages = stacksImages
       self.webURL = webURL
       self.action = action
       self.permissionMember = permissionMember
@@ -39,6 +41,7 @@ struct MessageRenderPlan: Sendable {
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission
     case mailDraft(String)
+    case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
     case sshAuthorization(ChatSSHAuthorizationAction)
     case vncAuthorization(ChatVNCAuthorizationAction)
@@ -50,6 +53,7 @@ struct MessageRenderPlan: Sendable {
     case planUpgrade(ChatPlanUpgradeAction)
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case artifact(ChatArtifact, label: String, destination: URL?)
+    case imageStack([ChatArtifact], label: String)
     case diagram(code: String, original: AttributedString)
 
     var hasStableHeight: Bool {
@@ -57,10 +61,11 @@ struct MessageRenderPlan: Sendable {
       case .group(let children, _):
         children.allSatisfy(\.hasStableHeight)
       case .markdown(_, let stableHeight): stableHeight
-      case .artifact:
+      case .artifact, .imageStack:
         // Artifact cards reserve the preview and information sizes before loading metadata.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
+        .mailDraftBatch,
         .computerAuthorization, .sshAuthorization, .vncAuthorization, .browserSession,
         .browserUserAction, .bankingAction, .walletAction, .subscriptionReset, .planUpgrade,
         .remoteDeviceApproval, .diagram:
@@ -102,17 +107,18 @@ struct MessageRenderPlan: Sendable {
     if let action = context.action {
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember
+        permissionMember: context.permissionMember, allowsMailBatch: !action.isStreaming
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
           guard Self.hasText(fragment) else { return nil }
-          return Self.artifactUnits(fragment, source: source, origin: context.artifacts)
+          return Self.artifactUnits(fragment, source: source, context: context)
         case .connector(let action): return .connector(action)
         case .permission(let action): return .permission(action)
         case .permissionBatch(let action): return .permissionBatch(action)
         case .unavailablePermission: return .unavailablePermission
         case .mailDraft(let id): return .mailDraft(id)
+        case .mailDraftBatch(let action): return .mailDraftBatch(action)
         case .computerAuthorization(let action): return .computerAuthorization(action)
         case .sshAuthorization(let action): return .sshAuthorization(action)
         case .vncAuthorization(let action): return .vncAuthorization(action)
@@ -127,16 +133,16 @@ struct MessageRenderPlan: Sendable {
       }
       root = .group(units, spacing: 12)
     } else {
-      root = Self.artifactUnits(content, source: source, origin: context.artifacts)
+      root = Self.artifactUnits(content, source: source, context: context)
     }
     hasStableHeight = root.hasStableHeight
     hasIndependentUnits = root.hasIndependentUnits
   }
 
   private static func artifactUnits(
-    _ content: AttributedString, source: String, origin: Context.ArtifactOrigin?
+    _ content: AttributedString, source: String, context: Context
   ) -> Unit {
-    guard let origin else { return diagramUnits(content, source: source) }
+    guard let origin = context.artifacts else { return diagramUnits(content, source: source) }
     let blocks = MessageArtifactBody.blocks(content, resolve: origin.resource)
     // A result shows once: an image already drawn as a card is not repeated for a link to it.
     var shown = Set<ChatArtifact.Source>()
@@ -159,7 +165,31 @@ struct MessageRenderPlan: Sendable {
         units.append(.artifact(resource, label: label, destination: destination))
       }
     }
-    return .group(units, spacing: 8)
+    guard context.stacksImages else { return .group(units, spacing: 8) }
+    var grouped: [Unit] = []
+    var images: [ChatArtifact] = []
+    var seen = Set<ChatArtifact.Source>()
+    var firstLabel = ""
+    func flushImages() {
+      guard let first = images.first else { return }
+      grouped.append(
+        images.count > 1
+          ? .imageStack(images, label: firstLabel)
+          : .artifact(first, label: firstLabel, destination: nil))
+      images.removeAll(keepingCapacity: true)
+      seen.removeAll(keepingCapacity: true)
+    }
+    for unit in units {
+      if case .artifact(let image, let label, nil) = unit, image.kind == .image {
+        if images.isEmpty { firstLabel = label }
+        if seen.insert(image.id).inserted { images.append(image) }
+      } else {
+        flushImages()
+        grouped.append(unit)
+      }
+    }
+    flushImages()
+    return .group(grouped, spacing: 8)
   }
 
   private static func diagramUnits(_ content: AttributedString, source: String) -> Unit {

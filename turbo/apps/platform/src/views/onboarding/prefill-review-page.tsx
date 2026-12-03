@@ -50,6 +50,7 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
   const form = useGet(review.form$);
   const setForm = useSet(review.form$);
   const busy = useGet(review.busy$);
+  const modelUnavailable = review.unavailableModel?.value === form.model;
   const [result, submit] = useLoadableSet(review.submit$);
   const signal = useGet(pageSignal$);
   return (
@@ -69,7 +70,7 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          detach(submit(signal), Reason.DomCallback);
+          detach(submit(review.origin, signal), Reason.DomCallback);
         }}
       >
         <fieldset disabled={busy} className="flex flex-col gap-5">
@@ -87,7 +88,7 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
             />
           </label>
           {review.files.length > 0 && <PrefillAttachments review={review} />}
-          {review.models.length > 0 && (
+          {(review.models.length > 0 || review.unavailableModel) && (
             <label className="grid gap-2">
               {t(($) => {
                 return $.chat.composer.slashActions.model;
@@ -104,6 +105,11 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
                     return $.settings.models.picker.inheritDefault;
                   })}
                 </option>
+                {review.unavailableModel && (
+                  <option value={review.unavailableModel.value} disabled>
+                    {review.unavailableModel.label}
+                  </option>
+                )}
                 {review.models.map((model) => {
                   return (
                     <option key={model.value} value={model.value}>
@@ -112,6 +118,13 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
                   );
                 })}
               </select>
+              {modelUnavailable && (
+                <span role="status">
+                  {t(($) => {
+                    return $.chat.composer.selectedModelUnavailableToast;
+                  })}
+                </span>
+              )}
             </label>
           )}
           <label className="grid gap-2">
@@ -137,7 +150,9 @@ export function PrefillReviewPage({ review }: { review: PrefillReview }) {
           <Button
             type="submit"
             className="self-end"
-            disabled={!form.prompt.trim() && !form.indices.length}
+            disabled={
+              modelUnavailable || (!form.prompt.trim() && !form.indices.length)
+            }
           >
             {t(($) => {
               return $.chat.actions.send;

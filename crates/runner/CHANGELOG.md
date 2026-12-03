@@ -1,5 +1,87 @@
 # Changelog
 
+## [0.255.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.12...runner-rs-v0.255.13) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share metadata assignment expression target scope ([#53080](https://github.com/okou-ai/okou/issues/53080)) ([ef9bc1b](https://github.com/okou-ai/okou/commit/ef9bc1b4ec047f3046055fd5985da016c16794b8))
+* **python:** unify rejected idle connection cleanup ([#53062](https://github.com/okou-ai/okou/issues/53062)) ([461f120](https://github.com/okou-ai/okou/commit/461f120d93f5b3943e7387826b29d8485a183ef2))
+
+## [0.255.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.11...runner-rs-v0.255.12) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** unblock local submit exit when active input is disabled ([#53020](https://github.com/okou-ai/okou/issues/53020)) ([079facb](https://github.com/okou-ai/okou/commit/079facbd5df0f0a3534d37a5ae7eae35bb090a84))
+
+
+### Refactoring
+
+* **python:** restore metadata definition expression shadows on exit ([#53033](https://github.com/okou-ai/okou/issues/53033)) ([0aafce6](https://github.com/okou-ai/okou/commit/0aafce698785a6ff21af2e528a0af1fb4c140eaa))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.10...runner-rs-v0.255.11) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runner:** return completed responses from retired HTTP pools ([#52997](https://github.com/okou-ai/okou/issues/52997)) ([b054bf2](https://github.com/okou-ai/okou/commit/b054bf204d3d7d7352ab593625717f865ffe2c19))
+* **runner:** skip gc accounting for logs already removed ([#53008](https://github.com/okou-ai/okou/issues/53008)) ([3c8d85c](https://github.com/okou-ai/okou/commit/3c8d85c6d34dc8136805db40a70d5ed98ddbbf20))
+
+
+### Refactoring
+
+* **python:** keep model json transport selection in the response dispatcher ([#52994](https://github.com/okou-ai/okou/issues/52994)) ([616862c](https://github.com/okou-ai/okou/commit/616862c927bc6c17e7a00c073513e18f58283d8d))
+* **python:** read content encoding once during usage inspector setup ([#52999](https://github.com/okou-ai/okou/issues/52999)) ([5fd88f4](https://github.com/okou-ai/okou/commit/5fd88f424716fa05e4956d21505676f67c6158bc))
+* **python:** reuse validated firewall rule paths during proof compilation ([#53004](https://github.com/okou-ai/okou/issues/53004)) ([ffbd238](https://github.com/okou-ai/okou/commit/ffbd238d004a00642b0de6ced13c255a5c45f381))
+
+
+### Performance Improvements
+
+* **runner:** send debug agent events directly to axiom ([#52868](https://github.com/okou-ai/okou/issues/52868)) ([cf4792e](https://github.com/okou-ai/okou/commit/cf4792e3f581b65a691a24eaaa89a535e7a737d4))
+* **runner:** skip exact depth scans for shallow codex model catalogs ([#53000](https://github.com/okou-ai/okou/issues/53000)) ([302c8d9](https://github.com/okou-ai/okou/commit/302c8d943da55879d4d010fdbd349b76c8f46cc9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.9...runner-rs-v0.255.10) (2026-12-02)
+
+
+### Bug Fixes
+
+* **python:** honor evaluation order in flow metadata defaults ([#52978](https://github.com/okou-ai/okou/issues/52978)) ([69bd70e](https://github.com/okou-ai/okou/commit/69bd70e2d655e3c7fa972cd3a97e54dba8fc07f0))
+
+
+### Documentation
+
+* **mitm-addon:** clarify the content-length fallback limit ([#52973](https://github.com/okou-ai/okou/issues/52973)) ([13cee6a](https://github.com/okou-ai/okou/commit/13cee6abe5dc75d24ff2bca39da85e9e2f51187e))
+* **python:** clarify websocket usage reporting lifecycle ([#52972](https://github.com/okou-ai/okou/issues/52972)) ([acbac07](https://github.com/okou-ai/okou/commit/acbac072002d4dfd53ee782cd29f691e5036e25c))
+
+
+### Refactoring
+
+* **python:** decode connector intent from the validated raw header value ([#52992](https://github.com/okou-ai/okou/issues/52992)) ([bcfdedc](https://github.com/okou-ai/okou/commit/bcfdedc9f7abaf57486551a55a8c1e9d195431cc))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.8...runner-rs-v0.255.9) (2026-12-02)
+
+
+### Refactoring
+
+* **python:** restore metadata visitor traversal state ([#52922](https://github.com/okou-ai/okou/issues/52922)) ([dd6e1ef](https://github.com/okou-ai/okou/commit/dd6e1ef24f562fe4fc0aa5ed69844add10b84ca8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.7...runner-rs-v0.255.8) (2026-12-02)
 
 ### Release Dependencies

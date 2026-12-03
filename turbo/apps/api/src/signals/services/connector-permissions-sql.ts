@@ -1,6 +1,6 @@
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { and, count, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
 

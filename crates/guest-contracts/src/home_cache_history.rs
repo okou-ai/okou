@@ -21,6 +21,8 @@ pub const HOME_CACHE_HISTORY_PROOF_MAX_BYTES: usize = 32 * 1024;
 pub const HOME_CACHE_HISTORY_HELPER_MAX_BYTES: usize = 64 * 1024;
 /// Fixed verifier command; no executable or environment comes from a request.
 pub const HOME_CACHE_HISTORY_VERIFY_COMMAND: &str = "verify-home-cache-history";
+/// Fixed verifier exit code for unexpected arguments or invalid stdin.
+pub const HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST: i32 = 2;
 
 /// Small proof captured from finalized metadata and verified live history.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

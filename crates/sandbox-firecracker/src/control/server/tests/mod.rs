@@ -14,8 +14,7 @@ use guest_control_client::{
     ExecOwnedCapturedOutput, GuestControlClient, NormalOperationFenceRejection,
 };
 use guest_control_proto::{
-    Decoder, ExecCapturedOutput, ExecOutputPolicy, MSG_ERROR, MSG_EXEC_START, MSG_PING, MSG_PONG,
-    MSG_READY, RawMessage,
+    Decoder, ExecCapturedOutput, ExecOutputPolicy, MSG_ERROR, MSG_EXEC_START,
 };
 use sandbox::{EXEC_OUTPUT_LIMIT_7_MIB, ExecTermination};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -26,6 +25,7 @@ use crate::control::client::send_exec;
 use crate::control::{
     TerminateAction, TerminateRequest, TerminateResponse, TerminateStatus, send_terminate,
 };
+use crate::guest_control_test_support::{mock_vsock_handshake, read_vsock_message};
 use crate::park_coordinator::{
     CoordinatorState, DirtyReason, ParkCoordinator, PrepareParkEvidence,
 };
@@ -1317,35 +1317,6 @@ async fn wait_for_socket_exists(sock_path: &Path) {
     .unwrap();
 }
 
-async fn mock_vsock_handshake(stream: &mut UnixStream, decoder: &mut Decoder) {
-    let ready = guest_control_proto::encode(MSG_READY, 0, &[]).unwrap();
-    stream.write_all(&ready).await.unwrap();
-
-    let message = read_vsock_message(stream, decoder).await;
-    assert_eq!(message.msg_type, MSG_PING);
-
-    let pong = guest_control_proto::encode(MSG_PONG, message.seq, &[]).unwrap();
-    stream.write_all(&pong).await.unwrap();
-}
-
-async fn read_vsock_message(stream: &mut UnixStream, decoder: &mut Decoder) -> RawMessage {
-    let mut buf = [0u8; 1024];
-    loop {
-        let n = stream.read(&mut buf).await.unwrap();
-        assert_ne!(n, 0, "vsock stream closed before next message");
-
-        let mut messages = decoder.decode(&buf[..n]).unwrap();
-        if !messages.is_empty() {
-            assert_eq!(
-                messages.len(),
-                1,
-                "mock guest expected one message at a time"
-            );
-            return messages.remove(0);
-        }
-    }
-}
-
 async fn mock_guest_holds_exec(vsock_base: PathBuf, exec_seen: oneshot::Sender<()>) {
     mock_guest_until_exec(vsock_base, exec_seen, true).await;
 }
@@ -1362,14 +1333,13 @@ async fn mock_guest_holds_first_exec_and_completes_second(
     wait_for_socket_exists(&listener_path).await;
 
     let mut stream = UnixStream::connect(&listener_path).await.unwrap();
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut stream, &mut decoder).await;
+    mock_vsock_handshake(&mut stream, Default::default()).await;
 
-    let first = read_vsock_message(&mut stream, &mut decoder).await;
+    let first = read_vsock_message(&mut stream).await;
     assert_eq!(first.msg_type, MSG_EXEC_START);
     first_exec_seen.send(()).unwrap();
 
-    let second = read_vsock_message(&mut stream, &mut decoder).await;
+    let second = read_vsock_message(&mut stream).await;
     assert_eq!(second.msg_type, MSG_EXEC_START);
     assert_ne!(second.seq, first.seq);
     let mut frame = Vec::new();
@@ -1407,11 +1377,10 @@ async fn mock_guest_errors_exec(vsock_base: PathBuf, error: &'static str) {
     wait_for_socket_exists(&listener_path).await;
 
     let mut stream = UnixStream::connect(&listener_path).await.unwrap();
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut stream, &mut decoder).await;
+    mock_vsock_handshake(&mut stream, Default::default()).await;
 
     loop {
-        let message = read_vsock_message(&mut stream, &mut decoder).await;
+        let message = read_vsock_message(&mut stream).await;
         if message.msg_type == MSG_EXEC_START {
             let payload = guest_control_proto::encode_error(error);
             let frame = guest_control_proto::encode(MSG_ERROR, message.seq, &payload).unwrap();
@@ -1437,11 +1406,10 @@ async fn mock_guest_returns_exec(
     wait_for_socket_exists(&listener_path).await;
 
     let mut stream = UnixStream::connect(&listener_path).await.unwrap();
-    let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut stream, &mut decoder).await;
+    mock_vsock_handshake(&mut stream, Default::default()).await;
 
     loop {
-        let message = read_vsock_message(&mut stream, &mut decoder).await;
+        let message = read_vsock_message(&mut stream).await;
         if message.msg_type == MSG_EXEC_START {
             let request = guest_control_proto::decode_exec_start(&message.payload).unwrap();
             assert_eq!(
@@ -1496,8 +1464,8 @@ async fn mock_guest_until_exec(
     wait_for_socket_exists(&listener_path).await;
 
     let mut stream = UnixStream::connect(&listener_path).await.unwrap();
+    mock_vsock_handshake(&mut stream, Default::default()).await;
     let mut decoder = Decoder::new();
-    mock_vsock_handshake(&mut stream, &mut decoder).await;
 
     let mut exec_seen = Some(exec_seen);
     let mut buf = [0u8; 4096];

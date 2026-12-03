@@ -266,6 +266,10 @@ export const workflowAutomations = pgTable(
       index("idx_workflow_automations_next_run")
         .on(table.nextRunAt)
         .where(sql`enabled = true`),
+      // Partial index for event-triggered automations: enabled event rows by org and event type.
+      index("idx_workflow_automations_org_event_enabled")
+        .on(table.orgId, table.eventType, table.createdAt)
+        .where(sql`${table.enabled} = true AND ${table.kind} = 'event'`),
       check(
         "workflow_automations_deferral_pair_check",
         sql`(

@@ -78,12 +78,8 @@
     <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
     <string name="composer_project_destination">%1$s. Senden an %2$s</string>
     <string name="composer_local_failed">Änderungen am Entwurf konnten auf diesem Gerät nicht gespeichert werden.</string>
-    <string name="composer_unconfirmed">Die Zustellung der Nachricht ist unbestätigt.</string>
     <string name="composer_sending">Wird gesendet…</string>
-    <string name="composer_checking_delivery">Zustellung wird geprüft…</string>
-    <string name="composer_check">Zustellung prüfen</string>
     <string name="composer_retry">Dieselbe Nachricht erneut senden</string>
-    <string name="composer_not_observed">Die Nachricht ist noch nicht sichtbar. Ihre Zustellung bleibt unbestätigt.</string>
     <string name="updates_title">App-Updates</string>
     <string name="updates_installed">Aktuelle Version: %1$s</string>
     <string name="updates_current">Du verwendest die neueste Version</string>

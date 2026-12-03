@@ -2,6 +2,15 @@ use super::*;
 
 mod encoded_input;
 
+impl ResolvedSessionHistory {
+    fn into_decoded_reader(
+        self,
+        max_bytes: u64,
+    ) -> Result<DecodedSessionHistoryReader, AgentError> {
+        DecodedSessionHistoryReader::open(self.path, self.file, max_bytes)
+    }
+}
+
 const TEST_CLAUDE_SESSION_ID: &str = "session-history-source-test";
 
 fn claude_source(config_dir: &Path) -> SessionHistorySourceRef {
@@ -284,6 +293,40 @@ fn bounded_read_rejects_codex_history_over_limit() {
     assert_over_limit(err, 4);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn codex_history_lookup_shares_budget_across_date_and_file_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let sessions_dir = dir.path().join("sessions");
+    let day_dir = sessions_dir.join("2026/06/18");
+    std::fs::create_dir_all(&day_dir).unwrap();
+
+    let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
+    let filename = format!("rollout-2026-06-18T00-00-00-{thread_id}.jsonl");
+    let history = br#"{"type":"system"}"#;
+    let expected_path = day_dir.join(&filename);
+    std::fs::write(&expected_path, history).unwrap();
+    std::fs::write(sessions_dir.join(&filename), b"wrong-depth history").unwrap();
+    // Three date directories, both history files and these entries fill the budget.
+    for index in 0..16_379 {
+        std::fs::write(day_dir.join(format!("ignored-{index}.txt")), b"").unwrap();
+    }
+
+    let source = codex_source(&sessions_dir, thread_id);
+    let resolved = resolve_session_history_from_source(&source).unwrap();
+    assert_eq!(resolved.path, expected_path);
+    assert!(matches!(
+        resolved.into_content_bounded(history.len() as u64),
+        Ok(SessionHistoryContent::Decoded(bytes)) if bytes == history
+    ));
+
+    std::fs::create_dir(day_dir.join("ignored-directory")).unwrap();
+    assert!(matches!(
+        resolve_session_history_from_source(&source),
+        Err(AgentError::SessionHistoryLookupBudgetExceeded { framework: "Codex" })
+    ));
+}
+
 #[test]
 fn codex_zstd_read_and_digest_are_consistent() {
     let dir = tempfile::tempdir().unwrap();
@@ -299,7 +342,13 @@ fn codex_zstd_read_and_digest_are_consistent() {
 
     let bytes =
         read_session_history_from_source_for_test_bounded(&source, history.len() as u64).unwrap();
-    let digest = digest_session_history_from_source_bounded(&source, history.len() as u64).unwrap();
+    let max_bytes = history.len() as u64;
+    let digest = resolve_session_history_from_source(&source)
+        .unwrap()
+        .into_decoded_reader(max_bytes)
+        .unwrap()
+        .digest(max_bytes)
+        .unwrap();
 
     assert_eq!(bytes, history);
     assert_eq!(digest.size_bytes, history.len() as u64);

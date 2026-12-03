@@ -1,4 +1,4 @@
-import { connectors } from "@okouai/db/schema/connector";
+import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
 import { and, eq, getTableColumns, SQL, sql, type Column } from "drizzle-orm";

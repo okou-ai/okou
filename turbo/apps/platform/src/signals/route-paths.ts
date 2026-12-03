@@ -26,6 +26,7 @@ export const ROUTES = {
   legacySharedArtifact: "/share/artifacts/:artifactShareId",
   sharedThread: "/share/threads/:id",
   browser: "/browsers/:browserThreadId",
+  mailDraftBatch: "/mail/drafts/batch",
   mailDraft: "/mail/drafts/:mailDraftId",
   subscriptionReset: "/subscriptions/:subscriptionId/reset",
   browserUserAction: "/browser/actions/:browserActionToken",

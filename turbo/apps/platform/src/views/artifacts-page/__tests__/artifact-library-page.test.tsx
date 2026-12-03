@@ -13,7 +13,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   click,
@@ -28,6 +28,7 @@ import {
   getButtonByName,
   getCatalogMain,
   getCatalogViewport,
+  getRadioByName,
   queryButtonByName,
 } from "./artifact-catalog-test-helpers.ts";
 
@@ -91,7 +92,7 @@ function getCreatedSortButton(): HTMLElement {
 }
 
 async function showList() {
-  click(getButtonByName("List view", getCatalogMain()));
+  click(getRadioByName("List view", getCatalogMain()));
   await waitFor(() => {
     expect(getSortHeading("Created")).toBeInTheDocument();
   });
@@ -165,8 +166,8 @@ test("The enabled Library defaults to the All category in grid view and supports
   expect(
     screen.getByRole("searchbox", { name: "Search artifacts" }),
   ).toHaveValue("");
-  expect(getButtonByName("Grid view", getCatalogMain())).toHaveAttribute(
-    "aria-pressed",
+  expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
     "true",
   );
   expect(getCategoryTab("All")).toHaveAttribute("aria-selected", "true");
@@ -197,8 +198,8 @@ test("The enabled Library defaults to the All category in grid view and supports
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   await showList();
 
-  expect(getButtonByName("List view", getCatalogMain())).toHaveAttribute(
-    "aria-pressed",
+  expect(getRadioByName("List view", getCatalogMain())).toHaveAttribute(
+    "aria-checked",
     "true",
   );
   expect(getSortHeading("Created").closest("th")).toHaveAttribute(
@@ -231,9 +232,10 @@ test("The enabled Library defaults to the All category in grid view and supports
     "dateTime",
     "2026-01-01T00:00:00Z",
   );
+  // The row keeps its type and date under the title for narrow layouts.
   expect(
     getButtonByName("Preview launch-image.png", rowFor("launch-image.png")),
-  ).toHaveTextContent(/^launch-image\.png$/);
+  ).toHaveTextContent(/^launch-image\.pngImage · /);
   const imageCells = queryAllByRoleFast("cell", rowFor("launch-image.png"));
   expect(imageCells[1]?.querySelector("time")).toHaveAttribute(
     "dateTime",
@@ -244,13 +246,13 @@ test("The enabled Library defaults to the All category in grid view and supports
     screen.getByRole("navigation", { name: "Sidebar" }),
   ).toBeInTheDocument();
 
-  click(getButtonByName("Grid view", getCatalogMain()));
+  click(getRadioByName("Grid view", getCatalogMain()));
   await expect(
     screen.findByRole("article", { name: "legacy-plan.txt" }),
   ).resolves.toBeInTheDocument();
 });
 
-test("The view chooser keeps exactly one pressed choice through clicks and keyboard activation", async () => {
+test("The view chooser keeps exactly one checked choice through clicks and arrow keys", async () => {
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, {
       artifacts: [artifact({ title: "View selection.txt" })],
@@ -261,31 +263,33 @@ test("The view chooser keeps exactly one pressed choice through clicks and keybo
   await expect(
     findArtifactAction("View selection.txt"),
   ).resolves.toBeInTheDocument();
-  const grid = getButtonByName("Grid view", getCatalogMain());
-  const list = getButtonByName("List view", getCatalogMain());
+  const grid = getRadioByName("Grid view", getCatalogMain());
+  const list = getRadioByName("List view", getCatalogMain());
   const user = userEvent.setup();
-  expect(grid).toHaveAttribute("aria-pressed", "true");
-  expect(list).toHaveAttribute("aria-pressed", "false");
+  expect(grid).toHaveAttribute("aria-checked", "true");
+  expect(list).toHaveAttribute("aria-checked", "false");
   click(grid);
-  expect(grid).toHaveAttribute("aria-pressed", "true");
-  expect(list).toHaveAttribute("aria-pressed", "false");
-
-  list.focus();
-  await user.keyboard(" ");
-  await waitFor(() => {
-    expect(list).toHaveAttribute("aria-pressed", "true");
-    expect(grid).toHaveAttribute("aria-pressed", "false");
-  });
-  click(list);
-  expect(list).toHaveAttribute("aria-pressed", "true");
-  expect(grid).toHaveAttribute("aria-pressed", "false");
+  expect(grid).toHaveAttribute("aria-checked", "true");
+  expect(list).toHaveAttribute("aria-checked", "false");
 
   grid.focus();
-  await user.keyboard("{Enter}");
+  await user.keyboard("{ArrowRight}");
   await waitFor(() => {
-    expect(grid).toHaveAttribute("aria-pressed", "true");
-    expect(list).toHaveAttribute("aria-pressed", "false");
+    expect(list).toHaveAttribute("aria-checked", "true");
+    expect(grid).toHaveAttribute("aria-checked", "false");
   });
+  expect(list).toHaveFocus();
+  await expect(screen.findByRole("table")).resolves.toBeInTheDocument();
+  click(list);
+  expect(list).toHaveAttribute("aria-checked", "true");
+  expect(grid).toHaveAttribute("aria-checked", "false");
+
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => {
+    expect(grid).toHaveAttribute("aria-checked", "true");
+    expect(list).toHaveAttribute("aria-checked", "false");
+  });
+  expect(grid).toHaveFocus();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 
@@ -401,6 +405,8 @@ test("Clearing search cancels an unsettled keyword rather than reviving it later
   const search = screen.getByRole("searchbox", { name: "Search artifacts" });
   fireEvent.change(search, { target: { value: "discarded" } });
   click(getButtonByName("Clear search", getCatalogMain()));
+  // The clear button leaves with the query; focus stays in the field.
+  expect(search).toHaveFocus();
 
   await expect(
     findArtifactAction("Restored notes.txt"),
@@ -448,6 +454,7 @@ test("Whitespace-only search and clearing it omit the keyword from the productio
   expect(search).toHaveValue("   ");
   title = "Cleared unfiltered notes.txt";
   click(getButtonByName("Clear search", getCatalogMain()));
+  expect(search).toHaveFocus();
 
   await expect(
     findArtifactAction("Cleared unfiltered notes.txt"),
@@ -521,7 +528,7 @@ test("The Created toolbar control retains direction, kind and keyword across gri
     "aria-sort",
     "descending",
   );
-  click(getButtonByName("Grid view", getCatalogMain()));
+  click(getRadioByName("Grid view", getCatalogMain()));
   await waitFor(() => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -1475,4 +1482,118 @@ test("Load more preserves earlier rows and retries a failed next page with the c
     getButtonByName("Preview launch-first-page.txt", getCatalogViewport()),
   ).toBeInTheDocument();
   expect(queryButtonByName("Load more", getCatalogViewport())).toBeUndefined();
+});
+
+test("Arrow keys follow the grid's rows and columns, stay vertical in the list, and leave modifier arrows to the browser", async () => {
+  const titles = ["North.txt", "East.txt", "South.txt", "West.txt"];
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: titles.map((title, index) => {
+        return artifact({
+          id: `a0000000-0000-4000-a000-00000000010${index}`,
+          title,
+        });
+      }),
+      nextCursor: null,
+    });
+  });
+  // happy-dom has no layout: lay the cards out as a two-column grid.
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      if (!Object.hasOwn(this.dataset, "artifactOpen")) {
+        return measure.call(this);
+      }
+      const index = Array.from(
+        document.querySelectorAll("[data-artifact-open]"),
+      ).indexOf(this);
+      return new DOMRect(
+        (index % 2) * 200,
+        Math.floor(index / 2) * 200,
+        180,
+        180,
+      );
+    },
+  );
+  await setupLibraryPage();
+  await expect(findArtifactAction("West.txt")).resolves.toBeInTheDocument();
+  const card = (title: string) => {
+    return getButtonByName(`Preview ${title}`, getCatalogViewport());
+  };
+  const user = userEvent.setup();
+
+  card("North.txt").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(card("East.txt")).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(card("West.txt")).toHaveFocus();
+  await user.keyboard("{ArrowLeft}");
+  expect(card("South.txt")).toHaveFocus();
+  await user.keyboard("{ArrowUp}");
+  expect(card("North.txt")).toHaveFocus();
+
+  // Alt/Cmd+Arrow belong to browser history; the grid must not cancel them.
+  expect(
+    fireEvent.keyDown(card("North.txt"), { key: "ArrowRight", altKey: true }),
+  ).toBeTruthy();
+  expect(
+    fireEvent.keyDown(card("North.txt"), { key: "ArrowDown", metaKey: true }),
+  ).toBeTruthy();
+  expect(card("North.txt")).toHaveFocus();
+
+  await showList();
+  const row = (title: string) => {
+    return getButtonByName(`Preview ${title}`, rowFor(title));
+  };
+  row("North.txt").focus();
+  expect(
+    fireEvent.keyDown(row("North.txt"), { key: "ArrowRight" }),
+  ).toBeTruthy();
+  expect(row("North.txt")).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(row("East.txt")).toHaveFocus();
+});
+
+test("Escape closes the preview from the results pane and returns focus to its card, while the search field keeps its own Escape", async () => {
+  const first = textDetail(FIRST_ID, "launch-plan.txt");
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [first], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    return respond(200, first);
+  });
+  context.mocks.http.get(
+    "https://artifacts.example.com/launch-plan.txt",
+    () => {
+      return HttpResponse.text("First launch preview");
+    },
+  );
+  await setupLibraryPage();
+  await expect(
+    findArtifactAction("launch-plan.txt"),
+  ).resolves.toBeInTheDocument();
+  const card = getButtonByName("Preview launch-plan.txt", getCatalogViewport());
+  const user = userEvent.setup();
+  card.focus();
+  await user.keyboard("{Enter}");
+  const preview = await screen.findByTestId("artifact-sidebar");
+  await expect(
+    within(preview).findByText("First launch preview"),
+  ).resolves.toBeInTheDocument();
+
+  const search = screen.getByRole("searchbox", { name: "Search artifacts" });
+  search.focus();
+  await user.keyboard("{Escape}");
+  expect(search).toHaveFocus();
+  expect(screen.getByTestId("artifact-sidebar")).toBeInTheDocument();
+
+  // From another control in the pane, Escape closes the preview and hands
+  // focus back to the card that opened it.
+  getRadioByName("List view", getCatalogMain()).focus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
+    expect(card).toHaveFocus();
+  });
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

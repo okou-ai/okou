@@ -4,7 +4,10 @@ use crate::source::{ArchiveReader, ArchiveSource};
 use crate::tar_metadata::{MetadataBudget, MetadataReader};
 use guest_contracts::storage_paths::normalize_path;
 use guest_telemetry::log_warn;
+use std::fmt::{self, Write as _};
 use std::io::{self, BufReader, Read};
+#[cfg(target_os = "linux")]
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 mod checked;
@@ -147,14 +150,12 @@ fn extract_tar(
             if plain_file
                 && let Some(file) = rooted
                     .open_archive_file(&entry_path, entry.header())
-                    .map_err(|e| unpack_error(entry_path.display(), e, &http_body_read_failure))?
+                    .map_err(|e| unpack_error(&entry_path, e, &http_body_read_failure))?
             {
                 rooted.write_archive_file(file, &mut entry).map_err(|e| {
-                    unpack_error(
-                        String::from_utf8_lossy(&entry.path_bytes()),
-                        e,
-                        &http_body_read_failure,
-                    )
+                    let bytes = entry.path_bytes();
+                    let path = Path::new(std::ffi::OsStr::from_bytes(&bytes));
+                    unpack_error(path, e, &http_body_read_failure)
                 })?;
                 continue;
             }
@@ -177,7 +178,10 @@ fn extract_tar(
                 Ok(Some(t)) => t,
                 Err(e) if http_body_read_failure.failed() => {
                     return Err(archive_error(
-                        format!("Failed to read symlink target {}", entry_path.display()),
+                        format_args!(
+                            "Failed to read symlink target {}",
+                            diagnostic_path(&entry_path)
+                        ),
                         e,
                     ));
                 }
@@ -204,7 +208,10 @@ fn extract_tar(
                 Ok(Some(t)) => t,
                 Err(e) if http_body_read_failure.failed() => {
                     return Err(archive_error(
-                        format!("Failed to read hardlink source {}", entry_path.display()),
+                        format_args!(
+                            "Failed to read hardlink source {}",
+                            diagnostic_path(&entry_path)
+                        ),
                         e,
                     ));
                 }
@@ -242,7 +249,7 @@ fn extract_tar(
         // documented on `extract_tar_gz`.
         let entry_path = entry_path.into_owned();
         checked::unpack(&mut entry, &entry_path, target)
-            .map_err(|e| unpack_error(entry_path.display(), e, &http_body_read_failure))?;
+            .map_err(|e| unpack_error(&entry_path, e, &http_body_read_failure))?;
     }
 
     // Tar iteration stops at its end marker before gzip necessarily reaches its
@@ -258,7 +265,8 @@ fn extract_tar(
 }
 
 const MAX_SKIP_EXAMPLES: u64 = 32;
-const MAX_DIAGNOSTIC_PATH_BYTES: usize = 256;
+const MAX_DIAGNOSTIC_FIELD_BYTES: usize = 256;
+const DIAGNOSTIC_ELLIPSIS: &str = "...";
 
 /// Owned by one extraction attempt, never shared between worker threads.
 struct SkippedEntries<'a> {
@@ -309,40 +317,58 @@ impl Drop for SkippedEntries<'_> {
 /// Bound both the input inspected and escaped UTF8 output. Lossy decoding is
 /// diagnostic-only; containment and unpacking always use the original paths.
 fn diagnostic_path(path: &Path) -> String {
-    const ELLIPSIS: &str = "...";
     let bytes = path.as_os_str().as_encoded_bytes();
-    let (prefix, remainder) = bytes.split_at(bytes.len().min(MAX_DIAGNOSTIC_PATH_BYTES));
-    let mut rendered = String::with_capacity(MAX_DIAGNOSTIC_PATH_BYTES);
-    let mut truncated = !remainder.is_empty();
-    for character in String::from_utf8_lossy(prefix).chars() {
-        let escaped = character.escape_debug();
-        let length = escaped.clone().map(char::len_utf8).sum::<usize>();
-        if rendered.len() + length > MAX_DIAGNOSTIC_PATH_BYTES - ELLIPSIS.len() {
-            truncated = true;
-            break;
-        }
-        rendered.extend(escaped);
-    }
-    if truncated {
-        rendered.push_str(ELLIPSIS);
-    }
-    rendered
+    let (prefix, remainder) = bytes.split_at(bytes.len().min(MAX_DIAGNOSTIC_FIELD_BYTES));
+    diagnostic_text(String::from_utf8_lossy(prefix), !remainder.is_empty())
 }
 
-fn archive_error(message: impl Into<String>, error: io::Error) -> DownloadError {
-    DownloadError::new(format!("{}: {error}", message.into()))
+struct DiagnosticText(String);
+
+impl fmt::Write for DiagnosticText {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for character in text.chars() {
+            let escaped = character.escape_debug();
+            let length = escaped.clone().map(char::len_utf8).sum::<usize>();
+            if self.0.len() + length > MAX_DIAGNOSTIC_FIELD_BYTES - DIAGNOSTIC_ELLIPSIS.len() {
+                return Err(fmt::Error);
+            }
+            self.0.extend(escaped);
+        }
+        Ok(())
+    }
+}
+
+// An I/O error from tar can repeat archive paths in its display text. Render
+// directly into the limited buffer so that detail gets its own bound.
+fn diagnostic_text(value: impl fmt::Display, input_truncated: bool) -> String {
+    let mut rendered = DiagnosticText(String::with_capacity(MAX_DIAGNOSTIC_FIELD_BYTES));
+    if write!(rendered, "{value}").is_err() || input_truncated {
+        rendered.0.push_str(DIAGNOSTIC_ELLIPSIS);
+    }
+    rendered.0
+}
+
+pub(crate) fn archive_error(message: impl fmt::Display, error: io::Error) -> DownloadError {
+    DownloadError::new(format!("{message}: {}", diagnostic_text(&error, false)))
 }
 
 fn unpack_error(
-    path: impl std::fmt::Display,
+    path: &Path,
     error: io::Error,
     http_body_read_failure: &crate::source::HttpBodyReadFailure,
 ) -> DownloadError {
-    let message = format!("Failed to extract entry {path}");
-    if http_body_read_failure.failed() {
-        archive_error(message, error)
+    let failure = if http_body_read_failure.failed() {
+        crate::ApplyFailure::Failed
     } else {
-        DownloadError::writing_target(message, error)
+        crate::ApplyFailure::from_target_io(&error)
+    };
+    DownloadError {
+        message: format!(
+            "Failed to extract entry {}: {}",
+            diagnostic_path(path),
+            diagnostic_text(&error, false)
+        ),
+        failure,
     }
 }
 

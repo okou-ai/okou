@@ -4,7 +4,6 @@ use guest_agent_tests as common;
 
 use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
-use serde_json::json;
 use std::time::Duration;
 
 const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
@@ -15,15 +14,9 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
     let mock_cli = common::build_and_locate_mock()?;
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start();
-    let prompt = [
-        "@ECHO@".to_string(),
-        json!({
-            "type": "assistant",
-            "content": "x".repeat(MAX_REQUEST_BYTES),
-        })
-        .to_string(),
-    ]
-    .join("\n");
+    let mut event = common::claude_text_event("Visible output");
+    event["message"]["id"] = serde_json::Value::String("x".repeat(MAX_REQUEST_BYTES));
+    let prompt = format!("@ECHO@\n{event}");
 
     unsafe {
         common::setup_env(&mock_cli, tmp.path(), &prompt, 1, 1)?;
@@ -32,7 +25,6 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
             server.base_url(),
         );
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);

@@ -14,7 +14,6 @@ use tokio::task::JoinHandle;
 use tracing::info;
 
 use crate::config::SnapshotConfig;
-use crate::home_drive_image::prepare_home_drive_image;
 use crate::network::NetnsPool;
 use crate::paths::{SandboxPaths, SnapshotOutputPaths, SockPaths};
 use crate::runtime_dirs::prepare_runtime_socket_dir;
@@ -240,33 +239,16 @@ impl SnapshotAttempt {
             )));
         }
 
-        let home_image_path = match self.cleanup_resources.home_image.mark_create_started() {
-            Ok(path) => path,
-            Err(err) => {
-                self.cleanup_resources
-                    .destroy_cow_after_setup_error("prepare home image state")
-                    .await;
-                return Err(err);
-            }
-        };
-        if let Err(e) = prepare_home_drive_image(
-            &home_image_path,
-            &sandbox::HomeDriveConfig {
-                space_reserve: sandbox::HomeDriveSpaceReserve::default(),
-                size_mb: config.home_disk_mb,
-                seed_image: None,
-            },
-            None,
-            None,
-        )
-        .await
+        if let Err(err) = self
+            .cleanup_resources
+            .home_image
+            .prepare(config.home_disk_mb)
+            .await
         {
-            self.cleanup_resources
-                .cleanup_home_image("failed to cleanup snapshot home image after prepare failure");
             self.cleanup_resources
                 .destroy_cow_after_setup_error("prepare home image")
                 .await;
-            return Err(SnapshotError::Setup(format!("prepare home image: {e}")));
+            return Err(err);
         }
 
         Ok(())

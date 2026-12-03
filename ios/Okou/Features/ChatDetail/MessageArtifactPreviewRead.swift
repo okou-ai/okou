@@ -132,11 +132,24 @@ final class MessageArtifactPreviewRead: Identifiable {
     }
   }
 
+  private var knownImages: [ChatArtifact] {
+    images.map(reads.metadata).filter { $0.kind == .image }
+  }
+
+  /// A stack can page past a loading or unavailable original. An ordinary result waits for
+  /// authorization and resource resolution before offering its neighboring images.
+  var pendingImageStack: Content? {
+    guard group == .imageStack, artifact.kind == .image else { return nil }
+    return Content(artifact: artifact, images: knownImages)
+  }
+
   private func loadAuthorizedContent() async throws -> Content {
     let resolved = try await service.resolve(reads.metadata(artifact))
     try Task.checkCancellation()
-    var group = images.map(reads.metadata).filter { $0.kind == .image }
-    if resolved.artifact.kind == .image, let sources = self.group?.sources, !sources.isEmpty {
+    var group = knownImages
+    if resolved.artifact.kind == .image, case .transcript(_, let sources)? = self.group,
+      !sources.isEmpty
+    {
       group = []
       var seen = Set<ChatArtifact.Source>()
       for source in sources {

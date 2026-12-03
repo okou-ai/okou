@@ -1,12 +1,14 @@
-//! Filesystem scenarios use explicit process discovery state so unrelated host
-//! processes cannot trigger the production fail-closed guard before assertions.
+//! Discovery scenarios supply a scan result. Other filesystem scenarios
+//! exercise cleanup with an explicit ownership snapshot.
 
+use std::future::ready;
 use std::time::Duration;
 
 use nix::fcntl::FlockArg;
 
 use super::*;
 use crate::gc::test_support::{assert_is_symlink, old_gc_time, test_home};
+use crate::process::DiscoveredProcesses;
 
 mod custody;
 
@@ -22,7 +24,6 @@ async fn gc_workspace_orphans_with_candidates(
     candidates: Vec<DeadRunnerBaseDirLockCandidate>,
     firecrackers: &[crate::process::FirecrackerProcessInfo],
     live_runner_base_dirs: &HashSet<PathBuf>,
-    process_discovery_uncertain: bool,
     workspace_age_reference: SystemTime,
     dry_run: bool,
 ) -> HostResult<WorkspaceGcReport> {
@@ -30,7 +31,6 @@ async fn gc_workspace_orphans_with_candidates(
         candidates,
         firecrackers,
         live_runner_base_dirs,
-        process_discovery_uncertain,
         WorkspaceGcPass {
             policy: test_policy(),
             age_reference: workspace_age_reference,
@@ -44,7 +44,6 @@ async fn gc_workspace_orphans_with_candidates_and_remove(
     candidates: Vec<DeadRunnerBaseDirLockCandidate>,
     firecrackers: &[crate::process::FirecrackerProcessInfo],
     live_runner_base_dirs: &HashSet<PathBuf>,
-    process_discovery_uncertain: bool,
     workspace_age_reference: SystemTime,
     dry_run: bool,
     remove_dir_all: RemoveDirAllFn,
@@ -53,7 +52,6 @@ async fn gc_workspace_orphans_with_candidates_and_remove(
         candidates,
         firecrackers,
         live_runner_base_dirs,
-        process_discovery_uncertain,
         WorkspaceGcPass {
             policy: test_policy(),
             age_reference: workspace_age_reference,
@@ -269,7 +267,6 @@ async fn gc_workspace_orphans_excludes_candidate_held_during_initial_discovery()
         candidates,
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -308,7 +305,6 @@ async fn gc_workspace_orphans_preserves_workspace_created_after_pass_reference()
         candidates,
         &[],
         &HashSet::new(),
-        false,
         workspace_age_reference,
         false,
     )
@@ -341,7 +337,6 @@ async fn gc_workspace_orphans_does_not_recreate_missing_candidate_lock() {
         candidates,
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         true,
     )
@@ -354,49 +349,6 @@ async fn gc_workspace_orphans_does_not_recreate_missing_candidate_lock() {
         !lock_path.exists(),
         "GC must not recreate a lock path that disappeared after discovery"
     );
-}
-
-#[tokio::test]
-async fn gc_workspace_orphans_deletes_old_orphan() {
-    use std::fs::FileTimes;
-
-    let dir = tempfile::tempdir().unwrap();
-    let home = test_home(dir.path());
-    let locks_dir = home.locks_dir();
-    std::fs::create_dir_all(&locks_dir).unwrap();
-
-    // Create a fake base_dir with a workspace
-    let base_dir = dir.path().join("runner-data");
-    let workspaces_dir = base_dir.join("workspaces");
-    let workspace = workspaces_dir.join("run-abc-123");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::write(workspace.join("cow.img"), vec![0u8; 4096]).unwrap();
-
-    // Register base_dir in lock file
-    write_base_dir_lock(&home, &base_dir);
-
-    // Set workspace mtime to 1 hour ago (past GC_MIN_AGE)
-    let old_time = SystemTime::now() - Duration::from_secs(3600);
-    std::fs::File::open(&workspace)
-        .unwrap()
-        .set_times(FileTimes::new().set_modified(old_time))
-        .unwrap();
-
-    let summary = gc_workspace_orphans_with_candidates(
-        discover_base_dir_lock_candidates(&home),
-        &[],
-        &HashSet::new(),
-        false,
-        SystemTime::now(),
-        false,
-    )
-    .await
-    .unwrap();
-
-    assert!(!workspace.exists(), "orphaned workspace should be deleted");
-    assert_eq!(summary.workspaces_cleaned, 1);
-    assert!(summary.bytes_freed > 0 || cfg!(target_os = "macos"));
-    assert_eq!(summary.base_dir_locks_removed, 1);
 }
 
 #[tokio::test]
@@ -416,7 +368,6 @@ async fn gc_workspace_orphans_retries_after_workspace_removal_failure() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
         failing_remove_dir_all,
@@ -437,7 +388,6 @@ async fn gc_workspace_orphans_retries_after_workspace_removal_failure() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -473,7 +423,6 @@ async fn gc_workspace_orphans_skips_recent() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -511,7 +460,6 @@ async fn gc_workspace_orphans_dry_run_preserves() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         true,
     )
@@ -528,112 +476,84 @@ async fn gc_workspace_orphans_dry_run_preserves() {
     assert_eq!(summary.base_dir_locks_removed, 1);
 }
 
-#[tokio::test]
-async fn gc_workspace_orphans_preserves_files_when_process_identity_is_uncertain() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = test_home(dir.path());
+const WORKSPACE_BYTES: &[u8] = &[7; 4096];
+
+fn old_workspace_with_retry_lock(root: &Path) -> (HomePaths, PathBuf, PathBuf) {
+    let home = test_home(root);
     std::fs::create_dir_all(home.locks_dir()).unwrap();
-    let base_dir = dir.path().join("runner-data");
-    let workspace = base_dir.join("workspaces").join("run-old");
+
+    let base_dir = root.join("runner-data");
+    let workspace = base_dir.join("workspaces/run-old");
     std::fs::create_dir_all(&workspace).unwrap();
-    let image_path = workspace.join("cow.img");
-    std::fs::write(&image_path, b"live workspace data").unwrap();
+    std::fs::write(workspace.join("cow.img"), WORKSPACE_BYTES).unwrap();
     set_mtime(&workspace, old_gc_time());
     let lock_path = write_base_dir_lock(&home, &base_dir);
-    let candidates = discover_base_dir_lock_candidates(&home);
-
-    // runner-host owns exhaustive procfs/stat-fault classification. GC only
-    // needs to prove that an incomplete process identity fails closed.
-    let firecrackers = vec![incomplete_firecracker(u32::MAX)];
-    let uncertain = workspace_firecracker_discovery_uncertain(&firecrackers, &[]).await;
-    assert!(uncertain);
-    let summary = gc_workspace_orphans_with_candidates(
-        candidates,
-        &firecrackers,
-        &HashSet::new(),
-        uncertain,
-        SystemTime::now(),
-        false,
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(summary.workspaces_cleaned, 0);
-    assert_eq!(summary.bytes_freed, 0);
-    assert_eq!(summary.base_dir_locks_removed, 0);
-    assert_eq!(std::fs::read(&image_path).unwrap(), b"live workspace data");
-    assert!(lock_path.exists(), "lock must remain for a later retry");
+    (home, workspace, lock_path)
 }
 
-#[tokio::test]
-async fn gc_workspace_orphans_skips_when_incomplete_firecracker_unattributed() {
+fn process_discovery(
+    proc_scan_complete: bool,
+    firecrackers: Vec<crate::process::FirecrackerProcessInfo>,
+) -> ProcessDiscovery {
+    ProcessDiscovery {
+        processes: DiscoveredProcesses {
+            firecrackers,
+            mitmdumps: vec![],
+            dnsmasqs: vec![],
+        },
+        proc_scan_complete,
+    }
+}
+
+async fn assert_discovery_skips_cleanup(discovery: ProcessDiscovery) {
     let dir = tempfile::tempdir().unwrap();
-    let home = test_home(dir.path());
-    let locks_dir = home.locks_dir();
-    std::fs::create_dir_all(&locks_dir).unwrap();
+    let (home, workspace, lock_path) = old_workspace_with_retry_lock(dir.path());
+    let lock_contents = std::fs::read(&lock_path).unwrap();
 
-    let base_dir = dir.path().join("runner-data");
-    let workspace = base_dir.join("workspaces").join("run-old");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::write(workspace.join("cow.img"), b"data").unwrap();
-    set_mtime(&workspace, old_gc_time());
-    let lock_path = write_base_dir_lock(&home, &base_dir);
-
-    let candidates = discover_base_dir_lock_candidates(&home);
-    let firecrackers = [incomplete_firecracker(1234)];
-    let summary = gc_workspace_orphans_with_candidates(
-        candidates,
-        &firecrackers,
-        &HashSet::new(),
-        true,
-        SystemTime::now(),
-        false,
-    )
+    let report = gc_workspace_orphans_with_process_discovery(&home, test_policy(), false, || {
+        ready(discovery)
+    })
     .await
     .unwrap();
 
-    assert_eq!(summary.workspaces_cleaned, 0);
-    assert_eq!(summary.base_dir_locks_removed, 0);
-    assert!(
-        workspace.exists(),
-        "uncertain discovery must preserve workspace"
+    assert_eq!(report.workspaces_cleaned(), 0);
+    assert_eq!(report.bytes_freed(), 0);
+    assert_eq!(report.base_dir_locks_removed(), 0);
+    assert_eq!(
+        std::fs::read(workspace.join("cow.img")).unwrap(),
+        WORKSPACE_BYTES
     );
-    assert!(lock_path.exists(), "lock must remain for a later retry");
+    assert_eq!(std::fs::read(lock_path).unwrap(), lock_contents);
 }
 
 #[tokio::test]
 async fn gc_workspace_orphans_skips_when_process_discovery_incomplete() {
+    assert_discovery_skips_cleanup(process_discovery(false, vec![])).await;
+}
+
+#[tokio::test]
+async fn gc_workspace_orphans_skips_when_incomplete_firecracker_unattributed() {
+    // This PID is outside the host's PID range, so it cannot resolve to a live runner.
+    let discovery = process_discovery(true, vec![incomplete_firecracker(u32::MAX)]);
+    assert_discovery_skips_cleanup(discovery).await;
+}
+
+#[tokio::test]
+async fn gc_workspace_orphans_deletes_old_orphan_with_complete_discovery() {
     let dir = tempfile::tempdir().unwrap();
-    let home = test_home(dir.path());
-    let locks_dir = home.locks_dir();
-    std::fs::create_dir_all(&locks_dir).unwrap();
+    let (home, workspace, lock_path) = old_workspace_with_retry_lock(dir.path());
 
-    let base_dir = dir.path().join("runner-data");
-    let workspace = base_dir.join("workspaces").join("run-old");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::write(workspace.join("cow.img"), b"data").unwrap();
-    set_mtime(&workspace, old_gc_time());
-    let lock_path = write_base_dir_lock(&home, &base_dir);
-
-    let candidates = discover_base_dir_lock_candidates(&home);
-    let summary = gc_workspace_orphans_with_candidates(
-        candidates,
-        &[],
-        &HashSet::new(),
-        true,
-        SystemTime::now(),
-        false,
-    )
+    let report = gc_workspace_orphans_with_process_discovery(&home, test_policy(), false, || {
+        ready(process_discovery(true, vec![]))
+    })
     .await
     .unwrap();
 
-    assert_eq!(summary.workspaces_cleaned, 0);
-    assert_eq!(summary.base_dir_locks_removed, 0);
-    assert!(
-        workspace.exists(),
-        "incomplete process discovery must preserve workspace"
-    );
-    assert!(lock_path.exists(), "lock must remain for a later retry");
+    assert_eq!(report.workspaces_cleaned(), 1);
+    assert!(report.bytes_freed() > 0 || cfg!(target_os = "macos"));
+    assert_eq!(report.base_dir_locks_removed(), 1);
+    assert!(!workspace.try_exists().unwrap());
+    assert!(!lock_path.try_exists().unwrap());
 }
 
 #[cfg(target_os = "linux")]
@@ -643,17 +563,21 @@ async fn gc_workspace_orphans_cleans_when_incomplete_firecracker_is_live_runner_
 
     use cli_test_support::child::KillAndWaitChild;
 
-    let dir = tempfile::tempdir().unwrap();
-    let home = test_home(dir.path());
-    let locks_dir = home.locks_dir();
-    std::fs::create_dir_all(&locks_dir).unwrap();
+    use crate::live_runner_instances::{LiveRunnerInstanceMetadata, publish};
 
-    let base_dir = dir.path().join("runner-data");
-    let workspace = base_dir.join("workspaces").join("run-old");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::write(workspace.join("cow.img"), b"data").unwrap();
-    set_mtime(&workspace, old_gc_time());
-    let lock_path = write_base_dir_lock(&home, &base_dir);
+    let dir = tempfile::tempdir().unwrap();
+    let (home, workspace, lock_path) = old_workspace_with_retry_lock(dir.path());
+    publish(
+        &home,
+        LiveRunnerInstanceMetadata {
+            config_path: dir.path().join("runner.toml"),
+            base_dir: dir.path().join("live-runner-data"),
+            runner_group: "test".to_owned(),
+            subcommand: "start".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
 
     // Retain stdin so the owned child stays alive until cleanup, without a sleep.
     let child = KillAndWaitChild(
@@ -663,29 +587,23 @@ async fn gc_workspace_orphans_cleans_when_incomplete_firecracker_is_live_runner_
             .spawn()
             .unwrap(),
     );
-    let candidates = discover_base_dir_lock_candidates(&home);
-    let firecrackers = [incomplete_firecracker(child.0.id())];
-    let uncertain =
-        workspace_firecracker_discovery_uncertain(&firecrackers, &[std::process::id()]).await;
-    let summary = gc_workspace_orphans_with_candidates(
-        candidates,
-        &firecrackers,
-        &HashSet::new(),
-        uncertain,
-        SystemTime::now(),
-        false,
-    )
+    let report = gc_workspace_orphans_with_process_discovery(&home, test_policy(), false, || {
+        ready(process_discovery(
+            true,
+            vec![incomplete_firecracker(child.0.id())],
+        ))
+    })
     .await
     .unwrap();
 
-    assert_eq!(summary.workspaces_cleaned, 1);
-    assert_eq!(summary.base_dir_locks_removed, 1);
+    assert_eq!(report.workspaces_cleaned(), 1);
+    assert_eq!(report.base_dir_locks_removed(), 1);
     assert!(
-        !workspace.exists(),
+        !workspace.try_exists().unwrap(),
         "unrelated old workspace should be removed"
     );
     assert!(
-        !lock_path.exists(),
+        !lock_path.try_exists().unwrap(),
         "base-dir lock can be removed after conclusive cleanup"
     );
 }
@@ -711,7 +629,6 @@ async fn gc_workspace_orphans_preserves_known_live_firecracker_workspace() {
         candidates,
         &firecrackers,
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -750,7 +667,6 @@ async fn gc_workspace_orphans_preserves_live_runner_base_dir_candidate() {
         candidates,
         &[],
         &live_runner_base_dirs,
-        false,
         SystemTime::now(),
         false,
     )
@@ -794,7 +710,6 @@ async fn base_dir_lock_cleanup_removes_missing_or_empty_base_dir_lock() {
         candidates,
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -839,7 +754,6 @@ async fn base_dir_lock_cleanup_preserves_recent_workspace_retry_metadata() {
         candidates,
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -893,7 +807,6 @@ async fn gc_workspace_orphans_skips_non_directory_entries() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -920,7 +833,6 @@ async fn gc_workspace_orphans_base_dir_without_workspaces_subdir() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -965,7 +877,6 @@ async fn gc_workspace_orphans_mixed_old_and_recent() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -1005,7 +916,6 @@ async fn gc_workspace_orphans_skips_symlink_workspaces_dir() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -1014,6 +924,7 @@ async fn gc_workspace_orphans_skips_symlink_workspaces_dir() {
 
     assert_eq!(summary.workspaces_cleaned, 0);
     assert_eq!(summary.bytes_freed, 0);
+    assert_eq!(summary.base_dir_locks_removed, 0);
     assert_is_symlink(
         &base_dir.join("workspaces"),
         "symlinked workspaces dir must remain",
@@ -1021,6 +932,13 @@ async fn gc_workspace_orphans_skips_symlink_workspaces_dir() {
     assert!(
         outside_workspace.exists(),
         "GC must not enumerate and delete through a symlinked workspaces dir"
+    );
+
+    let leases = discover_dead_runner_base_dirs(&locks_dir);
+    assert_eq!(
+        discovered_base_dirs(&leases),
+        [base_dir],
+        "the retry lock must remain discoverable"
     );
 }
 
@@ -1046,7 +964,6 @@ async fn gc_workspace_orphans_skips_symlink_base_dir() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -1055,10 +972,18 @@ async fn gc_workspace_orphans_skips_symlink_base_dir() {
 
     assert_eq!(summary.workspaces_cleaned, 0);
     assert_eq!(summary.bytes_freed, 0);
+    assert_eq!(summary.base_dir_locks_removed, 0);
     assert_is_symlink(&base_dir, "symlinked base dir must remain");
     assert!(
         outside_workspace.exists(),
         "GC must not enumerate workspaces through a symlinked base dir"
+    );
+
+    let leases = discover_dead_runner_base_dirs(&locks_dir);
+    assert_eq!(
+        discovered_base_dirs(&leases),
+        [base_dir],
+        "the retry lock must remain discoverable"
     );
 }
 
@@ -1086,7 +1011,6 @@ async fn gc_workspace_orphans_skips_symlink_workspace_entry() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -1138,7 +1062,6 @@ async fn gc_workspace_orphans_does_not_scan_mismatched_base_dir_lock_name() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -1238,7 +1161,6 @@ async fn gc_workspace_orphans_multiple_base_dirs() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         SystemTime::now(),
         false,
     )
@@ -1271,7 +1193,6 @@ async fn gc_workspace_orphans_respects_explicit_minimum_age() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         WorkspaceGcPass {
             policy: test_policy(),
             age_reference: reference,
@@ -1288,7 +1209,6 @@ async fn gc_workspace_orphans_respects_explicit_minimum_age() {
         discover_base_dir_lock_candidates(&home),
         &[],
         &HashSet::new(),
-        false,
         WorkspaceGcPass {
             policy: WorkspaceGcPolicy {
                 min_age: Duration::from_secs(299),

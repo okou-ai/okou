@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.28.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.10...runner-executor-v0.28.11) (2026-12-03)
+
+## [0.28.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.9...runner-executor-v0.28.10) (2026-12-02)
+
+
+### Refactoring
+
+* **guest-agent:** retire the standalone session history verifier ([#53025](https://github.com/okou-ai/okou/issues/53025)) ([9826210](https://github.com/okou-ai/okou/commit/98262108953f185b22e48c56df1302c0b91ac286))
+
+## [0.28.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.8...runner-executor-v0.28.9) (2026-12-02)
+
+## [0.28.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.7...runner-executor-v0.28.8) (2026-12-02)
+
+## [0.28.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.6...runner-executor-v0.28.7) (2026-12-02)
+
 ## [0.28.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.5...runner-executor-v0.28.6) (2026-12-02)
 
 ## [0.28.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.4...runner-executor-v0.28.5) (2026-12-02)

@@ -47,6 +47,9 @@ final class ChatModelStore {
   private let lifetime = CCState.State(true)
   private let resources: WorkspaceResources
   var remoteDevices: RemoteDeviceResources { resources.remoteDevices }
+  var featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed> {
+    resources.featureSnapshot.confirmedValue
+  }
   private let ownsResources: Bool
   let readRetrySleep: @Sendable (Duration) async throws -> Void
   private let didFail: @MainActor (Error) -> Void

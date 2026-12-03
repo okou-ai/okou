@@ -11,6 +11,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::time::{Duration, Instant};
 
+use crate::child::ChildReapGuard;
 use crate::command::set_nofile_limit;
 use crate::{Child, Command, Stdio, private_descriptor};
 
@@ -150,14 +151,15 @@ pub fn spawn(
 /// Callers still own resources such as the placement cgroup. On failure or
 /// cancellation, reap before returning control so they can release those resources.
 pub(super) struct PendingChild {
-    child: Option<Child>,
+    // Reap the child before dropping the error pipe.
+    child: ChildReapGuard,
     pub(super) error_reader: File,
 }
 
 impl PendingChild {
     pub(super) fn new(child: Child, error_reader: File) -> Self {
         Self {
-            child: Some(child),
+            child: ChildReapGuard::new(child),
             error_reader,
         }
     }
@@ -166,14 +168,6 @@ impl PendingChild {
         self.child
             .take()
             .ok_or_else(|| io::Error::other("pending child ownership already released"))
-    }
-}
-
-impl Drop for PendingChild {
-    fn drop(&mut self) {
-        if let Some(child) = self.child.take() {
-            let _ = child.kill_and_reap();
-        }
     }
 }
 

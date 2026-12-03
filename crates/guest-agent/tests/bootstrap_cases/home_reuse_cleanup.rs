@@ -44,7 +44,8 @@ printf browser > "$OKOU_HOME/.cache/ms-playwright/browser"
 printf package > "$OKOU_HOME/.cache/uv/archive-v0/package/module.py"
 ln -s "$OKOU_HOME/.cache/uv/archive-v0/package" "$OKOU_HOME/workspace/installed"
 printf cache > "$OKOU_HOME/.npm/_cacache/payload"
-"$OKOU_HELPER" verify-session-history-identity "$OKOU_HOME/.vm0/guest-agent/runs/current/final-session-history-identity.json"
+test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/current/final-session-history-identity.json")" = "$OKOU_METADATA"
+test "$(cat "$OKOU_HOME/.claude/projects/-home-user-workspace/session-1.jsonl")" = history
 if [ "$OKOU_PRESSURE" = unsafe ]; then
     ln -s "$OKOU_HOME/workspace" "$OKOU_HOME/.cache/pip"
 else

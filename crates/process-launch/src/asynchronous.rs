@@ -12,6 +12,7 @@ use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
 use tokio::io::unix::AsyncFd;
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 
+use crate::child::ChildReapGuard;
 use crate::{Command, SpawnOptions};
 
 // Host managed launches share admission only through preparation and clone3.
@@ -63,14 +64,14 @@ impl TryFrom<crate::Child> for Child {
                 "cannot adopt an already reaped child",
             ));
         }
-        let mut guard = SpawnGuard(Some(child));
-        let child = guard.0.as_mut().ok_or_else(missing_child)?;
+        let mut guard = ChildReapGuard::new(child);
+        let child = guard.as_mut().ok_or_else(missing_child)?;
         // SAFETY: AsyncFd owns the pidfd and keeps its descriptor unchanged until drop.
         let pidfd = unsafe { AsyncFd::register(open_pidfd(child.id())?) }?;
         let stdin = child.stdin.take().map(ChildStdin::from_std).transpose()?;
         let stdout = child.stdout.take().map(ChildStdout::from_std).transpose()?;
         let stderr = child.stderr.take().map(ChildStderr::from_std).transpose()?;
-        let child = guard.0.take().ok_or_else(missing_child)?;
+        let child = guard.take().ok_or_else(missing_child)?;
         Ok(Self {
             backend: Some(Backend::Direct { child, pidfd }),
             stdin,
@@ -163,19 +164,6 @@ async fn acknowledge_exec(
 
 fn exec_timeout() -> io::Error {
     io::Error::new(io::ErrorKind::TimedOut, "process exec handshake timed out")
-}
-
-struct SpawnGuard(Option<crate::Child>);
-
-impl Drop for SpawnGuard {
-    fn drop(&mut self) {
-        if let Some(child) = self.0.take() {
-            // Adoption has not transferred the caller's placement lease yet.
-            // As with PendingChild, finish reaping before returning or unwinding
-            // so registration/pipe failures cannot release an occupied cgroup.
-            let _ = child.kill_and_reap();
-        }
-    }
 }
 
 fn missing_child() -> io::Error {

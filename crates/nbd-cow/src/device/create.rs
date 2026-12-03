@@ -65,7 +65,7 @@ impl CreateDisconnectStatus {
 
 struct CreateContext<'a, 'observer, K: CreateKernel> {
     device_pool: &'a pool::DevicePoolHandle,
-    cow_file: &'a Path,
+    cow_file: PathBuf,
     cow: cow_io::CowIo,
     size: u64,
     timing: &'a mut NbdCowCreateTiming<'observer>,
@@ -75,23 +75,21 @@ struct CreateContext<'a, 'observer, K: CreateKernel> {
 impl<'a, 'observer, K: CreateKernel> CreateContext<'a, 'observer, K> {
     fn new(
         device_pool: &'a pool::DevicePoolHandle,
-        cow_file: &'a Path,
-        cow: cow_io::CowIo,
-        size: u64,
+        layer: cow::CowLayer,
         timing: &'a mut NbdCowCreateTiming<'observer>,
         kernel: K,
     ) -> Self {
         Self {
             device_pool,
-            cow_file,
-            cow,
-            size,
+            cow_file: layer.cow_path().to_path_buf(),
+            size: layer.size(),
+            cow: cow_io::CowIo::new(layer),
             timing,
             kernel,
         }
     }
 
-    async fn create_with_size_retries(&mut self) -> Result<(NbdCowDevice, pool::DeviceLease)> {
+    async fn create_with_size_retries(mut self) -> Result<(NbdCowDevice, pool::DeviceLease)> {
         let mut last_err_idx: u32 = 0;
 
         for size_attempt in 0..=MAX_SIZE_RETRIES {
@@ -106,7 +104,7 @@ impl<'a, 'observer, K: CreateKernel> CreateContext<'a, 'observer, K> {
                 size_matches,
             );
             if size_matches {
-                return attempt.into_device(self.cow_file, self.cow.clone());
+                return attempt.into_device(self.cow_file, self.cow);
             }
 
             tracing::info!(
@@ -469,7 +467,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
 
     fn into_device(
         mut self,
-        cow_file: &Path,
+        cow_file: PathBuf,
         cow: cow_io::CowIo,
     ) -> Result<(NbdCowDevice, pool::DeviceLease)> {
         let Some(connected) = self.connected else {
@@ -489,7 +487,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
             NbdCowDevice {
                 device_index: connected.index,
                 device_path: PathBuf::from(format!("/dev/nbd{}", connected.index)),
-                cow_file: cow_file.to_path_buf(),
+                cow_file,
                 cow,
                 dispatch,
                 disconnected: false,
@@ -638,6 +636,16 @@ impl NbdCowDevice {
         .await
     }
 
+    pub(super) async fn create_restored_inner(
+        layer: cow::RestoredCowLayer,
+        device_pool: &pool::DevicePoolHandle,
+    ) -> Result<(Self, pool::DeviceLease)> {
+        let mut timing = NbdCowCreateTiming::new(None);
+        CreateContext::new(device_pool, layer.0, &mut timing, NativeKernel)
+            .create_with_size_retries()
+            .await
+    }
+
     async fn create_with_kernel(
         base_image: &Path,
         cow_file: &Path,
@@ -661,11 +669,9 @@ impl NbdCowDevice {
                 cow_started_at,
                 cow_layer.is_ok(),
             );
-            let cow = cow_io::CowIo::new(cow_layer?);
-            let mut context =
-                CreateContext::new(device_pool, cow_file, cow, size, &mut timing, kernel);
-
-            context.create_with_size_retries().await
+            CreateContext::new(device_pool, cow_layer?, &mut timing, kernel)
+                .create_with_size_retries()
+                .await
         }
         .await;
         timing.finish(result.is_ok());

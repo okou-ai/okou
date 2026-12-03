@@ -1654,8 +1654,7 @@
         "action": "Google Drive (demo)",
         "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
         "description": "Try Google's official file picker. This demo only shows your selection; it does not import files into your chat.",
-        "selected": "Selected files",
-        "setupError": "Google Picker is not configured or could not load. Check the Google Cloud client, API key, project number, and allowed origins."
+        "selected": "Selected files"
       },
       "imageUnavailable": "[Image unavailable: {{filename}}]",
       "loadingFile": "Loading {{filename}}",
@@ -1873,6 +1872,9 @@
       },
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
+      "quickActions": {
+        "title": "Quick actions"
+      },
       "research": {
         "description": "Traffic, ads, products, topics",
         "items": {
@@ -2319,6 +2321,26 @@
       }
     },
     "mail": {
+      "batch": {
+        "collapseAll": "Collapse all",
+        "collapseEmail": "Collapse {{subject}}",
+        "discard": "Discard",
+        "discarded": "Discarded",
+        "discarding": "Discarding…",
+        "discardTitle": "Discard {{quantity}} drafts?",
+        "expandAll": "Expand all",
+        "expandEmail": "Expand {{subject}}",
+        "failed": "Failed",
+        "review": "Review batch emails",
+        "selectEmail": "Select {{subject}}",
+        "selectReady": "Select all ready emails",
+        "sendAllReady": "Send all {{quantity}}",
+        "sendSelected": "Send {{quantity}} selected",
+        "sendTitle": "Send {{quantity}} emails?",
+        "summary": "{{quantity}} emails · {{drafts}} draft · {{sent}} sent",
+        "unknown": "Outcome unknown",
+        "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
+      },
       "bcc": "bcc",
       "cc": "cc",
       "closeDetails": "Close email details",

@@ -6,6 +6,7 @@ import { server } from "../../../mocks/server";
 import { mockEnv } from "../../../lib/env";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { randomUUID } from "node:crypto";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { now } from "../../../lib/time";
@@ -25,6 +26,7 @@ import {
 const context = testContext();
 const {
   api,
+  bdd,
   chat,
   chatCallbacks,
   misc,
@@ -134,6 +136,7 @@ describe("CHAT-02: model-first routing", () => {
     );
     expect(appendSystemPrompt).toContain("okou web upload-file -h");
     expect(appendSystemPrompt).toContain("okou mail link <gmail-draft-id>");
+    expect(appendSystemPrompt).not.toContain("okou mail batch-send");
     expect(appendSystemPrompt).toContain(
       "GET /gmail/v1/users/me/settings/sendAs",
     );
@@ -175,6 +178,36 @@ describe("CHAT-02: model-first routing", () => {
       previousSectionIndex = sectionIndex;
     }
     await cancelAndCompleteChatRun(actor, run.runId);
+  });
+
+  it("hands multiple drafts over as one review card when batch mail is enabled", async () => {
+    const owner = await publicChatActor(context, {
+      actor: bdd.user({
+        userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+        orgId: createUniqueStaffOrgIdFixture(),
+      }),
+    });
+    owner.ownsFeatureSwitches();
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner.actor, orgId: requireOrgId(owner.actor) },
+      { [FeatureSwitchKey.MailBatchSend]: true },
+    );
+    const run = await owner.sendChatRun(owner.actor, {
+      prompt: "Draft separate follow-up emails for my three partners",
+      model: owner.model,
+    });
+    const { execution } = await owner.runExecution(run.runId);
+    expect(execution.appendSystemPrompt).toContain(
+      "okou mail batch-send <draft-id-1> <draft-id-2>",
+    );
+    expect(execution.appendSystemPrompt).toContain(
+      "one batch review URL, never one link/card per email",
+    );
+    expect(execution.appendSystemPrompt).toContain(
+      "The command only groups existing drafts; it never sends mail",
+    );
+    await cancelAndCompleteChatRun(owner.actor, run.runId);
   });
 
   it("queues an existing-thread input with its model until the active run releases the thread", async () => {

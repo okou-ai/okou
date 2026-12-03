@@ -9,9 +9,7 @@ use tracing::{Instrument, info};
 
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_lifecycle::active_runs::ActiveRuns;
-use runner_lifecycle::home_image_cache::snapshot::{
-    HomeCacheStateSnapshot, filter_current_held_home_states,
-};
+use runner_lifecycle::home_image_cache::snapshot::HomeCacheStateSnapshot;
 use runner_lifecycle::home_image_cache::{HomeCacheChange, HomeCacheInventory, HomeImageCache};
 use runner_lifecycle::idle_pool::IdlePool;
 use runner_lifecycle::lifecycle::RunnerMode;
@@ -393,8 +391,9 @@ async fn send_heartbeat(
     producers.truncate(MAX_ACTIVE_REUSE_PRODUCERS);
     state.active_reuse_producers = producers;
     let inventory_observed_states = refresh.states.len();
+    let inventory_loaded = refresh.loaded;
     state.held_home_states = filter_home_states_for_profiles(
-        filter_current_held_home_states(refresh.states, &hb.active_runs),
+        refresh.into_inactive_states(&hb.active_runs),
         &hb.base.profiles,
     );
     if let Some(reporter) = &hb.sandbox_op_reporter {
@@ -405,7 +404,7 @@ async fn send_heartbeat(
         observation.runner_id = Some(hb.base.runner_identity.runner_id().to_string());
         observation.runner_heartbeat_generation =
             Some(hb.base.runner_identity.heartbeat_generation());
-        observation.inventory_loaded = Some(refresh.loaded);
+        observation.inventory_loaded = Some(inventory_loaded);
         observation.inventory_observed_states = Some(inventory_observed_states);
         observation.inventory_output_states = Some(state.held_home_states.len());
         observation.inventory_omitted_states =
