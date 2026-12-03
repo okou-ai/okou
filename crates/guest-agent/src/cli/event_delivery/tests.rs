@@ -57,6 +57,41 @@ async fn direct_debug_delivery_keeps_masked_diagnostics_off_http() {
     webhook.assert_calls_async(1).await;
 }
 
+#[tokio::test]
+async fn diagnostic_event_can_fill_rpc_batch_without_http_envelope() {
+    let server = MockServer::start_async().await;
+    let webhook = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/api/webhooks/run/events");
+            then.status(200);
+        })
+        .await;
+    let mut runtime = start(&server);
+    let (capture, captured) = crate::cli::debug_events::Sender::capture_event();
+    runtime.sender.debug_events = Some(capture);
+
+    let max_event_bytes = runner_rpc_proto::debug_events::MAX_BATCH_BYTES - 1;
+    let mut event = json!({
+        "type": "item.completed",
+        "sequenceNumber": 1,
+        "item": { "type": "command_execution", "aggregated_output": "" }
+    });
+    let empty_bytes = serde_json::to_vec(&event).unwrap().len();
+    event["item"]["aggregated_output"] = "x".repeat(max_event_bytes - empty_bytes).into();
+    runtime
+        .sender()
+        .try_send_for_framework(1, event, Framework::Codex, &SecretMasker::from_raw(""))
+        .unwrap();
+
+    let captured = time::timeout(IO_TIMEOUT, captured).await.unwrap();
+    assert_eq!(captured.len(), max_event_bytes);
+    time::timeout(IO_TIMEOUT, runtime.finish())
+        .await
+        .unwrap()
+        .unwrap();
+    webhook.assert_calls_async(0).await;
+}
+
 const RETRY_DELAY: Duration = Duration::from_secs(30);
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -226,7 +261,7 @@ async fn backoff_expiry_retries_while_execution_continues() {
 }
 
 #[test]
-fn non_debug_event_whitelist_admits_only_required_events() {
+fn http_event_whitelist_admits_only_required_events() {
     assert!(should_deliver_event_over_http(&json!({
         "type": "thread.started",
         "thread_id": "thread-1"

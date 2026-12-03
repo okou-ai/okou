@@ -5,7 +5,7 @@ import { eventDeliveryUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation, isLockNotAvailable } from "../../lib/pg-errors";
 import { now } from "../../lib/time";
-import { materializeRunOutputEvents$ } from "./agent-event-consumer-run-output.service";
+import { materializeRunOutputEvents$ } from "./run-output-materialization.service";
 import {
   AgentEventRunNotFoundError,
   RunOutputDiagnostics,
