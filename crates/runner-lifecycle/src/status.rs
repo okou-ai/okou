@@ -725,21 +725,14 @@ impl StatusTracker {
         run_id: RunId,
         sandbox_id: SandboxId,
     ) -> StatusResult<bool> {
-        let snapshot = {
-            let mut state = self.state.lock().await;
-            let Some(current) = state.active_runs.get_mut(&run_id) else {
-                return Ok(false);
-            };
-            if current.sandbox_id != sandbox_id {
-                return Ok(false);
-            }
-            current.phase = ActiveRunPhase::Running;
-            current.phase_started_at = Utc::now();
-            self.capture_changed_snapshot(&mut state)
-        };
-        self.persist_snapshot(snapshot, RetainedWritePolicy::Confirm)
-            .await?;
-        Ok(true)
+        self.update_run_if_matching(
+            run_id,
+            sandbox_id,
+            sandbox_id,
+            ActiveRunPhase::Running,
+            None,
+        )
+        .await
     }
 
     /// Transfer a retired run resource to another physical sandbox while also
@@ -751,6 +744,24 @@ impl StatusTracker {
         replacement: SandboxId,
         idle_snapshot: IdlePoolSnapshot,
     ) -> StatusResult<bool> {
+        self.update_run_if_matching(
+            run_id,
+            expected,
+            replacement,
+            ActiveRunPhase::Preparing,
+            Some(idle_snapshot),
+        )
+        .await
+    }
+
+    async fn update_run_if_matching(
+        &self,
+        run_id: RunId,
+        expected: SandboxId,
+        sandbox_id: SandboxId,
+        phase: ActiveRunPhase,
+        idle_snapshot: Option<IdlePoolSnapshot>,
+    ) -> StatusResult<bool> {
         let snapshot = {
             let mut state = self.state.lock().await;
             let Some(current) = state.active_runs.get_mut(&run_id) else {
@@ -759,10 +770,12 @@ impl StatusTracker {
             if current.sandbox_id != expected {
                 return Ok(false);
             }
-            current.sandbox_id = replacement;
-            current.phase = ActiveRunPhase::Preparing;
+            current.sandbox_id = sandbox_id;
+            current.phase = phase;
             current.phase_started_at = Utc::now();
-            apply_idle_snapshot(&mut state, idle_snapshot);
+            if let Some(idle_snapshot) = idle_snapshot {
+                apply_idle_snapshot(&mut state, idle_snapshot);
+            }
             self.capture_changed_snapshot(&mut state)
         };
         self.persist_snapshot(snapshot, RetainedWritePolicy::Confirm)
