@@ -28,6 +28,7 @@ import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.InitializePreferencesRequest
+import ai.okou.android.api.generated.MarkAllReadRequest
 import ai.okou.android.api.generated.MoveThreadToProjectRequest
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
@@ -295,9 +296,7 @@ class ApiClient(
 
     suspend fun chatEvents(since: Long?): ChatEvents = read { chatEvents(it, since) }
 
-    suspend fun indicators(): Indicators = read {
-        indicators(it, queryIncludeActiveUnread = "true")
-    }
+    suspend fun indicators(): Indicators = read { indicators(it) }
 
     suspend fun draftThreadIds(): List<String> = read { chatDraftIndex(it) }.draftThreadIds
 
@@ -432,6 +431,8 @@ class ApiClient(
     }
 
     suspend fun markUnread(threadId: String) = write { markUnread(it, threadId) }
+
+    suspend fun markAllRead() = writeNoContent { markAllRead(it, MarkAllReadRequest) }
 
     suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) {
         writeNoContent {

@@ -48,8 +48,8 @@ internal fun collapsedProjectActivity(
     var running = 0
     for (thread in threads) {
         if (thread.muted == true) continue
-        if (thread.id in unreadChatIds) unread++
         if (indicators[thread.id] == IndicatorsThreadsValue.ACTIVE) running++
+        else if (thread.id in unreadChatIds) unread++
     }
     return ProjectActivity(unread, running)
 }

@@ -79,6 +79,7 @@ class ProjectSyncTest {
 
             assertTrue(state.groups(ChatListFilter.Inbox).isEmpty())
             assertTrue(state.groups(ChatListFilter.Unread).isEmpty())
+            assertFalse(state.canMarkAllRead())
             assertEquals(
                 listOf(threads, emptyList<ConfirmedChat>()),
                 state.groups(ChatListFilter.Archived).map { it.threads },
@@ -93,7 +94,7 @@ class ProjectSyncTest {
                     .unread,
             )
             assertEquals(listOf(fresh), recalled.groups(ChatListFilter.Unread).single().threads)
-            assertEquals(setOf(fresh.id), recalled.markAllReadTargets().keys)
+            assertTrue(recalled.canMarkAllRead())
             assertEquals(
                 listOf(old, fresh, muted),
                 recalled.groups(ChatListFilter.Inbox).single().threads,

@@ -20,7 +20,6 @@
     <string name="chat_inbox">Boîte de réception</string>
     <string name="chat_mark_all_read">Tout marquer comme lu</string>
     <string name="chat_mark_all_read_failed">Impossible de marquer les discussions comme lues.</string>
-    <string name="chat_mark_all_read_partial_failed">Marquées comme lues\u00A0: %1$d. Échecs\u00A0: %2$d.</string>
     <string name="chat_filter">Filtrer</string>
     <string name="chat_back_to_inbox">Retour à la boîte de réception</string>
     <string name="chat_more_actions">Plus d’actions</string>

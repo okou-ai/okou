@@ -791,12 +791,24 @@ async function proxyAppAsset(request, requestUrl, env) {
   });
 }
 
+function hasPrefillContinuation(url) {
+  if (url.pathname === "/onboarding") return url.searchParams.has("prefill");
+  if (!/^\/sign-(?:in|up)(?:\/|$)/u.test(url.pathname)) return false;
+  const redirect = url.searchParams.get("redirect_url");
+  if (!redirect || !URL.canParse(redirect)) return false;
+  const target = new URL(redirect);
+  return (
+    target.pathname === "/onboarding" && target.searchParams.has("prefill")
+  );
+}
+
 function withAppHeaders(response, requestUrl) {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     headers.set(name, value);
   }
   if (
+    hasPrefillContinuation(requestUrl) ||
     requestUrl.pathname === "/gift" ||
     requestUrl.pathname === "/gift/" ||
     requestUrl.pathname === COPPER_CALLBACK_PATH ||

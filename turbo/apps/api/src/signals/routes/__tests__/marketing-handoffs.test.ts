@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   GetObjectCommand,
@@ -11,6 +11,8 @@ import {
   marketingHandoffsContract,
   type MarketingHandoffManifest,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
+import { prefillRoutes } from "../prefills";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -25,7 +27,11 @@ describe("Marketing content handoff", () => {
   const mocks = createRouteMocks(context);
   const origin = "https://pr-123-www.vm6.ai";
   const auth = { authorization: "Bearer clerk-session" };
-  const routes = [...marketingHandoffsRoutes, ...webFileUrlRoutes];
+  const routes = [
+    ...prefillRoutes,
+    ...marketingHandoffsRoutes,
+    ...webFileUrlRoutes,
+  ];
   const api = () => {
     return setupApp({ context, routes })(marketingHandoffsContract);
   };
@@ -136,6 +142,134 @@ describe("Marketing content handoff", () => {
       throw new Error("Unexpected storage operation");
     });
     authenticateActor();
+  });
+
+  function receivePrefill() {
+    mockEnv("ENV", "preview");
+    mockEnv("R2_PREFILL_BUCKET_NAME", "test-prefill");
+    mockEnv("R2_PREFILL_ACCESS_KEY_ID", "test-prefill-key");
+    mockEnv("R2_PREFILL_SECRET_ACCESS_KEY", "test-prefill-secret");
+    const prefix = "test-prefill/v1/" + taskId;
+    const files = ["first.txt", "second.txt"].map((filename, index) => {
+      const bytes = Buffer.from("synthetic " + filename);
+      objects.set(prefix + "/files/" + index, {
+        bytes,
+        type: "text/plain",
+        metadata: {},
+      });
+      return {
+        filename,
+        hash: createHash("sha256").update(bytes).digest("hex"),
+        contentType: "text/plain",
+        size: bytes.length,
+      };
+    });
+    const document = {
+      version: 1,
+      prompt: "Review synthetic invoice",
+      files,
+      model: "demo-model",
+      connector: "sheets",
+      introduce: "must be discarded",
+      options: { skipOnboarding: true },
+    };
+    const manifestKey = prefix + "/manifest.json";
+    objects.set(manifestKey, {
+      bytes: Buffer.from(JSON.stringify(document)),
+      type: "application/json",
+      metadata: {},
+    });
+    return {
+      client: setupApp({ context, routes })(prefillsContract),
+      document,
+      manifestKey,
+      prefix,
+    };
+  }
+
+  it("resolves the App-owned v1 contract for a session without a guest cookie and imports only checked files on explicit send", async () => {
+    const { client, document } = receivePrefill();
+    const response = await accept(
+      client.resolve({ headers: auth, body: { id: taskId } }),
+      [200],
+    );
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.body).toStrictEqual({
+      version: 1,
+      prompt: document.prompt,
+      model: document.model,
+      connector: document.connector,
+      files: document.files,
+    });
+    expect(objects.size).toBe(3);
+    const args = {
+      headers: auth,
+      body: { id: taskId, intentId, indices: [1] },
+    };
+    const receipt = await accept(client.importFiles(args), [200]);
+    expect(
+      receipt.body.files.map((file) => {
+        return file.filename;
+      }),
+    ).toStrictEqual(["second.txt"]);
+    expect((await accept(client.importFiles(args), [200])).body).toStrictEqual(
+      receipt.body,
+    );
+    const ownerFile = receipt.body.files[0]!;
+    const fileClient = setupApp({ context, routes })(webFilesContract);
+    expect(
+      (
+        await fileClient.fileUrl({
+          query: { file_id: ownerFile.id },
+          headers: auth,
+        })
+      ).status,
+    ).toBe(200);
+    authenticateActor();
+    expect(
+      (
+        await fileClient.fileUrl({
+          query: { file_id: ownerFile.id },
+          headers: auth,
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("rejects invalid ids, expired manifests, unsupported versions and incomplete attachments", async () => {
+    const { client, manifestKey, prefix } = receivePrefill();
+    const resolve = (id = taskId) => {
+      return client.resolve({ headers: auth, body: { id } });
+    };
+    expect((await resolve("1234")).status).toBe(400);
+    expect((await resolve(randomUUID())).status).toBe(404);
+    objects.delete(prefix + "/files/0");
+    expect((await resolve()).status).toBe(404);
+    objects.set(manifestKey, {
+      bytes: Buffer.from('{"version":2,"prompt":"invalid","files":[]}'),
+      type: "application/json",
+      metadata: {},
+    });
+    expect((await resolve()).status).toBe(404);
+  });
+
+  it("keeps ordinary production sessions on the old handoff and requires a browser session for prefill", async () => {
+    const { client } = receivePrefill();
+    const args = { headers: auth, body: { id: taskId } };
+    mockEnv("ENV", "production");
+    expect((await client.resolve(args)).status).toBe(404);
+    for (const site of ["https://www.okou.ai", "https://www.vm0.ai"]) {
+      const legacy = await api().create({
+        body: manifest(),
+        headers: auth,
+        extraHeaders: { origin: site },
+      });
+      expect(legacy.status).toBe(200);
+    }
+    mockEnv("ENV", "preview");
+    expect(
+      (await client.resolve({ body: { id: taskId }, headers: {} })).status,
+    ).toBe(401);
   });
 
   it.each([".", ".."])(

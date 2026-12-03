@@ -11,7 +11,7 @@ use tracing_test_support::CapturedEvents;
 
 fn assigned_run(
     run_id: runner_types::ids::RunId,
-    debug_run: Option<bool>,
+    debug_run: bool,
     sink: crate::debug_events::Sink,
 ) -> Harness {
     let (incoming, receiver) = mpsc::channel(1);
@@ -55,7 +55,7 @@ async fn submit_debug_batch(h: &Harness, batch: &[u8]) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn configured_debug_sink_requires_an_explicit_debug_assignment() {
+async fn configured_debug_sink_rejects_non_debug_runs() {
     let server = MockServer::start_async().await;
     let ingest = server
         .mock_async(|when, then| {
@@ -65,12 +65,10 @@ async fn configured_debug_sink_requires_an_explicit_debug_assignment() {
         .await;
     let (sink, guard) =
         crate::debug_events::Sink::start(server.url("/ingest"), "test-token".into()).unwrap();
-    for debug_run in [None, Some(false)] {
-        let h = assigned_run(runner_types::ids::RunId::new_v4(), debug_run, sink.clone());
-        let batch = b"{\"type\":\"item.completed\",\"sequenceNumber\":1}\n";
-        assert_eq!(submit_debug_batch(&h, batch).await, error("unavailable"));
-        h.shutdown().await;
-    }
+    let h = assigned_run(runner_types::ids::RunId::new_v4(), false, sink);
+    let batch = b"{\"type\":\"item.completed\",\"sequenceNumber\":1}\n";
+    assert_eq!(submit_debug_batch(&h, batch).await, error("unavailable"));
+    h.shutdown().await;
     guard.shutdown().await;
     ingest.assert_calls_async(0).await;
 }
@@ -110,7 +108,7 @@ async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc
         "example-axiom-token".into(),
     )
     .unwrap();
-    let h = assigned_run(actual_run, Some(true), sink);
+    let h = assigned_run(actual_run, true, sink);
 
     let batch = format!("{event}\n{invalid_event}\n");
     assert_eq!(
@@ -146,7 +144,7 @@ async fn debug_ingest_reports_partial_acceptance_without_logging_failure_details
         .await;
     let (sink, guard) =
         crate::debug_events::Sink::start(server.url("/ingest"), "test-token".into()).unwrap();
-    let h = assigned_run(runner_types::ids::RunId::new_v4(), Some(true), sink);
+    let h = assigned_run(runner_types::ids::RunId::new_v4(), true, sink);
     let batch = concat!(
         "{\"type\":\"item.completed\",\"sequenceNumber\":1}\n",
         "{\"type\":\"item.completed\",\"sequenceNumber\":2}\n",
@@ -186,7 +184,7 @@ async fn stalled_axiom_ingest_drops_excess_debug_batches_and_allows_run_cleanup(
     let (sink, guard) =
         crate::debug_events::Sink::start(axiom.url(), "example-axiom-token".into()).unwrap();
     let run_id = runner_types::ids::RunId::new_v4();
-    let h = assigned_run(run_id, Some(true), sink);
+    let h = assigned_run(run_id, true, sink);
     let event = b"{\"type\":\"item.completed\",\"sequenceNumber\":1}\n";
     let full_batch = event.repeat(MAX_BATCH_EVENTS);
     let admitted = vec![json!({"type": "result", "data": null})];

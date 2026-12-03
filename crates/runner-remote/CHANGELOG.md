@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.37](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.36...runner-remote-v0.33.37) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** require the run debug flag ([#53110](https://github.com/okou-ai/okou/issues/53110)) ([83be711](https://github.com/okou-ai/okou/commit/83be7110f987d34967677c3afefb0a1d3c6e0048))
+
 ## [0.33.36](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.35...runner-remote-v0.33.36) (2026-12-03)
 
 ## [0.33.35](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.34...runner-remote-v0.33.35) (2026-12-02)

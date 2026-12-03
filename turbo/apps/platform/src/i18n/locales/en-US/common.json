@@ -4609,6 +4609,8 @@
       "promptLabel": "Onboarding prompt",
       "promptTitle": "Make this task your own"
     },
+    "prefillSendFailed": "Your draft could not be sent. Check the selected files and try again.",
+    "prefillUnavailable": "This link has expired or is invalid. You can write a new prompt below.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Research the web, find people, and create images with Okou. These tools are on by default; you can adjust them now or later.",
@@ -6511,8 +6513,12 @@
       },
       "toasts": {
         "deleted": "Workspace deleted",
+        "invitationAlreadyAccepted": "This invitation has already been accepted.",
         "invitationRevoked": "Invitation revoked",
+        "invitationRevokeRateLimited": "Too many invitation requests. Try revoking the invitation again later.",
+        "invitationSendRateLimited": "Too many invitation requests. Try sending the invitation again later.",
         "invitationSent": "Invitation sent to {{email}}",
+        "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",

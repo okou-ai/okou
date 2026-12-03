@@ -156,6 +156,7 @@ it("ignores additional dispatch metadata and validates known fields", () => {
 function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
+    debugRun: false,
     seedSkillBundles: [],
     templateGuidanceBundles: [],
     storageMounts: [],
@@ -266,6 +267,7 @@ describe("runner execution context contract", () => {
     expect(context).toMatchObject({
       runId: "00000000-0000-4000-8000-000000020985",
       reuseKey: "thread:00000000-0000-4000-8000-000000020986",
+      debugRun: false,
       modelUsageProvider: "fixture-model",
       modelUsageLongContextMinTotalInputTokens: 272_001,
       platformEnvironment: { OKOU_CHAT_THREAD_ID: "fixture-thread-id" },
@@ -282,15 +284,16 @@ describe("runner execution context contract", () => {
   });
 
   it.each([
-    { featureFlags: { retainedDiagnosticFlag: false } },
+    { debugRun: false, featureFlags: { retainedDiagnosticFlag: false } },
     {
+      debugRun: true,
       featureFlags: {
         retainedDiagnosticFlag: true,
       },
     },
   ])(
     "preserves execution environments and captured admission decisions",
-    ({ featureFlags }) => {
+    ({ debugRun, featureFlags }) => {
       const preparedContext = preparedExecutionContextSchema.parse({
         ...preparedExecutionContextFixture(),
         cliAgentType: "codex",
@@ -298,6 +301,7 @@ describe("runner execution context contract", () => {
           USER_VALUE: "user-value",
         },
         platformEnvironment: { OKOU_CHAT_THREAD_ID: "prepared-thread-id" },
+        debugRun,
         featureFlags,
       });
       expect(preparedContext.platformEnvironment).toStrictEqual({
@@ -306,6 +310,7 @@ describe("runner execution context contract", () => {
       expect(preparedContext.environment).toStrictEqual({
         USER_VALUE: "user-value",
       });
+      expect(preparedContext.debugRun).toBe(debugRun);
       expect(preparedContext.featureFlags).toStrictEqual(featureFlags);
 
       const emptyTrustedContext = preparedExecutionContextSchema.parse({

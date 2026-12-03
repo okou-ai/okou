@@ -15,6 +15,7 @@ import {
   printMessageOutput,
   type MessageIntegration,
 } from "../../lib/command/message-output";
+import { renderPhoneSendError } from "./send-error";
 import { assertPhoneTarget, phoneToOption } from "./target";
 
 type PhoneMessageIntegration = Extract<
@@ -122,6 +123,9 @@ Notes:
             },
             options,
           );
+        },
+        (error, options) => {
+          return renderPhoneSendError(error, options, integration);
         },
       ),
     );

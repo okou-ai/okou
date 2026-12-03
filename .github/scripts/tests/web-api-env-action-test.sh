@@ -244,11 +244,19 @@ run_action() {
   repo_vars_json="$(jq -c '. + {OKOU_PUBLIC_ARTIFACTS_BASE_URL: "https://cdn.okou.test", OKOU_PUBLIC_HOST_DOMAIN: "okou.app", OKOU_HOST_SCHEME: "https", OKOU_ONE_TIME_CAMPAIGN: "test-campaign"}' <<< "$repo_vars_json")"
   repo_secrets_json='{"R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID":"private-prod-key","R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY":"private-prod-secret","R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID_DEV":"private-dev-key","R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY_DEV":"private-dev-secret","GH_OAUTH_CLIENT_SECRET":"github-gh-client-secret","SLACK_OAUTH_CLIENT_SECRET":"github-slack-client-secret","GOOGLE_ADS_DEVELOPER_TOKEN":"github-google-ads-secret","OKOU_DATA_ROUTER_URL":"https://data.okou.ai/mcp","OKOU_DATA_TOKEN":"github-data-router-token","OKOU_BROWSER_USE_API_KEY":"github-browser-use-api-key","STEAM_WEB_API_KEY":"github-steam-web-api-key","LINK_OAUTH_CLIENT_ID":"github-link-client-id","LINK_OAUTH_CLIENT_SECRET":"github-link-client-secret","FINICITY_APP_KEY":"github-finicity-app-key","FINICITY_APP_SECRET":"github-finicity-app-secret","OKOU_MACHINE_SECRET_KEY":"github-atom-machine-secret","MICROSOFT_TEAMS_BOT_APP_PASSWORD":"github-teams-bot-app-password","VERCEL_AUTOMATION_BYPASS_SECRET":"github-vercel-bypass-secret","STRIPE_WEBHOOK_SECRET":"github-stripe-billing-webhook-secret","STRIPE_AUTOMATION_WEBHOOK_SECRET":"github-stripe-automation-webhook-secret","R2_MARKETING_HANDOFF_ACCESS_KEY_ID":"handoff-prod-key","R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY":"handoff-prod-secret","R2_MARKETING_HANDOFF_ACCESS_KEY_ID_DEV":"handoff-dev-key","R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY_DEV":"handoff-dev-secret"}'
   repo_vars_json="$(jq -c '. + {APNS_KEY_ID: "TESTKEY001", APNS_TEAM_ID: "TESTTEAM01"}' <<< "$repo_vars_json")"
-  repo_vars_json="$(jq -c '. + {R2_STATIC_BUCKET_NAME: "static-releases"}' <<< "$repo_vars_json")"
+  repo_vars_json="$(jq -c '. + {
+    R2_STATIC_BUCKET_NAME: "static-releases",
+    R2_PREFILL_BUCKET_NAME: "prefill-prod-fixture",
+    R2_PREFILL_BUCKET_NAME_DEV: "prefill-preview-fixture"
+  }' <<< "$repo_vars_json")"
   repo_secrets_json="$(jq -c '. + {
     DISCORD_OAUTH_CLIENT_SECRET: "github-discord-oauth-secret",
     R2_STATIC_ACCESS_KEY_ID: "static-release-key",
     R2_STATIC_SECRET_ACCESS_KEY: "static-release-secret",
+    R2_PREFILL_ACCESS_KEY_ID: "prefill-prod-key",
+    R2_PREFILL_SECRET_ACCESS_KEY: "prefill-prod-secret",
+    R2_PREFILL_ACCESS_KEY_ID_DEV: "prefill-preview-key",
+    R2_PREFILL_SECRET_ACCESS_KEY_DEV: "prefill-preview-secret",
     APNS_PRIVATE_KEY_BASE64: "github-apns-test-key",
     PREVIEW_KMS_KEY_ID: "github-preview-kms-key",
     PREVIEW_KMS_ACCESS_KEY_ID: "github-preview-kms-access-key",
@@ -595,6 +603,28 @@ TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(build_doppler_secrets_json | jq -c '. + {BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}')"
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
+for web_file in "$preview_web_env_file" "$production_web_env_file"; do
+  assert_env_key_absent "$web_file" R2_PREFILL_BUCKET_NAME
+  assert_env_key_absent "$web_file" R2_PREFILL_ACCESS_KEY_ID
+  assert_env_key_absent "$web_file" R2_PREFILL_SECRET_ACCESS_KEY
+done
+assert_env_value "$success_env_file" R2_PREFILL_BUCKET_NAME "prefill-preview-fixture"
+assert_env_value "$success_env_file" R2_PREFILL_ACCESS_KEY_ID "prefill-preview-key"
+assert_env_value "$success_env_file" R2_PREFILL_SECRET_ACCESS_KEY "prefill-preview-secret"
+assert_env_value "$production_api_env_file" R2_PREFILL_BUCKET_NAME "prefill-prod-fixture"
+assert_env_value "$production_api_env_file" R2_PREFILL_ACCESS_KEY_ID "prefill-prod-key"
+assert_env_value "$production_api_env_file" R2_PREFILL_SECRET_ACCESS_KEY "prefill-prod-secret"
+
+prefill_dir="$(mktemp -d)"
+TEMP_DIRS+=("$prefill_dir")
+run_action "$production_api_doppler_json" "$prefill_dir" api preview '{"R2_PREFILL_BUCKET_NAME_DEV":null}' > "$prefill_dir/no-bucket.log"
+assert_env_key_absent "$prefill_dir/web-api-api-preview.env" R2_PREFILL_BUCKET_NAME
+assert_env_key_absent "$prefill_dir/web-api-api-preview.env" R2_PREFILL_ACCESS_KEY_ID
+assert_env_key_absent "$prefill_dir/web-api-api-preview.env" R2_PREFILL_SECRET_ACCESS_KEY
+if run_action "$production_api_doppler_json" "$prefill_dir" api preview '{}' '{"R2_PREFILL_SECRET_ACCESS_KEY_DEV":null}' > "$prefill_dir/missing-secret.log" 2>&1; then
+  fail "configured preview prefill bucket requires its dedicated reader credentials"
+fi
+assert_contains "$(cat "$prefill_dir/missing-secret.log")" "R2_PREFILL_SECRET_ACCESS_KEY_DEV is missing"
 assert_no_fixture_secret_values "$production_api_output"
 assert_env_value "$production_api_env_file" POSTHOG_KEY "github-posthog-key"
 assert_env_value "$production_api_env_file" POSTHOG_HOST "https://posthog.github.test"

@@ -581,6 +581,8 @@ import { phoneUseContract as OriginalPhoneUseContract } from "../contracts/phone
 import { phoneUseContract } from "./phone-use";
 import { posthogSurveysContract as OriginalPosthogSurveysContract } from "../contracts/posthog-surveys";
 import { posthogSurveysContract } from "./posthog-surveys";
+import { prefillsContract as OriginalPrefillsContract } from "../contracts/prefills";
+import { prefillsContract } from "./prefills";
 import { presentationTemplatesContract as OriginalPresentationTemplatesContract } from "../contracts/presentation-templates";
 import { presentationTemplatesContract } from "./presentation-templates";
 import { proactiveSuggestionsContract as OriginalProactiveSuggestionsContract } from "../contracts/proactive-suggestions";
@@ -1270,6 +1272,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [personalSubscriptionsContract, OriginalPersonalSubscriptionsContract],
   [phoneUseContract, OriginalPhoneUseContract],
   [posthogSurveysContract, OriginalPosthogSurveysContract],
+  [prefillsContract, OriginalPrefillsContract],
   [presentationTemplatesContract, OriginalPresentationTemplatesContract],
   [proactiveSuggestionsContract, OriginalProactiveSuggestionsContract],
   [projectChatContract, OriginalProjectChatContract],

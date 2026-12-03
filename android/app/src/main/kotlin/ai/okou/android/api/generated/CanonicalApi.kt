@@ -636,6 +636,12 @@ internal interface CanonicalApi {
         @Query("throughEventId") `queryThroughEventId`: String? = null,
     ): Response<ReadState>
 
+    @POST("/api/chat-thread-unreads/mark-read")
+    suspend fun `markAllRead`(
+        @Header("Authorization") token: String,
+        @Body body: MarkAllReadRequest,
+    ): Response<Unit>
+
     @POST("/api/chat-threads/{id}/mark-unread")
     suspend fun `markUnread`(
         @Header("Authorization") token: String,

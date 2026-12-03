@@ -93,7 +93,9 @@ function trustedOrigin(origin: string | undefined): boolean {
     return true;
   }
   if (env("ENV") === "production") {
-    return origin === "https://www.okou.ai";
+    // Old Marketing tabs still submit GA hash handoffs. Remove the previous
+    // origin only after those clients and retained rollback builds have drained.
+    return origin === "https://www.okou.ai" || origin === "https://www.vm0.ai";
   }
   if (!URL.canParse(origin)) {
     return false;
@@ -353,7 +355,18 @@ const import$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const files = await set(
     importMarketingFiles$,
-    { ...result, orgId: result.orgId, intentId: body.data.intentId },
+    {
+      ...result,
+      orgId: result.orgId,
+      intentId: body.data.intentId,
+      files: result.manifest.files.map((file, index) => {
+        return {
+          file,
+          index,
+          key: `files/${file.hash}`,
+        };
+      }),
+    },
     signal,
   );
   return { status: 200 as const, body: { files } };

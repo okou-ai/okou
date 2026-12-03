@@ -19,6 +19,8 @@ class ChatSnapshotUnavailable(val status: Int, val retryAfterSeconds: Long? = nu
 interface ChatListService : ConversationHistoryService {
     suspend fun markUnread(threadId: String): ReadState
 
+    suspend fun markAllRead()
+
     suspend fun setMuted(threadId: String, muted: Boolean, eventId: String)
 
     suspend fun setArchived(threadId: String, archived: Boolean, eventId: String)

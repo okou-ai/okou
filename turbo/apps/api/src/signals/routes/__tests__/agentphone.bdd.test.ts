@@ -11,7 +11,14 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
-import { integrationsPhoneMessageContract } from "@okouai/api-contracts/contracts/integrations";
+import {
+  integrationsPhoneMessageContract,
+  PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER,
+} from "@okouai/api-contracts/contracts/integrations";
+import {
+  CLIENT_TYPE_CLI,
+  CLIENT_TYPE_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -1172,46 +1179,91 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     },
   );
 
-  it("does not retry an uncertain group message or fall back to a DM", async () => {
-    const integrations = createBddIntegrationApi(context);
-    const { actor, ap, phone, sends } = await entitledLinkedActor();
-    const conversationId = uniqueConversationId();
-    const groupId = bddGroupId(conversationId);
-    await ap.postAgentPhoneInboundMessage({
-      channel: "imessage",
-      from: phone,
-      body: "ordinary group conversation",
-      conversationId,
-      isGroup: true,
-    });
-    const attempts: unknown[] = [];
-    server.use(
-      http.post(
-        "https://api.agentphone.test/v1/messages",
-        async ({ request }) => {
-          attempts.push(await request.json());
-          return HttpResponse.json(
-            { detail: "Send outcome unknown" },
-            { status: 503 },
-          );
-        },
-      ),
-    );
-    const before = sends.messages.length;
-    await integrations.requestSendAgentPhoneGroupMessage(
-      actor,
-      { groupId, text: "Group update" },
-      [502],
-    );
-    expect(attempts).toStrictEqual([
-      {
-        agent_id: AGENTPHONE_BDD_AGENT_ID,
-        to_number: groupId,
-        body: "Group update",
+  it.each([
+    {
+      name: "provider outage",
+      status: 502,
+      reply: () => {
+        return HttpResponse.json(
+          { detail: "Send outcome unknown" },
+          { status: 503 },
+        );
       },
-    ]);
-    expect(sends.messages).toHaveLength(before);
-  });
+    },
+    {
+      name: "rate limit with an interrupted response body",
+      status: 429,
+      reply: () => {
+        return new HttpResponse(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("{"));
+            },
+            pull(controller) {
+              controller.error(new TypeError("Provider response terminated"));
+            },
+          }),
+          { status: 429, headers: { "Retry-After": "12" } },
+        );
+      },
+    },
+    {
+      name: "rate limit before the body finishes",
+      status: 429,
+      reply: () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("{"));
+            onTestFinished(() => {
+              controller.error(new Error("End of provider fixture"));
+            });
+          },
+        });
+        return new HttpResponse(body, {
+          status: 429,
+          headers: { "Retry-After": "12" },
+        });
+      },
+    },
+  ] as const)(
+    "preserves a $name without retrying the group message or falling back to a DM",
+    async ({ status, reply }) => {
+      const integrations = createBddIntegrationApi(context);
+      const { actor, ap, phone, sends } = await entitledLinkedActor();
+      const conversationId = uniqueConversationId();
+      const groupId = bddGroupId(conversationId);
+      await ap.postAgentPhoneInboundMessage({
+        channel: "imessage",
+        from: phone,
+        body: "ordinary group conversation",
+        conversationId,
+        isGroup: true,
+      });
+      const attempts = observeProviderSends([reply()]);
+      const before = sends.messages.length;
+      const response = await integrations.requestSendAgentPhoneGroupMessage(
+        actor,
+        { groupId, text: "Group update" },
+        [status],
+      );
+      if (status === 429) {
+        expect(response.headers.get("Retry-After")).toBe("12");
+        expect(response.body).toMatchObject({
+          acceptedMessages: [],
+          delivery: "unknown",
+          error: { code: "AGENTPHONE_RATE_LIMITED", retryAfterSeconds: 12 },
+        });
+      }
+      expect(attempts).toStrictEqual([
+        {
+          agent_id: AGENTPHONE_BDD_AGENT_ID,
+          to_number: groupId,
+          body: "Group update",
+        },
+      ]);
+      expect(sends.messages).toHaveLength(before);
+    },
+  );
 
   it("requires authentication for explicit group sends", async () => {
     const denied = await createBddIntegrationApi(
@@ -1728,6 +1780,57 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     ).resolves.toStrictEqual(linked);
   });
 
+  it("preserves explicit Phone send rate limits and only forwards valid, bounded Retry-After values", async () => {
+    const { actor } = await entitledLinkedActor();
+    const integrations = createBddIntegrationApi(context);
+    mockNow(Math.floor(now() / 1000) * 1000);
+    const cases = [
+      ["30", 30],
+      ["0", 0],
+      [new Date(now() + 60_000).toUTCString(), 60],
+      ["86400", 86_400],
+      ["86401", undefined],
+      ["1.5", undefined],
+      ["-1", undefined],
+      ["tomorrow", undefined],
+      [new Date(now() - 1000).toUTCString(), undefined],
+      [null, undefined],
+    ] as const;
+    for (const [header, seconds] of cases) {
+      const sends = observeProviderSends([
+        HttpResponse.json(
+          { detail: "private provider detail" },
+          {
+            status: 429,
+            headers: header === null ? {} : { "Retry-After": header },
+          },
+        ),
+      ]);
+      const response = await integrations.requestSendPhoneMessage(
+        actor,
+        { agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID, text: "hello" },
+        [429],
+      );
+      expect(response.headers.get("Retry-After")).toBe(
+        seconds === undefined ? null : String(seconds),
+      );
+      expect(response.body).toStrictEqual({
+        delivery: "unknown",
+        acceptedMessages: [],
+        error: {
+          code: "AGENTPHONE_RATE_LIMITED",
+          message: expect.stringContaining(
+            seconds === undefined
+              ? "Wait before sending again"
+              : `Wait ${seconds} seconds`,
+          ),
+          ...(seconds !== undefined && { retryAfterSeconds: seconds }),
+        },
+      });
+      expect(sends).toHaveLength(1);
+    }
+  });
+
   it("sends proactive messages and private files to an email-linked iMessage handle", async () => {
     const bdd = createBddApi(context);
     const integrations = createBddIntegrationApi(context);
@@ -1895,18 +1998,23 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     expect(init.body.contentType).toBe(file.expectedType);
     const { uploadId } = init.body;
     storage.addArtifactObject({ uploadId, filename: file.filename, size: 7 });
-    const complete = (caption: string, status: 200 | 400 | 502) => {
+    const complete = (
+      caption: string,
+      status: 200 | 400 | 429 | 502,
+      extraHeaders?: Record<string, string>,
+    ) => {
       return integrations.requestPhoneUploadComplete(
         actor,
         { uploadId, caption, agentphoneAgentId: AGENTPHONE_BDD_AGENT_ID },
         [status],
+        extraHeaders,
       );
     };
     return { actor, ap, complete };
   }
 
   // Every response corresponds to a single POST. Extra sends remain observable.
-  function observeUploadSends(responses: Response[]) {
+  function observeProviderSends(responses: Response[]) {
     const requests: unknown[] = [];
     server.use(
       http.post(
@@ -1946,7 +2054,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
           HttpResponse.json({ detail: voiceConflict }, { status: 400 }),
         );
       }
-      const sends = observeUploadSends(responses);
+      const sends = observeProviderSends(responses);
       const done = await complete(voiceCaption, 200);
       expect(done.body).toMatchObject({
         messageId: audioId,
@@ -1976,7 +2084,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       },
     );
     const id = `apmsg_${randomUUID()}`;
-    const sends = observeUploadSends([
+    const sends = observeProviderSends([
       HttpResponse.json({ id, channel: "imessage" }),
     ]);
     const done = await complete("Meeting notes", 200);
@@ -2025,7 +2133,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       contentType: "application/pdf",
       expectedType: "application/pdf",
     });
-    const sends = observeUploadSends([
+    const sends = observeProviderSends([
       HttpResponse.json({ detail: voiceConflict }, { status: 400 }),
     ]);
     const done = await complete("Meeting notes", 400);
@@ -2040,7 +2148,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     const handle = uniquePhoneHandle();
     const { complete } = await preparePhoneUpload(handle);
     const mmsId = `apmsg_${randomUUID()}`;
-    const sends = observeUploadSends([
+    const sends = observeProviderSends([
       HttpResponse.json({ id: mmsId, channel: "mms" }),
     ]);
     const done = await complete(voiceCaption, 200);
@@ -2106,10 +2214,58 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     "stops a combined upload after a $name",
     async ({ response, status, delivery }) => {
       const { complete } = await preparePhoneUpload(uniquePhoneHandle());
-      const sends = observeUploadSends([response()]);
+      const sends = observeProviderSends([response()]);
       const result = await complete(voiceCaption, status);
       expect(result.body).toMatchObject({ acceptedMessages: [], delivery });
       expect(sends).toHaveLength(1);
+    },
+  );
+
+  it.each<{
+    caller: string;
+    status: 429 | 400;
+    headers?: Record<string, string>;
+  }>([
+    { caller: "API", status: 429 },
+    {
+      caller: "older CLI",
+      status: 400,
+      headers: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
+    },
+    {
+      caller: "updated CLI",
+      status: 429,
+      headers: {
+        [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI,
+        [PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER]: "429",
+      },
+    },
+  ])(
+    "returns the accepted voice memo and caption rate limit to the $caller",
+    async ({ status, headers }) => {
+      const { complete } = await preparePhoneUpload(
+        `voice-${randomUUID()}@example.com`,
+      );
+      const id = `apmsg_${randomUUID()}`;
+      const sends = observeProviderSends([
+        HttpResponse.json({ id }),
+        new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "20" },
+        }),
+      ]);
+      const response = await complete(voiceCaption, status, headers);
+      expect(response.headers.get("Retry-After")).toBe("20");
+      expect(response.body).toMatchObject({
+        delivery: "unknown",
+        acceptedMessages: [{ id }],
+        error: {
+          code: "AGENTPHONE_RATE_LIMITED",
+          ...(status === 429 && { retryAfterSeconds: 20 }),
+          message: expect.stringContaining(id),
+        },
+      });
+      expect(sends).toHaveLength(2);
     },
   );
 
@@ -2140,7 +2296,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
         `voice-${randomUUID()}@example.com`,
       );
       const audioId = `apmsg_${randomUUID()}`;
-      const sends = observeUploadSends([
+      const sends = observeProviderSends([
         HttpResponse.json({ id: audioId }),
         response(),
       ]);

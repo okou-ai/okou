@@ -18,6 +18,10 @@ import {
   nullableDriverValueDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
+import {
+  matchesChannelSharingPolicy,
+  type ChannelSharingPolicy,
+} from "./artifact-channel-policy";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
@@ -365,6 +369,7 @@ export const updateHostedSiteVisibility$ = command(
     args: Owner & {
       readonly visibility: zInfer<typeof hostedSiteVisibilitySchema>;
       readonly expectedRevision: string | null;
+      readonly expectedPolicy?: ChannelSharingPolicy;
     },
     signal: AbortSignal,
   ) => {
@@ -388,6 +393,8 @@ export const updateHostedSiteVisibility$ = command(
       .where(
         and(
           eq(artifacts.id, current.artifactId),
+          args.expectedPolicy &&
+            matchesChannelSharingPolicy(args.expectedPolicy),
           isNull(artifacts.deletedAt),
           current.rawXmin !== null
             ? sql`"artifacts"."xmin"::text = ${current.rawXmin}`

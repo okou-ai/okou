@@ -539,10 +539,11 @@ function ArtifactLibrarySearch() {
   };
   return (
     // The workflow list's search field, with a spinner in the icon's place
-    // while the server query runs.
+    // while the server query runs. Sharing the row with the scope control, it
+    // keeps a fixed, narrower width.
     <div
       data-artifact-search
-      className="relative min-w-0 flex-1 @[520px]:max-w-sm"
+      className="relative min-w-0 flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
     >
       <SearchIcon
         size={15}
@@ -695,7 +696,7 @@ function ArtifactLibraryCollectionToggle() {
   return (
     <SegmentControl<"all" | "favorites">
       value={collection}
-      className="self-start"
+      className="shrink-0"
       aria-label={t(($) => {
         return $.artifacts.favorites.collections;
       })}
@@ -797,8 +798,10 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   return (
     // The header and toolbar stand above the scroll region instead of being
     // pinned inside it, so they paint no fill over the workspace canvas. Both
-    // follow the connectors page: the same 900px column, title block, and a
-    // scope control above the search row.
+    // follow the connectors page's 900px column and title block. The scope
+    // control leads the toolbar row with search and the view controls at its
+    // end, and drops above them once the column is too narrow to hold all
+    // three.
     <>
       <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10">
         <div className="mx-auto w-full max-w-[900px]">
@@ -818,17 +821,19 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
         </div>
       </div>
       <div className="shrink-0 px-4 pt-6 sm:px-6">
-        <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
-          <ArtifactLibraryCollectionToggle />
-          {/* The workflow list's toolbar row: search first, controls at the
-              end. */}
-          <div className="@container flex items-center gap-2">
-            <ArtifactLibrarySearch />
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-              <ArtifactLibraryViewToggle view={view} />
-              {/* Stays in the row for Favorites, which keep their own order,
-                  so switching collections never slides the search. */}
-              <ArtifactLibrarySort disabled={collection === "favorites"} />
+        <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
+          <div className="flex flex-col items-start gap-3 @3xl:flex-row @3xl:items-center">
+            <ArtifactLibraryCollectionToggle />
+            {/* The workflow list's toolbar: search first, controls at the
+                end. */}
+            <div className="flex w-full items-center gap-2 @3xl:ml-auto @3xl:w-auto">
+              <ArtifactLibrarySearch />
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <ArtifactLibraryViewToggle view={view} />
+                {/* Stays in the row for Favorites, which keep their own
+                    order, so switching collections never slides the search. */}
+                <ArtifactLibrarySort disabled={collection === "favorites"} />
+              </div>
             </div>
           </div>
           {/* An overlaid scrollbar: a native one would add its own height to the

@@ -21,6 +21,11 @@ const signedTelegram =
   "&context=mobile&context=setup";
 const destinations = [
   [
+    "prefill",
+    "Marketing prefill",
+    "/onboarding?prefill=c7897d85-46e8-452a-ba78-c22f1053e0af",
+  ],
+  [
     "001",
     "email message",
     "/settings/email?message=letter-421&expires=1900000000&signature=" +

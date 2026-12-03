@@ -361,11 +361,12 @@ async function click(
     readonly chatId?: string;
   } = {},
 ) {
+  const value = shareValue(f, options.audience);
   const response = await f.event("card.action.trigger", {
     operator: { open_id: options.openId ?? f.ownerOpenId },
     context: { open_chat_id: options.chatId ?? f.chatId },
     token: "card_update_token",
-    action: { value: shareValue(f, options.audience) },
+    action: { value },
   });
   const body: unknown = await response.json();
   await flushWaitUntilForTest();
@@ -520,15 +521,12 @@ test("workspace readers see previews without redundant owner prompts", async () 
   expect(JSON.stringify(f.prompts)).not.toContain("Share with workspace");
 });
 
-test.each(["user", "chat", "expired"])(
-  "rejects a %s-mismatched or stale sharing action",
+test.each(["user", "chat"])(
+  "rejects a %s-mismatched sharing action",
   async (mismatch) => {
     const f = await fixture();
     const viewer = await member(f);
     await preview(f);
-    if (mismatch === "expired") {
-      mockNow(new Date(now() + 16 * 60_000));
-    }
     const result = await click(f, {
       openId: mismatch === "user" ? viewer.openId : undefined,
       chatId: mismatch === "chat" ? "oc_other" : undefined,
@@ -537,13 +535,104 @@ test.each(["user", "chat", "expired"])(
       toast: {
         type: "error",
         content: expect.stringContaining(
-          mismatch === "user" ? "permission" : "expired",
+          mismatch === "user" ? "permission" : "no longer available",
         ),
       },
     });
     await expect(shares(f)).resolves.toMatchObject({ shares: [] });
     expect(f.updates).toHaveLength(0);
     expect(f.refreshes).toHaveLength(0);
+  },
+);
+
+test.each(["feishu", "lark"] as const)(
+  "%s accepts unchanged access the next day",
+  async (platform) => {
+    const f = await fixture(platform);
+    await member(f);
+    await preview(f);
+    mockNow(now() + 24 * 60 * 60_000);
+    await click(f);
+    await expect(shares(f)).resolves.toMatchObject({
+      shares: [expect.any(Object)],
+    });
+    expect(context.mocks.resend.send).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each(["feishu", "lark"] as const)(
+  "%s applies the chosen audience with one click after a web change",
+  async (platform) => {
+    const f = await fixture(platform);
+    await member(f);
+    await preview(f);
+    await accept(
+      app(f.owner)(artifactAccessContract).updateVisibility({
+        headers,
+        params: { artifactId: f.resource.id },
+        body: { visibility: "organization" },
+      }),
+      [200],
+    );
+
+    await click(f, { audience: "organization" });
+    expect(JSON.stringify(f.updates.at(-1))).toContain(
+      "already visible to its Okou workspace",
+    );
+    await click(f, { audience: "public" });
+    expect(JSON.stringify(f.updates.at(-1))).toContain("now public");
+    const status = await accept(
+      app(f.owner)(artifactAccessContract).getVisibility({
+        headers,
+        params: { artifactId: f.resource.id },
+      }),
+      [200],
+    );
+    expect(status.body.visibility).toBe("public");
+    await click(f, { audience: "organization" });
+    expect(JSON.stringify(f.updates.at(-1))).toContain("already public");
+    const after = await accept(
+      app(f.owner)(artifactAccessContract).getVisibility({
+        headers,
+        params: { artifactId: f.resource.id },
+      }),
+      [200],
+    );
+    expect(after.body.visibility).toBe("public");
+  },
+);
+
+test.each(["feishu", "lark"] as const)(
+  "%s shares with the remaining chat member on the first click after an individual grant",
+  async (platform) => {
+    const f = await fixture(platform);
+    const first = await member(f);
+    const second = await member(f);
+    directory([f.owner, first, second]);
+    await preview(f);
+    await accept(
+      app(f.owner)(artifactAccessContract).addShare({
+        headers,
+        params: { artifactId: f.resource.id },
+        body: { userId: first.userId },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    await click(f);
+    const current = await shares(f);
+    expect(
+      current.shares
+        .map((share) => {
+          return share.email;
+        })
+        .sort(),
+    ).toStrictEqual([first.email, second.email].sort());
+    expect(JSON.stringify(f.updates.at(-1))).toContain(
+      "for 1 current chat member",
+    );
+    expect(context.mocks.resend.send).toHaveBeenCalledTimes(2);
   },
 );
 

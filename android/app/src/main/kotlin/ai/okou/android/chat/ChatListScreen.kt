@@ -222,7 +222,9 @@ internal fun ChatListScreen(
         }
     val indicators = state.indicators?.threads.orEmpty()
     val unreadChatIds =
-        remember(unreadAt, state.readIntents, state.automaticReadIntents) { state.unreadChatIds() }
+        remember(unreadAt, indicators, state.readIntents, state.automaticReadIntents) {
+            state.unreadChatIds()
+        }
     val projectUnreadChatIds =
         remember(
             unreadAt,
@@ -798,7 +800,6 @@ internal fun ChatListScreen(
                                                 thread.muted == true,
                                                 unread,
                                             ),
-                                    unread = unread,
                                     hasDraft = thread != null && id in draftIds,
                                     isSelected = id == selectedChatId,
                                     runningFrame = runningFrame,
@@ -1408,7 +1409,6 @@ private fun ChatRow(
     title: String?,
     pinned: Boolean,
     status: ChatRowStatus,
-    unread: Boolean,
     hasDraft: Boolean,
     isSelected: Boolean,
     runningFrame: LongState,
@@ -1447,8 +1447,6 @@ private fun ChatRow(
     val labels =
         listOfNotNull(
             status.label(),
-            if (status == ChatRowStatus.Running && unread) stringResource(R.string.chat_unread)
-            else null,
             if (hasDraft) stringResource(R.string.chat_has_draft) else null,
             if (pinned) stringResource(R.string.chat_pinned) else null,
             pendingAction?.let {

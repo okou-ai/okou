@@ -1066,19 +1066,35 @@ impl PendingGuestArchives {
     pub fn mounts_allow_inline(manifest: &guest_contracts::storage_manifest::Manifest) -> bool {
         use std::path::Component;
 
-        manifest.cleanup_paths.is_empty()
-            && manifest
-                .storages
-                .iter()
-                .map(|entry| &entry.mount_path)
-                .chain(manifest.artifacts.iter().map(|entry| &entry.mount_path))
-                .all(|mount| {
-                    let path = Path::new(mount);
-                    path.starts_with("/home/user")
-                        && !path
-                            .components()
-                            .any(|component| component == Component::ParentDir)
-                })
+        if !manifest.cleanup_paths.is_empty() {
+            let [artifact] = manifest.artifacts.as_slice() else {
+                return false;
+            };
+            return !artifact.cached
+                && !artifact.empty
+                && manifest.archive_readiness.is_none()
+                && manifest.storages.iter().all(|entry| entry.cached)
+                && crate::storage_plan::is_isolated_home_artifact_cleanup(
+                    &artifact.mount_path,
+                    &manifest.cleanup_paths,
+                    manifest
+                        .storages
+                        .iter()
+                        .map(|entry| entry.mount_path.as_str()),
+                );
+        }
+        manifest
+            .storages
+            .iter()
+            .map(|entry| &entry.mount_path)
+            .chain(manifest.artifacts.iter().map(|entry| &entry.mount_path))
+            .all(|mount| {
+                let path = Path::new(mount);
+                path.starts_with("/home/user")
+                    && !path
+                        .components()
+                        .any(|component| component == Component::ParentDir)
+            })
     }
 
     /// Whether the caller has any archive delivery work to settle.

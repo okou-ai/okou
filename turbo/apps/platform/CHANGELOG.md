@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1218.0](https://github.com/okou-ai/okou/compare/app-v0.1217.0...app-v0.1218.0) (2026-12-03)
+
+
+### Features
+
+* review private marketing prefills before sending ([#52936](https://github.com/okou-ai/okou/issues/52936)) ([65374d2](https://github.com/okou-ai/okou/commit/65374d2f960208d93113f6ff27eb23d0796242db))
+
+
+### Bug Fixes
+
+* **app:** match response feedback icon tone to toolbar ([#53102](https://github.com/okou-ai/okou/issues/53102)) ([1b0b6f6](https://github.com/okou-ai/okou/commit/1b0b6f6d01f51a4a245ce1803e17401eea14529a))
+* show retry guidance for rate-limited workspace invitations ([#53114](https://github.com/okou-ai/okou/issues/53114)) ([9310643](https://github.com/okou-ai/okou/commit/9310643aeb97191e27acb828491ef24babba3251))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.159.0
+    * @okouai/core bumped to 8.904.0
+    * @okouai/ui bumped to 1.23.10
+
 ## [0.1217.0](https://github.com/okou-ai/okou/compare/app-v0.1216.0...app-v0.1217.0) (2026-12-02)
 
 

@@ -6,7 +6,7 @@ import {
   prepareGetStartedInvitation$,
   revokeGetStartedInvitation$,
 } from "../services/get-started-invitation.service";
-import { command, computed } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
@@ -26,14 +26,19 @@ import {
 } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
   clerk$,
   clerkOrganizationInvitationConflict,
+  clerkRateLimit,
   isClerkInvitationEmailFormatError,
+  isClerkInvitationNotPending,
+  readClerkInvitationAuthority,
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
+import { BillingClerkReadRateLimitError } from "../services/billing-clerk-directory.service";
 import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
 import {
   orgPlanCapabilitiesFromRow,
@@ -78,6 +83,14 @@ const activePlanRequired = Object.freeze({
 });
 
 const INVITATION_CONFLICT_ERRORS = {
+  already_accepted: {
+    code: "INVITATION_ALREADY_ACCEPTED",
+    message: "The invitation has already been accepted",
+  },
+  unavailable: {
+    code: "INVITATION_UNAVAILABLE",
+    message: "This invitation is no longer available.",
+  },
   already_member: {
     code: "INVITEE_ALREADY_MEMBER",
     message: "This person is already a member.",
@@ -95,6 +108,29 @@ function invitationConflictError(
     status: 409 as const,
     body: { error: INVITATION_CONFLICT_ERRORS[reason] },
   };
+}
+
+function withInvitationWriteRateLimit<T>(
+  handler$: Command<Promise<T>, [AbortSignal]>,
+  error: { readonly code: string; readonly message: string },
+) {
+  return command(async ({ set }, signal: AbortSignal) => {
+    const result = await settle(set(handler$, signal), signal);
+    if (result.ok) {
+      return result.value;
+    }
+    // A paid revoke first checks Clerk membership and invitation state before it can refund.
+    const limit =
+      result.error instanceof BillingClerkReadRateLimitError
+        ? result.error
+        : clerkRateLimit(result.error);
+    if (!limit) {
+      throw result.error;
+    }
+    set(setResHeader$, "Retry-After", String(limit.retryAfterSeconds));
+    set(setResHeader$, "Cache-Control", "no-store");
+    return { status: 429 as const, body: { error } };
+  });
 }
 
 type InvitationPurchaseErrorReason =
@@ -322,8 +358,8 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const revokeBody$ = bodyResultOf(orgInviteContract.revoke);
 
 const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
+  const { orgId, orgRole } = get(organizationAuthContext$);
+  if (orgRole !== "admin") {
     return adminRequired;
   }
 
@@ -333,13 +369,10 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const client = get(clerk$);
+  const { invitationId } = body.data;
   const result = await set(
     revokeUsagePackInvitationPurchase$,
-    {
-      orgId: auth.orgId,
-      invitationId: body.data.invitationId,
-    },
+    { orgId, invitationId },
     signal,
   );
   signal.throwIfAborted();
@@ -353,49 +386,46 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
   if (result.status === "accepted") {
-    return conflict("The invitation has already been accepted");
+    return invitationConflictError("already_accepted");
   }
-  if (result.status === "revoked") {
-    const marketingRewardEventId = await set(
-      revokeGetStartedInvitation$,
-      {
-        orgId: auth.orgId,
-        invitationId: body.data.invitationId,
-      },
+  if (result.status === "not_found") {
+    // Legacy invitations are owned by Clerk.
+    const revoked = await settle(
+      get(clerk$).organizations.revokeOrganizationInvitation({
+        organizationId: orgId,
+        invitationId,
+      }),
       signal,
     );
-    signal.throwIfAborted();
-    if (marketingRewardEventId) {
-      waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+    if (!revoked.ok) {
+      if (!isClerkInvitationNotPending(revoked.error)) {
+        throw revoked.error;
+      }
+      const invitation = await readClerkInvitationAuthority(
+        orgId,
+        invitationId,
+        signal,
       );
+      if (invitation?.status === "accepted") {
+        return invitationConflictError("already_accepted");
+      }
+      if (!invitation || invitation.status === "expired") {
+        return invitationConflictError("unavailable");
+      }
+      if (invitation.status !== "revoked") {
+        return conflict(
+          "Could not confirm the invitation status. Refresh the member list and try again.",
+        );
+      }
     }
-    return {
-      status: 200 as const,
-      body: { message: "Invitation revoked and refund initiated" },
-    };
   }
 
-  // Legacy invitations remain a direct Clerk operation.
-  await client.organizations.revokeOrganizationInvitation({
-    organizationId: auth.orgId,
-    invitationId: body.data.invitationId,
-  });
-  signal.throwIfAborted();
   const marketingRewardEventId = await set(
     revokeGetStartedInvitation$,
-    {
-      orgId: auth.orgId,
-      invitationId: body.data.invitationId,
-    },
+    { orgId, invitationId },
     signal,
   );
   signal.throwIfAborted();
-
   if (marketingRewardEventId) {
     waitUntil(
       set(
@@ -407,7 +437,12 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return {
     status: 200 as const,
-    body: { message: "Invitation revoked" },
+    body: {
+      message:
+        result.status === "revoked"
+          ? "Invitation revoked and refund initiated"
+          : "Invitation revoked",
+    },
   };
 });
 
@@ -806,14 +841,22 @@ export const orgInviteRoutes: readonly RouteEntry[] = [
     route: orgInviteContract.invite,
     handler: authRoute(
       { requireOrganization: true, missingOrganizationStatus: 401 },
-      inviteInner$,
+      withInvitationWriteRateLimit(inviteInner$, {
+        code: "INVITATION_SEND_RATE_LIMITED",
+        message:
+          "Too many invitation requests. Try sending the invitation again later.",
+      }),
     ),
   },
   {
     route: orgInviteContract.revoke,
     handler: authRoute(
       { requireOrganization: true, missingOrganizationStatus: 401 },
-      revokeInner$,
+      withInvitationWriteRateLimit(revokeInner$, {
+        code: "INVITATION_REVOKE_RATE_LIMITED",
+        message:
+          "Too many invitation requests. Try revoking the invitation again later.",
+      }),
     ),
   },
   {

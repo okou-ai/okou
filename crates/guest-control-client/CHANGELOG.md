@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.8](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.7...guest-control-client-v0.24.8) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** share file write response decoding ([#53109](https://github.com/okou-ai/okou/issues/53109)) ([f05fd3c](https://github.com/okou-ai/okou/commit/f05fd3cc34dbed8273cd14b6282e5bd1097f9aa9))
+
 ## [0.24.7](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.6...guest-control-client-v0.24.7) (2026-12-03)
 
 

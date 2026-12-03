@@ -4670,6 +4670,8 @@
       "promptLabel": "Richiesta di onboarding",
       "promptTitle": "Personalizza questa attività"
     },
+    "prefillSendFailed": "Invio della bozza non riuscito. Controlla i file selezionati e riprova.",
+    "prefillUnavailable": "Il link è scaduto o non è valido. Puoi scrivere una nuova richiesta qui sotto.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Fai ricerche sul web, trova persone e crea immagini con Okou. Questi strumenti sono attivi per impostazione predefinita; puoi modificarli ora o più tardi.",
@@ -6584,8 +6586,12 @@
       },
       "toasts": {
         "deleted": "Area di lavoro eliminata",
+        "invitationAlreadyAccepted": "Questo invito è già stato accettato.",
         "invitationRevoked": "Invito revocato",
+        "invitationRevokeRateLimited": "Troppe richieste di invito. Riprova a revocare l’invito più tardi.",
+        "invitationSendRateLimited": "Troppe richieste di invito. Riprova a inviare l’invito più tardi.",
         "invitationSent": "Invito inviato a {{email}}",
+        "invitationUnavailable": "Questo invito non è più disponibile.",
         "left": "Hai lasciato l'area di lavoro",
         "memberRemoved": "Rimosso {{email}}",
         "membershipRequestAccepted": "Richiesta di adesione accettata",

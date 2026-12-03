@@ -18,7 +18,6 @@ import {
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
-import { claimedWorkflowAttachments } from "@okouai/db/schema/claimed-workflow-attachment";
 import { command, computed } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
@@ -607,25 +606,6 @@ function createCompletionTerminalRedrive(runId: string) {
   });
 }
 
-/** A timed-out Runner's completion acknowledges release of its claimed packages. */
-const releaseTimedOutRunAttachments$ = command(
-  async (
-    { set },
-    owner: { readonly runId: string; readonly orgId: string },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(writeDb$)
-      .delete(claimedWorkflowAttachments)
-      .where(
-        and(
-          eq(claimedWorkflowAttachments.runId, owner.runId),
-          eq(claimedWorkflowAttachments.orgId, owner.orgId),
-        ),
-      );
-    signal.throwIfAborted();
-  },
-);
-
 /** One validated completion request owns this graph and its lazy post-commit read. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
@@ -644,14 +624,6 @@ export function createAgentRunCompletion(runId: string, userId: string) {
         return notFound("Agent run not found");
       }
       if (initialRun.status === "timeout") {
-        // Terminal status or silence did not release the claim's packages.
-        // This authenticated completion is the Runner's actual acknowledgement.
-        await set(
-          releaseTimedOutRunAttachments$,
-          { runId, orgId: initialRun.orgId },
-          signal,
-        );
-        signal.throwIfAborted();
         return settledRunCompletionResponse(initialRun);
       }
       let expectedChatThreadId = initialRun.chatThreadId;
