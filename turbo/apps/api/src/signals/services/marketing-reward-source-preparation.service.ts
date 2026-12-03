@@ -20,51 +20,57 @@ import { MARKETING_REWARD_EVENT_JOB_KIND } from "./marketing-reward-event-public
 /** Operational source preparation never invokes campaign or financial processing. */
 export const prepareMarketingRewardSources$ = command(
   async ({ set }, maxJobs: number, signal: AbortSignal) => {
-    const [events, observations] = await Promise.all([
-      set(deliverMarketingRewardEvents$, { maxJobs }, signal),
-      set(captureMarketingInvitationAuthority$, { maxJobs: 10 }, signal),
-    ]);
+    const observations = await set(
+      captureMarketingInvitationAuthority$,
+      { maxJobs: 10 },
+      signal,
+    );
+    signal.throwIfAborted();
+    const events = await set(
+      deliverMarketingRewardEvents$,
+      { maxJobs },
+      signal,
+    );
     signal.throwIfAborted();
     const db = set(writeDb$);
     const facts = alias(backgroundJobs, "invitation_facts");
-    const [pending, unobserved] = await Promise.all([
-      db
-        .select({ total: count() })
-        .from(backgroundJobs)
-        .where(
-          and(
-            eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND),
-            inArray(backgroundJobs.status, ["pending", "running", "failed"]),
-          ),
+    const pending = await db
+      .select({ total: count() })
+      .from(backgroundJobs)
+      .where(
+        and(
+          eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND),
+          inArray(backgroundJobs.status, ["pending", "running", "failed"]),
         ),
-      db
-        .select({ total: count() })
-        .from(getStartedClaims)
-        .where(
-          and(
-            eq(getStartedClaims.questKey, "invite"),
-            inArray(getStartedClaims.status, ["pending", "reviewing"]),
-            isNotNull(getStartedClaims.invitationId),
-            notExists(
-              db
-                .select({ id: facts.id })
-                .from(facts)
-                .where(
-                  and(
-                    eq(facts.kind, MARKETING_REWARD_EVENT_JOB_KIND),
-                    eq(facts.handlerVersion, 6),
-                    eq(facts.status, "completed"),
-                    eq(facts.userId, getStartedClaims.actorUserId),
-                    eq(facts.orgId, getStartedClaims.orgId),
-                    sql`${facts.input}->>'environment' = ${env("ENV")}`,
-                    sql`${facts.input}->>'claimId' = ${getStartedClaims.id}::text`,
-                    sql`${facts.input}->>'invitationId' = ${getStartedClaims.invitationId}`,
-                  ),
+      );
+    signal.throwIfAborted();
+    const unobserved = await db
+      .select({ total: count() })
+      .from(getStartedClaims)
+      .where(
+        and(
+          eq(getStartedClaims.questKey, "invite"),
+          inArray(getStartedClaims.status, ["pending", "reviewing"]),
+          isNotNull(getStartedClaims.invitationId),
+          notExists(
+            db
+              .select({ id: facts.id })
+              .from(facts)
+              .where(
+                and(
+                  eq(facts.kind, MARKETING_REWARD_EVENT_JOB_KIND),
+                  eq(facts.handlerVersion, 6),
+                  eq(facts.status, "completed"),
+                  eq(facts.userId, getStartedClaims.actorUserId),
+                  eq(facts.orgId, getStartedClaims.orgId),
+                  sql`${facts.input}->>'environment' = ${env("ENV")}`,
+                  sql`${facts.input}->>'claimId' = ${getStartedClaims.id}::text`,
+                  sql`${facts.input}->>'invitationId' = ${getStartedClaims.invitationId}`,
                 ),
-            ),
+              ),
           ),
         ),
-    ]);
+      );
     signal.throwIfAborted();
     const pendingTotal = pending[0];
     const unobservedTotal = unobserved[0];

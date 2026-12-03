@@ -233,6 +233,7 @@ import { cronCleanupXResourceReadsContract as OriginalCronCleanupXResourceReadsC
 import { cronCleanupXResourceReadsContract } from "./cron-cleanup-x-resource-reads";
 import {
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
+  cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract as OriginalCronCompactChatThreadSnapshotsContract,
@@ -245,7 +246,9 @@ import {
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
+  cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
@@ -262,6 +265,7 @@ import {
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
+  cronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract,
   cronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract,
@@ -274,7 +278,9 @@ import {
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
+  cronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract,
+  cronProcessUserExportsContract,
   cronProjectChatEventSearchContract,
   cronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract,
@@ -977,6 +983,10 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronCleanupXResourceReadsContract,
   ],
   [cronBrowserReconcileContract, OriginalCronBrowserReconcileContract],
+  [
+    cronCleanupBackgroundJobsContract,
+    OriginalCronCleanupBackgroundJobsContract,
+  ],
   [cronCleanupSandboxesContract, OriginalCronCleanupSandboxesContract],
   [cronCleanupSuggestionsContract, OriginalCronCleanupSuggestionsContract],
   [
@@ -1007,7 +1017,12 @@ export const clientDescriptorContracts: readonly (readonly [
     cronProcessBackgroundJobsContract,
     OriginalCronProcessBackgroundJobsContract,
   ],
+  [
+    cronProcessMarketingRewardJobsContract,
+    OriginalCronProcessMarketingRewardJobsContract,
+  ],
   [cronProcessUsageEventsContract, OriginalCronProcessUsageEventsContract],
+  [cronProcessUserExportsContract, OriginalCronProcessUserExportsContract],
   [
     cronProjectChatEventSearchContract,
     OriginalCronProjectChatEventSearchContract,

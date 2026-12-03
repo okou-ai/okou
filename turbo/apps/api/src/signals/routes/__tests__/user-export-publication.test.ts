@@ -1,11 +1,14 @@
+import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 import { createStore } from "ccstate";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { userExportRoutes } from "../user-export";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -22,6 +25,10 @@ const chatFiles = createChatFilesBddApi(context);
 const exportsApi = setupApp({ context, routes: userExportRoutes })(
   userExportContract,
 );
+const exportCronApi = setupApp({
+  context,
+  routes: cronProcessUserExportsRoutes,
+})(cronProcessUserExportsContract);
 
 /** Clerk keeps each actor's real profile and workspace membership. */
 async function seedMemberships(actors: readonly ApiTestUser[]) {
@@ -101,6 +108,14 @@ async function ownerExport(options: {
         accept(exportsApi.post({ headers, body: undefined }), [202]),
       ])
     : [await accept(exportsApi.post({ headers, body: undefined }), [202])];
+  await flushWaitUntilForTest();
+  mockEnv("CRON_SECRET", "test-cron-secret");
+  await accept(
+    exportCronApi.process({
+      headers: { authorization: "Bearer test-cron-secret" },
+    }),
+    [200],
+  );
   await flushWaitUntilForTest();
   return {
     owner,
@@ -249,4 +264,13 @@ test("ops-logs.bdd-002 admits one active export and keeps its status private to 
     canExport: false,
   });
   expect(peerStatus.body).toMatchObject(idle);
+
+  mockEnv("CRON_SECRET", "test-cron-secret");
+  await accept(
+    exportCronApi.process({
+      headers: { authorization: "Bearer test-cron-secret" },
+    }),
+    [200],
+  );
+  await flushWaitUntilForTest();
 });

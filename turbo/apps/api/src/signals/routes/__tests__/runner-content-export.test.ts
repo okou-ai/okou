@@ -1,10 +1,13 @@
+import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 import { unzipSync } from "fflate";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { userExportRoutes } from "../user-export";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { requireOrgId } from "./helpers/chat-events-fixture";
@@ -19,6 +22,10 @@ const context = testContext();
 const exportsApi = setupApp({ context, routes: userExportRoutes })(
   userExportContract,
 );
+const exportCronApi = setupApp({
+  context,
+  routes: cronProcessUserExportsRoutes,
+})(cronProcessUserExportsContract);
 
 function session(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
@@ -41,6 +48,14 @@ async function exportOwner(
   const created = await accept(
     exportsApi.post({ headers, body: undefined }),
     [202],
+  );
+  await flushWaitUntilForTest();
+  mockEnv("CRON_SECRET", "test-cron-secret");
+  await accept(
+    exportCronApi.process({
+      headers: { authorization: "Bearer test-cron-secret" },
+    }),
+    [200],
   );
   await flushWaitUntilForTest();
   const exported = await accept(exportsApi.get({ headers }), [200]);
