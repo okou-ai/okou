@@ -128,7 +128,9 @@ test("lab-page-005 Filtering the Lab catalog preserves the All total and restore
   const original = screen.getAllByRole("switch").length;
   expect(all).toHaveTextContent(String(original));
   click(screen.getByText("bingjie", { exact: true }));
-  expect(screen.getByText(FeatureSwitchKey.PresentationConvert)).toBeVisible();
+  expect(
+    screen.getByText(FeatureSwitchKey.ArtifactThreePointTiming),
+  ).toBeVisible();
   expect(screen.queryByText(FeatureSwitchKey.Banking)).toBeNull();
   expect(screen.getAllByRole("switch").length).toBeLessThan(original);
   expect(all).toHaveTextContent(String(original));
