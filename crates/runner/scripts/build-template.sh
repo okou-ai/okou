@@ -115,10 +115,10 @@ CACHE_TMP_TAR=""
 NODE_VERSION="26.14.0"
 GO_VERSION="1.27.4"
 RUST_VERSION="1.100.1"
-CLAUDE_CODE_VERSION="2.1.334"
+CLAUDE_CODE_VERSION="2.1.335"
 CODEX_CLI_VERSION="0.173.0"
-AGY_VERSION="1.5.21"
-AGY_BUILD="6662629461196800"
+AGY_VERSION="1.5.22"
+AGY_BUILD="5241614164164608"
 GWS_CLI_VERSION="0.22.5"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
@@ -530,11 +530,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=bc704c0539f15dcf6f9b0661a68a2a5c18d63ef5e87061b677200e0c2f44cb93ab8920fd3db609cd54b061559620734955112fdc64900ddaa7c48ad621dc06ae
+        digest=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=1a8bba2c2a1397b614be1df2101c5dad3f238a56332831ff464079ddafa1e893f6b5a68fb05a0f316e50ae4b5297acba93c1ddef230bcfe1192d23c14c49623d
+        digest=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
