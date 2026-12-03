@@ -119,7 +119,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: false,
-    staffOptInOnly: true,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
@@ -196,6 +197,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Mention artifacts from the current Project in chat.",
     enabled: false,
     enabledUserHashes: ["032a75d8"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.SlashActions]: {
