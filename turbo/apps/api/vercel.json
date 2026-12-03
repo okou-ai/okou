@@ -73,6 +73,10 @@
       "schedule": "0 1 * * *"
     },
     {
+      "path": "/api/cron/vercel-installation-backfill",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron/connector-oauth-state-cleanup",
       "schedule": "15 * * * *"
     },

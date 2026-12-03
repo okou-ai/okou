@@ -9,13 +9,15 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { createApp } from "../../../app-factory";
 import { server } from "../../../mocks/server";
 import { chatThreadRoutes } from "../chat-threads";
 import { cronComputerUseScreenshotCleanupRoutes } from "../cron-computer-use-screenshot-cleanup";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "../cron-cleanup-x-resource-reads";
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
+import { cronVercelInstallationBackfillRoutes } from "../cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "../cron-connector-oauth-state-cleanup";
 import { cronDrainEmailOutboxRoutes } from "../cron-drain-email-outbox";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
@@ -215,6 +217,27 @@ describe("production-global sweep route contracts", () => {
       cronConnectorOauthStateCleanupRoutes,
       "/api/cron/connector-oauth-state-cleanup",
     );
+  });
+
+  it("protects the Vercel installation backfill and disables scheduled writes by default", async () => {
+    mockOptionalEnv("VERCEL_INSTALLATION_BACKFILL", undefined);
+    const path = "/api/cron/vercel-installation-backfill";
+    await expectGlobalSweepMissingAuth(
+      context,
+      cronVercelInstallationBackfillRoutes,
+      path,
+    );
+    const response = await createApp({
+      signal: context.signal,
+      routes: cronVercelInstallationBackfillRoutes,
+    }).request(path, {
+      headers: { authorization: `Bearer ${CRON_SECRET}` },
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      status: "disabled",
+      migrated: 0,
+    });
   });
 
   it("rejects billing reconciliation requests without authorization", async () => {

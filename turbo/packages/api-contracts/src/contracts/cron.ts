@@ -413,6 +413,31 @@ export const cronTelegramCleanupContract = c.router({
   },
 });
 
+export const cronVercelInstallationBackfillContract = c.router({
+  backfill: {
+    method: "GET",
+    path: "/api/cron/vercel-installation-backfill",
+    headers: authHeadersSchema,
+    query: object({
+      cursor: uuid().optional(),
+      verifyConnectionId: uuid().optional(),
+    }),
+    responses: {
+      200: object({
+        status: zEnum(["disabled", "catalog-not-ready", "processed"]),
+        migrated: number().int().nonnegative(),
+        verified: number().int().nonnegative(),
+        changed: number().int().nonnegative(),
+        retryable: number().int().nonnegative(),
+        unresolved: number().int().nonnegative(),
+        nextCursor: uuid().nullable(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary: "Verify or backfill Vercel OAuth installation IDs",
+  },
+});
+
 export const cronConnectorOauthStateCleanupContract = c.router({
   cleanup: {
     method: "GET",

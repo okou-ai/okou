@@ -387,6 +387,7 @@ function builtinConnection(
       authMethodId: row.authMethod,
       connectorId: row.id,
       connectorSlug: parsedSlug.data,
+      storageVersion: row.storageVersion,
     },
   });
   const storageCompatible =

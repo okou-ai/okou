@@ -504,6 +504,7 @@ runs:
         add_doppler_config FINICITY_APP_KEY
         add_doppler_config FINICITY_APP_SECRET
         add_doppler_config FINICITY_PARTNER_ID
+        add_var VERCEL_INSTALLATION_BACKFILL VERCEL_INSTALLATION_BACKFILL
         add_doppler_config VERCEL_INTEGRATION_SLUG
         add_doppler_config MERCURY_OAUTH_ENVIRONMENT
         add_secret STRIPE_SECRET_KEY STRIPE_SECRET_KEY
