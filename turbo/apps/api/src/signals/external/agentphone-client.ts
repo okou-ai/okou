@@ -1,5 +1,9 @@
+import { command } from "ccstate";
+import { requestLogContext$, type RequestLogContext } from "../context/hono";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { optionalEnv } from "../../lib/env";
+import { parseRetryAfterDeadline } from "../../lib/retry-after";
+import { now } from "../../lib/time";
 import { logger } from "../../lib/log";
 import {
   array,
@@ -11,7 +15,12 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { safeJsonParse, settle } from "../utils";
+import {
+  safeJsonParse,
+  settle,
+  settleIncludingAbort,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
 
 const log = logger("api:agentphone");
 
@@ -28,6 +37,7 @@ interface AgentPhoneApiError extends Error {
   readonly status: number;
   readonly body: string;
   readonly code: string | null;
+  readonly retryAfterSeconds?: number;
 }
 
 function agentPhoneApiBase(): string {
@@ -49,12 +59,14 @@ function agentPhoneApiKey(): string {
 function makeAgentPhoneApiError(
   status: number,
   body: string,
+  retryAfterSeconds?: number,
 ): AgentPhoneApiError {
   const details = valueObject(valueObject(safeJsonParse(body)).error);
   return Object.assign(new Error(`Phone provider error: ${status}`), {
     name: "AgentPhoneApiError" as const,
     status,
     body,
+    retryAfterSeconds,
     code: typeof details.code === "string" ? details.code : null,
   });
 }
@@ -110,18 +122,52 @@ const whatsappNumbersSchema = object({
   hasMore: boolean(),
 });
 
-async function rejectAgentPhoneMessage(response: Response): Promise<never> {
-  const text = await response.text();
-  const error = makeAgentPhoneApiError(response.status, text);
+const MAX_SEND_RETRY_AFTER_SECONDS = 24 * 60 * 60;
+
+function sendRetryAfterSeconds(response: Response): number | undefined {
+  const current = now();
+  const deadline = parseRetryAfterDeadline(
+    response.headers.get("Retry-After"),
+    current,
+  );
+  if (deadline === undefined) {
+    return undefined;
+  }
+  const seconds = Math.ceil((deadline - current) / 1000);
+  return seconds <= MAX_SEND_RETRY_AFTER_SECONDS ? seconds : undefined;
+}
+
+async function rejectAgentPhoneMessage(
+  response: Response,
+  channel: "whatsapp" | "phone",
+  context: RequestLogContext | undefined,
+): Promise<never> {
+  const limited = response.status === 429;
+  const retryAfterSeconds = limited
+    ? sendRetryAfterSeconds(response)
+    : undefined;
+  // A 429 is conclusive as soon as its headers arrive. Its body can stall.
+  if (limited && response.body) {
+    startUntrackedBestEffortCleanup(response.body.cancel());
+  }
+  const error = makeAgentPhoneApiError(
+    response.status,
+    limited ? "" : await response.text(),
+    retryAfterSeconds,
+  );
   if (
     !isAgentPhoneWhatsappWindowClosed(error) &&
     (error.status !== 422 || error.code !== "CONVERSATION_CONTENT_RESTRICTED")
   ) {
     log.error("AgentPhone send message failed", {
+      ...context,
+      channel,
       status: response.status,
-      reason: isAgentPhoneVoiceMemoConflict(error)
-        ? "voice_memo_conflict"
-        : "provider_error",
+      reason: limited
+        ? "rate_limited"
+        : isAgentPhoneVoiceMemoConflict(error)
+          ? "voice_memo_conflict"
+          : "provider_error",
     });
   }
   throw error;
@@ -157,21 +203,24 @@ export async function isAgentPhoneWhatsappNumberEnabled(
   }
 }
 
-export async function sendAgentPhoneMessage(
-  opts: {
-    readonly agentphoneAgentId: string;
-    readonly toNumber: string;
-    readonly replyToMessageId?: string | null;
-    readonly body: string;
-    readonly mediaUrl?: string | null;
-    readonly mediaUrls?: readonly string[] | null;
-    readonly channel?: "whatsapp";
-    readonly template?: {
-      readonly name: "okou_task_completed";
-      readonly language: "en_US";
-      readonly variables: readonly [string, string];
-    };
-  },
+interface AgentPhoneSendOptions {
+  readonly agentphoneAgentId: string;
+  readonly toNumber: string;
+  readonly replyToMessageId?: string | null;
+  readonly body: string;
+  readonly mediaUrl?: string | null;
+  readonly mediaUrls?: readonly string[] | null;
+  readonly channel?: "whatsapp";
+  readonly template?: {
+    readonly name: "okou_task_completed";
+    readonly language: "en_US";
+    readonly variables: readonly [string, string];
+  };
+}
+
+async function postAgentPhoneMessage(
+  opts: AgentPhoneSendOptions,
+  context: RequestLogContext | undefined,
   signal?: AbortSignal,
 ): Promise<AgentPhoneSentMessage> {
   const fromNumber =
@@ -213,7 +262,11 @@ export async function sendAgentPhoneMessage(
     if (!(failure instanceof HttpStatusError)) {
       throw failure;
     }
-    return await rejectAgentPhoneMessage(failure.response);
+    return await rejectAgentPhoneMessage(
+      failure.response,
+      opts.channel ?? "phone",
+      context,
+    );
   }
   const response = responseResult.value;
 
@@ -238,6 +291,19 @@ export async function sendAgentPhoneMessage(
     mediaUrls,
   };
 }
+
+export const sendAgentPhoneMessage$ = command(
+  ({ get }, opts: AgentPhoneSendOptions, signal?: AbortSignal) => {
+    return postAgentPhoneMessage(opts, get(requestLogContext$), signal);
+  },
+);
+
+// An accepted receipt must survive cancellation so multipart callers can record it.
+export const captureAgentPhoneSend$ = command(
+  ({ set }, opts: AgentPhoneSendOptions, signal: AbortSignal) => {
+    return settleIncludingAbort(set(sendAgentPhoneMessage$, opts, signal));
+  },
+);
 
 const agentPhoneReactionSchema = object({
   id: string().min(1),

@@ -1,3 +1,4 @@
+import { agentPhoneRateLimitResponse$ } from "./agentphone-send-rate-limit";
 import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
 import { agentphoneMessages } from "@okouai/db/schema/agentphone-message";
@@ -15,7 +16,7 @@ import { db$ } from "../external/db";
 import {
   getAgentPhoneConversationParticipants,
   isAgentPhoneApiError,
-  sendAgentPhoneMessage,
+  sendAgentPhoneMessage$,
   sendAgentPhoneReaction,
 } from "../external/agentphone-client";
 import {
@@ -113,7 +114,8 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const text = appendIntegrationMessageFooter(body.text, footerText);
   const sendResult = await settle(
-    sendAgentPhoneMessage(
+    set(
+      sendAgentPhoneMessage$,
       {
         agentphoneAgentId,
         toNumber: phoneHandle,
@@ -124,7 +126,9 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (!sendResult.ok) {
-    const routeErr = agentPhoneRouteError(sendResult.error);
+    const routeErr =
+      set(agentPhoneRateLimitResponse$, sendResult.error) ??
+      agentPhoneRouteError(sendResult.error);
     if (routeErr) {
       return routeErr;
     }
@@ -405,7 +409,8 @@ const sendGroupMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const text = appendIntegrationMessageFooter(bodyResult.data.text, footerText);
   const sentResult = await settle(
     (async () => {
-      const sent = await sendAgentPhoneMessage(
+      const sent = await set(
+        sendAgentPhoneMessage$,
         {
           agentphoneAgentId: target.agentphoneAgentId,
           toNumber: bodyResult.data.groupId,
@@ -432,7 +437,9 @@ const sendGroupMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (!sentResult.ok) {
-    const response = agentPhoneRouteError(sentResult.error);
+    const response =
+      set(agentPhoneRateLimitResponse$, sentResult.error) ??
+      agentPhoneRouteError(sentResult.error);
     if (response) {
       return response;
     }

@@ -33,7 +33,7 @@ import { now } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
   isAgentPhoneApiError,
-  sendAgentPhoneMessage,
+  sendAgentPhoneMessage$,
 } from "../external/agentphone-client";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
@@ -834,7 +834,8 @@ export const sendAgentPhoneText$ = command(
             .limit(1);
     signal.throwIfAborted();
     for (const chunk of agentPhoneReplyChunks(body, event.channel)) {
-      const sent = await sendAgentPhoneMessage(
+      const sent = await set(
+        sendAgentPhoneMessage$,
         {
           ...(event.channel === "whatsapp"
             ? { channel: "whatsapp" as const }
@@ -949,7 +950,8 @@ const sendConnectPrompt$ = command(
         toNumber: normalizeAgentPhoneHandle(event.fromNumber, event.channel),
       };
       const sent = await settle(
-        sendAgentPhoneMessage(
+        set(
+          sendAgentPhoneMessage$,
           {
             ...recipient,
             body,
@@ -970,7 +972,8 @@ const sendConnectPrompt$ = command(
         // Only a confirmed content rejection permits another send. A timeout
         // or server error can leave the first message's outcome unknown.
         const greeting = await settle(
-          sendAgentPhoneMessage(
+          set(
+            sendAgentPhoneMessage$,
             {
               ...recipient,
               body: formatConnectPrompt(event, "reply"),

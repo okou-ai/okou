@@ -1835,7 +1835,8 @@ export function createBddIntegrationApi(context: TestContext) {
     async requestPhoneUploadComplete(
       actor: ApiTestUser | null,
       body: PhoneUploadCompleteBody & { groupId?: string },
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 502)[],
+      statuses: readonly (200 | 400 | 401 | 403 | 404 | 429 | 502)[],
+      extraHeaders?: Record<string, string>,
     ) {
       const client = setupApp({
         context,
@@ -1846,9 +1847,10 @@ export function createBddIntegrationApi(context: TestContext) {
         body.groupId
           ? client.completeGroup({
               headers,
+              extraHeaders,
               body: { ...body, groupId: body.groupId },
             })
-          : client.complete({ headers, body }),
+          : client.complete({ headers, extraHeaders, body }),
         statuses,
       );
     },
@@ -1874,7 +1876,7 @@ export function createBddIntegrationApi(context: TestContext) {
     async requestSendAgentPhoneGroupMessage(
       actor: ApiTestUser | null,
       body: SendAgentPhoneGroupMessageBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 502)[],
+      statuses: readonly (200 | 400 | 401 | 403 | 404 | 429 | 502)[],
     ) {
       const client = setupApp({
         context,
@@ -1910,7 +1912,7 @@ export function createBddIntegrationApi(context: TestContext) {
     async requestSendPhoneMessage(
       actor: ApiTestUser | null,
       body: SendPhoneMessageBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 502)[],
+      statuses: readonly (200 | 400 | 401 | 403 | 404 | 429 | 502)[],
     ) {
       const client = setupApp({
         context,
