@@ -4672,6 +4672,8 @@
       "promptLabel": "Prompt de onboarding",
       "promptTitle": "Personalize esta tarefa"
     },
+    "prefillSendFailed": "Não foi possível enviar o rascunho. Verifique os arquivos selecionados e tente novamente.",
+    "prefillUnavailable": "Este link expirou ou é inválido. Você pode escrever uma nova solicitação abaixo.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Pesquise na web, encontre pessoas e crie imagens com o Okou. Essas ferramentas vêm ativadas; você pode ajustá-las agora ou depois.",

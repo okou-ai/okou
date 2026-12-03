@@ -4594,6 +4594,8 @@
       "promptLabel": "新手引導提示詞",
       "promptTitle": "依你的需求調整任務"
     },
+    "prefillSendFailed": "草稿傳送失敗。請檢查所選附件並重試。",
+    "prefillUnavailable": "連結已失效。你可以在下方重新輸入。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "用 Okou 查資料、找人、產生圖片。這些工具預設開啟，你可以現在調整，也可以稍後再改。",

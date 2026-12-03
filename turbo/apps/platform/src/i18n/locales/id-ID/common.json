@@ -4594,6 +4594,8 @@
       "promptLabel": "Prompt onboarding",
       "promptTitle": "Sesuaikan tugas ini"
     },
+    "prefillSendFailed": "Draf gagal dikirim. Periksa file yang dipilih dan coba lagi.",
+    "prefillUnavailable": "Tautan ini kedaluwarsa atau tidak valid. Anda dapat menulis permintaan baru di bawah.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Riset web, temukan orang, dan buat gambar dengan Okou. Alat-alat ini aktif secara default; Anda bisa menyesuaikannya sekarang atau nanti.",

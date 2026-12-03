@@ -88,6 +88,12 @@ test.each([
       "&tgUserName=localuser",
     "#telegram",
   ],
+  [
+    "prefill-login-return",
+    "/onboarding",
+    "prefill=c7897d85-46e8-452a-ba78-c22f1053e0af",
+    "",
+  ],
 ] as const)(
   "%s Signing up from a protected %s link preserves its complete public return address",
   async (_id, path, query, hash) => {

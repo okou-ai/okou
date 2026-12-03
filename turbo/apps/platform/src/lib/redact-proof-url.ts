@@ -58,7 +58,7 @@ function redactAuthorizationUrl(value: string): string {
             ? ["redeemCode"]
             : [];
   let changed = false;
-  for (const key of keys) {
+  for (const key of [...keys, "prefill"]) {
     if (url.searchParams.has(key)) {
       url.searchParams.set(key, "[redacted]");
       changed = true;

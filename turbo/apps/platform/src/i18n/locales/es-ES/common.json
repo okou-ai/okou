@@ -4672,6 +4672,8 @@
       "promptLabel": "Prompt de incorporación",
       "promptTitle": "Haz tuya esta tarea"
     },
+    "prefillSendFailed": "No se pudo enviar el borrador. Revisa los archivos seleccionados e inténtalo de nuevo.",
+    "prefillUnavailable": "El enlace ha caducado o no es válido. Puedes escribir una nueva solicitud abajo.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Investiga en la web, encuentra personas y crea imágenes con Okou. Estas herramientas están activadas por defecto; puedes ajustarlas ahora o más adelante.",
