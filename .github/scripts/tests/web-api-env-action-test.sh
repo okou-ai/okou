@@ -247,7 +247,7 @@ run_action() {
   repo_vars_json="$(jq -c '. + {
     R2_STATIC_BUCKET_NAME: "static-releases",
     R2_PREFILL_BUCKET_NAME: "prefill-prod-fixture",
-    R2_PREFILL_BUCKET_NAME_DEV: "prefill-preview-fixture"
+    MARKETING_PREFILL_READER_REF: "pr-123"
   }' <<< "$repo_vars_json")"
   repo_secrets_json="$(jq -c '. + {
     DISCORD_OAUTH_CLIENT_SECRET: "github-discord-oauth-secret",
@@ -255,6 +255,7 @@ run_action() {
     R2_STATIC_SECRET_ACCESS_KEY: "static-release-secret",
     R2_PREFILL_ACCESS_KEY_ID: "prefill-prod-key",
     R2_PREFILL_SECRET_ACCESS_KEY: "prefill-prod-secret",
+    R2_PREFILL_PREVIEW_BUCKET_NAME: "prefill-preview-fixture",
     R2_PREFILL_ACCESS_KEY_ID_DEV: "prefill-preview-key",
     R2_PREFILL_SECRET_ACCESS_KEY_DEV: "prefill-preview-secret",
     APNS_PRIVATE_KEY_BASE64: "github-apns-test-key",
@@ -617,10 +618,25 @@ assert_env_value "$production_api_env_file" R2_PREFILL_SECRET_ACCESS_KEY "prefil
 
 prefill_dir="$(mktemp -d)"
 TEMP_DIRS+=("$prefill_dir")
-run_action "$production_api_doppler_json" "$prefill_dir" api preview '{"R2_PREFILL_BUCKET_NAME_DEV":null}' > "$prefill_dir/no-bucket.log"
-assert_env_key_absent "$prefill_dir/web-api-api-preview.env" R2_PREFILL_BUCKET_NAME
-assert_env_key_absent "$prefill_dir/web-api-api-preview.env" R2_PREFILL_ACCESS_KEY_ID
-assert_env_key_absent "$prefill_dir/web-api-api-preview.env" R2_PREFILL_SECRET_ACCESS_KEY
+# Clearing the selection rolls back the reader. A configured key may also be
+# present while another PR or the shared staging deployment is being built.
+assert_prefill_preview_off() {
+  local ref="$1"
+  local selection="$2"
+  local overrides key
+  overrides="$(jq -nc --arg selected "$selection" '{MARKETING_PREFILL_READER_REF: $selected}')"
+  run_action "$production_api_doppler_json" "$prefill_dir" api preview "$overrides" '{}' "$ref" > "$prefill_dir/off.log"
+  for key in R2_PREFILL_BUCKET_NAME R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_SECRET_ACCESS_KEY; do
+    assert_env_key_absent "$prefill_dir/web-api-api-preview.env" "$key"
+  done
+}
+assert_prefill_preview_off pr-123 ""
+assert_prefill_preview_off pr-124 pr-123
+assert_prefill_preview_off staging-123456789abc staging-123456789abc
+if run_action "$production_api_doppler_json" "$prefill_dir" api preview '{}' '{"R2_PREFILL_PREVIEW_BUCKET_NAME":null}' > "$prefill_dir/missing-bucket.log" 2>&1; then
+  fail "selected preview requires its dedicated bucket"
+fi
+assert_contains "$(cat "$prefill_dir/missing-bucket.log")" "R2_PREFILL_PREVIEW_BUCKET_NAME is missing"
 if run_action "$production_api_doppler_json" "$prefill_dir" api preview '{}' '{"R2_PREFILL_SECRET_ACCESS_KEY_DEV":null}' > "$prefill_dir/missing-secret.log" 2>&1; then
   fail "configured preview prefill bucket requires its dedicated reader credentials"
 fi
