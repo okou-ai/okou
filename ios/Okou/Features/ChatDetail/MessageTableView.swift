@@ -56,7 +56,6 @@ struct MessageTableView: View {
     .fontWeight(row == 0 ? .semibold : .regular)
     .lineSpacing(lineSpacing)
     .multilineTextAlignment(alignment.text)
-    .foregroundStyle(OkouColor.foreground)
     .padding(.vertical, MessageTableLayout.verticalPadding)
     .padding(.horizontal, MessageTableLayout.horizontalPadding)
     .frame(maxWidth: .infinity, alignment: alignment.frame)
