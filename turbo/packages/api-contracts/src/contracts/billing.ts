@@ -91,6 +91,9 @@ const concurrencySubscriptionSchema = object({
 });
 
 const billingStatusResponseSchema = object({
+  // Older API deployments omit these fields. A missing entitlement has no plan key.
+  orgId: string().optional(),
+  planKey: string().nullable().optional(),
   tier: string(),
   status: zEnum(["active", "suspended"]),
   canBuyConcurrency: boolean(),

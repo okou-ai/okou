@@ -72,6 +72,8 @@ interface BillingOrgRow {
 }
 
 interface BillingStatusResponse {
+  orgId: string;
+  planKey: string | null;
   tier: string;
   status: OrgPlanCapabilities["status"];
   canBuyConcurrency: boolean;
@@ -373,6 +375,7 @@ function hasManageablePlanSubscription(org: BillingOrgRow): boolean {
 
 function billingStatusResponse(args: {
   orgId: string;
+  planKey: string | null;
   org: BillingOrgRow | undefined;
   canBuyConcurrency: boolean;
   canBuyCredits: boolean;
@@ -400,6 +403,8 @@ function billingStatusResponse(args: {
     : args.baseConcurrencyLimit;
 
   return {
+    orgId: args.orgId,
+    planKey: args.planKey,
     tier: org.tier,
     canBuyConcurrency: args.canBuyConcurrency,
     concurrencyPurchaseReviewAvailable: true,
@@ -506,6 +511,7 @@ function billingCapabilityResponseFields(
   capabilities: OrgPlanCapabilities | null,
 ) {
   return {
+    planKey: capabilities?.planKey ?? null,
     canBuyConcurrency: capabilities?.canBuyConcurrency ?? false,
     canBuyCredits: capabilities?.canBuyCredits ?? false,
     showUsagePack: capabilities?.showUsagePack === true,
