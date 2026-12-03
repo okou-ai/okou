@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { runnersBuiltinFirewallsResolveContract } from "@okouai/api-contracts/contracts/runners";
+import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -43,7 +43,7 @@ test("serves the existing catalog through discovery, detail and authenticated Ru
   ).toContain("gitlab");
   const firewalls = await accept(
     setupApp({ context, routes: runnersRoutes })(
-      runnersBuiltinFirewallsResolveContract,
+      runnersBuiltinFirewallCatalogContract,
     ).get({
       headers: {
         authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,

@@ -3,7 +3,7 @@ import { integrationsHeartbeatContract } from "../contracts/integrations-heartbe
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
-  runnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract,
 } from "../contracts/runners";
@@ -63,7 +63,7 @@ const runtimeServiceRouteBindings = [
   {
     id: "runners.builtinFirewalls.get",
     owner: "runner",
-    route: runnersBuiltinFirewallsResolveContract.get,
+    route: runnersBuiltinFirewallCatalogContract.get,
   },
   {
     id: "runners.connectorRuntime.sync",

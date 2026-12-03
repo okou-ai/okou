@@ -53,7 +53,7 @@ pub(super) enum ConnectorRuntimeSyncOutcome {
 }
 
 #[derive(Debug)]
-pub(super) enum BuiltinFirewallCatalogResolveOutcome {
+pub(super) enum BuiltinFirewallCatalogOutcome {
     Unchanged,
     Full {
         catalog: BuiltinFirewallCatalog,
@@ -717,11 +717,11 @@ impl ApiClient {
             .json(&serde_json::json!({ "targets": targets }))
     }
 
-    pub(super) async fn resolve_builtin_firewall_catalog(
+    pub(super) async fn get_builtin_firewall_catalog(
         &self,
         validator: Option<&HeaderValue>,
-    ) -> ProviderResult<BuiltinFirewallCatalogResolveOutcome> {
-        const LABEL: &str = "builtin firewall catalog resolve";
+    ) -> ProviderResult<BuiltinFirewallCatalogOutcome> {
+        const LABEL: &str = "builtin firewall catalog GET";
 
         let request = self
             .http
@@ -736,7 +736,7 @@ impl ApiClient {
         let status = resp.status();
         if status == StatusCode::NOT_MODIFIED {
             return if validator.is_some() {
-                Ok(BuiltinFirewallCatalogResolveOutcome::Unchanged)
+                Ok(BuiltinFirewallCatalogOutcome::Unchanged)
             } else {
                 Err(ProviderError::Api(format!(
                     "{LABEL} returned 304 without a conditional GET"
@@ -815,13 +815,11 @@ impl ApiClient {
         let catalog: BuiltinFirewallCatalog = serde_json::from_slice(&body)
             .or_else(|_| decode_api_json_bytes(&body))
             .map_err(|e| ProviderError::Api(format!("{LABEL} decode: {e}")))?;
-        catalog.validate_for_api_response().map_err(|e| {
-            ProviderError::Api(format!(
-                "builtin firewall catalog resolve invalid catalog: {e}"
-            ))
-        })?;
+        catalog
+            .validate_for_api_response()
+            .map_err(|e| ProviderError::Api(format!("{LABEL} invalid catalog: {e}")))?;
         let validator = resp.headers().get(ETAG).cloned();
-        Ok(BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator })
+        Ok(BuiltinFirewallCatalogOutcome::Full { catalog, validator })
     }
 }
 

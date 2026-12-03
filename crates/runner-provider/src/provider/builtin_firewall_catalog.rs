@@ -71,7 +71,7 @@ use api_contracts::generated::constants::runners::{
     BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION, BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
 };
 
-use super::api::{ApiClient, BuiltinFirewallCatalogResolveOutcome, DegradationEpisodeTracker};
+use super::api::{ApiClient, BuiltinFirewallCatalogOutcome, DegradationEpisodeTracker};
 use super::worker_join::join_retained_worker;
 use crate::duration::duration_ms;
 use crate::error::{
@@ -590,26 +590,26 @@ async fn refresh_once(
 
     loop {
         let validator = validated.as_ref().map(|current| &current.validator);
-        let resolved = tokio::select! {
+        let outcome = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(initial_refresh_cancelled_error()),
-            result = api.resolve_builtin_firewall_catalog(validator) => result?,
+            result = api.get_builtin_firewall_catalog(validator) => result?,
         };
         if cancel.is_cancelled() {
             return Err(initial_refresh_cancelled_error());
         }
-        match resolved {
-            BuiltinFirewallCatalogResolveOutcome::Unchanged => {
+        match outcome {
+            BuiltinFirewallCatalogOutcome::Unchanged => {
                 if let Some(current) = &validated
                     && CatalogFileIdentity::read(cache_path).await == Some(current.file_identity)
                 {
                     return Ok(validated);
                 }
-                // The file changed during the request. An unconditional resolve
+                // The file changed during the request. An unconditional GET
                 // must return a full catalog before the refresh can succeed.
                 validated = None;
             }
-            BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator } => {
+            BuiltinFirewallCatalogOutcome::Full { catalog, validator } => {
                 let file_identity = write_catalog_cache(cache_path, lock_path, catalog).await?;
                 return Ok(validator
                     .zip(file_identity)

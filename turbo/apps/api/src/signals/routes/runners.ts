@@ -5,7 +5,7 @@ import {
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
   CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
-  runnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract,
   runnersSteerContract,
@@ -550,7 +550,7 @@ export const runnersRoutes: readonly RouteEntry[] = [
     handler: connectorRuntimeSyncInner$,
   },
   {
-    route: runnersBuiltinFirewallsResolveContract.get,
+    route: runnersBuiltinFirewallCatalogContract.get,
     handler: builtinFirewallsGet$,
   },
   {

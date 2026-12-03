@@ -1647,7 +1647,7 @@ export const clientContractImportManifest = [
   {
     module: "runners",
     contracts: [
-      "runnersBuiltinFirewallsResolveContract",
+      "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",
       "runnersHeartbeatContract",

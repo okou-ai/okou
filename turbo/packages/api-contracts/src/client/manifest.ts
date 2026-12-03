@@ -705,7 +705,7 @@ export const clientDescriptorManifest = [
   {
     module: "runners",
     contracts: [
-      "runnersBuiltinFirewallsResolveContract",
+      "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",
       "runnersHeartbeatContract",
