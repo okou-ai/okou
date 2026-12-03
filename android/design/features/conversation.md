@@ -206,8 +206,8 @@ for active work. Pause animation outside the foreground and viewport.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
 ripple. Tint the inline glyph with the same `OnSurfaceVariant` as the
-activity text. Use the standard `OnSurface` foreground for the app bar
-Stop. Its accessible name is `Stop task`.
+activity text. Use the default Material 3 `IconButton` foreground in
+the app bar. The accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
