@@ -1676,10 +1676,8 @@
       "attach": "Allega",
       "fileTooLarge": "{{filename}} supera il limite di 5 GB",
       "googleDrivePicker": {
-        "accountChoice": "Account per questo caricamento",
         "action": "Carica da Google Drive",
-        "authorizationError": "Impossibile aprire Google Drive. Controlla le autorizzazioni dei popup e le impostazioni delle origini consentite in Google Cloud, poi riprova.",
-        "switchAccount": "Cambia account"
+        "authorizationError": "Impossibile aprire Google Drive. Controlla le autorizzazioni dei popup e le impostazioni delle origini consentite in Google Cloud, poi riprova."
       },
       "imageUnavailable": "[Immagine non disponibile: {{filename}}]",
       "loadingFile": "Caricamento in corso {{filename}}",

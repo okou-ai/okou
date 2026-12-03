@@ -1647,10 +1647,8 @@
       "attach": "Lampirkan",
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
       "googleDrivePicker": {
-        "accountChoice": "Akun untuk unggahan ini",
         "action": "Unggah dari Google Drive",
-        "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
-        "switchAccount": "Ganti akun"
+        "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi."
       },
       "imageUnavailable": "[Gambar tidak tersedia: {{filename}}]",
       "loadingFile": "Memuat {{filename}}",

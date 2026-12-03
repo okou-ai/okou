@@ -1,5 +1,5 @@
 import { fireEvent, waitFor } from "@testing-library/react";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
@@ -8,7 +8,10 @@ const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 /** Controllable external Picker callbacks and provider UI, not application UI. */
 export function installGoogleSdk(
   context: TestContext,
-  { loaded = true }: { readonly loaded?: boolean } = {},
+  {
+    loaded = true,
+    token = "picker-account-b",
+  }: { readonly loaded?: boolean; readonly token?: string } = {},
 ) {
   const picked: google.picker.ResponseObject = {
     action: "picked",
@@ -110,10 +113,28 @@ export function installGoogleSdk(
       };
     }
   }
-  const initTokenClient = vi.fn<() => never>(() => {
-    throw new Error("Picker must use the Connector session access token");
-  });
-  const accounts = { oauth2: { initTokenClient } };
+  const initTokenClient = vi.fn<typeof google.accounts.oauth2.initTokenClient>(
+    (config: google.accounts.oauth2.TokenClientConfig) => {
+      return {
+        requestAccessToken(
+          options?: google.accounts.oauth2.OverridableTokenClientConfig,
+        ) {
+          expect(options?.prompt).toBe("select_account");
+          config.callback?.({
+            access_token: token,
+          } as google.accounts.oauth2.TokenResponse);
+        },
+      };
+    },
+  );
+  const accounts = {
+    oauth2: {
+      initTokenClient,
+      hasGrantedAllScopes: () => {
+        return true;
+      },
+    },
+  };
   const picker = {
     DocsView,
     PickerBuilder,

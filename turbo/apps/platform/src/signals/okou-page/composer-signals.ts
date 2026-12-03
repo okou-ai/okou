@@ -1,6 +1,5 @@
 import {
   createGoogleDrivePickerSignals,
-  drivePickerMenuItemId,
   type GoogleDrivePickerSignals,
 } from "./google-drive-picker.ts";
 import {
@@ -636,13 +635,8 @@ export function createComposerSignals(
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const connectorCompletion = createComposerConnectorCompletion(connector);
   const googleDrivePicker = createGoogleDrivePickerSignals({
-    threadId: options.threadId,
-    connector,
-    refreshConnectors$: connectorCompletion.refreshConnectors$,
-    appendDriveReferences$: workflowComposer.appendDriveReferences$,
-    openAccountSubmenu$: command(({ set }) => {
-      set(ui.addMenu.setSubmenuOpen$, drivePickerMenuItemId, true);
-    }),
+    uploadAttachment$: draft.uploadAttachment$,
+    saveDraft$: options.draft.save$,
   });
   return {
     threadId: options.threadId,

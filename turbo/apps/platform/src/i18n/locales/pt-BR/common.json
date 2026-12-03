@@ -1676,10 +1676,8 @@
       "attach": "Anexar",
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
       "googleDrivePicker": {
-        "accountChoice": "Conta para este upload",
         "action": "Fazer upload do Google Drive",
-        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
-        "switchAccount": "Trocar de conta"
+        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente."
       },
       "imageUnavailable": "[Imagem indisponível: {{filename}}]",
       "loadingFile": "Carregando {{filename}}",

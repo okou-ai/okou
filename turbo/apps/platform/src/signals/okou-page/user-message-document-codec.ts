@@ -24,12 +24,6 @@ import type {
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 
-import {
-  DRIVE_REFERENCE_NODE,
-  driveReferenceDraftText,
-  driveReferenceFromAttrs,
-  splitDriveReferenceDraftText,
-} from "../../lib/google-drive-picker.ts";
 import { i18n } from "../../i18n/index.ts";
 import type { RestorableAttachment } from "./chat-draft.ts";
 import { formatFeedbackPrompt, type FeedbackSource } from "./chat-feedback.ts";
@@ -187,7 +181,6 @@ function inlineTemplatePart(
 function appendParagraphParts(
   paragraph: ProseMirrorNode,
   parts: UserMessagePart[],
-  keepDriveMetadata = false,
 ): boolean {
   for (let index = 0; index < paragraph.childCount; index++) {
     const node = paragraph.child(index);
@@ -196,17 +189,6 @@ function appendParagraphParts(
         return false;
       }
       appendTextPart(parts, node.text);
-      continue;
-    }
-    if (node.type.name === DRIVE_REFERENCE_NODE) {
-      const reference = driveReferenceFromAttrs(node.attrs);
-      if (!reference) {
-        return false;
-      }
-      appendTextPart(
-        parts,
-        keepDriveMetadata ? driveReferenceDraftText(reference) : reference.url,
-      );
       continue;
     }
     if (node.type.name === "hardBreak") {
@@ -541,7 +523,6 @@ function completedEditorDraft(
 function editorDocToDraftDocument(
   document: ProseMirrorNode,
   context: EditorDocumentContext = {},
-  keepDriveMetadata = false,
 ): EditorDraftDocument | null {
   if (document.type.name !== "doc") {
     return null;
@@ -585,7 +566,7 @@ function editorDocToDraftDocument(
     if (previousPromptSection === "paragraph") {
       appendTextPart(parts, "\n");
     }
-    if (!appendParagraphParts(node, parts, keepDriveMetadata)) {
+    if (!appendParagraphParts(node, parts)) {
       return null;
     }
     previousPromptSection = "paragraph";
@@ -610,19 +591,14 @@ export function createEditorDocumentSnapshot(
   additionalInfo?: string,
   defaultVoiceClipIds?: readonly string[],
 ): EditorDocumentSnapshot {
-  const serialize = (
-    context: EditorDocumentContext,
-    keepDriveMetadata: boolean,
+  const toDraft = (
+    context: EditorDocumentContext = {},
   ): EditorDraftDocument | null => {
     const voiceClipIds = context.voiceClipIds ?? defaultVoiceClipIds;
-    const draft = editorDocToDraftDocument(
-      document,
-      {
-        ...context,
-        ...(voiceClipIds ? { voiceClipIds } : {}),
-      },
-      keepDriveMetadata,
-    );
+    const draft = editorDocToDraftDocument(document, {
+      ...context,
+      ...(voiceClipIds ? { voiceClipIds } : {}),
+    });
     if (!draft || !additionalInfo) {
       return draft;
     }
@@ -641,11 +617,9 @@ export function createEditorDocumentSnapshot(
       return document.toJSON();
     },
     toMessageDocument(context: EditorDocumentContext = {}) {
-      return serialize(context, false)?.userMessage ?? null;
+      return toDraft(context)?.userMessage ?? null;
     },
-    toDraft(context: EditorDocumentContext = {}) {
-      return serialize(context, true);
-    },
+    toDraft,
   });
 }
 
@@ -865,7 +839,10 @@ function appendRestoredText(state: RestoredEditorState, text: string): void {
   const lines = text.split("\n");
   for (const [index, line] of lines.entries()) {
     if (line.length > 0) {
-      state.paragraphContent.push(...splitDriveReferenceDraftText(line));
+      state.paragraphContent.push({
+        type: "text",
+        text: line,
+      });
       state.trailingParagraph = false;
     }
     if (index < lines.length - 1) {

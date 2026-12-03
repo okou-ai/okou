@@ -108,7 +108,7 @@ function createWorkspaceDraftSync(draft: DraftSignals) {
         url: result.info.url,
         filename: result.attachment.filename,
         contentType: result.info.contentType,
-        size: result.attachment.size,
+        size: result.info.size,
         ...(annotatedFileId ? { annotatedFileId } : {}),
         ...(annotations ? { annotations } : {}),
       };

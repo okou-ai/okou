@@ -191,8 +191,7 @@ function getTextDocumentPreviewIconMeta(
   if (
     TEXT_FILE_RE.test(lower) ||
     type.startsWith("text/") ||
-    type.endsWith("/xml") ||
-    type.endsWith("+xml") ||
+    /[/+]xml$/u.test(type) ||
     type.includes("yaml")
   ) {
     return { label: ext || "TXT", bandClassName: "bg-[#64748B]" };
@@ -283,7 +282,7 @@ function getStructuredFilePreviewIconMeta(
   return null;
 }
 
-export function getFilePreviewIconMeta(
+function getFilePreviewIconMeta(
   filename: string,
   contentType?: string,
 ): FilePreviewIconMeta {

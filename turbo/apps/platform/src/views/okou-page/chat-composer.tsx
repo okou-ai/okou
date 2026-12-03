@@ -1,4 +1,3 @@
-import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -103,6 +102,7 @@ import {
   Mic,
   Monitor,
   Paperclip,
+  FolderOpen,
   Plug,
   Plus,
   Square,
@@ -2833,7 +2833,11 @@ function useComposerAddMenuGroups(
   const { t } = useTranslation();
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
-  const drive = useGoogleDrivePickerMenuItem(signals);
+  const pickerEnabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
+  const pickerPreparation = useLoadableState(signals.googleDrivePicker.ready$);
+  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
+  const chooseDriveFiles = useSet(signals.googleDrivePicker.choose$);
+  const pageSignal = useGet(pageSignal$);
   const project = useComposerProjectMenuItem(signals);
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
@@ -2858,7 +2862,23 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
-      ...(drive ? [drive] : []),
+      ...(pickerEnabled
+        ? [
+            {
+              id: "google-drive-picker",
+              Icon: FolderOpen,
+              label: t(($) => {
+                return $.chat.attachments.googleDrivePicker.action;
+              }),
+              onSelect: () => {
+                if (pickerPreparation === "hasError") {
+                  detach(preparePicker(pageSignal), Reason.DomCallback);
+                }
+                detach(chooseDriveFiles(pageSignal), Reason.DomCallback);
+              },
+            },
+          ]
+        : []),
       ...(project ? [project] : []),
     ],
     [
@@ -2892,9 +2912,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         signals={signals.addMenu}
         groups={groups}
         onOpen={() => {
-          // Resolve the account before the item click so any required
-          // Connector authorization can open with browser user activation.
-          // A running preparation is kept: a selection may be waiting on it.
+          // Preload Google SDKs so the item click can open authorization.
           if (pickerEnabled && pickerPreparation !== "loading") {
             detach(preparePicker(pageSignal), Reason.DomCallback);
           }
