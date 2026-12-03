@@ -1,5 +1,7 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
@@ -15,10 +17,13 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
@@ -69,6 +74,18 @@ const calendarOauthCallback = setupApp({
   context,
   routes: builtinConnectorsSlugCallbackRoutes,
 })(builtinConnectorsSlugCallbackContract);
+const connectorAccountsApi = setupApp({
+  context,
+  routes: connectorAccountRoutes,
+})(connectorAccountsContract);
+const connectorAccessApi = setupApp({
+  context,
+  routes: chatConnectorAccessRoutes,
+})(chatConnectorAccessContract);
+const CALENDAR_TARGET = Object.freeze({
+  kind: "builtin" as const,
+  connectorSlug: "google-calendar" as const,
+});
 
 interface CalendarEvent {
   readonly id: string;
@@ -77,14 +94,21 @@ interface CalendarEvent {
   readonly summary?: string;
 }
 
+interface CalendarWatch {
+  readonly id: string;
+  readonly token: string;
+  readonly accessToken: string;
+}
+
 interface CalendarProvider {
   readonly incrementalReads: string[];
   readonly baselineTokens: string[];
   readonly watchTokens: string[];
   readonly stopTokens: string[];
+  readonly watches: readonly CalendarWatch[];
   stopStatus: number;
   incremental: CalendarEvent[];
-  channel(): { readonly id: string; readonly token: string };
+  channel(): CalendarWatch;
 }
 
 function bearer(request: Request): string {
@@ -93,12 +117,13 @@ function bearer(request: Request): string {
 
 /** Google Calendar API boundary for the member's connected accounts. */
 function mockCalendarProvider(baseline: CalendarEvent[]): CalendarProvider {
-  const watches: { id: string; token: string }[] = [];
+  const watches: CalendarWatch[] = [];
   const provider: CalendarProvider = {
     incrementalReads: [],
     baselineTokens: [],
     watchTokens: [],
     stopTokens: [],
+    watches,
     stopStatus: 204,
     incremental: [],
     channel() {
@@ -128,9 +153,10 @@ function mockCalendarProvider(baseline: CalendarEvent[]): CalendarProvider {
     http.post(
       `${CALENDAR_API}/calendars/:calendarId/events/watch`,
       async ({ request }) => {
-        provider.watchTokens.push(bearer(request));
+        const accessToken = bearer(request);
+        provider.watchTokens.push(accessToken);
         const body = (await request.json()) as { id: string; token: string };
-        watches.push({ id: body.id, token: body.token });
+        watches.push({ id: body.id, token: body.token, accessToken });
         return HttpResponse.json({
           id: body.id,
           resourceId: `resource-${body.id}`,
@@ -282,6 +308,196 @@ describe("POST /api/webhooks/google-calendar", () => {
 
     expect(response.body).toStrictEqual({ error: "Unauthorized" });
   });
+
+  it(
+    "webhooks-google-calendar-008 does not restore a denied Calendar default after deleting the last allowed account",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { provider, authenticate, workflowId } =
+        await setupCalendarAccountWorkspace();
+      const first = await addCalendarAccount(authenticate, "first");
+      const second = await addCalendarAccount(authenticate, "second");
+      const created = await accept(
+        calendarAutomations.create({
+          headers: authenticate(),
+          params: { workflowId },
+          body: { kind: "event", eventType: "google-calendar-event-created" },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      const [firstWatch] = provider.watches;
+      if (!firstWatch) {
+        throw new Error("Expected initial Calendar watch on default account");
+      }
+      expect(firstWatch.accessToken).toBe(first.accessToken);
+
+      const denied = await accept(
+        connectorAccessApi.updateAccountPolicy({
+          headers: authenticate(),
+          params: { connectionId: first.connectionId },
+          body: { target: CALENDAR_TARGET, policy: "deny" },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      expect(denied.body).toMatchObject({
+        connectionId: first.connectionId,
+        allowed: false,
+        enabled: false,
+      });
+
+      const secondWatch = provider.watches[1];
+      if (!secondWatch) {
+        throw new Error(
+          "Expected Calendar watch to move to the remaining allowed account",
+        );
+      }
+      expect(secondWatch.accessToken).toBe(second.accessToken);
+
+      const deleted = await accept(
+        connectorAccountsApi.delete({
+          headers: authenticate(),
+          params: { connectionId: second.connectionId },
+          body: { target: CALENDAR_TARGET },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      expect(deleted.body.deletedConnectionId).toBe(second.connectionId);
+
+      const policies = await accept(
+        connectorAccessApi.accountPolicies({
+          headers: authenticate(),
+          query: CALENDAR_TARGET,
+        }),
+        [200],
+      );
+      expect(policies.body).toStrictEqual([
+        expect.objectContaining({
+          connectionId: first.connectionId,
+          allowed: false,
+          enabled: false,
+        }),
+      ]);
+
+      await accept(notifyFast(firstWatch), [401]);
+      await accept(notifyFast(secondWatch), [401]);
+
+      await accept(
+        calendarAutomations.enable({
+          headers: authenticate(),
+          params: { id: created.body.id },
+          body: undefined,
+        }),
+        [400],
+      );
+    },
+  );
+
+  it(
+    "webhooks-google-calendar-011 reconciles Calendar watches across default deletion and first-account re-add",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { provider, authenticate, workflowId } =
+        await setupCalendarAccountWorkspace();
+      const first = await addCalendarAccount(authenticate, "first");
+      const created = await accept(
+        calendarAutomations.create({
+          headers: authenticate(),
+          params: { workflowId },
+          body: { kind: "event", eventType: "google-calendar-event-created" },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      const second = await addCalendarAccount(authenticate, "second");
+
+      const [firstWatch] = provider.watches;
+      if (!firstWatch) {
+        throw new Error("Expected initial Calendar watch on first account");
+      }
+      expect(firstWatch.accessToken).toBe(first.accessToken);
+
+      const deletedFirst = await accept(
+        connectorAccountsApi.delete({
+          headers: authenticate(),
+          params: { connectionId: first.connectionId },
+          body: { target: CALENDAR_TARGET },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      expect(deletedFirst.body).toMatchObject({
+        deletedConnectionId: first.connectionId,
+        promotedDefaultConnectionId: second.connectionId,
+      });
+
+      const secondWatch = provider.watches[1];
+      if (!secondWatch) {
+        throw new Error(
+          "Expected Calendar watch to register on promoted second account",
+        );
+      }
+      expect(secondWatch.accessToken).toBe(second.accessToken);
+      expect(provider.stopTokens).toContain(first.accessToken);
+      await accept(notifyFast(firstWatch), [401]);
+      const activeSecond = await accept(notifyFast(secondWatch), [200]);
+      expect(activeSecond.body).toStrictEqual({
+        success: true,
+        watchStates: 1,
+        dispatched: 0,
+        duplicates: 0,
+      });
+
+      const deletedSecond = await accept(
+        connectorAccountsApi.delete({
+          headers: authenticate(),
+          params: { connectionId: second.connectionId },
+          body: { target: CALENDAR_TARGET },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      expect(deletedSecond.body).toMatchObject({
+        deletedConnectionId: second.connectionId,
+        promotedDefaultConnectionId: null,
+      });
+      expect(provider.stopTokens).toContain(second.accessToken);
+      await accept(notifyFast(secondWatch), [401]);
+
+      const readded = await addCalendarAccount(authenticate, "readded");
+      const readdedWatch = provider.watches[2];
+      if (!readdedWatch) {
+        throw new Error(
+          "Expected Calendar watch to reconcile onto re-added first account",
+        );
+      }
+      expect(readdedWatch.accessToken).toBe(readded.accessToken);
+      expect(readdedWatch.id).not.toBe(firstWatch.id);
+      expect(readdedWatch.id).not.toBe(secondWatch.id);
+
+      const activeReadded = await accept(notifyFast(readdedWatch), [200]);
+      expect(activeReadded.body).toStrictEqual({
+        success: true,
+        watchStates: 1,
+        dispatched: 0,
+        duplicates: 0,
+      });
+      await accept(notifyFast(firstWatch), [401]);
+      await accept(notifyFast(secondWatch), [401]);
+      const listed = await accept(
+        calendarAutomations.list({
+          headers: authenticate(),
+          params: { workflowId },
+        }),
+        [200],
+      );
+      expect(listed.body).toStrictEqual([
+        expect.objectContaining({ id: created.body.id, enabled: true }),
+      ]);
+    },
+  );
 });
 
 describe("Google Workspace Events subscription lifecycle", () => {
@@ -387,6 +603,80 @@ async function completeCalendarOauth(authorizationUrl: string, code: string) {
     [200],
   );
   expect(completed.body.status).toBe("success");
+}
+
+async function setupCalendarAccountWorkspace() {
+  const actor = {
+    userId: `user_${randomUUID()}`,
+    orgId: `org_${randomUUID()}`,
+    orgRole: "org:admin" as const,
+  };
+  const provider = mockCalendarProvider([]);
+  const mocks = createRouteMocks(context);
+  const authenticate = () => {
+    mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
+    return WORKSPACE_SESSION;
+  };
+  const createdWorkflow = await accept(
+    workflowsApi.create({
+      headers: authenticate(),
+      body: {
+        name: `calendar-${randomUUID().slice(0, 8)}`,
+        visibility: "private",
+      },
+    }),
+    [201],
+  );
+  return {
+    actor,
+    provider,
+    workflowId: createdWorkflow.body.id,
+    authenticate,
+  };
+}
+
+async function addCalendarAccount(
+  authenticate: () => typeof WORKSPACE_SESSION,
+  label: string,
+) {
+  const accessToken = `calendar-${label}-${randomUUID()}`;
+  const email = `calendar-${label}-${randomUUID()}@example.com`;
+  mockGoogleCalendarConnectorOAuth({
+    accessToken,
+    subject: `calendar-${label}-${randomUUID()}`,
+    email,
+  });
+  const oauthStarted = await accept(
+    calendarOauthStart.start({
+      headers: authenticate(),
+      params: { connectorSlug: "google-calendar" },
+      body: { authMethod: "oauth", account: { intent: "add" } },
+    }),
+    [200],
+  );
+  await completeCalendarOauth(
+    oauthStarted.body.authorizationUrl,
+    `code-${label}-${randomUUID()}`,
+  );
+  await flushWaitUntilForTest();
+  const listed = await accept(
+    connectorAccountsApi.connections({
+      headers: authenticate(),
+      query: CALENDAR_TARGET,
+    }),
+    [200],
+  );
+  const account = listed.body.connections.find((entry) => {
+    return entry.externalEmail === email;
+  });
+  if (!account) {
+    throw new Error(`Expected connected Google Calendar account for ${email}`);
+  }
+  return {
+    connectionId: account.id,
+    accessToken,
+    email,
+  };
 }
 
 async function setupFastCalendarAutomation() {
