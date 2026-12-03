@@ -2024,7 +2024,7 @@ function UploadProgressRing({
   percent,
 }: {
   filename: string;
-  percent: number;
+  percent: number | null;
 }) {
   const { t } = useTranslation();
   return (
@@ -2038,12 +2038,15 @@ function UploadProgressRing({
       )}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={percent}
+      aria-valuenow={percent ?? undefined}
       className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-background"
     >
       <svg
         viewBox="0 0 12 12"
-        className="h-2.5 w-2.5 -rotate-90"
+        className={cn(
+          "h-2.5 w-2.5 -rotate-90",
+          percent === null && "animate-spin motion-reduce:animate-none",
+        )}
         fill="none"
         aria-hidden="true"
       >
@@ -2061,7 +2064,7 @@ function UploadProgressRing({
           pathLength="100"
           strokeWidth="2"
           strokeDasharray="100"
-          strokeDashoffset={100 - percent}
+          strokeDashoffset={percent === null ? 75 : 100 - percent}
           className="stroke-primary"
         />
       </svg>
@@ -2152,13 +2155,9 @@ function AttachmentChip({
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const infoLoadable = useLoadable(attachment.fileInfo$);
-  const uploadedBytes = useGet(attachment.uploadedBytes$);
+  const uploadPercent = useGet(attachment.uploadPercent$);
   const preview = useLastResolved(attachment.preview$) ?? null;
   const uploading = infoLoadable.state === "loading";
-  const uploadPercent = Math.min(
-    99,
-    Math.floor((uploadedBytes / Math.max(1, attachment.size)) * 100),
-  );
   const url = preview?.url;
   const openAttachmentPreview = useSet(previewHost.openAttachmentPreview$);
   const annotations = useGet(attachment.annotations$);

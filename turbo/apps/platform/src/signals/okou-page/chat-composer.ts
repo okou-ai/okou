@@ -221,39 +221,11 @@ export function createComposerUiSignals() {
   const setRestoreFocus$ = command(({ set }, restoreFocus: boolean) => {
     set(internalAddMenuRestoreFocus$, restoreFocus);
   });
-  const addMenuOpen$ = state(false);
-  const addMenuSubmenu$ = state<string | null>(null);
-  const setAddMenuOpen$ = command(({ set }, open: boolean) => {
-    set(addMenuOpen$, open);
-    if (!open) {
-      set(addMenuSubmenu$, null);
-    }
-  });
-  const setSubmenuOpen$ = command(({ get, set }, id: string, open: boolean) => {
-    if (open) {
-      set(addMenuSubmenu$, id);
-      set(addMenuOpen$, true);
-    } else if (get(addMenuSubmenu$) === id) {
-      set(addMenuSubmenu$, null);
-    }
-  });
   const presentation = createPresentationTemplatePreviewSignals();
   const document = createDocumentTemplateSignals();
   return {
     model: createBasicComposerUiSignals(),
-    addMenu: {
-      triggerId: `composer-add-${crypto.randomUUID()}`,
-      restoreFocus$,
-      setRestoreFocus$,
-      open$: computed((get) => {
-        return get(addMenuOpen$);
-      }),
-      submenu$: computed((get) => {
-        return get(addMenuSubmenu$);
-      }),
-      setOpen$: setAddMenuOpen$,
-      setSubmenuOpen$,
-    },
+    addMenu: { restoreFocus$, setRestoreFocus$ },
     template: {
       ...createTemplatePreviewSignals(presentation, document),
       ...document,

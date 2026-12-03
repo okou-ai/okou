@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Plus, type LucideIcon } from "lucide-react";
+import { ChevronRight, Plus, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -35,10 +35,6 @@ export type ComposerAddMenuItem = ComposerAddMenuRow &
     | {
         /** The submenu's own menu items, rendered flat like the rows here. */
         readonly submenu: ReactNode;
-        readonly split?: {
-          readonly label: string;
-          readonly onSelect: () => void;
-        };
       }
   );
 
@@ -68,69 +64,12 @@ export type ComposerAddMenuGroup = readonly [
   ...ComposerAddMenuItem[],
 ];
 
-type AddMenuSubmenuItem = Extract<ComposerAddMenuItem, { submenu: ReactNode }>;
-
-function ComposerAddSubmenu({
-  item,
-  open,
-  onOpenChange,
-}: {
-  readonly item: AddMenuSubmenuItem;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-}) {
-  return (
-    <DropdownMenuSub open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuSubTrigger>
-        <ComposerAddMenuRowLabel item={item} />
-        <ChevronRight
-          className="ml-auto text-muted-foreground"
-          aria-hidden="true"
-        />
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent aria-label={item.label} className="w-64">
-        {item.submenu}
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
-  );
-}
-
-function ComposerSplitMenuItem({
-  item,
-  onSwitch,
-}: {
-  readonly item: AddMenuSubmenuItem & {
-    readonly split: NonNullable<AddMenuSubmenuItem["split"]>;
-  };
-  readonly onSwitch: () => void;
-}) {
-  return (
-    <div role="presentation" className="grid grid-cols-[minmax(0,1fr)_auto]">
-      <DropdownMenuItem onClick={item.split.onSelect}>
-        <item.Icon
-          className="shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <span className="min-w-0">{item.label}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem closeOnClick={false} onClick={onSwitch}>
-        {item.split.label}
-        <ChevronRight className="text-muted-foreground" aria-hidden="true" />
-      </DropdownMenuItem>
-    </div>
-  );
-}
-
 function ComposerAddMenuItems({
   groups,
   setRestoreFocus,
-  submenuId,
-  setSubmenuOpen,
 }: {
   readonly groups: readonly ComposerAddMenuGroup[];
   readonly setRestoreFocus: (restore: boolean) => void;
-  readonly submenuId: string | null;
-  readonly setSubmenuOpen: (id: string, open: boolean) => void;
 }) {
   return (
     <>
@@ -146,26 +85,22 @@ function ComposerAddMenuItems({
           ...separator,
           ...group.map((item) => {
             if ("submenu" in item) {
-              if (item.split) {
-                return (
-                  <ComposerSplitMenuItem
-                    key={item.id}
-                    item={{ ...item, split: item.split }}
-                    onSwitch={() => {
-                      setSubmenuOpen(item.id, true);
-                    }}
-                  />
-                );
-              }
               return (
-                <ComposerAddSubmenu
-                  key={item.id}
-                  item={item}
-                  open={submenuId === item.id}
-                  onOpenChange={(open) => {
-                    setSubmenuOpen(item.id, open);
-                  }}
-                />
+                <DropdownMenuSub key={item.id}>
+                  <DropdownMenuSubTrigger>
+                    <ComposerAddMenuRowLabel item={item} />
+                    <ChevronRight
+                      className="ml-auto text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent
+                    aria-label={item.label}
+                    className="w-64"
+                  >
+                    {item.submenu}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               );
             }
             return (
@@ -205,15 +140,6 @@ export function ComposerAddMenu({
   readonly onOpen?: () => void;
 }) {
   const { t } = useTranslation();
-  const { triggerId } = signals;
-  const open = useGet(signals.open$);
-  const submenuId = useGet(signals.submenu$);
-  const setOpen = useSet(signals.setOpen$);
-  const setSubmenuOpen = useSet(signals.setSubmenuOpen$);
-  const splitSubmenu = groups.flat().find((item) => {
-    return "submenu" in item && item.split !== undefined;
-  });
-  const activePane = splitSubmenu?.id === submenuId ? splitSubmenu : null;
   const restoreFocus = useSet(signals.restoreFocus$);
   const setRestoreFocus = useSet(signals.setRestoreFocus$);
   const label = t(($) => {
@@ -221,18 +147,14 @@ export function ComposerAddMenu({
   });
   return (
     <DropdownMenu
-      open={open}
-      triggerId={triggerId}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen);
-        if (nextOpen) {
+      onOpenChange={(open) => {
+        if (open) {
           setRestoreFocus(true);
           onOpen?.();
         }
       }}
     >
       <DropdownMenuTrigger
-        id={triggerId}
         render={
           <Button
             type="button"
@@ -251,43 +173,13 @@ export function ComposerAddMenu({
         side="top"
         sideOffset={8}
         aria-label={label}
-        className={
-          activePane
-            ? "w-64"
-            : splitSubmenu
-              ? "w-max min-w-56 max-w-[min(24rem,var(--available-width))]"
-              : "w-56"
-        }
+        className="w-56"
         finalFocus={restoreFocus}
       >
-        {activePane && "submenu" in activePane ? (
-          <>
-            <DropdownMenuItem
-              closeOnClick={false}
-              aria-label={t(($) => {
-                return $.chat.composer.slashActions.back;
-              })}
-              onClick={() => {
-                setSubmenuOpen(activePane.id, false);
-              }}
-            >
-              <ChevronLeft
-                className="text-muted-foreground"
-                aria-hidden="true"
-              />
-              {activePane.label}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {activePane.submenu}
-          </>
-        ) : (
-          <ComposerAddMenuItems
-            groups={groups}
-            setRestoreFocus={setRestoreFocus}
-            submenuId={submenuId}
-            setSubmenuOpen={setSubmenuOpen}
-          />
-        )}
+        <ComposerAddMenuItems
+          groups={groups}
+          setRestoreFocus={setRestoreFocus}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -30,10 +30,6 @@ export type ConnectorAccountConnectMode =
       readonly connectionId: string;
       readonly authMethod?: ConnectorAuthMethodId;
       readonly account?: ConnectorAccountConnection;
-      readonly resumePicker?: (
-        connectionId: string,
-        signal: AbortSignal,
-      ) => Promise<void>;
     };
 
 export interface ConnectorAccountMutationOptions {
