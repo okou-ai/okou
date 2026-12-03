@@ -5,13 +5,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastResolved,
-  useLoadableState,
-  useSet,
-} from "ccstate-react";
-import { FolderOpen } from "lucide-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { FolderOpen, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
@@ -27,9 +22,8 @@ export function useGoogleDrivePickerMenuItem(
   const accountLabel = useConnectorAccountLabel();
   const enabled = useLastResolved(googleDrivePickerEnabled$) ?? false;
   const choice = useGet(signals.googleDrivePicker.accountChoice$);
-  const preparation = useLoadableState(signals.googleDrivePicker.ready$);
-  const prepare = useSet(signals.googleDrivePicker.prepare$);
   const choose = useSet(signals.googleDrivePicker.choose$);
+  const focusAccountMenu = useSet(signals.addMenu.focusAccountMenu$);
   const signal = useGet(pageSignal$);
   if (!enabled) {
     return null;
@@ -37,32 +31,25 @@ export function useGoogleDrivePickerMenuItem(
   const row = {
     id: "google-drive-picker",
     Icon: FolderOpen,
-    disabled: preparation === "loading",
     label: t(($) => {
       return $.chat.attachments.googleDrivePicker.action;
     }),
   };
   const onSelect = () => {
-    if (preparation === "hasError") {
-      detach(prepare(signal), Reason.DomCallback);
-    }
     detach(choose(undefined, signal), Reason.DomCallback);
   };
-  if (!choice) {
-    return { ...row, onSelect };
-  }
   return {
     ...row,
     split: {
       label: t(($) => {
         return $.chat.attachments.googleDrivePicker.switchAccount;
       }),
-      ...(choice.selectedConnectionId ? { onSelect } : {}),
+      ...(choice.selectedId ? { onSelect } : {}),
     },
     submenu: (
-      <DropdownMenuGroup>
-        <DropdownMenuRadioGroup value={choice.selectedConnectionId ?? ""}>
-          {choice.accounts.map((account) => {
+      <DropdownMenuGroup ref={focusAccountMenu}>
+        <DropdownMenuRadioGroup value={choice.selectedId ?? ""}>
+          {choice.accounts?.map((account) => {
             const label = accountLabel(account);
             return (
               <DropdownMenuRadioItem
@@ -91,12 +78,29 @@ export function useGoogleDrivePickerMenuItem(
               </DropdownMenuRadioItem>
             );
           })}
+          {choice.temporaryAccounts.map((account) => {
+            return (
+              <DropdownMenuRadioItem
+                key={account.id}
+                value={account.id}
+                closeOnClick
+                title={account.email}
+                onClick={() => {
+                  detach(choose(account.id, signal), Reason.DomCallback);
+                }}
+              >
+                <span className="min-w-0 flex-1 truncate">{account.email}</span>
+                <DropdownMenuRadioItemIndicator />
+              </DropdownMenuRadioItem>
+            );
+          })}
         </DropdownMenuRadioGroup>
         <DropdownMenuItem
           onClick={() => {
             detach(choose(null, signal), Reason.DomCallback);
           }}
         >
+          <Plus className="text-muted-foreground" aria-hidden="true" />
           {t(($) => {
             return $.chat.attachments.googleDrivePicker.otherAccount;
           })}
