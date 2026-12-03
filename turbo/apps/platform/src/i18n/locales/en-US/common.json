@@ -6513,8 +6513,10 @@
       },
       "toasts": {
         "deleted": "Workspace deleted",
+        "invitationAlreadyAccepted": "This invitation has already been accepted.",
         "invitationRevoked": "Invitation revoked",
         "invitationSent": "Invitation sent to {{email}}",
+        "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",

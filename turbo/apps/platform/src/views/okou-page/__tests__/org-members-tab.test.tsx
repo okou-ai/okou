@@ -247,6 +247,84 @@ test.each([
     expect(screen.getByRole("heading", { name: "People" })).toBeInTheDocument();
   },
 );
+test.each([
+  [undefined, "Invitation revoked"],
+  ["INVITATION_ALREADY_ACCEPTED", "This invitation has already been accepted."],
+  ["INVITATION_UNAVAILABLE", "This invitation is no longer available."],
+] as const)(
+  "revoking a stale invitation refreshes People and shows one toast (%s)",
+  async (code, message) => {
+    roster();
+    const sentry = context.mocks.sentry();
+    initSentry();
+    context.mocks.api(orgInviteContract.revoke, ({ respond }) => {
+      const invitee = { ...member("Casey"), email: pending.email };
+      roster("admin", {
+        members:
+          code === "INVITATION_ALREADY_ACCEPTED"
+            ? [alice, bob, invitee]
+            : [alice, bob],
+        pendingInvitations: [],
+      });
+      return code
+        ? respond(409, { error: { code, message } })
+        : respond(200, { message: "Invitation revoked" });
+    });
+    await people();
+    const { menu } = await openActions(pending.email);
+    click(within(menu).getByText("Revoke invitation"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Revoke invitation?",
+    });
+    const reportsBeforeSubmit = sentry.reports.length;
+    click(await action("Revoke", dialog));
+    await expect(screen.findByText(message)).resolves.toBeInTheDocument();
+    const acceptedRows = code === "INVITATION_ALREADY_ACCEPTED" ? 1 : 0;
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+      expect(screen.queryAllByText(pending.email)).toHaveLength(acceptedRows);
+      expect(
+        screen.queryAllByRole("group", { name: pending.email }),
+      ).toHaveLength(acceptedRows);
+    });
+    const toasts = document.querySelectorAll("[data-sonner-toast]");
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toHaveAttribute("data-type", code ? "info" : "success");
+    expect(
+      sentry.reports.slice(reportsBeforeSubmit).filter((report) => {
+        return report.type === "exception";
+      }),
+    ).toHaveLength(0);
+  },
+);
+test("a different revoke conflict keeps the invitation open for retry", async () => {
+  roster();
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const message =
+    "Could not confirm the invitation status. Refresh the member list and try again.";
+  context.mocks.api(orgInviteContract.revoke, ({ respond }) => {
+    return respond(409, { error: { code: "CONFLICT", message } });
+  });
+  await people();
+  const { menu } = await openActions(pending.email);
+  click(within(menu).getByText("Revoke invitation"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Revoke invitation?",
+  });
+  const reportsBeforeSubmit = sentry.reports.length;
+  click(await action("Revoke", dialog));
+  await expect(screen.findByText(message)).resolves.toBeInTheDocument();
+  await expect(action("Revoke", dialog)).resolves.toBeEnabled();
+  await waitFor(() => {
+    expect(sentry.reports.slice(reportsBeforeSubmit)).toContainEqual(
+      expect.objectContaining({
+        type: "exception",
+        error: expect.objectContaining({ code: "CONFLICT", status: 409 }),
+      }),
+    );
+  });
+});
 function roleChanges() {
   context.mocks.api(orgMembersContract.updateRole, ({ body, respond }) => {
     roster("admin", {

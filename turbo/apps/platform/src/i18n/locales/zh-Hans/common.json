@@ -6492,8 +6492,10 @@
       },
       "toasts": {
         "deleted": "工作区已删除",
+        "invitationAlreadyAccepted": "对方已接受邀请。",
         "invitationRevoked": "邀请已撤销",
         "invitationSent": "邀请已发送至{{email}}",
+        "invitationUnavailable": "此邀请已失效。",
         "left": "你已退出该工作区",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已通过加入申请",

@@ -1,6 +1,10 @@
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
@@ -121,6 +125,111 @@ test.each([
       [500],
     );
 
+    expect(response.body).toStrictEqual({ error: "Internal server error" });
+  },
+);
+
+test.each([
+  ["revoked", 200, { message: "Invitation revoked" }],
+  ["accepted", 409, { error: { code: "INVITATION_ALREADY_ACCEPTED" } }],
+  ["expired", 409, { error: { code: "INVITATION_UNAVAILABLE" } }],
+  ["missing", 409, { error: { code: "INVITATION_UNAVAILABLE" } }],
+  ["pending", 409, { error: { code: "CONFLICT" } }],
+  ["outage", 500, { error: "Internal server error" }],
+] as const)(
+  "a legacy revoke racing a status change resolves the exact invitation (%s)",
+  async (finalState, status, body) => {
+    const { orgId } = await org();
+    const consumer = marketingRewardConsumer();
+    const invitationId = `inv_${randomUUID()}`;
+    let authority: typeof finalState = "pending";
+    server.use(
+      http.get(
+        `https://api.clerk.com/v1/organizations/${orgId}/invitations/${invitationId}`,
+        () => {
+          if (authority === "missing" || authority === "outage") {
+            return new HttpResponse(null, {
+              status: authority === "missing" ? 404 : 503,
+            });
+          }
+          return HttpResponse.json({
+            id: invitationId,
+            organization_id: orgId,
+            status: authority,
+            expires_at: 2_000_000_000_000,
+          });
+        },
+      ),
+    );
+    context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValueOnce(
+      { id: invitationId },
+    );
+    const client = setupApp({ context, routes: orgInviteRoutes })(
+      orgInviteContract,
+    );
+    await accept(
+      client.invite({
+        headers,
+        body: { email: `${randomUUID()}@example.com`, role: "member" },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    authority = finalState;
+    context.mocks.clerk.organizations.revokeOrganizationInvitation.mockRejectedValue(
+      new ClerkInvitationTestError("organization_invitation_not_pending", 404),
+    );
+    const revoke = () => {
+      return client.revoke({ headers, body: { invitationId } });
+    };
+    const response = await accept(revoke(), [status]);
+    expect(response.body).toMatchObject(body);
+    if (finalState === "revoked") {
+      await accept(revoke(), [200]);
+    }
+    await flushWaitUntilForTest();
+    const revocations = consumer.received.filter((event) => {
+      return (
+        event.type === "invitation.revoked" &&
+        event.invitationId === invitationId
+      );
+    });
+    expect(revocations).toHaveLength(finalState === "revoked" ? 1 : 0);
+  },
+);
+
+test.each([
+  ["resource_not_found", 404],
+  ["organization_invitation_not_pending", 500],
+] as const)(
+  "preserves a Clerk revoke failure outside the known status/code pair (%s, %i)",
+  async (code, status) => {
+    const { orgId } = await org();
+    const invitationId = `inv_${randomUUID()}`;
+    server.use(
+      http.get(
+        `https://api.clerk.com/v1/organizations/${orgId}/invitations/${invitationId}`,
+        () => {
+          return HttpResponse.json({
+            id: invitationId,
+            organization_id: orgId,
+            status: "revoked",
+            expires_at: 2_000_000_000_000,
+          });
+        },
+      ),
+    );
+    context.mocks.clerk.organizations.revokeOrganizationInvitation.mockRejectedValueOnce(
+      new ClerkInvitationTestError(code, status),
+    );
+    const response = await accept(
+      setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).revoke({
+        headers,
+        body: { invitationId },
+      }),
+      [500],
+    );
     expect(response.body).toStrictEqual({ error: "Internal server error" });
   },
 );

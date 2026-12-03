@@ -6492,8 +6492,10 @@
       },
       "toasts": {
         "deleted": "Ruang kerja dihapus",
+        "invitationAlreadyAccepted": "Undangan ini sudah diterima.",
         "invitationRevoked": "Undangan dicabut",
         "invitationSent": "Undangan dikirim ke {{email}}",
+        "invitationUnavailable": "Undangan ini sudah tidak tersedia.",
         "left": "Anda telah meninggalkan ruang kerja",
         "memberRemoved": "{{email}} dihapus",
         "membershipRequestAccepted": "Permintaan keanggotaan diterima",

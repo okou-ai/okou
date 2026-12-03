@@ -6492,8 +6492,10 @@
       },
       "toasts": {
         "deleted": "워크스페이스가 삭제되었습니다",
+        "invitationAlreadyAccepted": "이미 수락한 초대입니다.",
         "invitationRevoked": "초대가 취소되었습니다",
         "invitationSent": "{{email}} 님께 초대장이 전송되었습니다",
+        "invitationUnavailable": "더 이상 사용할 수 없는 초대입니다.",
         "left": "워크스페이스를 나갔습니다",
         "memberRemoved": "{{email}} 님이 제거되었습니다",
         "membershipRequestAccepted": "멤버십 요청이 승인되었습니다",

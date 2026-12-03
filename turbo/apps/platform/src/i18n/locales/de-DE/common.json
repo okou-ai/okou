@@ -6515,8 +6515,10 @@
       },
       "toasts": {
         "deleted": "Arbeitsbereich gelöscht",
+        "invitationAlreadyAccepted": "Diese Einladung wurde bereits angenommen.",
         "invitationRevoked": "Einladung widerrufen",
         "invitationSent": "Einladung gesendet an {{email}}",
+        "invitationUnavailable": "Diese Einladung ist nicht mehr verfügbar.",
         "left": "Sie haben den Arbeitsbereich verlassen",
         "memberRemoved": "{{email}} entfernt",
         "membershipRequestAccepted": "Mitgliedsantrag angenommen",

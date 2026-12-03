@@ -6515,8 +6515,10 @@
       },
       "toasts": {
         "deleted": "वर्कस्पेस हटा दिया गया",
+        "invitationAlreadyAccepted": "यह निमंत्रण पहले ही स्वीकार किया जा चुका है।",
         "invitationRevoked": "निमंत्रण रद्द कर दिया गया",
         "invitationSent": "{{email}} को निमंत्रण भेजा गया",
+        "invitationUnavailable": "यह निमंत्रण अब उपलब्ध नहीं है।",
         "left": "आपने वर्कस्पेस छोड़ दिया है",
         "memberRemoved": "{{email}} हटा दिया गया",
         "membershipRequestAccepted": "सदस्यता अनुरोध स्वीकार किया गया",
