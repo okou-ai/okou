@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.116.7"
+version = "0.116.8"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.5.26"
+version = "0.5.27"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2127,7 +2127,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.24.6"
+version = "0.24.7"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.262"
+version = "0.12.263"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.255.12"
+version = "0.255.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.28.10"
+version = "0.28.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4419,7 +4419,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.33.35"
+version = "0.33.36"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4564,7 +4564,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.31.10"
+version = "0.31.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4903,7 +4903,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.54.7"
+version = "0.54.8"
 dependencies = [
  "api-contracts",
  "async-trait",

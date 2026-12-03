@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.7](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.6...guest-control-client-v0.24.7) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** bind file write locks to path reservations ([#53082](https://github.com/okou-ai/okou/issues/53082)) ([142c43e](https://github.com/okou-ai/okou/commit/142c43e5e8b4af1cd051f8d8183bcac023c6aeb1))
+* **guest-control-client:** make fenced exec ownership complete ([#53075](https://github.com/okou-ai/okou/issues/53075)) ([d44d3ca](https://github.com/okou-ai/okou/commit/d44d3ca5204edf489a3f6c215216a2267df650bb))
+
 ## [0.24.6](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.5...guest-control-client-v0.24.6) (2026-12-02)
 
 

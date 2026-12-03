@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.255.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.12...runner-rs-v0.255.13) (2026-12-03)
+
+
+### Refactoring
+
+* **python:** share metadata assignment expression target scope ([#53080](https://github.com/okou-ai/okou/issues/53080)) ([ef9bc1b](https://github.com/okou-ai/okou/commit/ef9bc1b4ec047f3046055fd5985da016c16794b8))
+* **python:** unify rejected idle connection cleanup ([#53062](https://github.com/okou-ai/okou/issues/53062)) ([461f120](https://github.com/okou-ai/okou/commit/461f120d93f5b3943e7387826b29d8485a183ef2))
+
 ## [0.255.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.11...runner-rs-v0.255.12) (2026-12-02)
 
 
