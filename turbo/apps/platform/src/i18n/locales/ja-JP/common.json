@@ -6493,6 +6493,8 @@
       "toasts": {
         "deleted": "ワークスペースが削除されました",
         "invitationRevoked": "招待が取り消されました",
+        "invitationRevokeRateLimited": "招待の操作が集中しています。しばらくしてから、もう一度招待を取り消してください。",
+        "invitationSendRateLimited": "招待の操作が集中しています。しばらくしてから、もう一度招待を送信してください。",
         "invitationSent": "招待状が {{email}} に送信されました",
         "left": "ワークスペースを離れました",
         "memberRemoved": "{{email}} を削除しました",

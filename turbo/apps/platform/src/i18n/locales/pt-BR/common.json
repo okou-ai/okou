@@ -6587,6 +6587,8 @@
       "toasts": {
         "deleted": "Espaço de trabalho excluído",
         "invitationRevoked": "Convite revogado",
+        "invitationRevokeRateLimited": "Há muitas solicitações de convite. Tente revogar o convite novamente mais tarde.",
+        "invitationSendRateLimited": "Há muitas solicitações de convite. Tente enviar o convite novamente mais tarde.",
         "invitationSent": "Convite enviado para {{email}}",
         "left": "Você saiu do espaço de trabalho",
         "memberRemoved": "{{email}} removido",

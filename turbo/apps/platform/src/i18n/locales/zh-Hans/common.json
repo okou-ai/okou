@@ -6493,6 +6493,8 @@
       "toasts": {
         "deleted": "工作区已删除",
         "invitationRevoked": "邀请已撤销",
+        "invitationRevokeRateLimited": "邀请操作过于频繁，本次邀请未撤销。请稍后再试。",
+        "invitationSendRateLimited": "邀请操作过于频繁，本次邀请未发送。请稍后再试。",
         "invitationSent": "邀请已发送至{{email}}",
         "left": "你已退出该工作区",
         "memberRemoved": "已移除{{email}}",

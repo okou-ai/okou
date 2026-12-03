@@ -6493,6 +6493,8 @@
       "toasts": {
         "deleted": "Ruang kerja dihapus",
         "invitationRevoked": "Undangan dicabut",
+        "invitationRevokeRateLimited": "Terlalu banyak permintaan undangan. Coba batalkan undangan lagi nanti.",
+        "invitationSendRateLimited": "Terlalu banyak permintaan undangan. Coba kirim undangan lagi nanti.",
         "invitationSent": "Undangan dikirim ke {{email}}",
         "left": "Anda telah meninggalkan ruang kerja",
         "memberRemoved": "{{email}} dihapus",

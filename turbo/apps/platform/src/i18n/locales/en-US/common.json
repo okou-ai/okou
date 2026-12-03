@@ -6514,6 +6514,8 @@
       "toasts": {
         "deleted": "Workspace deleted",
         "invitationRevoked": "Invitation revoked",
+        "invitationRevokeRateLimited": "Too many invitation requests. Try revoking the invitation again later.",
+        "invitationSendRateLimited": "Too many invitation requests. Try sending the invitation again later.",
         "invitationSent": "Invitation sent to {{email}}",
         "left": "You have left the workspace",
         "memberRemoved": "Removed {{email}}",
