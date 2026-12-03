@@ -1,3 +1,4 @@
+import { command } from "ccstate";
 import {
   and,
   eq,
@@ -25,6 +26,7 @@ import {
   artifactShares,
 } from "@okouai/db/schema/artifact-share";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
+import { db$ } from "../external/db";
 import { ORG_SENTINEL_USER_ID } from "./feature-switch-scope";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 
@@ -33,8 +35,125 @@ export interface ArtifactEditorIdentity {
   readonly orgId?: string;
 }
 
+interface EditableArtifactCandidate {
+  readonly id: string;
+  readonly orgId: string;
+  readonly authorUserId: string;
+  readonly logicalKey: string;
+  readonly visibility: ArtifactVisibilityValue;
+  readonly organizationRole: ArtifactShareRole;
+  readonly publicRole: ArtifactShareRole;
+  readonly deletedAt?: Date | null;
+}
+
 const key = FeatureSwitchKey.ArtifactSharingRoles;
 const rollout = getStaffOrgRolloutDigests(key);
+
+/** Check whether artifact sharing roles are enabled for the resource workspace. */
+const isArtifactSharingRolesEnabledForOrg$ = command(
+  async ({ get }, orgId: string, signal: AbortSignal): Promise<boolean> => {
+    const [row] = await get(db$)
+      .select({ switches: userFeatureSwitches.switches })
+      .from(userFeatureSwitches)
+      .where(
+        and(
+          eq(userFeatureSwitches.orgId, orgId),
+          eq(userFeatureSwitches.userId, ORG_SENTINEL_USER_ID),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    const override = row?.switches?.[key];
+    return isFeatureEnabled(key, {
+      orgId,
+      ...(override !== undefined ? { overrides: { [key]: override } } : {}),
+    });
+  },
+);
+
+/** Check whether an already-loaded artifact is publicly editable. */
+export const isPublicEditorArtifact$ = command(
+  async (
+    { set },
+    artifact: EditableArtifactCandidate,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    if (
+      Boolean(artifact.deletedAt) ||
+      artifact.logicalKey.startsWith("shared-thread:") ||
+      artifact.visibility !== "public" ||
+      artifact.publicRole !== "editor"
+    ) {
+      return false;
+    }
+    return await set(
+      isArtifactSharingRolesEnabledForOrg$,
+      artifact.orgId,
+      signal,
+    );
+  },
+);
+
+/** Check editor access for a single loaded artifact with indexed point lookups. */
+export const canEditArtifact$ = command(
+  async (
+    { get, set },
+    artifact: EditableArtifactCandidate,
+    identity: ArtifactEditorIdentity,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    if (
+      Boolean(artifact.deletedAt) ||
+      artifact.logicalKey.startsWith("shared-thread:")
+    ) {
+      return false;
+    }
+    const isOwner =
+      identity.orgId !== undefined &&
+      artifact.orgId === identity.orgId &&
+      artifact.authorUserId === identity.userId;
+    const isPublicEditor =
+      artifact.visibility === "public" && artifact.publicRole === "editor";
+    const isWorkspaceEditor =
+      identity.orgId !== undefined &&
+      artifact.orgId === identity.orgId &&
+      artifact.visibility === "organization" &&
+      artifact.organizationRole === "editor";
+
+    if (
+      !isOwner &&
+      !isPublicEditor &&
+      !isWorkspaceEditor &&
+      artifact.visibility === "public"
+    ) {
+      return false;
+    }
+    const enabled = await set(
+      isArtifactSharingRolesEnabledForOrg$,
+      artifact.orgId,
+      signal,
+    );
+    if (!enabled) {
+      return false;
+    }
+    if (isOwner || isPublicEditor || isWorkspaceEditor) {
+      return true;
+    }
+    const [share] = await get(db$)
+      .select({ role: artifactShares.role })
+      .from(artifactShares)
+      .where(
+        and(
+          eq(artifactShares.userId, identity.userId),
+          eq(artifactShares.orgId, artifact.orgId),
+          eq(artifactShares.artifactId, artifact.id),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return share?.role === "editor";
+  },
+);
 
 /** Evaluate the resource workspace's switch, including for anonymous link visitors. */
 export function artifactSharingRolesEnabled() {

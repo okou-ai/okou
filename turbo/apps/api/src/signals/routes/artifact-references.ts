@@ -1,8 +1,7 @@
 import { editableFileArtifactId$ } from "../services/artifact-content-edits.service";
 import {
-  liveArtifactFile$,
-  findActiveArtifactForFile$,
   resolveInvitedArtifactFile$,
+  resolveLiveArtifactFile$,
 } from "../services/artifact-file-share-access.service";
 import { officialStaticTemplatePreview } from "@okouai/core/official-template-preview";
 import { inferMimetype } from "../../lib/mimetype";
@@ -76,9 +75,10 @@ const resolveFileReference$ = command(
   ) => {
     const { id, ownerKind } = args;
     const auth = get(authContext$);
-    const file = await set(liveArtifactFile$, id, signal);
+    const live = await set(resolveLiveArtifactFile$, id, signal);
     signal.throwIfAborted();
-    if (file) {
+    if (live) {
+      const { file, artifact: activeArtifact } = live;
       if (ownerKind === "html") {
         return notFound("Artifact unavailable");
       }
@@ -88,7 +88,7 @@ const resolveFileReference$ = command(
         }
         const invited = await set(
           resolveInvitedArtifactFile$,
-          { file, userId: auth.userId },
+          { file, userId: auth.userId, artifact: activeArtifact },
           signal,
         );
         const shared =
@@ -116,11 +116,6 @@ const resolveFileReference$ = command(
         signal,
       );
       const downloadUrl = await set(resolveArtifactDownloadUrl$, file, signal);
-      const activeArtifact = await set(
-        findActiveArtifactForFile$,
-        file,
-        signal,
-      );
       const previewImageUrl =
         activeArtifact?.thumbnail?.url ??
         (await set(
