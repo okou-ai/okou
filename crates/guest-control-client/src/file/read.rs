@@ -8,7 +8,7 @@ use crate::{
 
 use super::{
     MISSING_FILE_EXIT_CODE, file_exec_exit_code, normalize_file_exec_stderr,
-    read_regular_file_command, validate_guest_file_path,
+    read_regular_file_command, require_empty_file_result_stderr, validate_guest_file_path,
 };
 
 fn read_exec_output(
@@ -66,15 +66,10 @@ fn validate_read_exec_result(
                     format!("read_file missing result for {path} included {stdout_detail}"),
                 ));
             }
-            if !stderr.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "read_file missing result for {path} included stderr: {}",
-                        String::from_utf8_lossy(&stderr)
-                    ),
-                ));
-            }
+            require_empty_file_result_stderr(
+                format_args!("read_file missing result for {path}"),
+                &stderr,
+            )?;
             Ok(None)
         }
         0 => {
@@ -83,15 +78,7 @@ fn validate_read_exec_result(
                     "file {path} exceeded {max_bytes} bytes"
                 )));
             }
-            if !stderr.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "read_file result for {path} included stderr: {}",
-                        String::from_utf8_lossy(&stderr)
-                    ),
-                ));
-            }
+            require_empty_file_result_stderr(format_args!("read_file result for {path}"), &stderr)?;
             Ok(Some(stdout))
         }
         _ => Err(io::Error::other(format!(
