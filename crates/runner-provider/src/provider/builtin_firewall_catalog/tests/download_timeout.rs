@@ -189,7 +189,7 @@ async fn advance_download_time(elapsed: Duration) {
 }
 
 #[tokio::test]
-async fn initial_refresh_publishes_large_body_after_old_download_deadline() {
+async fn initial_refresh_publishes_large_body_after_delayed_download() {
     let (mut expected, body) = large_catalog();
     let mut peer = CatalogBodyPeer::start(body, None).await;
     let api = peer.api();
@@ -223,7 +223,7 @@ async fn initial_refresh_publishes_large_body_after_old_download_deadline() {
 }
 
 #[tokio::test]
-async fn incomplete_large_body_still_times_out_and_preserves_last_good_cache() {
+async fn incomplete_large_body_times_out_and_preserves_last_good_cache() {
     let (_, body) = large_catalog();
     let body_len = u64::try_from(body.len()).unwrap();
     let mut peer = CatalogBodyPeer::start(body, Some(catalog_response())).await;
