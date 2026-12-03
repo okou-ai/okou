@@ -95,20 +95,20 @@ final class ChatImageStackTests: XCTestCase {
 
       [![Third](/artifacts/image00003.png)](https://destination.invalid/)
       """
-    let message = try await MessageBodyInteraction.present(
-      text, conversation: conversation, webURL: conversation.webURL, stacksImages: true)
-    defer { message.close() }
-    let stackTitle = String(localized: "\(2) images")
-    func card(stacked: Bool) -> NSObject? {
-      message.elements.first {
-        ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == "generated-result-card"
-          && $0.accessibilityTraits.contains(.button)
-          && ($0.accessibilityLabel == stackTitle) == stacked
-      }
-    }
-    try await eventually { card(stacked: true) != nil && card(stacked: false) != nil }
-    XCTAssertTrue(try XCTUnwrap(card(stacked: true)).accessibilityActivate())
     let viewer = conversation.artifacts
+    let content = await conversation.messageMarkdown.content(for: text)
+    let images = MessageArtifactBody.resources(content, resolve: viewer.resource)
+    let parts = MessageArtifactBody.reply(content, stacksImages: true, resolve: viewer.resource)
+    let cards = parts.compactMap { part -> MessageArtifactCard? in
+      guard case .card(let card) = part else { return nil }
+      return card.view(viewer: viewer, images: images, group: nil, loadsContent: false)
+    }
+    var openedURLs: [URL] = []
+    func open(_ filename: String) throws {
+      let card = try XCTUnwrap(cards.first { $0.resource.filename == filename }, filename)
+      card.open(card.resource, thumbnail: nil) { openedURLs.append($0) }
+    }
+    try open("image00001.png")
     let first = try XCTUnwrap(viewer.preview)
     XCTAssertEqual(first.artifact.filename, "image00001.png")
     viewer.navigateImage(1, content: try XCTUnwrap(first.pendingImageStack), previewID: first.id)
@@ -117,8 +117,8 @@ final class ChatImageStackTests: XCTestCase {
     viewer.navigateImage(1, content: try XCTUnwrap(second.pendingImageStack), previewID: second.id)
     XCTAssertEqual(viewer.preview?.artifact.filename, "image00002.jpg")
     viewer.dismiss()
-    XCTAssertTrue(try XCTUnwrap(card(stacked: false)).accessibilityActivate())
-    XCTAssertEqual(message.openedURLs.map(\.absoluteString), ["https://destination.invalid/"])
+    try open("image00003.png")
+    XCTAssertEqual(openedURLs.map(\.absoluteString), ["https://destination.invalid/"])
     XCTAssertNil(viewer.preview)
   }
 }

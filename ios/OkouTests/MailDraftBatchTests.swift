@@ -13,12 +13,12 @@ final class MailDraftBatchParsingTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
 
   func testAbsoluteRelativeLabeledBareBatchesPreserveLegacyLinks() async throws {
-    let relative = Fixture.link(ids: Array(Fixture.ids.prefix(2)), title: "Review together")
+    let ids = Array(Fixture.ids.prefix(2))
+    let relative = Fixture.link(ids: ids, title: "Review together")
     for (absolute, labeled) in [(true, true), (true, false), (false, true), (false, false)] {
-      let fixture = Fixture()
-      let origin = fixture.http.baseURL
-      let conversation = makeConversation(fixture)
-      defer { conversation.close() }
+      let review = try MailDraftMessageReview()
+      defer { review.close() }
+      let origin = review.origin
       let href = absolute ? origin.absoluteString + relative : relative
       let reference = labeled ? "[Review](\(href))" : href
       let source = """
@@ -30,60 +30,59 @@ final class MailDraftBatchParsingTests: XCTestCase {
 
         \(origin)/mail/drafts/\(Fixture.ids[1])
         """
-      let message = try await MessageBodyInteraction.present(
-        source, conversation: conversation, webURL: origin,
-        action: .init(threadID: Fixture.threadID),
-        loadsActions: true)
-      defer { message.close() }
-      try await eventually {
-        let labels = message.labels
-        return fixture.readCount(Fixture.ids[0]) == 1 && fixture.readCount(Fixture.ids[1]) == 1
-          && !message.links(titled: ["Review together"]).isEmpty
-          && ["Email 1", "Email 2"].allSatisfy { subject in labels.contains { $0.contains(subject) }
-          }
-      }
-      let opened = message.openLinks(titled: ["Review together"])
-      XCTAssertEqual(opened.map(\.absoluteString), [origin.absoluteString + relative], reference)
-      let url = try XCTUnwrap(opened.first)
-      let action = try XCTUnwrap(
-        ChatMailDraftBatchAction(value: url.absoluteString, webURL: origin))
-      XCTAssertEqual(action.ids, Array(Fixture.ids.prefix(2)))
-      XCTAssertEqual(action.title, "Review together")
-      let labels = message.labels
-      XCTAssertTrue(labels.contains { $0.contains("Before the mail cards.") })
-      let first = try XCTUnwrap(labels.firstIndex { $0.contains("Email 1") })
-      let second = try XCTUnwrap(labels.firstIndex { $0.contains("Email 2") })
-      XCTAssertLessThan(first, second)
+      let opened = try await review.open(source)
+      let batch = try XCTUnwrap(opened.batches.first)
+      XCTAssertEqual(batch.action.title, "Review together")
+      XCTAssertEqual(batch.action.url.absoluteString, origin.absoluteString + relative, reference)
+      XCTAssertEqual(batch.readyIDs, ids)
+      XCTAssertEqual(opened.subjects, ["Email 1", "Email 2"])
+      XCTAssertTrue(opened.text.contains("Before the mail cards."))
+      XCTAssertEqual(ids.map(review.fixture.readCount), [1, 1])
+      await batch.send(ids: batch.readyIDs)
+      XCTAssertEqual(review.fixture.postedIDs, ids)
     }
   }
 
   func testIdenticalSourcePromotesBatchesOnlyAfterStreamingBecomesDurable() async throws {
-    let fixture = Fixture()
-    let origin = fixture.http.baseURL
-    let conversation = makeConversation(fixture)
-    defer { conversation.close() }
-    let relative = Fixture.link(ids: [Fixture.ids[0]], title: "First review")
-    let absolute =
-      origin.absoluteString + Fixture.link(ids: [Fixture.ids[1]], title: "Second review")
-    let source = "Review these drafts.\n\n[Review](\(relative))\n\n\(absolute)"
-    let titles: Set<String> = ["First review", "Second review"]
+    let review = try MailDraftMessageReview()
+    defer { review.close() }
+    let first = Fixture.ids[0]
+    let second = Fixture.ids[1]
+    let legacy = Fixture.ids[2]
+    let source = """
+      [First review](\(Fixture.link(ids: [first])))
+
+      \(review.origin)\(Fixture.link(ids: [second]))
+
+      [Legacy draft](\(review.origin)/mail/drafts/\(legacy))
+      """
     for streaming in [true, false] {
-      let message = try await MessageBodyInteraction.present(
-        source, conversation: conversation, webURL: origin,
-        action: .init(threadID: Fixture.threadID, isStreaming: streaming))
-      defer { message.close() }
-      try await eventually { message.labels.contains { $0.contains("Review these drafts.") } }
-      if !streaming { try await eventually { message.links(titled: titles).count == 2 } }
-      let expected = streaming ? [] : [origin.absoluteString + relative, absolute]
-      XCTAssertEqual(message.openLinks(titled: titles).map(\.absoluteString), expected)
+      let window = try await review.present(source, streaming: streaming)
+      defer { unmount(window) }
+      // The legacy draft can demand HTTP in either state.
+      try await eventually { review.fixture.readCount(legacy) > 0 }
+      if !streaming {
+        try await eventually {
+          review.fixture.readCount(first) > 0 && review.fixture.readCount(second) > 0
+        }
+      }
+      XCTAssertEqual([first, second].map(review.fixture.readCount), streaming ? [0, 0] : [1, 1])
     }
+    let opened = try await review.open(source)
+    // Each review can send only its own ready draft, even when both IDs are selected.
+    var sentByReview: [[String]] = []
+    for batch in opened.batches {
+      let before = review.fixture.postedIDs.count
+      await batch.send(ids: [first, second])
+      sentByReview.append(Array(review.fixture.postedIDs.dropFirst(before)))
+    }
+    XCTAssertEqual(sentByReview, [[first], [second]])
   }
 
   func testMarkdownDoesNotPromoteCodeUntrustedOriginsOrMalformedBatches() async throws {
-    let fixture = Fixture()
-    let origin = fixture.http.baseURL
-    let conversation = makeConversation(fixture)
-    defer { conversation.close() }
+    let review = try MailDraftMessageReview()
+    defer { review.close() }
+    let origin = review.origin
     let host = try XCTUnwrap(origin.host)
     let relative = Fixture.link(ids: [Fixture.ids[0]])
     let invalid = [
@@ -105,33 +104,26 @@ final class MailDraftBatchParsingTests: XCTestCase {
       XCTAssertNil(ChatMailDraftBatchAction(value: value, webURL: origin), value)
     }
     let fence = String(repeating: "\u{60}", count: 3)
-    let literal = "`\(origin)\(relative)`\n\n\(fence)\n\(relative)\n\(origin)\(relative)\n\(fence)"
-    let rejected = [literal] + invalid.map { "[Untrusted](\($0))\n\n\($0)" }
-    for candidate in rejected {
-      let message = try await MessageBodyInteraction.present(
-        candidate + "\n\n[Real batch](\(relative))", conversation: conversation,
-        webURL: origin, action: .init(threadID: Fixture.threadID))
-      defer { message.close() }
-      try await eventually { !message.links(titled: ["Batch email"]).isEmpty }
-      let opened = message.openLinks(titled: ["Batch email", "One", "Two"])
-      XCTAssertEqual(opened.map(\.absoluteString), [origin.absoluteString + relative], candidate)
-    }
-  }
+    let rejected = invalid.map { "[Untrusted](\($0))\n\n\($0)" }.joined(separator: "\n\n")
+    let source = """
+      [Real batch](\(relative))
 
-  private func makeConversation(_ fixture: Fixture) -> ConversationStore {
-    let origin = fixture.http.baseURL
-    let sync = ChatSync(client: fixture.http.client)
-    let conversation = ConversationStore(
-      thread: ChatThread(
-        id: Fixture.threadID, title: "Drafts", createdAt: .now, updatedAt: .now,
-        sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      sync: sync, commands: ChatCommands(client: fixture.http.client, sync: sync),
-      graph: makeTestWorkspaceGraph(), webURL: origin,
-      messageMarkdown: MessageMarkdownCache(baseURL: origin),
-      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { XCTFail("\($0)") },
-      didSettle: {})
-    conversation.approvals.activate()
-    return conversation
+      `\(origin)\(relative)`
+
+      \(fence)
+      \(relative)
+      \(origin)\(relative)
+      \(fence)
+
+      \(rejected)
+      """
+    let opened = try await review.open(source)
+    let batch = try XCTUnwrap(opened.batches.first)
+    XCTAssertEqual(batch.readyIDs, [Fixture.ids[0]])
+    let readPaths = review.fixture.state.withLock { $0.requests.compactMap { $0.url?.path } }
+    XCTAssertEqual(readPaths, [Fixture.path(Fixture.ids[0])])
+    await batch.send(ids: batch.readyIDs)
+    XCTAssertEqual(review.fixture.postedIDs, [Fixture.ids[0]])
   }
 
   func testParserUsesEffectivePortsAndOnlyTrustedHTTPOrigins() throws {
