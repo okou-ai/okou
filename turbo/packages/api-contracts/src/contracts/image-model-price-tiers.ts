@@ -6,7 +6,7 @@
  * Image models are compared on a 1024x1024 output at the default quality.
  * Revisit a tier when its pricing row moves.
  */
-import type { ImageModelId } from "./image-models";
+import { DEFAULT_IMAGE_MODEL, type ImageModelId } from "./image-models";
 import type { ModelPriceTier } from "./model-price-tiers";
 
 export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
@@ -25,3 +25,14 @@ export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
   "fal-ai/nano-banana-2": "$$$",
   "google/nano-banana-2-lite": "$$",
 });
+
+export function isImageModelRestrictedForPlan(
+  model: ImageModelId,
+  planKey: string | null,
+): boolean {
+  return (
+    model !== DEFAULT_IMAGE_MODEL &&
+    IMAGE_MODEL_PRICE_TIER[model] === "$$$" &&
+    (planKey === null || planKey === "limited-free-1")
+  );
+}

@@ -7,6 +7,7 @@ import {
   type PutObjectCommandInput,
 } from "@aws-sdk/client-s3";
 
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { imageModelIdSchema } from "@okouai/api-contracts/contracts/image-models";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
@@ -32,6 +33,7 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createRouteMocks } from "./helpers/route-test";
 
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createPublicImageMember } from "./helpers/public-image-member";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
@@ -473,10 +475,59 @@ describe("POST /api/image-io/generate", () => {
       );
       expect(selected.body.selectedImageModel).toBeNull();
       expect(fixture.execution.appendSystemPrompt).toContain(
-        "Built-in image generation uses \u0060gpt-image-2.5-flare\u0060",
+        "Built-in image generation uses \u0060gpt-image-2\u0060",
       );
     });
   });
+
+  it.each([
+    {
+      staff: true,
+      models: [
+        ["gpt-image-2.5-flare", FAL_GPT_IMAGE_2_URL],
+        ["gpt-image-1", FAL_GPT_IMAGE_1_URL],
+      ] as const,
+    },
+    {
+      staff: false,
+      models: [["fal-ai/nano-banana-2", FAL_NANO_BANANA_2_URL]] as const,
+    },
+  ])(
+    "applies the image model paywall on Free only within the staff rollout (staff: $staff)",
+    async ({ staff, models }) => {
+      const fixture = await createPublicImageMember(context, {
+        credits: 1000,
+        orgId: staff ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : undefined,
+      });
+      await fixture.run(async () => {
+        if (!staff) {
+          await updateFeatureSwitchesForUser(context, fixture, {
+            [FeatureSwitchKey.ImageModelPaywall]: true,
+          });
+        }
+        let providerUrl: string | undefined;
+        server.use(
+          http.post("https://queue.fal.run/*", ({ request }) => {
+            const url = new URL(request.url);
+            providerUrl = url.origin + url.pathname;
+            return HttpResponse.json(falQueueHandle(randomUUID()));
+          }),
+        );
+        const app = createImageIoTestApp(fixture);
+        for (const [preferred, expected] of models) {
+          await useImageModel(fixture, preferred);
+          providerUrl = undefined;
+          const response = await app.request("/api/image-io/generate", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ prompt: "A product illustration" }),
+          });
+          expect(response.status).toBe(202);
+          expect(providerUrl).toBe(expected);
+        }
+      });
+    },
+  );
 
   it("returns 402 when the org has no spendable credits", async () => {
     const fixture = await publicUnfundedImageFixture();
