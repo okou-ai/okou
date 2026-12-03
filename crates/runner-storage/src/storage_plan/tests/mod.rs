@@ -39,6 +39,42 @@ fn manifest(storages: Vec<StorageEntry>, artifacts: Vec<ArtifactEntry>) -> Stora
 }
 
 #[test]
+fn home_artifact_inline_requires_one_isolated_full_root_cleanup() {
+    use crate::storage_cache::PendingGuestArchives;
+
+    let skill = "/home/user/skill";
+    let cases = [
+        ("/home/user/output", skill, "v1", false, true),
+        ("/home/user", skill, "v1", false, false),
+        ("/home/user/child/../output", skill, "v1", false, false),
+        ("/home/user/skill/output", skill, "v1", false, false),
+        ("/tmp/vm0-storage-cache/output", skill, "v1", false, false),
+        ("/home/user/output", "/mnt/skill", "v1", false, false),
+        ("/home/user/output", skill, "v2", false, false),
+        ("/home/user/output", skill, "v1", true, false),
+    ];
+    for (target, skill_mount, skill_version, empty, allowed) in cases {
+        let before = manifest(vec![storage(skill_mount, "skill", "v1")], vec![]);
+        let previous = StorageFingerprints::from_manifest(&before);
+        let desired = manifest(
+            vec![storage(skill_mount, "skill", skill_version)],
+            vec![artifact(target, "artifact", "v2", empty)],
+        );
+        let plan = build_storage_plan(&desired, Some(&previous)).unwrap();
+        assert_eq!(
+            plan.can_inline_home_artifact_replacement(),
+            allowed,
+            "{target}"
+        );
+        assert_eq!(
+            PendingGuestArchives::mounts_allow_inline(&plan.into_guest_manifest()),
+            allowed,
+            "{target}"
+        );
+    }
+}
+
+#[test]
 fn fresh_and_reused_empty_have_distinct_cleanup_semantics() {
     let manifest = manifest(vec![storage("/data", "data", "v1")], Vec::new());
 
