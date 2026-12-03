@@ -1360,26 +1360,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             if not finalbody_falls_through:
                 exit_aliases = set()
             exception_state.merge(finalbody_exception_state)
-            if (
-                outer_loop_control_state is not None
-                and try_loop_control_state is not None
-                and try_loop_control_state.breaks.aliases is not None
-            ):
-                break_aliases, break_falls_through = self._visit_finally_body_state_only(
-                    node.finalbody, try_loop_control_state.breaks.collected_aliases()
-                )
-                if break_falls_through:
-                    outer_loop_control_state.breaks.record(break_aliases)
-            if (
-                outer_loop_control_state is not None
-                and try_loop_control_state is not None
-                and try_loop_control_state.continues.aliases is not None
-            ):
-                continued_aliases, continued_falls_through = self._visit_finally_body_state_only(
-                    node.finalbody, try_loop_control_state.continues.collected_aliases()
-                )
-                if continued_falls_through:
-                    outer_loop_control_state.continues.record(continued_aliases)
+            if outer_loop_control_state is not None and try_loop_control_state is not None:
+                for source, destination in (
+                    (try_loop_control_state.breaks, outer_loop_control_state.breaks),
+                    (try_loop_control_state.continues, outer_loop_control_state.continues),
+                ):
+                    if source.aliases is None:
+                        continue
+                    aliases, exit_falls_through = self._visit_finally_body_state_only(
+                        node.finalbody, source.collected_aliases()
+                    )
+                    if exit_falls_through:
+                        destination.record(aliases)
         elif outer_loop_control_state is not None and try_loop_control_state is not None:
             outer_loop_control_state.merge(try_loop_control_state)
         self._replace_current_aliases(exit_aliases)
