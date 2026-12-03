@@ -1,6 +1,17 @@
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@okouai/ui";
 
 export function ShareRoleSelect({
   value,
@@ -16,45 +27,61 @@ export function ShareRoleSelect({
   readonly onChange: (role: ArtifactShareRole) => void;
 }) {
   const { t } = useTranslation();
+  const roleLabels = {
+    viewer: t(($) => {
+      return $.artifacts.people.canView;
+    }),
+    editor: t(($) => {
+      return $.artifacts.people.canEdit;
+    }),
+  };
   return (
-    <span className="relative inline-flex shrink-0 items-center">
-      <select
+    <DropdownMenu disabled={disabled}>
+      <DropdownMenuTrigger
         aria-label={label}
-        value={value}
-        disabled={disabled}
-        className="h-8 appearance-none rounded-md bg-transparent pl-2 pr-6 text-xs text-foreground hover:bg-state-hover focus-visible:outline-ring disabled:opacity-50"
-        onChange={(event) => {
-          if (event.currentTarget.value === "remove") {
-            onRemove?.();
-            return;
-          }
-          onChange(
-            event.currentTarget.value === "editor" ? "editor" : "viewer",
-          );
-        }}
+        aria-description={roleLabels[value]}
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="xs"
+            highlightWhenOpen
+            className="shrink-0 gap-1 px-1.5 text-xs"
+          />
+        }
       >
-        <option value="viewer">
-          {t(($) => {
-            return $.artifacts.people.canView;
+        {roleLabels[value]}
+        <ChevronDown aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label={label}>
+        <DropdownMenuRadioGroup
+          value={value}
+          onValueChange={(next: ArtifactShareRole) => {
+            if (next !== value) {
+              onChange(next);
+            }
+          }}
+        >
+          {(["viewer", "editor"] as const).map((role) => {
+            return (
+              <DropdownMenuRadioItem key={role} value={role} closeOnClick>
+                {roleLabels[role]}
+                <DropdownMenuRadioItemIndicator />
+              </DropdownMenuRadioItem>
+            );
           })}
-        </option>
-        <option value="editor">
-          {t(($) => {
-            return $.artifacts.people.canEdit;
-          })}
-        </option>
+        </DropdownMenuRadioGroup>
         {onRemove && (
-          <option value="remove">
-            {t(($) => {
-              return $.artifacts.people.removeAccess;
-            })}
-          </option>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onRemove} className="text-destructive">
+              {t(($) => {
+                return $.artifacts.people.removeAccess;
+              })}
+            </DropdownMenuItem>
+          </>
         )}
-      </select>
-      <ChevronDown
-        aria-hidden
-        className="pointer-events-none absolute right-1.5 size-3"
-      />
-    </span>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

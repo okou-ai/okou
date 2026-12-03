@@ -151,10 +151,11 @@ function AccountSearch({
           (input.trim().length >= 2 || (!!roles && !input.trim())) &&
           !busy
         }
-        onOpenChange={(next) => {
+        onOpenChange={(next, { reason }) => {
           setOpen(next);
-          if (next && roles && !input.trim()) {
-            choose("");
+          // Typing or pasting already starts a search with the new text.
+          if (next && reason !== "input-change" && roles && !input.trim()) {
+            choose(input);
           }
         }}
         openOnInputClick
