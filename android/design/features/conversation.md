@@ -229,31 +229,46 @@ while a second reply turns a static row into an expandable one.
 
 ### Completion and follow-ups
 
-Use the most recent normally completed turn. Show a divider after its
-last reply and results. Display `Keep going · time` with suggestions, `Keep going`
-without time, or a stable choice from Web's localized completion copy
-with time separated by “ · ” when there are no suggestions. Use app
-language, device zone and system hour-cycle for date and minute. Omit an
-unknown time. Preserve the same phrase on reopen.
+Keep the reply header and its overflow menu. For the latest normally
+completed turn, place a static timestamp at the end of the work summary row.
+Use a localized equivalent of `Completed at Dec 2, 12:55 AM` with the app
+language, device time zone and system hour cycle. Use the actual normal
+completion event time even when the next input caps the work duration.
+Omit a missing timestamp. Keep the timestamp visible for a static,
+single-reply summary and outside the expansion action. Use 12/16sp,
+weight 400, `OnSurfaceVariant`, and the font's default numerals for both
+labels. Separate the labels by at least 8dp on the same line. When space
+or text scale prevents a fit, place the timestamp beneath the summary
+and align it with the summary text after the phase icon and gap.
 
-Align with body edges, 20dp below the preceding item. Use 14/20sp
-italic supporting text, weight 400, and tabular time digits. Leave 8dp
-to the 1dp `OutlineVariant` line, which is at least 8dp long. Wrap
-long copy. Show up to three ordered suggestions beginning 8dp below,
-using full-width inline text actions, 14/20sp up to two lines, and
-16dp `chat_bubble`, `inventory_2` or `account_tree` glyph for follow-up,
-artifact or workflow. Use chat glyph for unknown intent. Align to the
-first text line and expose the full suggestion.
+Place a centered finish mark after the final reply and results, 20dp
+below the preceding item. Use the official 16dp four-petal Okou mark in
+`OnSurface` at 60% opacity, with 18dp × 1dp `OutlineVariant` lines and 9dp gaps
+on both sides in a 24dp-high row. The mark is decorative.
+
+Render zero or one suggestion from the nullable `followup` result,
+beginning 4dp below the mark. Use the full-width inline text action with
+14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
+Use `chat_bubble` for talk, `inventory_2` for generation, `account_tree`
+for workflows and `mail` for email. Align the icon to the first line.
+Show up to two lines and expose the full suggestion to accessibility.
 
 On tap insert the full suggestion into the draft, append on a new
 line if needed, or select the same complete line if already there.
 Preserve attachments and references, focus input, and wait for send.
-The divider appears with the result. Add late suggestions in place
-only to the eligible turn, once, preserving the count, anchor, focus,
-and expansion. Keep the divider while waiting or when generation
-fails. Remove the divider and suggestions on the next in-progress
+The mark appears as soon as the turn normally completes. Add a late
+suggestion beneath the same mark, preserving the reading anchor, input
+focus, draft and expansion. Keep the mark by itself while waiting, when
+there is no suggestion, or when generation fails. Remove the mark and suggestion on the next in-progress
 send, queued message or new turn. Stop, failure and confirmation use
 their own feedback.
+
+Verify a finished reply with one suggestion, with no suggestion, with a
+failed suggestion request, and with a delayed suggestion while reading or
+editing. Verify the single-reply static summary and the expandable summary
+at regular and narrow widths and at large text sizes. Check a time with
+different device time zones and hour cycles, a missing completion time,
+and a completion whose duration was capped by a later input.
 
 ## Inline text actions
 
