@@ -117,17 +117,27 @@ Project actions include new chat inside, rename, archive or restore, order
 and delete as availability allows.
 
 In a left-to-right list, swipe right for read/unread and left for
-archive/restore. Keep screen-edge gestures for Android. Clip the moving
-row and reveal to its full-pill outline. Reveal up to 112dp. Use the
-selected theme pair before the threshold. From either outer edge use
-12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all clipped
-to their visible portions. At 72dp horizontal distance, at least 1.5
-times vertical movement and on an enabled side, change to the accent
-pair and scale the icon to 112% over 150ms standard easing. Threshold
-entry can use `GestureThresholdActivate` haptics. Dragging back restores
-the earlier appearance. Release while eligible to commit and clear the
-reveal. A short or cancelled gesture returns in 200ms standard easing.
-At reduced motion use immediate state changes and return. The menu
+archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
+gestures for Android and vertical drags for list scrolling. Clip the moving
+row and reveal to its full-pill outline.
+
+The row follows horizontal finger displacement 1:1 through 72dp. From
+72dp to 152dp of finger displacement, the row moves progressively less per
+dp, with the rate decreasing linearly from 1 to 0. At 112dp of finger
+displacement the row has moved 102dp. At 152dp and beyond the reveal holds
+at 112dp. Both sides follow the same curve when dragging out or back.
+
+Use the selected theme pair before the threshold. From either outer edge
+use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
+clipped to their visible portions. A swipe is ready when the finger's
+horizontal displacement is at least 72dp and at least 1.5 times its vertical
+displacement, on an enabled side. Change to the accent pair and scale the
+icon to 112% over 150ms standard easing. Threshold entry can use
+`GestureThresholdActivate` haptics. Dragging back out of the ready state
+restores the earlier appearance. Commit only on release while the finger
+still meets those conditions and the held side matches the release. Clear
+the reveal on commit. A short or cancelled gesture returns in 200ms standard
+easing. At reduced motion use immediate state changes and return. The menu
 provides the same actions.
 
 ## New chat action and list bottom
@@ -307,9 +317,11 @@ position and focus.
   and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
   search baselines, tool orientation, and both New Chat placements.
-- Cross the swipe threshold, drag back, cancel, and commit in each
-  available direction. Check clipping, focus, delayed action, confirmed
-  Undo and rollback to a concurrently updated list.
+- Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
+  Hold a long swipe through 152dp and check that the row eases into a 112dp
+  reveal. Drag back along the same curve and release inside 72dp to cancel.
+  Exercise each available direction and check clipping, focus, delayed action,
+  confirmed Undo and rollback to a concurrently updated list.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Check Project deletion
   preserves children and pending drafts, and that a failed operation

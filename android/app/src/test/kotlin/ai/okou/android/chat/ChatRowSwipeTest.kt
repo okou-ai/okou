@@ -22,12 +22,14 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -262,6 +264,60 @@ class ChatRowSwipeTest {
     }
 
     @Test
+    fun longSwipesEaseIntoTheRevealLimitAndRetraceInBothLayoutDirections() {
+        val layoutDirection = mutableStateOf(LayoutDirection.Ltr)
+        val actions = mutableListOf<ChatRowAction>()
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection.value) {
+                Box(Modifier.width(360.dp).testTag("swipe")) {
+                    ChatRowSwipe(
+                        ChatRowAction.MarkRead,
+                        ChatRowAction.Archive,
+                        { actions.add(it) },
+                    ) { modifier ->
+                        Box(modifier.fillMaxWidth().height(52.dp).testTag("swipe_foreground"))
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("swipe")
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val outward = listOf(36 to 36, 72 to 72, 96 to 92, 112 to 102, 136 to 110, 152 to 112)
+        val path = outward + (168 to 112) + outward.asReversed()
+        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { layoutDirection.value = direction }
+            val restingLeft = foreground.getUnclippedBoundsInRoot().left
+            for (sign in listOf(-1, 1)) {
+                row.performTouchInput { down(center) }
+                for ((fingerDp, rowDp) in path) {
+                    row.performTouchInput { moveTo(center + Offset(sign * fingerDp.dp.toPx(), 0f)) }
+                    assertEquals(
+                        "$direction swipe with ${sign * fingerDp}dp finger displacement",
+                        restingLeft + (sign * rowDp).dp,
+                        foreground.getUnclippedBoundsInRoot().left,
+                    )
+                }
+                row.performTouchInput { up() }
+                assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+                compose.runOnIdle { assertTrue(actions.isEmpty()) }
+
+                row.performTouchInput {
+                    down(center)
+                    moveTo(center + Offset(sign * 73.dp.toPx(), 0f))
+                    up()
+                }
+                val expected =
+                    if ((sign > 0) == (direction == LayoutDirection.Ltr)) ChatRowAction.MarkRead
+                    else ChatRowAction.Archive
+                compose.runOnIdle {
+                    assertEquals(listOf(expected), actions)
+                    actions.clear()
+                }
+            }
+        }
+    }
+
+    @Test
     fun theRowFollowsADragAndOnlyAnArmedReleaseCommits() {
         val haptics = mutableListOf<HapticFeedbackType>()
         val actions = mutableListOf<ChatRowAction>()
@@ -301,7 +357,7 @@ class ChatRowSwipeTest {
             assertEquals(emptyList<ChatRowAction>(), actions)
         }
         row.performTouchInput { moveTo(center + Offset(-104.dp.toPx(), 0f)) }
-        assertEquals(restingLeft - 104.dp, foreground.getUnclippedBoundsInRoot().left)
+        assertEquals(restingLeft - 98.dp, foreground.getUnclippedBoundsInRoot().left)
         row.performTouchInput {
             moveTo(center + Offset(-64.dp.toPx(), 0f))
             up()
@@ -319,7 +375,8 @@ class ChatRowSwipeTest {
                 moveTo(center + Offset(96.dp.toPx(), 80.dp.toPx()))
                 moveTo(center + Offset(80.dp.toPx(), 0f))
                 moveTo(center + Offset(56.dp.toPx(), 0f))
-                moveTo(center + Offset(96.dp.toPx(), 0f))
+                // 112dp of finger travel clears the direction check. The 102dp reveal would fail.
+                moveTo(center + Offset(112.dp.toPx(), 72.dp.toPx()))
                 up()
             }
             compose.mainClock.advanceTimeByFrame()
