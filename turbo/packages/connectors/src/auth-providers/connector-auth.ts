@@ -1624,5 +1624,3 @@ export async function revokeConnectorAuthMethodAccessTokenWithMethod(
   );
   return { status: "revoked" };
 }
-
-export { verifyVercelLegacyInstallation } from "./connectors/vercel/oauth";

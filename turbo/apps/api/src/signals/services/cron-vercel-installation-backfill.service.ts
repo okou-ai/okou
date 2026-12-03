@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { verifyVercelLegacyInstallation } from "@okouai/connectors/auth-providers";
+import { verifyVercelLegacyInstallation } from "@okouai/connectors/auth-providers/vercel";
 import { isProviderHttpError } from "@okouai/connectors/auth-providers/provider-error";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";

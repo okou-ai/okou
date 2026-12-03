@@ -11,8 +11,8 @@ import { server } from "../../__tests__/test-server";
 import {
   exchangeConnectorAuthCodeWithMethod,
   refreshConnectorAuthProviderAccessTokenWithMethod,
-  verifyVercelLegacyInstallation,
 } from "../../connector-auth";
+import { verifyVercelLegacyInstallation } from "../vercel/oauth";
 
 const tokenUrl = "https://api.vercel.com/v2/oauth/access_token";
 const userUrl = "https://api.vercel.com/v2/user";
@@ -279,10 +279,15 @@ describe("Vercel legacy installation resolution", () => {
 
   it("rejects a token issued for a different installation", async () => {
     server.use(
-      http.post(resolveUrl, () => HttpResponse.json({ installationId })),
-      http.post(tokenUrl, () =>
-        HttpResponse.json({ ...shortToken, installation_id: "icfg_other" }),
-      ),
+      http.post(resolveUrl, () => {
+        return HttpResponse.json({ installationId });
+      }),
+      http.post(tokenUrl, () => {
+        return HttpResponse.json({
+          ...shortToken,
+          installation_id: "icfg_other",
+        });
+      }),
     );
     await expect(
       verifyVercelLegacyInstallation(probeArgs, new AbortController().signal),
