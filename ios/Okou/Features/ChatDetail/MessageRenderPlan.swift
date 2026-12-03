@@ -142,14 +142,11 @@ struct MessageRenderPlan: Sendable {
     _ content: AttributedString, source: String, context: Context
   ) -> Unit {
     guard let origin = context.artifacts else { return diagramUnits(content, source: source) }
-    let parts = MessageArtifactBody.reply(
-      content, stacksImages: context.stacksImages, resolve: origin.resource)
-    let units: [Unit] = parts.map { part in
-      switch part {
-      case .markdown(let fragment): diagramUnits(fragment, source: source)
-      case .card(let card): .result(card)
-      }
-    }
+    var units: [Unit] = []
+    MessageArtifactBody.forEachReplyPart(
+      in: content, stacksImages: context.stacksImages, resolve: origin.resource,
+      markdown: { units.append(diagramUnits($0, source: source)) },
+      card: { units.append(.result($0)) })
     return .group(units, spacing: 8)
   }
 

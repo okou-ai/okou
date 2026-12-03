@@ -90,61 +90,53 @@ enum MessageArtifactBody {
     var stack: [ChatArtifact]?
   }
 
-  enum ReplyPart: Sendable {
-    case markdown(AttributedString)
-    case card(Card)
-  }
-
-  /// Resolve each actionable result in reading order, preserving the destination on a linked image.
-  static func reply(
-    _ content: AttributedString, stacksImages: Bool, resolve: (String) -> ChatArtifact?
-  ) -> [ReplyPart] {
+  /// Deliver the visible prose and actionable results in the reply's reading order.
+  static func forEachReplyPart(
+    in content: AttributedString, stacksImages: Bool, resolve: (String) -> ChatArtifact?,
+    markdown: (AttributedString) -> Void, card: (Card) -> Void
+  ) {
     let blocks = blocks(content, resolve: resolve)
     var shown = Set<ChatArtifact.Source>()
     for block in blocks {
       if case .artifact(let resource, _, _) = block { shown.insert(resource.id) }
     }
-    var parts: [ReplyPart] = []
-    for block in blocks {
-      switch block {
-      case .markdown(let fragment):
-        guard fragment.characters.contains(where: { !$0.isWhitespace }) else { continue }
-        parts.append(.markdown(fragment))
-        // A result linked in prose follows the passage that names it, unless it is already pictured.
-        for link in links(fragment, resolve: resolve) where shown.insert(link.resource.id).inserted
-        {
-          parts.append(.card(Card(resource: link.resource, label: link.label, destination: nil)))
-        }
-      case .artifact(let resource, let label, let destination):
-        parts.append(.card(Card(resource: resource, label: label, destination: destination)))
-      }
-    }
-    guard stacksImages else { return parts }
-    var grouped: [ReplyPart] = []
     var images: [ChatArtifact] = []
     var seen = Set<ChatArtifact.Source>()
     var firstLabel = ""
     func flushImages() {
       guard let first = images.first else { return }
-      grouped.append(
-        .card(
-          Card(
-            resource: first, label: firstLabel, destination: nil,
-            stack: images.count > 1 ? images : nil)))
+      card(
+        Card(
+          resource: first, label: firstLabel, destination: nil,
+          stack: images.count > 1 ? images : nil))
       images.removeAll(keepingCapacity: true)
       seen.removeAll(keepingCapacity: true)
     }
-    for part in parts {
-      if case .card(let card) = part, card.resource.kind == .image, card.destination == nil {
-        if images.isEmpty { firstLabel = card.label }
-        if seen.insert(card.resource.id).inserted { images.append(card.resource) }
+    func result(_ resource: ChatArtifact, label: String, destination: URL?) {
+      if stacksImages, resource.kind == .image, destination == nil {
+        if images.isEmpty { firstLabel = label }
+        if seen.insert(resource.id).inserted { images.append(resource) }
       } else {
         flushImages()
-        grouped.append(part)
+        card(Card(resource: resource, label: label, destination: destination))
+      }
+    }
+    for block in blocks {
+      switch block {
+      case .markdown(let fragment):
+        guard fragment.characters.contains(where: { !$0.isWhitespace }) else { continue }
+        flushImages()
+        markdown(fragment)
+        // A linked result follows its passage unless the reply already contains its picture.
+        let links = links(fragment, resolve: resolve)
+        for link in links where shown.insert(link.resource.id).inserted {
+          result(link.resource, label: link.label, destination: nil)
+        }
+      case .artifact(let resource, let label, let destination):
+        result(resource, label: label, destination: destination)
       }
     }
     flushImages()
-    return grouped
   }
 
   private static func isCode(_ run: AttributedString.Runs.Run) -> Bool {

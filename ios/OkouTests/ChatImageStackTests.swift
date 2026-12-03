@@ -98,11 +98,13 @@ final class ChatImageStackTests: XCTestCase {
     let viewer = conversation.artifacts
     let content = await conversation.messageMarkdown.content(for: text)
     let images = MessageArtifactBody.resources(content, resolve: viewer.resource)
-    let parts = MessageArtifactBody.reply(content, stacksImages: true, resolve: viewer.resource)
-    let cards = parts.compactMap { part -> MessageArtifactCard? in
-      guard case .card(let card) = part else { return nil }
-      return card.view(viewer: viewer, images: images, group: nil, loadsContent: false)
-    }
+    var cards: [MessageArtifactCard] = []
+    MessageArtifactBody.forEachReplyPart(
+      in: content, stacksImages: true, resolve: viewer.resource,
+      markdown: { _ in },
+      card: { result in
+        cards.append(result.view(viewer: viewer, images: images, group: nil, loadsContent: false))
+      })
     var openedURLs: [URL] = []
     func open(_ filename: String) throws {
       let card = try XCTUnwrap(cards.first { $0.resource.filename == filename }, filename)
