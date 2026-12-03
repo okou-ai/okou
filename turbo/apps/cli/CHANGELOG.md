@@ -1,5 +1,37 @@
 # Changelog
 
+## [10.54.0](https://github.com/okou-ai/okou/compare/cli-v10.53.3...cli-v10.54.0) (2026-12-03)
+
+
+### Features
+
+* add editor roles to artifact sharing ([#52938](https://github.com/okou-ai/okou/issues/52938)) ([f16f570](https://github.com/okou-ai/okou/commit/f16f570c9916945425775c06107b61be6f3a3623))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.161.0
+    * @okouai/core bumped to 8.906.0
+    * @okouai/pi-agent-runtime bumped to 1.52.150
+
+## [10.53.3](https://github.com/okou-ai/okou/compare/cli-v10.53.2...cli-v10.53.3) (2026-12-03)
+
+
+### Refactoring
+
+* scope connector account access to members ([#53107](https://github.com/okou-ai/okou/issues/53107)) ([dcbeba4](https://github.com/okou-ai/okou/commit/dcbeba49e771c5a8842b3acd927b25a7a30f13a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.160.1
+    * @okouai/core bumped to 8.905.1
+    * @okouai/pi-agent-runtime bumped to 1.52.149
+
 ## [10.53.2](https://github.com/okou-ai/okou/compare/cli-v10.53.1...cli-v10.53.2) (2026-12-03)
 
 

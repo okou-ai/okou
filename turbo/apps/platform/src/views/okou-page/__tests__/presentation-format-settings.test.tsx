@@ -3,7 +3,6 @@ import {
   type UpdateUserPreferencesRequest,
   type UserPreferencesResponse,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -15,9 +14,6 @@ import {
 import { getAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
-const enabledFeatures = Object.freeze({
-  [FeatureSwitchKey.PresentationOutputFormat]: true,
-});
 const failedSave = "Could not save your default format. Try again.";
 
 function preferences(
@@ -43,7 +39,6 @@ async function openSettings(runtime: TestContext = context) {
   await setupPage({
     context: runtime,
     path: "/?settings=chat",
-    featureSwitches: enabledFeatures,
   });
   return screen.findByRole("group", {
     name: "Default presentation format",
@@ -244,7 +239,6 @@ test("A fresh workspace page reads that member's preference rather than the prev
   await setupPage({
     context: nextRuntime,
     path: "/?settings=chat",
-    featureSwitches: enabledFeatures,
     auth: {
       user: { id: "second-member", fullName: "Second Member" },
       organization: {
@@ -267,4 +261,63 @@ test("A fresh workspace page reads that member's preference rather than the prev
     "aria-pressed",
     "false",
   );
+});
+
+test("Overlapping format and send-mode saves keep both confirmed settings", async () => {
+  const saved = preferences("html");
+  context.mocks.api(userPreferencesContract.get, ({ respond }) => {
+    return respond(200, saved);
+  });
+  const formatStarted = context.mocks.deferred<void>();
+  const sendModeStarted = context.mocks.deferred<void>();
+  const releaseFormat = context.mocks.deferred<void>();
+  const releaseSendMode = context.mocks.deferred<void>();
+  context.mocks.api(
+    userPreferencesContract.update,
+    async ({ body, respond }) => {
+      const confirmation = { ...saved, ...body };
+      if (body.presentationFormat !== undefined) {
+        formatStarted.resolve();
+        await releaseFormat.promise;
+        saved.presentationFormat = body.presentationFormat;
+      }
+      if (body.sendMode !== undefined) {
+        sendModeStarted.resolve();
+        await releaseSendMode.promise;
+        saved.sendMode = body.sendMode;
+      }
+      return respond(200, confirmation);
+    },
+  );
+
+  try {
+    const group = await openSettings();
+    const pptx = formatButton("PowerPoint", group);
+    await waitFor(() => {
+      expect(pptx).toBeEnabled();
+    });
+    click(pptx);
+    await formatStarted.promise;
+    const sendMode = getAction("button", "⌘ Enter");
+    click(sendMode);
+    await sendModeStarted.promise;
+
+    releaseFormat.resolve();
+    await waitFor(() => {
+      expect(pptx).toHaveAttribute("aria-pressed", "true");
+    });
+    releaseSendMode.resolve();
+    await waitFor(() => {
+      expect(sendMode).toHaveAttribute("aria-pressed", "true");
+    });
+    expect(pptx).toHaveAttribute("aria-pressed", "true");
+    expect(pptx).toBeEnabled();
+  } finally {
+    if (!releaseFormat.settled()) {
+      releaseFormat.resolve();
+    }
+    if (!releaseSendMode.settled()) {
+      releaseSendMode.resolve();
+    }
+  }
 });

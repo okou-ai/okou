@@ -196,6 +196,70 @@ describe("GET/PATCH /api/chat-drafts/composer", () => {
     });
   });
 
+  it("serves artifact draft titles to installed native readers without changing the stored references", async () => {
+    mocks.clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
+    const artifactId = randomUUID();
+    const attachment = {
+      id: randomUUID(),
+      url: "https://cdn.example.com/brief.txt",
+      filename: "brief.txt",
+      contentType: "text/plain",
+      size: 12,
+    };
+    const draftUserMessage: UserMessageInputDocument = {
+      version: 1,
+      parts: [
+        { type: "text", text: "Review " },
+        { type: "artifact", artifactId, titleSnapshot: "Launch brief" },
+        {
+          type: "feedback",
+          quote: "Quoted passage",
+          note: [{ type: "artifact", artifactId, titleSnapshot: "Reference" }],
+          source: {
+            type: "artifact",
+            fileId: attachment.id,
+            filenameSnapshot: attachment.filename,
+            artifactId,
+          },
+        },
+      ],
+    };
+    const body = { draftUserMessage, draftAttachments: [attachment] };
+    await accept(draftsClient().patch({ headers: authHeaders(), body }), [204]);
+
+    for (const [client, version] of [
+      [CLIENT_TYPE_IOS, "0.73.0"],
+      [CLIENT_TYPE_ANDROID, "0.83.2"],
+    ] as const) {
+      const saved = await accept(
+        draftsClient().get({
+          headers: authHeaders(version),
+          extraHeaders: { [CLIENT_TYPE_HEADER]: client },
+        }),
+        [200],
+      );
+      expect(saved.body).toStrictEqual({
+        ...body,
+        draftUserMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: "Review " },
+            { type: "text", text: "[Artifact: Launch brief]" },
+            {
+              ...draftUserMessage.parts[2],
+              note: [{ type: "text", text: "[Artifact: Reference]" }],
+            },
+          ],
+        },
+      });
+    }
+    const current = await accept(
+      draftsClient().get({ headers: authHeaders() }),
+      [200],
+    );
+    expect(current.body).toStrictEqual(body);
+  });
+
   it("rejects attachments without a message and preserves the saved draft", async () => {
     const fixture = {
       userId: `user_${randomUUID()}`,

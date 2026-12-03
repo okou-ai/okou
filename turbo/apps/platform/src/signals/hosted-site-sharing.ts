@@ -1,3 +1,4 @@
+import { debounceCommand, resetSignal, throttleCommand } from "./utils.ts";
 import { createHostedSiteDomainSignals } from "./hosted-site-domains.ts";
 import {
   command,
@@ -26,10 +27,13 @@ import {
   recordHostedSiteUrlChange$,
 } from "./hosted-site-url-changes.ts";
 import { createShareLinkCopy } from "./share-link-copy.ts";
-import { debounceCommand, resetSignal, throttleCommand } from "./utils.ts";
 import { createHostedSiteBannerSignals } from "./hosted-site-banner.ts";
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
-import { createSharePeopleSignals } from "./share-people.ts";
+import {
+  audienceOf,
+  createSharePeopleSignals,
+  type ArtifactAudienceChoice,
+} from "./share-people.ts";
 
 type SiteUrl = zInfer<typeof hostedSiteUrlSchema>;
 type Validation = "unchanged" | "invalid" | "available" | "taken";
@@ -41,12 +45,14 @@ type Visibility = ArtifactVisibilityValue;
  */
 function recordPendingChoice<T>(
   pending$: State<Visibility | null>,
-  change$: Command<Promise<T>, [Visibility, AbortSignal]>,
+  change$: Command<Promise<T>, [ArtifactAudienceChoice, AbortSignal]>,
 ) {
-  return command(({ set }, choice: Visibility, signal: AbortSignal) => {
-    set(pending$, choice);
-    return set(change$, choice, signal);
-  });
+  return command(
+    ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
+      set(pending$, audienceOf(choice));
+      return set(change$, choice, signal);
+    },
+  );
 }
 
 function createSiteVisibilitySignals(
@@ -81,20 +87,36 @@ function createSiteVisibilitySignals(
           siteId: site.siteId,
           artifactId: result.body.artifactId,
           visibility: result.body.visibility,
+          audienceRole: result.body.audienceRole,
         }
       : null;
   });
   const persist$ = command(
-    async ({ get, set }, visibility: Visibility, signal: AbortSignal) => {
+    async (
+      { get, set },
+      choice: ArtifactAudienceChoice,
+      signal: AbortSignal,
+    ) => {
+      const visibility = audienceOf(choice);
+      const role = typeof choice === "string" ? undefined : choice.role;
       const details = await get(details$);
       signal.throwIfAborted();
-      if (!details || details.visibility === visibility) {
+      if (
+        !details ||
+        (details.visibility === visibility &&
+          (!role || role === details.audienceRole))
+      ) {
         return false;
       }
       await accept(
         get(apiClient$)(artifactAccessContract).updateVisibility({
           params: { artifactId: details.artifactId },
-          body: { visibility },
+          body: {
+            visibility,
+            ...(details.audienceRole
+              ? { expectedVisibility: details.visibility, audienceRole: role }
+              : {}),
+          },
           fetchOptions: { signal },
         }),
         [200],
@@ -115,8 +137,8 @@ function createSiteVisibilitySignals(
   // server value.
   const pending$ = state<Visibility | null>(null);
   const change$ = command(
-    async ({ set }, visibility: Visibility, signal: AbortSignal) => {
-      const updated = await set(persist$, visibility, signal);
+    async ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
+      const updated = await set(persist$, choice, signal);
       signal.throwIfAborted();
       if (updated) {
         toast.success(
@@ -307,7 +329,9 @@ function createSiteSharingSettings(
   const visibility = createSiteVisibilitySignals(details$, knownArtifactId);
   const peopleTarget$ = computed(async (get) => {
     const site = await get(visibility.visibility$);
-    return site ? { artifactId: site.artifactId } : null;
+    return site && !(site.audienceRole && site.visibility === "public")
+      ? { artifactId: site.artifactId, roles: !!site.audienceRole }
+      : null;
   });
   const people = createSharePeopleSignals(peopleTarget$);
   const banner = createHostedSiteBannerSignals(visibility.visibility$);
@@ -386,9 +410,6 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
   const open$ = state(false);
   const editor = createSiteUrlEditorSignals(details$, saved$);
   const domains = createHostedSiteDomainSignals(details$);
-  const copyUrl$ = computed(async (get) => {
-    return get(domains.effectiveUrl$) ?? (await get(platformCopyUrl$));
-  });
   const edit$ = command(async ({ get, set }, signal: AbortSignal) => {
     await set(editor.edit$, signal);
     if (get(editor.editing$)) {
@@ -401,6 +422,9 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
   });
   const { visibility, people, banner, hasSettings$ } =
     createSiteSharingSettings(details$, artifactId);
+  const copyUrl$ = computed(async (get) => {
+    return get(domains.effectiveUrl$) ?? (await get(platformCopyUrl$));
+  });
   const resetOpenSignal$ = resetSignal();
   const linkCopy = createShareLinkCopy();
   const setOpen$ = command(({ set }, open: boolean) => {
@@ -426,13 +450,13 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
       await copyAttachmentLinkToClipboard(url, undefined, signal);
     }
   });
-  const copy$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const url = await get(copyUrl$);
-    signal.throwIfAborted();
-    await set(linkCopy.copy$, url, signal);
-  });
+  const copy$ = command(
+    async ({ set }, address: string, signal: AbortSignal) => {
+      await set(linkCopy.copy$, address, signal);
+    },
+  );
   const throttledVisibility$ = throttleCommand(
-    command(({ set }, choice: Visibility, signal: AbortSignal) => {
+    command(({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
       set(linkCopy.clear$);
       return set(visibility.changeVisibility$, choice, signal);
     }),

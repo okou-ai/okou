@@ -1,3 +1,8 @@
+import {
+  feedListArtifactTransforms,
+  feedSummaryArtifactTransforms,
+  feedConsumeArtifactTransforms,
+} from "@okouai/api-contracts/client-transforms/artifact-mentions";
 import { command } from "ccstate";
 import {
   feedContract,
@@ -157,6 +162,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   },
   {
     route: feedContract.summary,
+    responseTransforms: feedSummaryArtifactTransforms,
     handler: authRoute(
       { accept: ["session"], requireOrganization: true },
       command(async ({ get, set }, signal: AbortSignal) => {
@@ -266,12 +272,17 @@ export const feedRoutes: readonly RouteEntry[] = [
       }),
     ),
   },
-  { route: feedContract.list, handler: authRoute(readAuth, list$) },
+  {
+    route: feedContract.list,
+    handler: authRoute(readAuth, list$),
+    responseTransforms: feedListArtifactTransforms,
+  },
   { route: feedContract.create, handler: authRoute(writeAuth, create$) },
   { route: feedContract.update, handler: authRoute(writeAuth, update$) },
   { route: feedContract.remove, handler: authRoute(writeAuth, remove$) },
   {
     route: feedContract.consume,
+    responseTransforms: feedConsumeArtifactTransforms,
     handler: authRoute(
       { accept: ["session"], requireOrganization: true },
       consume$,

@@ -15,4 +15,6 @@ The UUID is the capability. After sign-in the App resolves it without a guest co
 
 Deploy the App reader first with dedicated read-only credentials. Use a separate bucket and credentials in a paired preview. Require a successful synthetic sign-in and editable restoration before enabling Marketing's producer. Production access is staff-gated by the server-side Marketing Prefill switch. Leave the legacy handoff API, guest sessions, hash references, grants and attachment storage in place throughout the transition.
 
+For a paired preview, store the dedicated bucket name in the GitHub Actions secret `R2_PREFILL_PREVIEW_BUCKET_NAME` and its read-only credentials in `R2_PREFILL_ACCESS_KEY_ID_DEV` and `R2_PREFILL_SECRET_ACCESS_KEY_DEV`. Set the repository variable `MARKETING_PREFILL_READER_REF` to the App PR's `pr-<number>` and redeploy that PR's API. Use the matching App preview as the Marketing writer's destination. Shared staging and other PRs receive the ordinary API configuration.
+
 To roll back, turn off the Marketing entry first. Allow already open forms to submit and keep the reader and bucket available through the lifetime of issued links. Keep the source objects under the configured lifecycle. Imported private artifacts then follow the recipient's normal retention.

@@ -24,6 +24,7 @@ export interface SharedArtifactPreview {
 }
 
 export interface SharedArtifactContent {
+  readonly editorArtifactId?: string;
   readonly filename: string;
   readonly contentType: string;
   readonly url: string;

@@ -5,7 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@okouai/ui/components/ui/dropdown-menu";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { FilePenLine, Loader2, MonitorPlay } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -97,7 +97,7 @@ export function ComposerPresentationFormatSetup({
   // Observe the existing preference cache when a known Presentation task is
   // selected; opening the menu itself never starts a preference request.
   useLoadable(signals.required$);
-  const open = useLastResolved(signals.open$) ?? false;
+  const open = useGet(signals.open$);
   const anchor = useGet(signals.anchor$);
   const finalFocus = useSet(signals.finalFocus$);
   const dismiss = useSet(signals.dismiss$);

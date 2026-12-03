@@ -7,7 +7,7 @@ import {
   type Command,
 } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
-import type { ChatConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
+import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
@@ -22,19 +22,15 @@ import {
   customConnectorAccountProjectionVersion$,
 } from "./connector-account-projection.ts";
 
-type Overview = readonly ChatConnectorOverviewEntry[];
-function overviewRequests(
-  ready: Promise<void>,
-  threadId: string | undefined,
-  signal: AbortSignal,
-) {
+type Overview = readonly MemberConnectorOverviewEntry[];
+function overviewRequests(ready: Promise<void>, signal: AbortSignal) {
   return {
     all: async (client: ApiClientFactory): Promise<Overview> => {
       await ready;
       signal.throwIfAborted();
       const result = await accept(
-        client(chatConnectorAccessContract).overview({
-          query: threadId ? { threadId } : {},
+        client(chatConnectorAccessContract).memberOverview({
+          query: {},
           fetchOptions: { signal },
         }),
         [200],
@@ -49,14 +45,14 @@ function overviewRequests(
       await ready;
       signal.throwIfAborted();
       const result = await accept(
-        client(chatConnectorAccessContract).overviewTarget({
-          query: { ...target, ...(threadId ? { threadId } : {}) },
+        client(chatConnectorAccessContract).memberOverviewTarget({
+          query: target,
           fetchOptions: { signal },
         }),
         [200],
         signal,
       );
-      return result.body.connector;
+      return result.body[0] ?? null;
     },
   };
 }
@@ -74,7 +70,7 @@ interface CacheEpoch {
 interface TargetPatch {
   readonly epoch: CacheEpoch;
   readonly revision: number;
-  readonly value: ChatConnectorOverviewEntry | null | undefined;
+  readonly value: MemberConnectorOverviewEntry | null | undefined;
 }
 
 function createOverviewReads(
@@ -200,7 +196,7 @@ function targetRevision(
 }
 
 /** One Chat page owns the memoized baseline, target patches and subscription. */
-export function createChatConnectorOverviewSignals(threadId?: string) {
+export function createChatConnectorOverviewSignals() {
   const owner$ = state<CacheOwner | null>(null);
   const notificationRefreshes$ = state<ReadonlyMap<string, Promise<void>>>(
     new Map(),
@@ -265,7 +261,7 @@ export function createChatConnectorOverviewSignals(threadId?: string) {
     const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
     const owner = {
       signal,
-      requests: overviewRequests(ready.promise, threadId, signal),
+      requests: overviewRequests(ready.promise, signal),
     };
     set(notificationRefreshes$, new Map());
     set(owner$, owner);

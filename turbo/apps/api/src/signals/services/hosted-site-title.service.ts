@@ -4,6 +4,7 @@ import { hostedSites } from "@okouai/db/runtime/hosted-site";
 import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
 import {
   hostedSiteDirectArtifact,
   hostedSiteDirectArtifactJoin,
@@ -76,8 +77,19 @@ export const updateHostedSiteTitle$ = command(
         siteId: target.siteId,
         publicSlug: target.publicSlug,
         title: artifacts.title,
+        authorUserId: artifacts.authorUserId,
+        chatThreadId: artifacts.chatThreadId,
       });
     signal.throwIfAborted();
-    return site ?? null;
+    if (!site) {
+      return null;
+    }
+    await set(notifyArtifactCatalogChanged$, site);
+    signal.throwIfAborted();
+    return {
+      siteId: site.siteId,
+      publicSlug: site.publicSlug,
+      title: site.title,
+    };
   },
 );

@@ -15,6 +15,7 @@ import {
 import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { chatEventsContract } from "../contracts/chat-event-send";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
+import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { chatRemoteAccessContract } from "../contracts/chat-remote-access";
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
@@ -194,6 +195,15 @@ export const iosClientContracts: readonly {
     id: "ios.chatConnectorAccessContract.updateAccountPolicy",
     route: chatConnectorAccessContract.updateAccountPolicy,
   },
+  {
+    id: "ios.chatConnectorAccessContract.memberOverview",
+    route: chatConnectorAccessContract.memberOverview,
+  },
+  {
+    id: "ios.chatConnectorAccessContract.approveAccount",
+    route: chatConnectorAccessContract.approveAccount,
+  },
+  { id: "ios.chatInputStatusContract.get", route: chatInputStatusContract.get },
   {
     id: "ios.chatConnectorAccessContract.overview",
     route: chatConnectorAccessContract.overview,

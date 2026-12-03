@@ -1,7 +1,7 @@
 import type { ComponentProps, Ref } from "react";
 import { cn, PopoverContent } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { Folder } from "lucide-react";
+import { Folder, Package } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 
 function scrollSelectedSuggestionIntoView(
@@ -17,14 +17,20 @@ function scrollSelectedSuggestionIntoView(
   });
 }
 
+function suggestionGroup(suggestion: ComposerChatThreadSuggestion) {
+  return suggestion.kind === "artifact"
+    ? "artifact"
+    : suggestion.project
+      ? "project"
+      : "chat";
+}
+
 function ComposerMentionSuggestionItem({
-  name,
-  project,
+  suggestion,
   selected,
   onSelect,
 }: {
-  readonly name: string;
-  readonly project?: true;
+  readonly suggestion: ComposerChatThreadSuggestion;
   readonly selected: boolean;
   readonly onSelect: () => void;
 }) {
@@ -39,14 +45,22 @@ function ComposerMentionSuggestionItem({
       )}
       onClick={onSelect}
     >
-      {project && (
+      {suggestion.kind === "artifact" ? (
+        <Package
+          size={20}
+          className="shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      ) : suggestion.project ? (
         <Folder
           size={20}
           className="shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
-      )}
-      <span className="truncate text-sm text-popover-foreground">{name}</span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate text-sm text-popover-foreground">
+        {suggestion.title}
+      </span>
     </button>
   );
 }
@@ -71,23 +85,28 @@ export function ComposerMentionSuggestionMenu({
     <div key="threads">
       {chatThreads.map((chatThread, index) => {
         const selected = index === selectedIndex;
+        const previousSuggestion = chatThreads[index - 1];
         return (
-          <div key={chatThread.id}>
-            {(index === 0 ||
-              chatThread.project !== chatThreads[index - 1]?.project) && (
+          <div key={`${suggestionGroup(chatThread)}:${chatThread.id}`}>
+            {(!previousSuggestion ||
+              suggestionGroup(chatThread) !==
+                suggestionGroup(previousSuggestion)) && (
               <div className="px-1 pt-2 pb-1 text-xs font-medium text-muted-foreground">
-                {chatThread.project
+                {chatThread.kind === "artifact"
                   ? t(($) => {
-                      return $.projects.projects;
+                      return $.artifacts.title;
                     })
-                  : t(($) => {
-                      return $.chat.composer.threadSuggestions;
-                    })}
+                  : chatThread.project
+                    ? t(($) => {
+                        return $.projects.projects;
+                      })
+                    : t(($) => {
+                        return $.chat.composer.threadSuggestions;
+                      })}
               </div>
             )}
             <ComposerMentionSuggestionItem
-              name={chatThread.title}
-              project={chatThread.project}
+              suggestion={chatThread}
               selected={selected}
               onSelect={() => {
                 onSelectChatThread(chatThread);

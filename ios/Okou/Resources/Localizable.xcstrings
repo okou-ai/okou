@@ -149,40 +149,77 @@
         }
       }
     },
-    "Allow across your chats. Select this account here.": {
+    "Allow across your chats.": {
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Für alle deine Chats zulassen. Dieses Konto hier auswählen." }
+          "stringUnit": { "state": "translated", "value": "Für alle deine Chats zulassen." }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Permite el acceso en todos tus chats. Selecciona esta cuenta aquí." }
+          "stringUnit": { "state": "translated", "value": "Permite el acceso en todos tus chats." }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Autoriser dans toutes vos discussions. Sélectionner ce compte ici." }
+          "stringUnit": { "state": "translated", "value": "Autoriser l’accès dans toutes vos conversations." }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "अपनी सभी चैट में अनुमति दें। यहाँ यह खाता चुनें।" }
+          "stringUnit": { "state": "translated", "value": "अपनी सभी चैट में पहुंच की अनुमति दें।" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan di semua chat Anda. Pilih akun ini di sini." }
+          "stringUnit": { "state": "translated", "value": "Izinkan akses di semua chat Anda." }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti in tutte le tue chat. Seleziona questo account qui." }
+          "stringUnit": { "state": "translated", "value": "Consenti l’accesso in tutte le tue chat." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "すべてのチャットで許可し、このチャットでこのアカウントを選択します。" }
+          "stringUnit": { "state": "translated", "value": "すべてのチャットでアクセスを許可します。" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "모든 채팅에서 허용하고 이 채팅에서 이 계정을 선택합니다." }
+          "stringUnit": { "state": "translated", "value": "모든 채팅에서 접근을 허용합니다." }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permita em todos os seus chats. Selecione esta conta aqui." }
+          "stringUnit": { "state": "translated", "value": "Permita o acesso em todos os seus chats." }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "允许在你的所有聊天中使用，并在此聊天中选择此账号。" }
+          "stringUnit": { "state": "translated", "value": "允许在你的所有聊天中使用。" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "允許在你的所有聊天中使用，並在此聊天中選擇此帳號。" }
+          "stringUnit": { "state": "translated", "value": "允許在你的所有聊天中使用。" }
+        }
+      }
+    },
+    "Continuation sent.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Fortsetzung gesendet." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Solicitud para continuar enviada." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Demande de reprise envoyée." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "जारी रखने का अनुरोध भेजा गया।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Permintaan untuk melanjutkan dikirim." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Richiesta di continuare inviata." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "続行リクエストを送信しました。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "계속 진행 요청을 보냈습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Solicitação para continuar enviada." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已发送继续请求。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已傳送繼續請求。" }
         }
       }
     },

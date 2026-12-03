@@ -64,25 +64,42 @@ const chatConnectorAccessSchema = object({
   available: boolean(),
 }).strict();
 
-const chatConnectorOverviewEntrySchema = object({
+const memberConnectorOverviewAccountSchema = object({
+  connectionId: uuid(),
+  displayName: string().nullable(),
+  authMethod: connectorAuthMethodIdSchema,
+  externalId: string().nullable(),
+  externalUsername: string().nullable(),
+  externalEmail: string().nullable(),
+  enabled: boolean(),
+}).strict();
+
+const memberConnectorOverviewEntrySchema = object({
   target: connectorAccountTargetSchema,
   label: string(),
   icon: publicConnectorCatalogIconSchema.nullable(),
   hasPermissions: boolean(),
-  accounts: array(
-    accountDefaultsSchema
-      .extend({
-        authMethod: connectorAuthMethodIdSchema,
-        externalId: string().nullable(),
-        externalUsername: string().nullable(),
-        externalEmail: string().nullable(),
-        overrideEnabled: boolean().nullable(),
-        enabled: boolean(),
-      })
-      .strict(),
-  ),
-  currentConnectionId: uuid().nullable(),
+  accounts: array(memberConnectorOverviewAccountSchema),
 }).strict();
+
+export type MemberConnectorOverviewEntry = zInfer<
+  typeof memberConnectorOverviewEntrySchema
+>;
+
+const chatConnectorOverviewEntrySchema = memberConnectorOverviewEntrySchema
+  .extend({
+    accounts: array(
+      memberConnectorOverviewAccountSchema
+        .extend({
+          defaultEnabled: boolean(),
+          isDefault: boolean(),
+          overrideEnabled: boolean().nullable(),
+        })
+        .strict(),
+    ),
+    currentConnectionId: uuid().nullable(),
+  })
+  .strict();
 
 export type ChatConnectorOverviewEntry = zInfer<
   typeof chatConnectorOverviewEntrySchema
@@ -98,6 +115,41 @@ const errors = {
 
 /** New owner configuration contracts leave strict existing account shapes intact. */
 export const chatConnectorAccessContract = c.router({
+  memberOverview: {
+    method: "GET",
+    path: "/api/connector-account-access",
+    headers: authHeadersSchema,
+    query: object({}).strict(),
+    responses: {
+      200: array(memberConnectorOverviewEntrySchema),
+      ...errors,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Read a workspace member's connector accounts and effective allowance",
+  },
+  memberOverviewTarget: {
+    method: "GET",
+    path: "/api/connector-account-access/target",
+    headers: authHeadersSchema,
+    query: connectorAccountTargetQuerySchema,
+    responses: {
+      200: array(memberConnectorOverviewEntrySchema),
+      ...errors,
+      503: apiErrorSchema,
+    },
+    summary: "Refresh a workspace member's account overview for one connector",
+  },
+  approveAccount: {
+    method: "POST",
+    path: "/api/connector-account-access/:connectionId/approve",
+    headers: authHeadersSchema,
+    pathParams: object({ connectionId: uuid() }),
+    body: targetBody,
+    responses: { 200: connectorAccountPolicySchema, ...errors },
+    summary:
+      "Grant at least one hour of member-wide access to a saved connector account",
+  },
   accountPolicies: {
     method: "GET",
     path: "/api/connector-account-access/policies",

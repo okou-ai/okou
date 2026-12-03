@@ -25,7 +25,7 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../../app-factory-core";
 import { env, mockOptionalEnv } from "../../../../lib/env";
-import { computeHmacSignature } from "../../../../lib/event-consumer/hmac";
+import { computeHmacSignature } from "../../../../lib/webhook-signature/hmac";
 import { server } from "../../../../mocks/server";
 import { seededSkillBundleArchive } from "../../../../test-fixtures/seeded-skill-bundle-archive";
 import { flushWaitUntilForTest } from "../../../context/wait-until";

@@ -54,6 +54,26 @@ visible attachment or reference. When all are absent show the source
 alone. Localize recognized complete fixed templates and preserve other
 content. Ordinary chat references remain inline.
 
+## Read-only artifact references
+
+In received structured user messages and feedback notes, recognize an artifact
+reference only when it has exactly `type: "artifact"`, a catalog UUID in
+`artifactId`, and a nonempty string in `titleSnapshot`. Render the snapshot
+verbatim as selectable, static reference text using the existing supporting-text
+presentation. Do not interpret
+the title as Markdown, construct a catalog URL, fetch artifact details, or add a
+navigation target, menu, or composer picker. The snapshot is not access evidence.
+Keep malformed artifact parts and unfamiliar parts on the existing unsupported
+path, retaining their raw JSON in history.
+
+Acceptance: a message containing text, an artifact reference, and another
+reference retains their order and shows the full artifact title as literal text.
+An artifact-only input remains visible without an action. Feedback shows its
+quote followed by artifact titles in note order; other opaque note parts keep
+their current behavior. URL-looking titles remain static literal text. Invalid
+identifiers, empty or non-string titles, and extra fields retain their
+unsupported part and round-trip unchanged with the rest of the event.
+
 ## Reading and live history
 
 Store the last message ID and viewport offset by local account,

@@ -77,8 +77,8 @@ final class LiveActivityService {
   }
 
   nonisolated private static func end(_ ids: [String]) async {
-    for activity in Activity<OkouTaskActivityAttributes>.activities where ids.contains(activity.id)
-    {
+    let activities = Activity<OkouTaskActivityAttributes>.activities
+    for activity in activities where ids.contains(activity.id) {
       await activity.end(nil, dismissalPolicy: .immediate)
     }
   }

@@ -191,14 +191,9 @@ const connectorBindings = [
     route: connectorCatalogContract.permissions,
   },
   {
-    name: "connectorOverview",
+    name: "memberConnectorOverview",
     response: "ConnectorOverview",
-    route: chatConnectorAccessContract.overview,
-  },
-  {
-    name: "chatConnectorAccess",
-    response: "ChatConnectorAccess",
-    route: chatConnectorAccessContract.getThread,
+    route: chatConnectorAccessContract.memberOverview,
   },
   {
     name: "connectorAccountPolicies",

@@ -301,7 +301,6 @@ test("A prepared suggestion sends its task context, explicit formats, source and
   await setupPage({
     context,
     path: "/for-you",
-    featureSwitches: { [FeatureSwitchKey.PresentationOutputFormat]: true },
   });
   click(await findFastControl("button", option.label, await activeCard(item)));
   const body = await sent.promise;

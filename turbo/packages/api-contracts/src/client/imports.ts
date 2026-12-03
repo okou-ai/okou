@@ -65,6 +65,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "artifact-mention-candidates",
+    contracts: ["artifactMentionCandidatesContract"],
+    bindings: [],
+  },
+  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
     bindings: [],

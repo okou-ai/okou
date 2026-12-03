@@ -44,16 +44,14 @@ test("serves the existing catalog through discovery, detail and authenticated Ru
   const firewalls = await accept(
     setupApp({ context, routes: runnersRoutes })(
       runnersBuiltinFirewallsResolveContract,
-    ).resolve({
+    ).get({
       headers: {
         authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
       },
-      body: { names: ["github", "gitlab"] },
     }),
     [200],
   );
-  expect(Object.keys(firewalls.body.firewalls).sort()).toStrictEqual([
-    "github",
-    "gitlab",
-  ]);
+  expect(Object.keys(firewalls.body.firewalls)).toStrictEqual(
+    expect.arrayContaining(["github", "gitlab"]),
+  );
 });

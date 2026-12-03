@@ -62,6 +62,13 @@ final class StructuredMessageTests: XCTestCase {
         {"type":"feedback","quote":"Second file","note":[],"source":{"type":"artifact","fileId":"file-b","filenameSnapshot":"Original.md","artifactId":"artifact"}},
         {"type":"feedback","quote":"Renamed file","note":[],"source":{"type":"artifact","fileId":"file-a","filenameSnapshot":"Renamed.md"}}
       ]
+      """#,
+      #"""
+      [
+        {"type":"text","text":"Review "},
+        {"type":"artifact","artifactId":"40000000-0000-4000-8000-000000000072","titleSnapshot":"Saved artifact title"},
+        {"type":"future","body":{"value":42}}
+      ]
       """#
     ]
     let rows = documents.enumerated().map { index, parts in
@@ -85,7 +92,7 @@ final class StructuredMessageTests: XCTestCase {
           .queryItems?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
         return ChatHTTPResponse(
           body: """
-            {"rows":[\(rows.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"50000000-0000-4000-8000-000000000007","lastSeqId":7},"hasMore":false}
+            {"rows":[\(rows.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"50000000-0000-4000-8000-000000000008","lastSeqId":8},"hasMore":false}
             """)
       case "/api/chat-threads/\(thread)":
         return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
@@ -98,7 +105,7 @@ final class StructuredMessageTests: XCTestCase {
       apiBaseURL: fixture.baseURL, userID: "reader", workspaceID: "workspace")
     let cache = ChatCache(scope: scope, directory: directory)
     let history = try await ChatSync(client: fixture.client, cache: cache).history(threadID: thread)
-    XCTAssertEqual(history.messages.count, 7)
+    XCTAssertEqual(history.messages.count, 8)
     XCTAssertEqual(history.messages[0].userMessage?.annotation?.kind, "slack")
     XCTAssertEqual(
       history.messages[0].userMessage?.annotation?.href, "https://example.slack.com/archives/C1/p1")
@@ -120,6 +127,11 @@ final class StructuredMessageTests: XCTestCase {
         .artifact(fileId: "file-b", filenameSnapshot: "Original.md", artifactId: "artifact"),
         .artifact(fileId: "file-a", filenameSnapshot: "Renamed.md", artifactId: nil)
       ])
+
+    XCTAssertEqual(history.messages[7].copyText, "Review Saved artifact title")
+    XCTAssertEqual(
+      history.messages[7].userMessage?.bodyParts.last?.artifactId,
+      "40000000-0000-4000-8000-000000000072")
 
     online.withLock { $0 = false }
     let reopened = ChatSync(

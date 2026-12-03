@@ -97,9 +97,9 @@ class ConnectorReadTest {
                 )
                 assertEquals(1, fixture.chatConnectorReads.count { it == policyRead })
                 assertEquals(
-                    listOf(null, chat.threadId, null),
+                    listOf(null, null, null),
                     fixture.chatConnectorReads
-                        .filter { it.first == "/api/chat-connector-overview" }
+                        .filter { it.first == "/api/connector-account-access" }
                         .map { it.second },
                 )
                 assertEquals(

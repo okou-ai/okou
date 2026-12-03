@@ -6,7 +6,7 @@ interface VerifyResult {
 }
 
 /**
- * Verify an incoming HMAC-signed callback or event-consumer request.
+ * Verify an incoming HMAC-signed webhook request.
  */
 export function verifyCallbackRequest(
   body: string,

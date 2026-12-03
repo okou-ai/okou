@@ -12,7 +12,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -217,7 +216,7 @@ internal class ConnectorApiFixture(
                     if (request.getHeader("Authorization") != "Bearer connector-test")
                         return rejected(401)
                     when (url.encodedPath) {
-                        "/api/chat-connector-overview" ->
+                        "/api/connector-account-access" ->
                             chatConnectorReads.add(
                                 url.encodedPath to url.queryParameter("threadId"),
                             )
@@ -227,7 +226,7 @@ internal class ConnectorApiFixture(
                                 url.encodedPath to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/chat-connector-overview")
+                    if (url.encodedPath == "/api/connector-account-access")
                         overviewReplyGate?.await()
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
@@ -409,7 +408,7 @@ internal class ConnectorApiFixture(
         val querySlug = url.queryParameter("connectorSlug")
         return when {
             path == "/api/feature-switches" -> jsonResponse("""{"effectiveSwitches":{}}""")
-            path == "/api/chat-connector-overview" -> {
+            path == "/api/connector-account-access" -> {
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
                 json(
                     JsonArray(
@@ -421,7 +420,6 @@ internal class ConnectorApiFixture(
                                     put("label", entries.first { it.slug == slug }.name)
                                     put("icon", icon(slug))
                                     put("hasPermissions", true)
-                                    put("currentConnectionId", Json.parseToJsonElement("null"))
                                     put(
                                         "accounts",
                                         JsonArray(
@@ -429,11 +427,6 @@ internal class ConnectorApiFixture(
                                                 buildJsonObject {
                                                     put("connectionId", id)
                                                     put("displayName", account.name)
-                                                    put("defaultEnabled", account.enabled)
-                                                    put(
-                                                        "isDefault",
-                                                        id == CONNECTOR_CALENDAR_PRIMARY,
-                                                    )
                                                     put("authMethod", account.authMethod)
                                                     put(
                                                         "externalId",
@@ -444,7 +437,6 @@ internal class ConnectorApiFixture(
                                                         Json.parseToJsonElement("null"),
                                                     )
                                                     put("externalEmail", account.email)
-                                                    put("overrideEnabled", JsonNull)
                                                     put(
                                                         "enabled",
                                                         memberPolicies[id]?.first

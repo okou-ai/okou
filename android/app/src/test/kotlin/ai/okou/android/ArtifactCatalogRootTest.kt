@@ -1449,6 +1449,96 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun compactPreviewDismissesTheCatalogNoticeWithoutRepeatingItOnBack() {
+        val fixture = openCatalog()
+        failCatalogRefresh()
+        awaitText(refreshMessage)
+        val row = compose.onNodeWithText(fixture.summary.title)
+        row.performClick()
+        val back = compose.onNodeWithContentDescription("Back to artifacts")
+        back.assertIsDisplayed()
+        compose.onNodeWithText(refreshMessage).assertDoesNotExist()
+        back.performClick()
+
+        row.assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithText(refreshMessage).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun splitPreviewKeepsTheNoticeInTheStillVisibleCatalog() {
+        val fixture = openCatalog()
+        failCatalogRefresh()
+        awaitText(refreshMessage)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+
+        compose.onNodeWithContentDescription("Back to artifacts").assertIsDisplayed()
+        compose.onNodeWithText(refreshMessage).assertIsDisplayed()
+    }
+
+    @Test
+    fun resourcesFailureWhileCoveredIsAnnouncedWhenTheListReturns() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            failCatalogRefresh {
+                entered.countDown()
+                release.await()
+            }
+            compose.waitUntil(5_000) { entered.count == 0L }
+            compose.onNodeWithText(fixture.summary.title).performClick()
+            val back = compose.onNodeWithContentDescription("Back to chat resources")
+            back.assertIsDisplayed()
+            release.countDown()
+            compose.waitUntil(5_000) { ready.chatArtifacts.state.value.refreshFailure != null }
+            compose.mainClock.advanceTimeBy(5_500)
+            compose.onNodeWithText(refreshMessage).assertDoesNotExist()
+            back.performClick()
+
+            compose.onNodeWithText(fixture.summary.title).assertIsDisplayed().assertIsFocused()
+            awaitText(refreshMessage)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    private fun openCatalog(): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.summary.title)
+        return fixture
+    }
+
+    private fun failCatalogRefresh(beforeResponse: () -> Unit = {}) {
+        val respond = app.fixture.commandResponse
+        val fail = AtomicBoolean(true)
+        app.fixture.commandResponse = { request ->
+            if (
+                request.requestUrl?.encodedPath == "/api/artifacts/catalog" && fail.getAndSet(false)
+            ) {
+                beforeResponse()
+                MockResponse().setResponseCode(400)
+            } else respond(request)
+        }
+        resumeArtifactRoute()
+    }
+
+    private val refreshMessage = "Temporarily unable to update. Showing loaded artifacts."
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactChatResourcesCatalogCacheRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {

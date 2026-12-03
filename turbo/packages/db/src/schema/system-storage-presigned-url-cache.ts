@@ -1,9 +1,12 @@
-import { index, pgTable } from "drizzle-orm/pg-core";
+import { index, pgTable, timestamp } from "drizzle-orm/pg-core";
 import { systemStoragePresignedUrlCacheColumns } from "../columns/system-storage-presigned-url-cache";
 
 export const systemStoragePresignedUrlCache = pgTable(
   "system_storage_presigned_url_cache",
-  systemStoragePresignedUrlCacheColumns(),
+  {
+    ...systemStoragePresignedUrlCacheColumns(),
+    lastRequestedAt: timestamp("last_requested_at"),
+  },
   (table) => {
     return [
       index("idx_system_storage_presigned_url_cache_last_requested_at").on(

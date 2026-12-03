@@ -13,12 +13,12 @@ import type { ClientDescriptor } from "./types";
 export const runnersBuiltinFirewallsResolveContract: ClientDescriptor<
   typeof OriginalRunnersBuiltinFirewallsResolveContract
 > = {
-  resolve: {
-    method: "POST",
-    path: "/api/runners/builtin-firewalls/resolve",
+  get: {
+    method: "GET",
+    path: "/api/runners/builtin-firewalls",
     statuses: {
       200: true,
-      400: true,
+      304: true,
       401: true,
       500: true,
     },

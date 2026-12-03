@@ -1,9 +1,14 @@
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import { artifactEditorAccess } from "./artifact-editor-access";
 import { command } from "ccstate";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
 import { db$ } from "../external/db";
-import type { PrivateArtifactRecord } from "./private-artifact-storage.service";
+import {
+  privateArtifactRecord$,
+  type PrivateArtifactRecord,
+} from "./private-artifact-storage.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import { nowDate } from "../../lib/time";
@@ -29,6 +34,10 @@ export const findActiveArtifactForFile$ = command(
     const [artifact] = await database
       .select({
         id: artifacts.id,
+        currentFileId: artifacts.currentFileId,
+        publicEditor: sql`(${artifactEditorAccess(null)})`.mapWith(
+          pgBooleanDecoder,
+        ),
         kind: artifacts.kind,
         title: artifacts.title,
         visibility: artifacts.visibility,
@@ -108,5 +117,37 @@ export const resolveInvitedArtifactFile$ = command(
       ...(previewImageUrl ? { previewImageUrl } : {}),
       target: { kind: "file" as const, id: file.id },
     };
+  },
+);
+
+/** Live references follow content revisions while retaining the original access identity.
+ * Snapshot readers keep using their recorded immutable object keys. */
+export const liveArtifactFile$ = command(
+  async (
+    { set },
+    source: string | PrivateArtifactRecord,
+    signal: AbortSignal,
+  ) => {
+    const original =
+      typeof source === "string"
+        ? await set(privateArtifactRecord$, source, signal)
+        : source;
+    if (!original) {
+      return null;
+    }
+    const artifact = await set(findActiveArtifactForFile$, original, signal);
+    if (!artifact?.currentFileId) {
+      return original;
+    }
+    const current = await set(
+      privateArtifactRecord$,
+      artifact.currentFileId,
+      signal,
+    );
+    return current?.isReady &&
+      current.orgId === original.orgId &&
+      current.userId === original.userId
+      ? { ...current, id: original.id }
+      : null;
   },
 );

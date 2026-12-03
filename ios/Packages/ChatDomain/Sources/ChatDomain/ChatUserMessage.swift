@@ -26,7 +26,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
   public var bodyParts: [Part] {
     let visible = parts.filter {
       !$0.isForwardedChat
-        && ["text", "chat_thread", "project", "template", "feedback"].contains($0.type)
+        && ["text", "chat_thread", "project", "artifact", "template", "feedback"].contains($0.type)
     }
     if annotation?.type == "automation",
       visible.map(\.displayText).joined()
@@ -107,6 +107,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let clientName: String?
     public let threadId: String?
     public let projectId: String?
+    public let artifactId: String?
     public var isForwardedChat: Bool { type == "chat_thread" && runId != nil }
     public let runId: String?
     public let workflowId: String?
@@ -135,13 +136,15 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
       case type, text, clips, titleSnapshot, nameSnapshot, fileId, contentType, filenameSnapshot
-      case workflowName, kind, href, clientName, threadId, projectId, runId, workflowId
+      case workflowName, kind, href, clientName, threadId, projectId, artifactId, runId, workflowId
       case automationBrief, eventId, range, quote, source, selectedModel, serviceTier,
         annotatedFileId
       case storedNote = "note"
     }
 
-    fileprivate static let noteTypes: Set<String> = ["text", "chat_thread", "project", "template"]
+    fileprivate static let noteTypes: Set<String> = [
+      "text", "chat_thread", "project", "artifact", "template"
+    ]
     fileprivate static let messageTypes = noteTypes.union([
       "additional_info", "automation", "feedback", "file", "voice", "model", "source"
     ])
@@ -163,6 +166,12 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         if type == "source", !sourceKinds.contains(try fields.decode(String.self, forKey: .kind)) {
           continue
         }
+        if type == "artifact" {
+          let values = try item.singleValueContainer().decode([String: MessageJSON].self)
+          guard Set(values.keys) == ["type", "artifactId", "titleSnapshot"] else {
+            throw ChatError.invalidContract("Invalid structured artifact mention fields.")
+          }
+        }
         parts.append(try Part(from: item))
       }
       return parts
@@ -173,7 +182,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       nameSnapshot: String? = nil, fileId: String? = nil, contentType: String? = nil,
       filenameSnapshot: String? = nil, workflowName: String? = nil,
       kind: String? = nil, href: String? = nil, clientName: String? = nil,
-      threadId: String? = nil, projectId: String? = nil,
+      threadId: String? = nil, projectId: String? = nil, artifactId: String? = nil,
       runId: String? = nil,
       workflowId: String? = nil, automationBrief: String? = nil,
       quote: String? = nil, note: [Part]? = nil, source: FeedbackSource? = nil,
@@ -194,6 +203,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.clientName = clientName
       self.threadId = threadId
       self.projectId = projectId
+      self.artifactId = artifactId
       self.runId = runId
       self.workflowId = workflowId
       self.automationBrief = automationBrief
@@ -210,11 +220,22 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public var displayText: String {
       switch type {
       case "text": text ?? ""
-      case "chat_thread", "template": titleSnapshot ?? ""
+      case "chat_thread", "artifact", "template": titleSnapshot ?? ""
       case "project": nameSnapshot ?? ""
       case "feedback": "\n" + (quote ?? "") + "\n" + (note ?? []).map(\.displayText).joined() + "\n"
       default: ""
       }
+    }
+
+    private static func isArtifactIdentity(_ value: String?) -> Bool {
+      guard let uuid = value.flatMap(UUID.init(uuidString:)) else { return false }
+      if uuid.uuidString == "00000000-0000-0000-0000-000000000000"
+        || uuid.uuidString == "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"
+      {
+        return true
+      }
+      // Foundation also accepts non-RFC version/variant bits; match the catalog contract.
+      return (1...8).contains(Int(uuid.uuid.6 >> 4)) && uuid.uuid.8 >> 6 == 2
     }
 
     fileprivate func validate() throws {
@@ -226,6 +247,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "chat_thread":
         valid = present(titleSnapshot) && identity(threadId) && (runId == nil || identity(runId))
       case "project": valid = present(nameSnapshot) && identity(projectId)
+      case "artifact": valid = present(titleSnapshot) && Self.isArtifactIdentity(artifactId)
       case "template": valid = present(titleSnapshot)
       case "automation":
         valid = present(workflowName) && (workflowId == nil || identity(workflowId))

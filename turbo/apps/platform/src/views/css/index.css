@@ -244,6 +244,14 @@
   --animate-avatar-dice-spin: avatar-dice-spin 0.6s ease-out;
   --animate-avatar-firework: avatar-firework 0.6s ease-out forwards;
 
+  /* Thanks for a liked response. Okou springs up out of the thumb, holds
+     while the celebration runs, then shrinks back into the button just as the
+     filled thumb returns. It spans the whole 3s window `like$` keeps the
+     celebration open, so the two change together. Consumers reach it through
+     `motion-safe:animate-*`; reduced motion simply shows the avatar. Keyframes
+     stay below. */
+  --animate-response-feedback-thanks: okou-response-feedback-thanks 3s both;
+
   /* Capability home cards. A signal runs along the Workflow card's arrows
      while that card is active. Consumers reach it through
      `motion-safe:animate-*`, so reduced motion drops the class and the run
@@ -963,6 +971,36 @@ body {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+/* 210ms to overshoot, a small rebound by 570ms, then rest until 2.64s; the
+   last 360ms ease back into the button. Each segment carries its own curve. */
+@keyframes okou-response-feedback-thanks {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.4);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  7% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.1);
+    animation-timing-function: ease-in-out;
+  }
+  14% {
+    opacity: 1;
+    transform: translateY(0) scale(0.97);
+    animation-timing-function: ease-out;
+  }
+  19%,
+  88% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.5);
   }
 }
 

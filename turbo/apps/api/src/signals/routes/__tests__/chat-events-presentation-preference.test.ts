@@ -1,25 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   isPresentationPreferenceContext,
   presentationPreferenceContextPart,
   readPresentationPreferenceContext,
 } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core";
 import { describe, expect, it } from "vitest";
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
-import { featureSwitchesRoutes } from "../feature-switches";
+import { testContext } from "../../../__tests__/test-context";
 import { chatEventDisplayText } from "./helpers/chat-event";
 import {
   createChatEventsFixture,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
-import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const mocks = createRouteMocks(context);
 const {
   api,
   chat,
@@ -37,27 +31,6 @@ const {
 type ChatActor = Parameters<typeof sendChatRun>[0];
 type PresentationFormat = "html" | "pptx";
 
-async function setPresentationPreferenceEnabled(
-  actor: ChatActor,
-  enabled: boolean,
-) {
-  mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-  const response = await accept(
-    setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    ).update({
-      headers: { authorization: "Bearer clerk-session" },
-      body: {
-        switches: { [FeatureSwitchKey.PresentationOutputFormat]: enabled },
-      },
-    }),
-    [200],
-  );
-  expect(response.body.effectiveSwitches).toMatchObject({
-    [FeatureSwitchKey.PresentationOutputFormat]: enabled,
-  });
-}
-
 async function savePresentationPreference(
   actor: ChatActor,
   presentationFormat: PresentationFormat,
@@ -72,7 +45,6 @@ async function savePresentationPreference(
 
 async function presentationActor(format?: PresentationFormat) {
   const { actor } = await entitledNativeChatActor();
-  await setPresentationPreferenceEnabled(actor, true);
   if (format !== undefined) {
     await savePresentationPreference(actor, format);
   }
@@ -215,7 +187,6 @@ describe("accepted chat input presentation preference snapshots", () => {
     });
 
     await savePresentationPreference(actor, "pptx");
-    await setPresentationPreferenceEnabled(actor, false);
     const launched = await queued.launch();
     const { execution, sandboxHeaders } = await runExecution(launched.runId);
     expectRunPreference(execution, "html");
@@ -227,7 +198,6 @@ describe("accepted chat input presentation preference snapshots", () => {
     ).toStrictEqual({ format: "html" });
     await completeChatRunOk(launched.runId, sandboxHeaders);
     await waitForRunStatus(actor, launched.runId, "completed");
-    await setPresentationPreferenceEnabled(actor, true);
 
     const nextEventId = randomUUID();
     const next = await sendChatRun(actor, {
@@ -483,34 +453,6 @@ describe("accepted chat input presentation preference snapshots", () => {
     const execution = await api.executionInput(run.runId);
     expectRunPreference(execution, "html");
     expect(execution.prompt).toBe(`${taskContext}\n\n${prompt}`);
-    await cancelAndCompleteChatRun(actor, run.runId);
-  });
-
-  it("ignores saved defaults and strips client-owned reserved annotations while the existing switch is off", async () => {
-    const actor = await presentationActor("pptx");
-    await setPresentationPreferenceEnabled(actor, false);
-    const clientEventId = randomUUID();
-    const prompt = "Prepare a presentation while opted out";
-    const run = await sendChatRun(actor, {
-      clientEventId,
-      prompt,
-      userMessage: {
-        version: 1,
-        parts: [
-          presentationPreferenceContextPart({ format: "html" }),
-          { type: "text", text: prompt },
-        ],
-      },
-    });
-
-    const input = await acceptedInput(actor, run.threadId, clientEventId);
-    expect(
-      readPresentationPreferenceContext(input.userMessage),
-    ).toBeUndefined();
-    expect(chatEventDisplayText(input)).toBe(prompt);
-    const execution = await api.executionInput(run.runId);
-    expect(execution.prompt).toBe(prompt);
-    expect(execution.appendSystemPrompt).not.toContain(PREFERENCE_HEADING);
     await cancelAndCompleteChatRun(actor, run.runId);
   });
 });

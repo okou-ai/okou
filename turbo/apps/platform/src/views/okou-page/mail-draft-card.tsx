@@ -89,6 +89,31 @@ function mailDraftRecipients(draft: MailDraft): string {
     : `${firstRecipient} +${draft.to.length - 1}`;
 }
 
+export function MailDraftStatusBadge({
+  status,
+  children,
+}: {
+  readonly status: MailDraftStatus | "reconnect";
+  readonly children: ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "truncate rounded-full px-2 py-1 text-[11px] font-medium",
+        status === "sent" &&
+          "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+        (status === "draft" || status === "sending") &&
+          "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        status === "reconnect" &&
+          "bg-destructive/10 text-destructive dark:text-red-300",
+        status === "deleted" && "bg-muted text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
 function MailDraftCardContent({
   draft,
   providerIcon,
@@ -125,18 +150,7 @@ function MailDraftCardContent({
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
-        <span
-          className={cn(
-            "truncate rounded-full px-2 py-1 text-[11px] font-medium",
-            draft.status === "sent" &&
-              "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-            (draft.status === "draft" || draft.status === "sending") &&
-              !reconnect &&
-              "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-            reconnect && "bg-destructive/10 text-destructive dark:text-red-300",
-            deleted && "bg-muted text-muted-foreground",
-          )}
-        >
+        <MailDraftStatusBadge status={reconnect ? "reconnect" : draft.status}>
           {reconnecting
             ? t(($) => {
                 return $.chat.mail.reconnecting;
@@ -146,7 +160,7 @@ function MailDraftCardContent({
                   return $.chat.mail.needReconnect;
                 })
               : statusLabel(draft.status)}
-        </span>
+        </MailDraftStatusBadge>
         {!deleted ? <ChevronRight size={16} className="" /> : null}
       </span>
     </>

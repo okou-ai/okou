@@ -74,7 +74,9 @@ export function ArtifactCatalogRowActions({
     detail.state === "hasData" && detail.data?.id === artifact.id
       ? detail.data
       : null;
-  const canDelete = !verifyOwnership || ownedDetail !== null;
+  const canDelete =
+    artifact.accessRole !== "editor" &&
+    (!verifyOwnership || ownedDetail !== null);
   const sourceId = verifyOwnership
     ? ownedDetail?.sourceChatThreadId
     : artifact.sourceChatThread?.id;

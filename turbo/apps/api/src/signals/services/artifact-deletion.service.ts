@@ -13,6 +13,7 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { deleteSharedThread$ } from "./shared-thread-artifacts.service";
 import { deleteHostedSite$ } from "./host.service";
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
 
 interface ArtifactOwner {
   readonly userId: string;
@@ -132,11 +133,19 @@ export const deleteArtifact$ = command(
       );
       signal.throwIfAborted();
     }
-    await db
+    const [deleted] = await db
       .update(artifacts)
       .set({ deletedAt, updatedAt: deletedAt })
-      .where(ownership);
+      .where(ownership)
+      .returning({
+        authorUserId: artifacts.authorUserId,
+        chatThreadId: artifacts.chatThreadId,
+      });
     signal.throwIfAborted();
+    if (deleted && !artifact.deletedAt) {
+      await set(notifyArtifactCatalogChanged$, deleted);
+      signal.throwIfAborted();
+    }
     return { status: 200, body: { deleted: true } };
   },
 );

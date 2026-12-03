@@ -4,11 +4,23 @@ export interface ChatThreadSuggestionRange {
   readonly query: string;
 }
 
-export interface ComposerChatThreadSuggestion {
-  readonly project?: true;
-  readonly id: string;
-  readonly title: string;
-}
+export type ComposerChatThreadSuggestion =
+  | {
+      readonly kind?: undefined;
+      readonly id: string;
+      readonly title: string;
+      readonly project?: boolean;
+    }
+  | {
+      readonly kind: "artifact";
+      readonly id: string;
+      readonly title: string;
+      readonly project?: false;
+      readonly sourceChatThread?: {
+        readonly id: string;
+        readonly title: string | null;
+      };
+    };
 
 interface ChatThreadMentionTextSegment {
   readonly type: "text";
@@ -69,7 +81,9 @@ export function findActiveChatThreadSuggestionRange(
   }
 
   const beforeCaret = value.slice(0, caretIndex);
-  const match = /(?:^|\s)@(\S*)$/u.exec(beforeCaret);
+  // The editor represents each inline atom with an opaque object replacement
+  // character. An editable mention query cannot cross that document boundary.
+  const match = /(?:^|\s)@([^\s\uFFFC]*)$/u.exec(beforeCaret);
   if (!match) {
     return null;
   }

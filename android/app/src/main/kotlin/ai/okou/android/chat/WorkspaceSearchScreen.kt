@@ -714,13 +714,19 @@ private fun SearchResults(
                             .minByOrNull { abs(it.index - previous) }
                             ?.value
                     }
-            if (alternative != null)
+            if (alternative != null) {
                 search.returnFocus.returningFrom(
                     alternative.key,
                     inputMode.inputMode,
                     keyboardOnly = false,
                 )
-            else if (resultFocus.requestFocus()) search.returnFocus.finish(request)
+            } else {
+                search.returnFocus.restore(
+                    request,
+                    inputMode.inputMode,
+                    requestFocus = { resultFocus.requestFocus() },
+                )
+            }
         } else if (index >= 0 && anchor == null) {
             if (search.position.layoutInfo.visibleItemsInfo.none { it.key == request.rowKey }) {
                 search.position.scrollToItem(index)
@@ -952,12 +958,12 @@ private fun SearchResult(
             restoreResultFocus && it.rowKey == key && search.pendingAnchor == null
         }
     LaunchedEffect(request) {
-        if (
-            request != null &&
-                search.returnFocus.isCurrent(request, inputMode.inputMode) &&
-                rowFocus.requestFocus(FocusDirection.Enter)
-        ) {
-            search.returnFocus.finish(request)
+        if (request != null) {
+            search.returnFocus.restore(
+                request,
+                inputMode.inputMode,
+                requestFocus = { rowFocus.requestFocus(FocusDirection.Enter) },
+            )
         }
     }
     val activeShape = MaterialTheme.shapes.extraLarge

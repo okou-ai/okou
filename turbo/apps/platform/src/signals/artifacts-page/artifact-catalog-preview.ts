@@ -53,7 +53,9 @@ export function createCatalogPreviewSessionsRefresh$(
         url,
         artifactId: detail.id,
         deletionIdentity: { artifactId: detail.id },
-        managementAvailable: !("isOwner" in detail) || detail.isOwner !== false,
+        managementAvailable:
+          detail.accessRole !== "editor" &&
+          (!("isOwner" in detail) || detail.isOwner !== false),
         favoriteTarget:
           card?.favorited === undefined
             ? undefined

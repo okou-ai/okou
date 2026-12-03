@@ -5,11 +5,13 @@ import type { TestContext } from "../../../../__tests__/test-context";
 import { mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 
-export function captureRewardProjectionPublications(
+export const ABLY_TEST_PUBLISH_KEY = "publish.key:test-provider-secret";
+
+export function captureAblyPublications(
   context: TestContext,
   rejectFirst = false,
 ) {
-  mockEnv("ABLY_API_KEY", "projection.key:projection-provider-secret");
+  mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
   context.mocks.ably.useRealPublish.mockReturnValue(true);
   const publications: { channel: string; name: string }[] = [];
   let reject = rejectFirst;

@@ -1,6 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
@@ -99,7 +98,6 @@ async function pending(
   await setupPage({
     context,
     path,
-    featureSwitches: { [FeatureSwitchKey.PresentationOutputFormat]: true },
   });
   await press("Chart");
   await option(output);

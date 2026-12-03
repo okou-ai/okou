@@ -5,7 +5,17 @@ import {
   suggestionRow,
 } from "./agent-suggestions-lifecycle";
 import { Buffer } from "node:buffer";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
+import {
+  feedListArtifactTransforms,
+  feedSummaryArtifactTransforms,
+  projectArtifactSuggestion,
+} from "@okouai/api-contracts/client-transforms/artifact-mentions";
+import { selectClientResponseTransforms } from "@okouai/api-contracts/client-transforms/select";
+import {
+  CLIENT_TYPE_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 import {
   and,
   asc,
@@ -29,6 +39,7 @@ import {
   platformEventSchema,
 } from "@okouai/api-contracts/contracts/feed";
 import { db$ } from "../external/db";
+import { request$, route$ } from "../context/hono";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import {
   nullableDriverValueDecoder,
@@ -149,6 +160,27 @@ const feedCursorSchema = suggestionSchema.pick({
   id: true,
 });
 
+// Native caches replay the displayed snapshot after storage expiry. Project in
+// this response owner before signing; the route transform stays idempotent.
+// Remove this pre-sign projection with the native transforms in #53163.
+const projectNativeArtifactSuggestions$ = computed((get) => {
+  const request = get(request$);
+  const route = get(route$);
+  return (
+    selectClientResponseTransforms({
+      transforms: [
+        ...feedListArtifactTransforms,
+        ...feedSummaryArtifactTransforms,
+      ],
+      client: request.header(CLIENT_TYPE_HEADER),
+      version: request.header(CLIENT_VERSION_HEADER),
+      method: route.method,
+      path: route.path,
+      status: 200,
+    }).length > 0
+  );
+});
+
 export const readActiveFeedCards$ = command(
   async (
     { get, set },
@@ -189,6 +221,7 @@ export const readActiveFeedCards$ = command(
       )
       .limit(limit);
     signal.throwIfAborted();
+    const projectArtifacts = get(projectNativeArtifactSuggestions$);
     const items = rows.map((row) => {
       if (row.type !== "suggestion") {
         return platformEventSchema.parse({
@@ -204,9 +237,10 @@ export const readActiveFeedCards$ = command(
           expiresAt: row.expiresAt?.toISOString() ?? null,
         });
       }
+      const suggestion = suggestionSchema.parse(suggestionRow(row));
       const item = withSuggestionConsumeToken(
         owner,
-        suggestionSchema.parse(suggestionRow(row)),
+        projectArtifacts ? projectArtifactSuggestion(suggestion) : suggestion,
       );
       return { ...item, state: cardState(item.state) };
     });

@@ -23,6 +23,8 @@ import { artifactGoogleDriveContract as OriginalArtifactGoogleDriveContract } fr
 import { artifactGoogleDriveContract } from "./artifact-google-drive";
 import { artifactLibraryPreviewsContract as OriginalArtifactLibraryPreviewsContract } from "../contracts/artifact-library-previews";
 import { artifactLibraryPreviewsContract } from "./artifact-library-previews";
+import { artifactMentionCandidatesContract as OriginalArtifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
+import { artifactMentionCandidatesContract } from "./artifact-mention-candidates";
 import { artifactOgContract as OriginalArtifactOgContract } from "../contracts/artifact-og";
 import { artifactOgContract } from "./artifact-og";
 import { artifactReferencesContract as OriginalArtifactReferencesContract } from "../contracts/artifact-references";
@@ -824,6 +826,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [artifactFavoritesContract, OriginalArtifactFavoritesContract],
   [artifactGoogleDriveContract, OriginalArtifactGoogleDriveContract],
   [artifactLibraryPreviewsContract, OriginalArtifactLibraryPreviewsContract],
+  [
+    artifactMentionCandidatesContract,
+    OriginalArtifactMentionCandidatesContract,
+  ],
   [artifactOgContract, OriginalArtifactOgContract],
   [artifactReferencesContract, OriginalArtifactReferencesContract],
   [atomSubscriptionGrantsContract, OriginalAtomSubscriptionGrantsContract],

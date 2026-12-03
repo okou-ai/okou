@@ -4198,8 +4198,22 @@
     {
       "idx": 1678,
       "version": "7",
-      "when": 1796277955877,
-      "tag": "1678_add_ios_live_activities",
+      "when": 1796272680799,
+      "tag": "1678_retire_presigned_url_cache_last_requested_writes",
+      "breakpoints": true
+    },
+    {
+      "idx": 1679,
+      "version": "7",
+      "when": 1796280527570,
+      "tag": "1679_artifact_sharing_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 1680,
+      "version": "7",
+      "when": 1796286052134,
+      "tag": "1680_add_ios_live_activities",
       "breakpoints": true
     }
   ]

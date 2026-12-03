@@ -10,6 +10,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import type {
   ArtifactCatalogCategory,
   ArtifactCatalogKind,
@@ -84,6 +85,17 @@ export const artifacts = pgTable(
       .$type<ArtifactVisibility>()
       .notNull()
       .default("private"),
+    organizationRole: varchar("organization_role", { length: 8 })
+      .$type<ArtifactShareRole>()
+      .notNull()
+      .default("viewer"),
+    publicRole: varchar("public_role", { length: 8 })
+      .$type<ArtifactShareRole>()
+      .notNull()
+      .default("viewer"),
+    currentFileId: uuid("current_file_id").references(() => {
+      return files.id;
+    }),
     category: varchar("category", {
       length: 32,
     }).$type<ArtifactCatalogCategory>(),
@@ -97,6 +109,19 @@ export const artifacts = pgTable(
         "artifacts_visibility_check",
         sql`${table.visibility} IN ('private', 'organization', 'public')`,
       ),
+      check(
+        "artifacts_organization_role_check",
+        sql`${table.organizationRole} IN ('viewer', 'editor')`,
+      ),
+      check(
+        "artifacts_public_role_check",
+        sql`${table.publicRole} IN ('viewer', 'editor')`,
+      ),
+      index("artifacts_workspace_editors_idx")
+        .on(table.orgId, table.createdAt.desc(), table.id.desc())
+        .where(
+          sql`${table.deletedAt} IS NULL AND ${table.visibility} = 'organization' AND ${table.organizationRole} = 'editor'`,
+        ),
       uniqueIndex("artifacts_kind_entity_unique").on(
         table.kind,
         table.entityId,

@@ -9,6 +9,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 const QUEUE_BYTES: usize = 2 * MAX_BATCH_BYTES;
 const QUEUE_EVENTS: usize = 128;
+pub(super) const EVENT_SEPARATOR: &[u8] = b"\n";
 
 struct Event {
     data: Bytes,
@@ -34,7 +35,7 @@ impl Sender {
     }
 
     pub(super) fn offer(&self, data: Bytes) {
-        let size = data.len() + 1;
+        let size = data.len() + EVENT_SEPARATOR.len();
         if size > MAX_BATCH_BYTES {
             return;
         }
@@ -66,21 +67,21 @@ async fn deliver(mut queue: mpsc::Receiver<Event>) {
                 None => return,
             },
         };
-        let mut batch = Vec::with_capacity(first.data.len() + 1);
+        let mut batch = Vec::with_capacity(first.data.len() + EVENT_SEPARATOR.len());
         batch.extend_from_slice(&first.data);
-        batch.push(b'\n');
+        batch.extend_from_slice(EVENT_SEPARATOR);
         let mut permits = vec![first.budget];
 
         while permits.len() < MAX_BATCH_EVENTS {
             let Ok(event) = queue.try_recv() else {
                 break;
             };
-            if batch.len() + event.data.len() + 1 > MAX_BATCH_BYTES {
+            if batch.len() + event.data.len() + EVENT_SEPARATOR.len() > MAX_BATCH_BYTES {
                 pending = Some(event);
                 break;
             }
             batch.extend_from_slice(&event.data);
-            batch.push(b'\n');
+            batch.extend_from_slice(EVENT_SEPARATOR);
             permits.push(event.budget);
         }
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOff
@@ -1269,7 +1270,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             )
             app.contextGate.countDown()
             val event = app.fixture.inputs.keys.single()
-            messageText(event, "Original **message** 👋").assertIsDisplayed()
+            compose.waitUntil("the original submitted message is displayed", 10_000) {
+                messageText(event, "Original **message** 👋").isDisplayed()
+            }
             compose.onNodeWithTag("message_input").performTextInput("Newer draft 你好")
             app.sendGate.countDown()
             awaitConversation { checkStarted.count == 0L }

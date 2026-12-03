@@ -1,6 +1,8 @@
 import { command, computed, state, type Computed } from "ccstate";
 import type {
   ArtifactShareAccount,
+  ArtifactShareRole,
+  ArtifactVisibilityValue,
   ArtifactUserShareEntry,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
@@ -11,12 +13,24 @@ import { i18n } from "../i18n/index.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import { debounceCommand, resetSignal, throttleCommand } from "./utils.ts";
 
+export type ArtifactAudienceChoice =
+  | ArtifactVisibilityValue
+  | {
+      readonly visibility: ArtifactVisibilityValue;
+      readonly role: ArtifactShareRole;
+    };
+export function audienceOf(choice: ArtifactAudienceChoice) {
+  return typeof choice === "string" ? choice : choice.visibility;
+}
+
 export interface SharePeopleResource {
+  readonly roles?: boolean;
   readonly artifactId: string;
 }
 
-export type ShareRecipientInput =
-  { readonly userId: string } | { readonly email: string };
+export type ShareRecipientInput = (
+  { readonly userId: string } | { readonly email: string }
+) & { readonly role?: ArtifactShareRole };
 
 function createPeopleSearch(
   resource$: Computed<Promise<SharePeopleResource | null>>,
@@ -54,10 +68,16 @@ function createPeopleSearch(
     300,
   );
   const change$ = command(
-    async ({ set }, value: string, parentSignal: AbortSignal) => {
+    async (
+      { set },
+      input: string | { value: string; suggestOnFocus: boolean },
+      parentSignal: AbortSignal,
+    ) => {
+      const value = typeof input === "string" ? input : input.value;
+      const suggestOnFocus = typeof input !== "string" && input.suggestOnFocus;
       const signal = set(resetSearch$, parentSignal);
       set(input$, value);
-      if (value.trim().length < 2) {
+      if (value.trim().length < 2 && !(suggestOnFocus && !value.trim())) {
         set(suggestedAccounts$, []);
         return [];
       }
@@ -130,6 +150,7 @@ export function createSharePeopleSignals(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
   const search = createPeopleSearch(resource$);
+  const inviteRole$ = state<ArtifactShareRole>("viewer");
   const { shares$, reload$, open$ } = createPeopleList(resource$);
   const share$ = throttleCommand(
     command(
@@ -157,17 +178,54 @@ export function createSharePeopleSignals(
         if (!resource) {
           return;
         }
+        if (
+          typeof recipient !== "string" &&
+          "userId" in recipient &&
+          resource.roles &&
+          recipient.role
+        ) {
+          await accept(
+            get(apiClient$)(artifactAccessContract).updateShareRole({
+              params: {
+                artifactId: resource.artifactId,
+                userId: recipient.userId,
+              },
+              body: { role: recipient.role },
+              fetchOptions: { signal },
+            }),
+            [200],
+            signal,
+          );
+          signal.throwIfAborted();
+          set(reload$, (v) => {
+            return v + 1;
+          });
+          return;
+        }
         await accept(
           get(apiClient$)(artifactAccessContract).addShare({
             params: { artifactId: resource.artifactId },
-            body,
+            body: {
+              ...body,
+              ...(resource.roles
+                ? {
+                    role:
+                      typeof recipient === "string"
+                        ? get(inviteRole$)
+                        : recipient.role,
+                  }
+                : {}),
+            },
             fetchOptions: { signal },
           }),
           [200],
           signal,
         );
         signal.throwIfAborted();
-        set(search.clear$);
+        if (typeof recipient === "string") {
+          set(search.clear$);
+          set(inviteRole$, "viewer");
+        }
         set(reload$, (value) => {
           return value + 1;
         });
@@ -207,5 +265,5 @@ export function createSharePeopleSignals(
     }),
     0,
   );
-  return { ...search, shares$, share$, remove$, open$ };
+  return { ...search, inviteRole$, shares$, share$, remove$, open$ };
 }

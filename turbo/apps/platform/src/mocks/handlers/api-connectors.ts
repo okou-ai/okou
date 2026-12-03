@@ -377,11 +377,11 @@ export const apiConnectorsHandlers = [
   mockApi(connectorPermissionsContract.get, ({ query, respond }) => {
     return respond(200, { target: query, grants: [] });
   }),
-  mockApi(chatConnectorAccessContract.overview, ({ respond }) =>
+  mockApi(chatConnectorAccessContract.memberOverview, ({ respond }) =>
     respond(200, []),
   ),
-  mockApi(chatConnectorAccessContract.overviewTarget, ({ respond }) =>
-    respond(200, { connector: null }),
+  mockApi(chatConnectorAccessContract.memberOverviewTarget, ({ respond }) =>
+    respond(200, []),
   ),
   mockApi(connectedConnectorsContract.list, ({ respond }) => {
     const connected = mockConnectorCatalogStatus().filter((connector) => {

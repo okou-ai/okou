@@ -19,11 +19,11 @@ import type { RouteEntry } from "../route-entry";
 import {
   agentPhoneTypingTargetForCallback,
   type AgentPhoneTypingTarget,
-} from "../services/agent-event-consumer-agentphone-typing.service";
+} from "../services/agentphone-typing-target.service";
 import {
   telegramTypingTargetForCallback,
   type TelegramTypingTarget,
-} from "../services/agent-event-consumer-telegram-typing.service";
+} from "../services/telegram-typing-target.service";
 import { sendAgentPhoneRunTyping } from "../services/agentphone-run-typing.service";
 import {
   discordDeliveryTargetSchema,

@@ -20,7 +20,6 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
-  MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
   mailResponse,
@@ -182,7 +181,7 @@ test.each(invalidPaths)(
     expect(screen.queryByText("Proposal 1")).toBeNull();
     expect(screen.queryByText("Proposal 2")).toBeNull();
     expect(mailButton("Send")).toBeNull();
-    expect(mailButton(/^Send (?:all \d+|\d+ selected)$/u)).toBeNull();
+    expect(mailButton(/^Send \d+ emails?$/u)).toBeNull();
     expect(mailbox.sends).toStrictEqual([]);
     expect(mailbox.discards).toStrictEqual([]);
   },
@@ -207,30 +206,24 @@ test("With MailBatchSend disabled a direct batch link cannot expose review or se
   expect(mailbox.discards).toStrictEqual([]);
 });
 
-test.each([
-  { name: "staff", userId: "test-user-123", orgId: MAIL_BATCH_STAFF_ORG_ID },
-  { name: "customer", userId: "customer-mail-user", orgId: "org_customer" },
-])(
-  "An unauthorized $name with a stored true override cannot read a standalone batch URL",
-  async ({ userId, orgId }) => {
-    const id = batchMailId(1);
-    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+test("A customer with a stored true override cannot read a standalone batch URL", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
-    await setupPage({
-      context,
-      path: batchMailPath([id], "Private review"),
-      host: "app.okou.ai",
-      ...batchMailPageFixture(true, userId, orgId),
-    });
+  await setupPage({
+    context,
+    path: batchMailPath([id], "Private review"),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
+  });
 
-    await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    expect(screen.queryByText("Proposal 1")).toBeNull();
-    expect(mailbox.reads).toStrictEqual([]);
-    expect(mailbox.sends).toStrictEqual([]);
-    expect(mailbox.discards).toStrictEqual([]);
-  },
-);
+  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+  expect(screen.queryByText("Proposal 1")).toBeNull();
+  expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.sends).toStrictEqual([]);
+  expect(mailbox.discards).toStrictEqual([]);
+});
 
 test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-less and detail-less rows while filters preserve their status", async () => {
   const ids = Array.from({ length: 9 }, (_, index) => {
@@ -273,7 +266,9 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
     name: "Select all ready emails",
   });
   expect(selectAll).toBeChecked();
-  await expect(findBatchSendButton(panel, "Send all 2")).resolves.toBeEnabled();
+  await expect(
+    findBatchSendButton(panel, "Send 2 emails"),
+  ).resolves.toBeEnabled();
   expect(
     within(batchRow(panel, ids[0]!)).getByRole("checkbox", {
       name: "Select Proposal 1",
@@ -287,9 +282,7 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
 
   click(selectAll);
 
-  await expect(
-    findBatchSendButton(panel, "Send 0 selected"),
-  ).resolves.toBeDisabled();
+  await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
   expect(
     within(batchRow(panel, ids[0]!)).getByRole("checkbox", {
       name: "Select Proposal 1",
@@ -303,7 +296,7 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
   expect(mailbox.sends).toStrictEqual([]);
   click(selectAll);
 
-  await findBatchSendButton(panel, "Send all 2");
+  await findBatchSendButton(panel, "Send 2 emails");
   expect(
     within(batchRow(panel, ids[0]!)).getByRole("checkbox", {
       name: "Select Proposal 1",
@@ -314,7 +307,7 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
       name: "Select Proposal 2",
     }),
   ).toBeChecked();
-  click(await findBatchSendButton(panel, "Send all 2"));
+  click(await findBatchSendButton(panel, "Send 2 emails"));
   const dialog = await screen.findByRole("dialog", { name: "Send 2 emails?" });
   expect(mailbox.sends).toStrictEqual([]);
   click(await findMailButton("Cancel", dialog));
@@ -328,7 +321,7 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
   expect(renderedIds(panel)).toStrictEqual([ids[6]]);
   expectSelectionBlocked(batchRow(panel, ids[6]!), "Proposal 7");
   // Filtering does not drop the two globally-selected ready members.
-  const filteredSend = await findBatchSendButton(panel, "Send all 2");
+  const filteredSend = await findBatchSendButton(panel, "Send 2 emails");
   expect(filteredSend).toBeEnabled();
   click(filteredSend);
   const filteredDialog = await screen.findByRole("dialog", {
@@ -354,13 +347,16 @@ test("Per-row Send and Discard both require human confirmation; opening and canc
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
   const row = batchRow(panel, id);
 
-  click(await findMailButton("Expand Proposal 1", row));
+  click(await findMailButton("Expand reviewer@example.com · Proposal 1", row));
 
   await within(row).findByText("Message contents 1");
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
   click(await findMailButton("Send", row));
-  const send = await screen.findByRole("dialog", { name: "Send 1 emails?" });
+  const send = await screen.findByRole("dialog", { name: "Send 1 email?" });
+  expect(
+    within(send).getByText("To: reviewer@example.com"),
+  ).toBeInTheDocument();
   expect(mailbox.sends).toStrictEqual([]);
   click(await findMailButton("Cancel", send));
   await waitFor(() => {
@@ -415,7 +411,7 @@ test("A known 400 failure can be retried only after another human confirmation w
   );
   await within(panel).findByRole("checkbox", { name: "Select Proposal 3" });
 
-  click(await findBatchSendButton(panel, "Send all 3"));
+  click(await findBatchSendButton(panel, "Send 3 emails"));
   const firstConfirmation = await screen.findByRole("dialog", {
     name: "Send 3 emails?",
   });
@@ -443,7 +439,9 @@ test("A known 400 failure can be retried only after another human confirmation w
     unknownId,
     batchOutlookDraft(3, { body: "Readback still reports a draft" }),
   );
-  click(await findMailButton("Expand Proposal 3", unknown));
+  click(
+    await findMailButton("Expand partner@example.com · Proposal 3", unknown),
+  );
   await within(panel).findByText("Message contents 3");
   click(await findMailButton("Refresh status", unknown));
   await within(panel).findByText("Readback still reports a draft");
@@ -466,9 +464,9 @@ test("A known 400 failure can be retried only after another human confirmation w
   ) {
     click(failedSelection);
   }
-  click(await findBatchSendButton(panel, "Send all 1"));
+  click(await findBatchSendButton(panel, "Send 1 email"));
 
-  const retry = await screen.findByRole("dialog", { name: "Send 1 emails?" });
+  const retry = await screen.findByRole("dialog", { name: "Send 1 email?" });
   expect(mailbox.sends).toStrictEqual([sentId, failedId, unknownId]);
   click(await findMailButton("Send", retry));
 

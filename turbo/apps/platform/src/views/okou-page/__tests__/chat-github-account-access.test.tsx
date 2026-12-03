@@ -94,28 +94,15 @@ async function directory(review: boolean) {
       scopeMismatch: review,
     };
   });
-  const disabled = accounts.map((a) => {
-    return {
-      connectionId: a.id,
-      displayName: a.displayName,
-      isDefault: a.isDefault,
-      defaultEnabled: false,
-      overrideEnabled: null,
-      enabled: false,
-    };
+  const policies = accounts.map(({ id }) => {
+    return { connectionId: id, enabled: false };
   });
-  const available = {
-    target,
-    accounts: disabled,
-    currentConnectionId: null,
-    available: false,
-  };
   const entry = chatConnectorOverviewFixture({
     target,
     label: "GitHub",
     hasPermissions: true,
     accounts,
-    access: available,
+    policies,
   });
   createComposerConnectorHelpers(context).installComposerConnectorFixture({
     catalog: [definition],
@@ -124,13 +111,16 @@ async function directory(review: boolean) {
       ["github", permissionDetail("github", "GitHub", ["repos|write"])],
     ]),
   });
-  context.mocks.api(chatConnectorAccessContract.overview, ({ respond }) => {
-    return respond(200, [entry]);
-  });
   context.mocks.api(
-    chatConnectorAccessContract.overviewTarget,
+    chatConnectorAccessContract.memberOverview,
     ({ respond }) => {
-      return respond(200, { connector: entry });
+      return respond(200, [entry]);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    ({ respond }) => {
+      return respond(200, [entry]);
     },
   );
   context.mocks.api(

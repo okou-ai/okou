@@ -79,7 +79,7 @@ public struct ChatConnectorStatus: Sendable {
   public let builtin: ChatBuiltinConnector?
   public let custom: ChatCustomConnector?
   public let account: ChatConnectorAccount?
-  public let selected: Bool
+  public let memberAccessAllowed: Bool
   public var label: String { builtin?.label ?? custom?.displayName ?? "Connector" }
   public var mutationConnectionID: String? {
     if let custom, custom.managed {
@@ -181,7 +181,7 @@ public struct ChatConnectorService: Sendable {
       } else {
         target = .builtin(slug)
       }
-    case .reconnect(let selectedTarget, let id), .select(let selectedTarget, let id):
+    case .reconnect(let selectedTarget, let id), .memberApproval(let selectedTarget, let id, _):
       target = selectedTarget
       exactID = id
     case .configuration(let selectedTarget, let id):
@@ -218,15 +218,17 @@ public struct ChatConnectorService: Sendable {
       return nil
     }
     if custom?.managed == true, custom?.connected == nil { throw APIClientError.incompatibleData }
-    var selected = false
-    if case .select = action.kind {
-      guard let threadID = action.threadID else { return nil }
-      let access = try await ChatComposerAccess(client: client).connectorAccess(
-        target: target, threadID: threadID)
-      selected = access.currentConnectionId?.lowercased() == exactID
+    var memberAccessAllowed = false
+    if case .memberApproval = action.kind {
+      let policies = try await ChatComposerAccess(client: client).accountPolicies(target: target)
+      guard let policy = policies.first(where: { $0.connectionId.lowercased() == exactID }) else {
+        return nil
+      }
+      memberAccessAllowed = policy.enabled
     }
     return ChatConnectorStatus(
-      target: target, builtin: builtin, custom: custom, account: account, selected: selected)
+      target: target, builtin: builtin, custom: custom, account: account,
+      memberAccessAllowed: memberAccessAllowed)
   }
 
   private func defaultAccount(target: ChatConnectorTarget) async throws -> ChatConnectorAccount? {
@@ -262,18 +264,31 @@ public struct ChatConnectorService: Sendable {
     }
     return account
   }
-  public func select(_ action: ChatConnectorAction, status: ChatConnectorStatus) async throws {
-    guard case .select(let target, let id) = action.kind, target == status.target,
-      let threadID = action.threadID
-    else {
+  public func hasSubmittedContinuation(_ action: ChatConnectorAction) async throws -> Bool {
+    guard case .memberApproval(_, _, let requestID) = action.kind, let threadID = action.threadID
+    else { throw APIClientError.invalidResponse }
+    struct Receipt: Decodable {
+      let threadId: String
+      let eventId: String
+      let status: String
+    }
+    let receipt: Receipt = try await client.request(
+      "/api/chat-threads/\(threadID)/inputs/\(requestID)/status")
+    guard receipt.threadId.lowercased() == threadID.lowercased(),
+      receipt.eventId.lowercased() == requestID
+    else { throw APIClientError.invalidResponse }
+    return receipt.status != "unavailable"
+  }
+
+  public func approve(_ action: ChatConnectorAction, status: ChatConnectorStatus) async throws {
+    guard case .memberApproval(let target, let id, _) = action.kind, target == status.target else {
       throw APIClientError.invalidResponse
     }
-    let selection = ChatConnectorSelection(target: target, connectionId: id)
-    let body = try JSONEncoder().encode(selection)
-    let result: ChatConnectorSelection = try await client.request(
-      "/api/chat-threads/\(threadID)/member-connector-account-approval", method: "POST",
-      body: body)
-    guard result.target == target, result.connectionId.lowercased() == id.lowercased() else {
+    struct Body: Encodable { let target: ChatConnectorTarget }
+    let result: ChatConnectorAccountPolicy = try await client.request(
+      "/api/connector-account-access/\(id)/approve", method: "POST",
+      body: JSONEncoder().encode(Body(target: target)))
+    guard result.connectionId.lowercased() == id.lowercased(), result.enabled else {
       throw APIClientError.invalidResponse
     }
   }

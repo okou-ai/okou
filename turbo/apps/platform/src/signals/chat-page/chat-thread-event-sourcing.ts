@@ -476,6 +476,21 @@ const allEventDrivenChatThreads$ = computed((get) => {
   );
 });
 
+/** Persisted membership only; optimistic moves cannot invalidate server directories early. */
+export const canonicalProjectChatThreads$ = computed((get) => {
+  const current = get(chatThreadEventState$);
+  return replayChatThreadEvents(
+    current.snapshot?.chatThreads ?? [],
+    current.events,
+  )
+    .filter((thread) => {
+      return !thread.hidden;
+    })
+    .map((thread) => {
+      return { id: thread.id, projectId: thread.projectId };
+    });
+});
+
 export const eventDrivenChatThreads$ = computed((get) => {
   return get(allEventDrivenChatThreads$).filter((thread) => {
     return !thread.hidden;

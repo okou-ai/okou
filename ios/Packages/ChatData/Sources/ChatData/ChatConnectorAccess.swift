@@ -18,14 +18,12 @@ public struct ChatConnectorAccess: Decodable, Sendable {
   public struct Account: Decodable, Identifiable, Sendable {
     public let connectionId: String
     public let displayName: String?
-    public let isDefault: Bool
     public let enabled: Bool
     public var id: String { connectionId }
   }
   public let target: ChatConnectorTarget
   public let accounts: [Account]
-  public let currentConnectionId: String?
-  public let available: Bool
+  public var available: Bool { accounts.contains(where: \.enabled) }
   public var enabledCount: Int { accounts.filter(\.enabled).count }
 
 }
@@ -50,34 +48,4 @@ extension ChatComposerAccess {
     guard result.connectionId == connectionID else { throw APIClientError.invalidResponse }
   }
 
-  public func connectorAccess(
-    target: ChatConnectorTarget, threadID: String?
-  ) async throws -> ChatConnectorAccess {
-    if let threadID {
-      let value: ChatConnectorAccess = try await client.request(
-        "/api/chat-threads/\(threadID)/connector-access", query: target.query)
-      guard value.target == target else { throw APIClientError.invalidResponse }
-      return value
-    }
-    return try await scopedOverview(target: target)
-  }
-
-  private func scopedOverview(target: ChatConnectorTarget) async throws -> ChatConnectorAccess {
-    struct Entry: Decodable, Sendable {
-      let target: ChatConnectorTarget
-      let accounts: [ChatConnectorAccess.Account]
-      let currentConnectionId: String?
-    }
-    struct Response: Decodable, Sendable { let connector: Entry? }
-    let response: Response = try await client.request(
-      "/api/chat-connector-overview/target", query: target.query)
-    if let entry = response.connector {
-      guard entry.target == target else { throw APIClientError.invalidResponse }
-      return ChatConnectorAccess(
-        target: target, accounts: entry.accounts, currentConnectionId: entry.currentConnectionId,
-        available: entry.currentConnectionId != nil)
-    }
-    return ChatConnectorAccess(
-      target: target, accounts: [], currentConnectionId: nil, available: false)
-  }
 }

@@ -20,17 +20,20 @@ import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
   readHostedSiteDeliveryPolicy$,
-  completeHostedSiteDeployment$,
   deleteHostedSite$,
   getHostedSiteDeployments$,
   getHostedSiteFiles$,
-  prepareHostedSiteDeployment$,
 } from "../services/host.service";
+import {
+  completeHostedPublication$,
+  prepareHostedPublication$,
+} from "../services/hosted-site-editor.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import {
   artifactVisibilityUnavailable,
   badRequestMessage,
   conflict,
+  insufficientCredits,
   notFound,
 } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
@@ -67,21 +70,35 @@ const prepareInner$ = command(
     }
 
     const result = await set(
-      prepareHostedSiteDeployment$,
+      prepareHostedPublication$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
         runId: "runId" in auth ? auth.runId : undefined,
-        body: {
-          ...bodyResult.data,
-          requirePrivateArtifact:
-            requirePrivateArtifact || bodyResult.data.requirePrivateArtifact,
-        },
+      },
+      {
+        ...bodyResult.data,
+        requirePrivateArtifact:
+          requirePrivateArtifact || bodyResult.data.requirePrivateArtifact,
       },
       signal,
     );
     signal.throwIfAborted();
 
+    if (result.status === "suspended") {
+      return insufficientCredits();
+    }
+    if (result.status === "rate_limited") {
+      return {
+        status: 429 as const,
+        body: {
+          error: {
+            code: "RATE_LIMIT_EXCEEDED",
+            message: "Too many publications. Try again later.",
+          },
+        },
+      };
+    }
     if (result.status === "forbidden") {
       return artifactVisibilityUnavailable();
     }
@@ -184,16 +201,16 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const result = await set(
-    completeHostedSiteDeployment$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      deploymentId: params.deploymentId,
-    },
+    completeHostedPublication$,
+    auth,
+    params.deploymentId,
     signal,
   );
   signal.throwIfAborted();
 
+  if (result.status === "suspended") {
+    return insufficientCredits();
+  }
   if (result.status === "bad_request") {
     return badRequestMessage(result.message);
   }

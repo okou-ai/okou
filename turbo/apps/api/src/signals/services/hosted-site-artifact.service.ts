@@ -74,7 +74,9 @@ export function hostedSitePresentationArtifactJoin(
  * non-correlated InitPlan + BitmapOr of two unique index scans on
  * `artifacts_kind_entity_unique` rather than a sequential or wide index scan.
  */
-export function siteArtifactIdentityPredicate(siteId: string): SQL | undefined {
+export function siteArtifactIdentityPredicate(
+  siteId: string | typeof hostedSites.id,
+): SQL | undefined {
   return or(
     and(eq(artifacts.kind, "hosted-site"), eq(artifacts.entityId, siteId)),
     and(

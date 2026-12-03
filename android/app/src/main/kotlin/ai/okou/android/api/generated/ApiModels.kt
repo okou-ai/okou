@@ -398,13 +398,10 @@ data class ConnectorOverviewItemIcon(
 data class ConnectorOverviewItemAccountsItem(
     val `connectionId`: String,
     val `displayName`: String?,
-    val `defaultEnabled`: Boolean,
-    val `isDefault`: Boolean,
     val `authMethod`: String,
     val `externalId`: String?,
     val `externalUsername`: String?,
     val `externalEmail`: String?,
-    val `overrideEnabled`: Boolean?,
     val `enabled`: Boolean,
 )
 
@@ -415,108 +412,9 @@ data class ConnectorOverviewItem(
     val `icon`: ConnectorOverviewItemIcon?,
     val `hasPermissions`: Boolean,
     val `accounts`: List<ConnectorOverviewItemAccountsItem>,
-    val `currentConnectionId`: String?,
 )
 
 typealias ConnectorOverview = List<ConnectorOverviewItem>
-
-@Serializable(with = ChatConnectorAccessTargetSerializer::class)
-sealed interface ChatConnectorAccessTarget
-
-@Serializable
-enum class ChatConnectorAccessTargetVariant1Kind {
-    @SerialName("builtin") BUILTIN,
-}
-
-@Serializable
-data class ChatConnectorAccessTargetVariant1(
-    val `kind`: ChatConnectorAccessTargetVariant1Kind,
-    val `connectorSlug`: String,
-) : ChatConnectorAccessTarget
-
-@Serializable
-enum class ChatConnectorAccessTargetVariant2Kind {
-    @SerialName("custom") CUSTOM,
-}
-
-@Serializable
-data class ChatConnectorAccessTargetVariant2(
-    val `kind`: ChatConnectorAccessTargetVariant2Kind,
-    val `customConnectorId`: String,
-) : ChatConnectorAccessTarget
-
-object ChatConnectorAccessTargetSerializer : KSerializer<ChatConnectorAccessTarget> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatConnectorAccessTarget")
-
-    override fun deserialize(decoder: Decoder): ChatConnectorAccessTarget {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException(
-                    "Expected JSON object for ChatConnectorAccessTarget",
-                )
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for ChatConnectorAccessTarget")
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("builtin")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("custom")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous ChatConnectorAccessTarget variant")
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessTargetVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessTargetVariant2.serializer(),
-                    value,
-                )
-            else -> throw SerializationException("Unknown ChatConnectorAccessTarget variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ChatConnectorAccessTarget) {
-        when (value) {
-            is ChatConnectorAccessTargetVariant1 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessTargetVariant1.serializer(),
-                    value,
-                )
-            is ChatConnectorAccessTargetVariant2 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessTargetVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
-@Serializable
-data class ChatConnectorAccessAccountsItem(
-    val `connectionId`: String,
-    val `displayName`: String?,
-    val `defaultEnabled`: Boolean,
-    val `isDefault`: Boolean,
-    val `overrideEnabled`: Boolean?,
-    val `enabled`: Boolean,
-)
-
-@Serializable
-data class ChatConnectorAccess(
-    val `target`: ChatConnectorAccessTarget,
-    val `accounts`: List<ChatConnectorAccessAccountsItem>,
-    val `currentConnectionId`: String?,
-    val `available`: Boolean,
-)
 
 @Serializable
 data class ConnectorAccountPoliciesItem(
@@ -2609,6 +2507,11 @@ data class ConnectorExternalCompleteRequest(
 sealed interface ArtifactCatalogArtifactsItem
 
 @Serializable
+enum class ArtifactCatalogArtifactsItemVariant1AccessRole {
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
 enum class ArtifactCatalogArtifactsItemVariant1Kind {
     @SerialName("shared-thread") SHARED_THREAD,
 }
@@ -2645,6 +2548,7 @@ data class ArtifactCatalogArtifactsItemVariant1SourceChatThread(
 
 @Serializable
 data class ArtifactCatalogArtifactsItemVariant1(
+    val `accessRole`: ArtifactCatalogArtifactsItemVariant1AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactCatalogArtifactsItemVariant1Kind,
     val `title`: String,
@@ -2658,6 +2562,11 @@ data class ArtifactCatalogArtifactsItemVariant1(
     val `category`: ArtifactCatalogArtifactsItemVariant1Category? = null,
     val `sourceChatThread`: ArtifactCatalogArtifactsItemVariant1SourceChatThread? = null,
 ) : ArtifactCatalogArtifactsItem
+
+@Serializable
+enum class ArtifactCatalogArtifactsItemVariant2AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactCatalogArtifactsItemVariant2Kind {
@@ -2700,6 +2609,7 @@ data class ArtifactCatalogArtifactsItemVariant2SourceChatThread(
 
 @Serializable
 data class ArtifactCatalogArtifactsItemVariant2(
+    val `accessRole`: ArtifactCatalogArtifactsItemVariant2AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactCatalogArtifactsItemVariant2Kind,
     val `title`: String,
@@ -2780,6 +2690,11 @@ data class ArtifactCatalog(
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant1AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant1Kind {
@@ -3067,6 +2982,7 @@ data class ArtifactDetailVariant1File(
 
 @Serializable
 data class ArtifactDetailVariant1(
+    val `accessRole`: ArtifactDetailVariant1AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant1Kind,
     val `title`: String,
@@ -3082,6 +2998,11 @@ data class ArtifactDetailVariant1(
     val `googleDriveSync`: ArtifactDetailVariant1GoogleDriveSync? = null,
     val `file`: ArtifactDetailVariant1File,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant2AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant2Kind {
@@ -3369,6 +3290,7 @@ data class ArtifactDetailVariant2File(
 
 @Serializable
 data class ArtifactDetailVariant2(
+    val `accessRole`: ArtifactDetailVariant2AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant2Kind,
     val `title`: String,
@@ -3386,6 +3308,11 @@ data class ArtifactDetailVariant2(
     val `model`: String?,
     val `provider`: String?,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant3AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant3Kind {
@@ -3673,6 +3600,7 @@ data class ArtifactDetailVariant3File(
 
 @Serializable
 data class ArtifactDetailVariant3(
+    val `accessRole`: ArtifactDetailVariant3AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant3Kind,
     val `title`: String,
@@ -3690,6 +3618,11 @@ data class ArtifactDetailVariant3(
     val `model`: String?,
     val `durationSeconds`: Double?,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant4AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant4Kind {
@@ -3978,6 +3911,7 @@ data class ArtifactDetailVariant4Site(
 
 @Serializable
 data class ArtifactDetailVariant4(
+    val `accessRole`: ArtifactDetailVariant4AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant4Kind,
     val `title`: String,
@@ -3993,6 +3927,11 @@ data class ArtifactDetailVariant4(
     val `googleDriveSync`: ArtifactDetailVariant4GoogleDriveSync? = null,
     val `site`: ArtifactDetailVariant4Site,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant5AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant5Kind {
@@ -4281,6 +4220,7 @@ data class ArtifactDetailVariant5Site(
 
 @Serializable
 data class ArtifactDetailVariant5(
+    val `accessRole`: ArtifactDetailVariant5AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant5Kind,
     val `title`: String,
@@ -4296,6 +4236,11 @@ data class ArtifactDetailVariant5(
     val `googleDriveSync`: ArtifactDetailVariant5GoogleDriveSync? = null,
     val `site`: ArtifactDetailVariant5Site,
 ) : ArtifactDetail
+
+@Serializable
+enum class ArtifactDetailVariant6AccessRole {
+    @SerialName("editor") EDITOR,
+}
 
 @Serializable
 enum class ArtifactDetailVariant6Kind {
@@ -4578,6 +4523,7 @@ data class ArtifactDetailVariant6SharedThread(
 
 @Serializable
 data class ArtifactDetailVariant6(
+    val `accessRole`: ArtifactDetailVariant6AccessRole? = null,
     val `id`: String,
     val `kind`: ArtifactDetailVariant6Kind,
     val `title`: String,
@@ -4676,6 +4622,7 @@ data class ArtifactReference(
     val `downloadUrl`: String,
     val `downloadAllowed`: Boolean? = null,
     val `sharedThreadSnapshot`: CanonicalTrue? = null,
+    val `editorArtifactId`: String? = null,
     val `filename`: String,
     val `contentType`: String,
     val `previewImageUrl`: String? = null,
@@ -4797,6 +4744,12 @@ enum class ArtifactVisibilityVisibility {
 }
 
 @Serializable
+enum class ArtifactVisibilityAudienceRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
 data class ArtifactVisibilityOrganization(
     val `id`: String,
     val `name`: String,
@@ -4807,6 +4760,7 @@ data class ArtifactVisibility(
     val `artifactId`: String,
     val `kind`: ArtifactVisibilityKind,
     val `visibility`: ArtifactVisibilityVisibility,
+    val `audienceRole`: ArtifactVisibilityAudienceRole? = null,
     val `ownerUrl`: String,
     val `shareUrl`: String?,
     val `shortUrl`: String?,
@@ -4822,8 +4776,23 @@ enum class ArtifactVisibilityUpdateVisibility {
 }
 
 @Serializable
+enum class ArtifactVisibilityUpdateAudienceRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+enum class ArtifactVisibilityUpdateExpectedVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
 data class ArtifactVisibilityUpdate(
     val `visibility`: ArtifactVisibilityUpdateVisibility,
+    val `audienceRole`: ArtifactVisibilityUpdateAudienceRole? = null,
+    val `expectedVisibility`: ArtifactVisibilityUpdateExpectedVisibility? = null,
 )
 
 @Serializable
@@ -10940,6 +10909,18 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant4(
     val `nameSnapshot`: String,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5Type,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
+) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -10974,6 +10955,9 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("project")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("artifact")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -11001,6 +10985,12 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             3 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant4
+                        .serializer(),
+                    value,
+                )
+            4 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5
                         .serializer(),
                     value,
                 )
@@ -11037,6 +11027,12 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant4 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant4
+                        .serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant5
                         .serializer(),
                     value,
                 )
@@ -11181,6 +11177,18 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant11(
     val `clips`: List<SaveWorkspaceDraftDraftUserMessagePartsItemVariant11ClipsItem>,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant12Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant12(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant12Type,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
+) : SaveWorkspaceDraftDraftUserMessagePartsItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -11294,6 +11302,14 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "voice")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("artifact")
+                } == true &&
+                    value.containsKey("artifactId") &&
+                    value.containsKey("titleSnapshot")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "artifact")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -11353,6 +11369,11 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             10 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant11.serializer(),
+                    value,
+                )
+            11 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant12.serializer(),
                     value,
                 )
             else ->
@@ -11417,6 +11438,11 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant11 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant11.serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant12 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant12.serializer(),
                     value,
                 )
         }
@@ -12604,6 +12630,18 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant4(
     val `nameSnapshot`: String,
 ) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5Type,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
+) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
+
 object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -12638,6 +12676,9 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("project")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("artifact")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -12662,6 +12703,11 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             3 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant4.serializer(),
+                    value,
+                )
+            4 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5.serializer(),
                     value,
                 )
             else ->
@@ -12694,6 +12740,11 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant4 ->
                 encoder.encodeSerializableValue(
                     SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant4.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant5.serializer(),
                     value,
                 )
         }
@@ -12837,6 +12888,18 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant11(
     val `clips`: List<SaveThreadDraftDraftUserMessagePartsItemVariant11ClipsItem>,
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant12Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant12(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant12Type,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
+) : SaveThreadDraftDraftUserMessagePartsItem
+
 object SaveThreadDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -12950,6 +13013,14 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "voice")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("artifact")
+                } == true &&
+                    value.containsKey("artifactId") &&
+                    value.containsKey("titleSnapshot")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "artifact")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -13009,6 +13080,11 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             10 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant11.serializer(),
+                    value,
+                )
+            11 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant12.serializer(),
                     value,
                 )
             else ->
@@ -13073,6 +13149,11 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             is SaveThreadDraftDraftUserMessagePartsItemVariant11 ->
                 encoder.encodeSerializableValue(
                     SaveThreadDraftDraftUserMessagePartsItemVariant11.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant12 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant12.serializer(),
                     value,
                 )
         }
@@ -13670,6 +13751,8 @@ data class RecoveryBillingConcurrencySubscriptionsItem(
 
 @Serializable
 data class RecoveryBilling(
+    val `orgId`: String? = null,
+    val `planKey`: String? = null,
     val `tier`: String,
     val `status`: RecoveryBillingStatus,
     val `canBuyConcurrency`: Boolean,
@@ -15041,6 +15124,18 @@ data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant4(
     val `nameSnapshot`: String,
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5Type,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
+) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
+
 object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -15075,6 +15170,9 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("project")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("artifact")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -15099,6 +15197,11 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             3 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant4.serializer(),
+                    value,
+                )
+            4 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5.serializer(),
                     value,
                 )
             else ->
@@ -15131,6 +15234,11 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant4 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant4.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant5.serializer(),
                     value,
                 )
         }
@@ -15292,6 +15400,18 @@ data class SendRequestVariant1UserMessagePartsItemVariant12(
     val `serviceTier`: SendRequestVariant1UserMessagePartsItemVariant12ServiceTier? = null,
 ) : SendRequestVariant1UserMessagePartsItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant13Type {
+    @SerialName("artifact") ARTIFACT,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant13(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant13Type,
+    val `artifactId`: String,
+    val `titleSnapshot`: String,
+) : SendRequestVariant1UserMessagePartsItem
+
 object SendRequestVariant1UserMessagePartsItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItem> {
     override val descriptor =
@@ -15411,6 +15531,14 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                     (value["type"].let { field ->
                         (field is JsonPrimitive && field.isString && field.content == "model")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("artifact")
+                } == true &&
+                    value.containsKey("artifactId") &&
+                    value.containsKey("titleSnapshot")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "artifact")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -15475,6 +15603,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             11 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant12.serializer(),
+                    value,
+                )
+            12 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant13.serializer(),
                     value,
                 )
             else ->
@@ -15544,6 +15677,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant12 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant12.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant13 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant13.serializer(),
                     value,
                 )
         }
@@ -16990,84 +17128,6 @@ data class ProjectArchive(
     val `latestSeqId`: Long,
 )
 
-@Serializable(with = ChatConnectorAccessQuerySerializer::class)
-sealed interface ChatConnectorAccessQuery
-
-@Serializable
-enum class ChatConnectorAccessQueryVariant1Kind {
-    @SerialName("builtin") BUILTIN,
-}
-
-@Serializable
-data class ChatConnectorAccessQueryVariant1(
-    val `kind`: ChatConnectorAccessQueryVariant1Kind,
-    val `connectorSlug`: String,
-) : ChatConnectorAccessQuery
-
-@Serializable
-enum class ChatConnectorAccessQueryVariant2Kind {
-    @SerialName("custom") CUSTOM,
-}
-
-@Serializable
-data class ChatConnectorAccessQueryVariant2(
-    val `kind`: ChatConnectorAccessQueryVariant2Kind,
-    val `customConnectorId`: String,
-) : ChatConnectorAccessQuery
-
-object ChatConnectorAccessQuerySerializer : KSerializer<ChatConnectorAccessQuery> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatConnectorAccessQuery")
-
-    override fun deserialize(decoder: Decoder): ChatConnectorAccessQuery {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("Expected JSON object for ChatConnectorAccessQuery")
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for ChatConnectorAccessQuery")
-        val matches =
-            listOf(
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("builtin")
-                } == true,
-                (value["kind"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("custom")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous ChatConnectorAccessQuery variant")
-        return when (matches.indexOf(true)) {
-            0 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessQueryVariant1.serializer(),
-                    value,
-                )
-            1 ->
-                input.json.decodeFromJsonElement(
-                    ChatConnectorAccessQueryVariant2.serializer(),
-                    value,
-                )
-            else -> throw SerializationException("Unknown ChatConnectorAccessQuery variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: ChatConnectorAccessQuery) {
-        when (value) {
-            is ChatConnectorAccessQueryVariant1 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessQueryVariant1.serializer(),
-                    value,
-                )
-            is ChatConnectorAccessQueryVariant2 ->
-                encoder.encodeSerializableValue(
-                    ChatConnectorAccessQueryVariant2.serializer(),
-                    value,
-                )
-        }
-    }
-}
-
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)
 sealed interface ConnectorAccountPoliciesQuery
 
@@ -17519,6 +17579,7 @@ enum class ResolveArtifactReferenceQueryKind {
     @SerialName("file") FILE,
     @SerialName("html") HTML,
     @SerialName("artifact") ARTIFACT,
+    @SerialName("editable-file") EDITABLE_FILE,
 }
 
 @Serializable

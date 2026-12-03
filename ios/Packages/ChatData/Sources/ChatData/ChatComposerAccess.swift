@@ -133,24 +133,18 @@ public struct ChatComposerAccess: Sendable {
   let client: APIClient
   public init(client: APIClient) { self.client = client }
 
-  public func connectors(
-    threadID: String? = nil
-  ) async throws -> [ChatComposerConnector] {
+  public func connectors() async throws -> [ChatComposerConnector] {
     struct Entry: Decodable, Sendable {
       let target: ChatConnectorTarget
       let label: String
       let icon: ChatConnectorIcon?
       let hasPermissions: Bool
       let accounts: [ChatConnectorAccess.Account]
-      let currentConnectionId: String?
     }
-    let query = threadID.map { [URLQueryItem(name: "threadId", value: $0)] } ?? []
-    let entries: [Entry] = try await client.request("/api/chat-connector-overview", query: query)
+    let entries: [Entry] = try await client.request("/api/connector-account-access")
     return entries.map { entry in
       let access = ChatConnectorAccess(
-        target: entry.target, accounts: entry.accounts,
-        currentConnectionId: entry.currentConnectionId,
-        available: entry.currentConnectionId != nil)
+        target: entry.target, accounts: entry.accounts)
       return ChatComposerConnector(
         target: entry.target, label: entry.label, hasPermissions: entry.hasPermissions,
         icon: entry.icon,

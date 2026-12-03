@@ -10,7 +10,6 @@ import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
-import { featureSwitches$ } from "../../external/feature-switch.ts";
 
 interface ConfirmedPreferences {
   readonly client: ApiClientFactory;
@@ -50,7 +49,6 @@ const initialUserPreferences$ = computed(
     get(preferenceReadRevision$);
     const createClient = get(apiClient$);
     const client = createClient(userPreferencesContract);
-    await get(featureSwitches$);
     const result = await accept(client.get(), [200, 409]);
     // Initialization is idempotent: it fills missing timezone and locale and
     // creates the member's memory, which run creation requires.

@@ -1,6 +1,10 @@
 /** Canonical ChatEvent route adapter. */
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import type { AuthContext } from "../../types/auth";
 import { command } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { db$ } from "../external/db";
 import {
   CHAT_SEND_SCOPES,
   chatEventsContract,
@@ -29,7 +33,16 @@ import {
   chatEnqueueTiming$,
   startNormalSendBootstrap$,
 } from "../services/chat-events.command";
-import { captureProjectReferences } from "../services/project-reference.service";
+import {
+  canAccessPersonalProjects,
+  captureProjectReferences,
+} from "../services/project-reference.service";
+import { userMessageReferences } from "../services/chat-user-message.service";
+import {
+  artifactMentionResourcesQuery,
+  materializeArtifactMentionRows,
+  type ArtifactMentionInput,
+} from "../services/artifact-mention.service";
 import {
   projectDestinationUnavailable,
   readProjectFirstInputReceipt$,
@@ -79,45 +92,78 @@ const prepareSuggestionSend$ = command(
   },
 );
 
+interface ValidatedChatEventInput {
+  readonly data: ChatEventSendBody;
+  readonly projectId?: string;
+  readonly firstInputDestination?: ProjectFirstInputDestination;
+  readonly requireVisibleThread?: boolean;
+}
+
+function hasSendScopes(auth: AuthContext, data: ChatEventSendBody): boolean {
+  const requiredScopes =
+    typeof data.prompt === "string" ? CHAT_SEND_SCOPES : ["okou:run:cancel"];
+  return (
+    auth.tokenType !== "oauth" ||
+    requiredScopes.every((scope) => {
+      return auth.scopes.includes(scope);
+    })
+  );
+}
+
+function referencedProject({
+  projectId,
+  firstInputDestination,
+}: ValidatedChatEventInput) {
+  return firstInputDestination?.kind === "project"
+    ? { kind: "destination" as const, id: firstInputDestination.projectId }
+    : projectId
+      ? { kind: "bound" as const, id: projectId }
+      : undefined;
+}
+
+function prepareArtifactMentions(
+  auth: AuthContext & { readonly orgId: string },
+  { data, projectId, firstInputDestination }: ValidatedChatEventInput,
+  hasBootstrap: boolean,
+) {
+  const document = data.userMessage;
+  const references = document ? userMessageReferences(document).artifacts : [];
+  if (references.length === 0) {
+    return null;
+  }
+  if (
+    !hasBootstrap ||
+    !canAccessPersonalProjects(auth) ||
+    (auth.tokenType === "agent" && !auth.capabilities.includes("artifact:read"))
+  ) {
+    return resourceUnavailable("Artifact reference is unavailable");
+  }
+  const destination = data.threadId
+    ? { threadId: data.threadId }
+    : firstInputDestination?.kind === "project"
+      ? { projectId: firstInputDestination.projectId }
+      : projectId
+        ? { projectId }
+        : null;
+  const input: ArtifactMentionInput | null =
+    destination && document
+      ? { orgId: auth.orgId, userId: auth.userId, document, destination }
+      : null;
+  return { references, input };
+}
+
 export const sendValidatedChatEvent$ = command(
-  async (
-    { get, set },
-    {
-      data,
-      projectId,
-      firstInputDestination,
-      requireVisibleThread,
-    }: {
-      readonly data: ChatEventSendBody;
-      readonly projectId?: string;
-      readonly firstInputDestination?: ProjectFirstInputDestination;
-      readonly requireVisibleThread?: boolean;
-    },
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, input: ValidatedChatEventInput, signal: AbortSignal) => {
+    const { data, projectId, firstInputDestination, requireVisibleThread } =
+      input;
     signal.throwIfAborted();
     const auth = get(organizationAuthContext$);
-    const requiredScopes =
-      typeof data.prompt === "string" ? CHAT_SEND_SCOPES : ["okou:run:cancel"];
-    if (
-      auth.tokenType === "oauth" &&
-      !requiredScopes.every((scope) => {
-        return auth.scopes.includes(scope);
-      })
-    ) {
+    if (!hasSendScopes(auth, data)) {
       return resourceUnavailable("Insufficient scope");
     }
     const timing = get(chatEnqueueTiming$);
     const referenceRead = measureChatEnqueue(timing, "references", () => {
-      const project =
-        firstInputDestination?.kind === "project"
-          ? {
-              kind: "destination" as const,
-              id: firstInputDestination.projectId,
-            }
-          : projectId
-            ? { kind: "bound" as const, id: projectId }
-            : undefined;
+      const project = referencedProject(input);
       return get(captureProjectReferences(auth, data.userMessage, project));
     });
     const bootstrap = set(
@@ -160,6 +206,40 @@ export const sendValidatedChatEvent$ = command(
       const suggestion = checkedSuggestion?.value;
       if (suggestion && "status" in suggestion) {
         return suggestion;
+      }
+      const mentions = prepareArtifactMentions(auth, input, !!bootstrap);
+      if (mentions && "status" in mentions) {
+        return mentions;
+      }
+      if (mentions && bootstrap) {
+        const featureContext = await get(bootstrap.context.featureSwitches$);
+        signal.throwIfAborted();
+        if (
+          !isFeatureEnabled(
+            FeatureSwitchKey.ProjectArtifactMentions,
+            featureContext,
+          ) ||
+          !mentions.input
+        ) {
+          return resourceUnavailable("Artifact reference is unavailable");
+        }
+        const rows = await get(db$)
+          .select()
+          .from(
+            artifactMentionResourcesQuery(mentions.input).as(
+              "artifact_mention_resources",
+            ),
+          );
+        signal.throwIfAborted();
+        if (
+          materializeArtifactMentionRows(mentions.references, rows).some(
+            (mention) => {
+              return mention.resource === null;
+            },
+          )
+        ) {
+          return resourceUnavailable("Artifact reference is unavailable");
+        }
       }
       let acceptedDocument = suggestion?.acceptedDocument;
       const result = await set(
