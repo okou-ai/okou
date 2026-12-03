@@ -281,6 +281,51 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
+    fun returningToADelayedArtifactRestoresItsFocusAndOffset() {
+        val search =
+            ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)
+        val hits =
+            (1..22).map {
+                SearchArtifactHit("artifact-$it", "Release brief $it", ArtifactKind.File)
+            }
+        val opened = hits[8]
+        var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Ready(hits))
+        var previewOpen by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                if (!previewOpen) {
+                    WorkspaceSearchScreen(
+                        state = ChatListUiState(confirmedAt = 1),
+                        search = search,
+                        widthDp = 400,
+                        listWidth = null,
+                        focusOnEntry = false,
+                        onFocused = {},
+                        onClose = {},
+                        onOpen = {},
+                        remote = WorkspaceSearchResults("Release", artifacts = artifacts),
+                        onOpenArtifact = { _, _ -> previewOpen = true },
+                    )
+                }
+            }
+        }
+
+        compose.runOnIdle { search.position.requestScrollToItem(8, scrollOffset = 16) }
+        val row = compose.onNodeWithText(opened.title).assertIsDisplayed()
+        val originalBounds = row.getUnclippedBoundsInRoot()
+        row.performClick()
+        compose.runOnIdle {
+            artifacts = SearchRead.Loading
+            previewOpen = false
+        }
+        row.assertDoesNotExist()
+        compose.runOnIdle { artifacts = SearchRead.Ready(hits) }
+
+        row.assertIsDisplayed().assertIsFocused()
+        assertEquals(originalBounds, row.getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() {
         val search =
             ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)
