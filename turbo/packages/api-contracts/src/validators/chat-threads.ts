@@ -496,7 +496,6 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
   userMessageChatThreadPartSchema.extend({ runId: uuid().optional() }),
   userMessageTemplatePartSchema,
   projectMentionSchema,
-  artifactMentionSchema,
   userMessageSourcePartSchema,
   object({
     /** Client-authored context included in agent prompts, not visible text. */
@@ -552,6 +551,8 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
       },
     ),
   userMessageVoicePartSchema,
+  // Append new variants to preserve the existing generated Kotlin variant names.
+  artifactMentionSchema,
 ]);
 
 const userMessageModelPartSchema = object({

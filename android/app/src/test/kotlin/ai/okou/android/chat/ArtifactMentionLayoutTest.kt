@@ -45,13 +45,18 @@ class ArtifactMentionLayoutTest {
             )
         val transcript =
             projectHistory(
-                HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, event.seqId)),
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(event),
+                    HistoryCursor(event.id, event.seqId),
+                ),
             )
         val entry = ConversationMessage(transcript.messages.single())
         compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
 
         for (text in listOf(title, "Quoted passage", noteTitle)) {
-            compose.onNodeWithText(text, useUnmergedTree = true)
+            compose
+                .onNodeWithText(text, useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertHasNoClickAction()
         }

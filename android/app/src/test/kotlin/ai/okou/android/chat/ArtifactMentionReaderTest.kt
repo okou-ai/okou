@@ -79,7 +79,10 @@ class ArtifactMentionReaderTest {
             val block = message(event).blocks.single()
             assertEquals(part, HistoryBlockKind.Unsupported, block.kind)
             assertEquals(Json.parseToJsonElement(part).toString(), block.text)
-            assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+            assertEquals(
+                event.archiveJson(),
+                HistoryEvent.decode(event.archiveJson()).archiveJson(),
+            )
         }
     }
 
@@ -138,8 +141,14 @@ class ArtifactMentionReaderTest {
 
     private fun message(event: HistoryEvent) =
         projectHistory(
-            HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, event.seqId)),
-        ).messages.single()
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(event),
+                    HistoryCursor(event.id, event.seqId),
+                ),
+            )
+            .messages
+            .single()
 }
 
 private const val ArtifactId = "12345678-1234-4234-8234-123456789abc"

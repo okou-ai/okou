@@ -421,7 +421,8 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                 if (objectPart?.text("type") == "feedback") {
                     for (note in (objectPart["note"] as? JsonArray).orEmpty()) {
                         val fields = note as? JsonObject ?: continue
-                        if (fields.stringField("type") == "artifact") add(fields.artifactReference())
+                        if (fields.stringField("type") == "artifact")
+                            add(fields.artifactReference())
                     }
                 }
             }

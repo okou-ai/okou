@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import {
   artifactCatalogContract,
@@ -12,12 +12,19 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactMentionCandidatesRoutes } from "../artifact-mention-candidates";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { hostRoutes } from "../host";
 import { projectRoutes } from "../projects";
+import {
+  ABLY_TEST_PUBLISH_KEY,
+  captureAblyPublications,
+} from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -44,7 +51,6 @@ const routes = Object.freeze([
   ...hostRoutes,
   ...projectRoutes,
 ]);
-const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 
 function client() {
   return setupApp({ context, routes });
@@ -127,8 +133,14 @@ async function publish(token: string, title: string, site?: string) {
 }
 
 describe("Project artifact mention candidates", () => {
+  beforeEach(() => {
+    // The Ably client retains the key from its first use across cases.
+    mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
+  });
+
   it("gates opt-in and verifies the Chat owner/workspace even without a Project", async () => {
-    const actor = bdd.user({ orgId: staffOrgId });
+    const orgId = createUniqueStaffOrgIdFixture();
+    const actor = bdd.user({ orgId });
     const anchor = await chat.createThread(actor, { model: null });
     await accept(candidates(actor, anchor.id), [403]);
     await enable(actor);
@@ -141,7 +153,7 @@ describe("Project artifact mention candidates", () => {
     await accept(candidates(null, anchor.id), [401]);
     await accept(candidates(actor, randomUUID()), [404]);
     await accept(candidates(actor, "not-a-chat-id"), [404]);
-    const teammate = bdd.user({ orgId: staffOrgId });
+    const teammate = bdd.user({ orgId });
     await enable(teammate);
     await accept(candidates(teammate, anchor.id), [404]);
     const otherWorkspace = bdd.user({ userId: actor.userId });
@@ -152,9 +164,8 @@ describe("Project artifact mention candidates", () => {
   });
 
   it("pages the current Project, binds cursor scope, and follows source moves and deletion", async () => {
-    // The real Run lifecycle funds the fixed privileged staff workspace.
-    await setupApp({ context, routes, isolatePg: true });
-    const actor = bdd.user({ orgId: staffOrgId });
+    const orgId = createUniqueStaffOrgIdFixture();
+    const actor = bdd.user({ orgId });
     const firstRun = await credentials.forActor(actor);
     const secondRun = await credentials.freshForActor(actor);
     const storage = callbacks.acceptChatObjectStorage();
@@ -239,7 +250,7 @@ describe("Project artifact mention candidates", () => {
       [400],
     );
 
-    const teammate = bdd.user({ orgId: staffOrgId });
+    const teammate = bdd.user({ orgId });
     await enable(teammate);
     const teammateProject = await project(teammate);
     const teammateAnchor = await chat.createThread(teammate, {
@@ -312,8 +323,8 @@ describe("Project artifact mention candidates", () => {
   });
 
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
-    await setupApp({ context, routes, isolatePg: true });
-    const actor = bdd.user({ orgId: staffOrgId });
+    const publications = captureAblyPublications(context);
+    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
     const original = await credentials.forActor(actor);
     const later = await credentials.freshForActor(actor);
     const storage = callbacks.acceptChatObjectStorage();
@@ -323,18 +334,25 @@ describe("Project artifact mention candidates", () => {
     await move(actor, original.threadId, currentProject.id);
     await move(actor, later.threadId, currentProject.id);
     const site = `notice-${randomUUID().slice(0, 8)}`;
-    context.mocks.ably.publish.mockClear();
+    async function expectSourceChatNotification() {
+      await flushWaitUntilForTest();
+      const catalogChanges = publications.splice(0).filter(({ name }) => {
+        return name.startsWith(chatArtifactCatalogChangedEvent(""));
+      });
+      expect(catalogChanges).toStrictEqual([
+        {
+          channel: `user:${actor.userId}`,
+          name: chatArtifactCatalogChangedEvent(original.threadId),
+        },
+      ]);
+    }
     const published = await publish(original.token, "Original title", site);
-    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-      chatArtifactCatalogChangedEvent(original.threadId),
-      null,
-    );
+    await expectSourceChatNotification();
     const initial = (await accept(candidates(actor, later.threadId), [200]))
       .body.artifacts[0];
     if (!initial) {
       throw new Error("Expected a published artifact mention candidate");
     }
-    context.mocks.ably.publish.mockClear();
     await accept(
       client()(hostContract).updateSiteTitle({
         headers: fixture.sessionHeaders(actor),
@@ -343,20 +361,13 @@ describe("Project artifact mention candidates", () => {
       }),
       [200],
     );
-    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-      chatArtifactCatalogChangedEvent(original.threadId),
-      null,
-    );
+    await expectSourceChatNotification();
     expect(
       (await accept(candidates(actor, later.threadId), [200])).body.artifacts,
     ).toMatchObject([{ id: initial.id, title: "Renamed title" }]);
 
-    context.mocks.ably.publish.mockClear();
     await publish(later.token, "Attempted replacement title", site);
-    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-      chatArtifactCatalogChangedEvent(original.threadId),
-      null,
-    );
+    await expectSourceChatNotification();
     const reused = (await accept(candidates(actor, later.threadId), [200])).body
       .artifacts;
     expect(reused).toMatchObject([
@@ -366,7 +377,6 @@ describe("Project artifact mention candidates", () => {
         sourceChatThread: { id: original.threadId },
       },
     ]);
-    context.mocks.ably.publish.mockClear();
     await accept(
       client()(artifactCatalogContract).delete({
         headers: fixture.sessionHeaders(actor),
@@ -374,10 +384,7 @@ describe("Project artifact mention candidates", () => {
       }),
       [200],
     );
-    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-      chatArtifactCatalogChangedEvent(original.threadId),
-      null,
-    );
+    await expectSourceChatNotification();
     expect(
       (await accept(candidates(actor, later.threadId), [200])).body.artifacts,
     ).toStrictEqual([]);

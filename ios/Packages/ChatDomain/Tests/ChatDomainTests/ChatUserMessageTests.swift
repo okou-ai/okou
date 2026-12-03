@@ -152,10 +152,12 @@ final class ChatUserMessageTests: XCTestCase {
       {"type":"artifact","artifactId":"\(artifact)","titleSnapshot":"https://example.invalid/plan"}
       """)
     let messages = try history([document, standalone]).messages
-    XCTAssertEqual(messages.map(\.copyText), [
-      "Review Original **plan**\nCheck this\nCompare Saved plan\n",
-      "https://example.invalid/plan"
-    ])
+    XCTAssertEqual(
+      messages.map(\.copyText),
+      [
+        "Review Original **plan**\nCheck this\nCompare Saved plan\n",
+        "https://example.invalid/plan"
+      ])
     XCTAssertEqual(document.bodyParts.map(\.type), ["text", "artifact", "feedback"])
     XCTAssertEqual(document.bodyParts[1].artifactId, artifact)
     XCTAssertEqual(document.bodyParts[2].note?.last?.artifactId, artifact)
@@ -188,7 +190,8 @@ final class ChatUserMessageTests: XCTestCase {
     ] {
       XCTAssertThrowsError(try history([storedMessage(part)]), part)
       XCTAssertThrowsError(
-        try history([storedMessage("{\"type\":\"feedback\",\"quote\":\"Plan\",\"note\":[\(part)]}")]),
+        try history([storedMessage("{\"type\":\"feedback\",\"quote\":\"Plan\",\"note\":[\(part)]}")]
+        ),
         part)
     }
   }

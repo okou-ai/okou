@@ -175,7 +175,8 @@ public enum ChatEventProjection {
     let text = document.displayText
     let modelChange = context.tracker.modelChange(for: row, document: document)
     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
-      && document.annotation == nil && !document.bodyParts.contains(where: { $0.type == "artifact" })
+      && document.annotation == nil
+      && !document.bodyParts.contains(where: { $0.type == "artifact" })
     {
       return nil
     }
