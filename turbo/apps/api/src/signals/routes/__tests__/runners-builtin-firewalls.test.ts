@@ -85,7 +85,7 @@ describe("runner builtin firewall resolver", () => {
       }),
       [200],
     );
-    expect(Object.keys(selected.body.firewalls)).toEqual(["github"]);
+    expect(Object.keys(selected.body.firewalls)).toStrictEqual(["github"]);
     expect(selected.body.catalogDigest).toBe(full.body.catalogDigest);
 
     // An API deploy can change the projection without changing the DB pointer.
@@ -94,7 +94,7 @@ describe("runner builtin firewall resolver", () => {
       client().resolve({ headers: conditionalHeaders, body: {} }),
       [200],
     );
-    expect(deployed.body).toEqual(full.body);
+    expect(deployed.body).toStrictEqual(full.body);
     const deployedValidator = deployed.headers.get(
       BUILTIN_FIREWALL_CATALOG_VALIDATOR_HEADER,
     );
