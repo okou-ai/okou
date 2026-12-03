@@ -2564,10 +2564,8 @@
       "commentLabel": "补充反馈（可选）",
       "commentPlaceholder": "说说你期望的结果（可选）",
       "description": "可以选择原因或补充留言，也可以直接提交",
-      "dislike": "点踩回复",
       "goodResponse": "回复优秀",
       "label": "回复反馈",
-      "like": "点赞回复",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "结果不准确",
@@ -2577,8 +2575,6 @@
         "slow": "太慢或卡住"
       },
       "reasonsLabel": "原因（可选）",
-      "removeDislike": "取消点踩",
-      "removeLike": "取消点赞",
       "submit": "提交反馈",
       "submitFailed": "反馈提交失败，请重试",
       "thanks": "谢谢你的反馈",

@@ -2564,10 +2564,8 @@
       "commentLabel": "補充回饋（可選）",
       "commentPlaceholder": "說說你期望的結果（可選）",
       "description": "可以選擇原因或補充留言，也可以直接提交",
-      "dislike": "點踩回覆",
       "goodResponse": "回覆優秀",
       "label": "回覆意見回饋",
-      "like": "點讚回覆",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "結果不準確",
@@ -2577,8 +2575,6 @@
         "slow": "太慢或卡住"
       },
       "reasonsLabel": "原因（可選）",
-      "removeDislike": "取消點踩",
-      "removeLike": "取消點讚",
       "submit": "提交回饋",
       "submitFailed": "回饋提交失敗，請重試",
       "thanks": "謝謝你的回饋",

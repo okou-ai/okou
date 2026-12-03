@@ -2564,10 +2564,8 @@
       "commentLabel": "Masukan tambahan (opsional)",
       "commentPlaceholder": "Ceritakan hasil yang Anda harapkan (opsional)",
       "description": "Pilih alasan atau tambahkan catatan. Anda juga bisa langsung mengirim tanpa mengisi apa pun.",
-      "dislike": "Tidak suka respons",
       "goodResponse": "Tanggapan bagus",
       "label": "Masukan tanggapan",
-      "like": "Sukai respons",
       "reasons": {
         "formatting": "Format kurang rapi",
         "inaccurate": "Hasil tidak akurat",
@@ -2577,8 +2575,6 @@
         "slow": "Terlalu lambat atau macet"
       },
       "reasonsLabel": "Alasan (opsional)",
-      "removeDislike": "Batalkan tidak suka",
-      "removeLike": "Batalkan suka",
       "submit": "Kirim masukan",
       "submitFailed": "Masukan tidak dapat dikirim. Silakan coba lagi.",
       "thanks": "Terima kasih atas masukan Anda",
