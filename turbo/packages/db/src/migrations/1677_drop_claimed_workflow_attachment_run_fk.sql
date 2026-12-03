@@ -1,0 +1,1 @@
+ALTER TABLE "claimed_workflow_attachments" DROP CONSTRAINT "claimed_workflow_attachments_run_id_agent_runs_id_fk";
