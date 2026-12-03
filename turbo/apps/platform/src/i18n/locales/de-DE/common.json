@@ -1661,7 +1661,7 @@
       "googleDrivePicker": {
         "action": "Aus Google Drive hochladen",
         "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
-        "otherAccount": "Anderes Google-Konto verwenden",
+        "otherAccount": "Aus anderem Konto hinzufügen",
         "switchAccount": "Konto wechseln"
       },
       "imageUnavailable": "[Bild nicht verfügbar: {{filename}}]",

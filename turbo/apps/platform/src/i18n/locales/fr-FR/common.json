@@ -1686,7 +1686,7 @@
       "googleDrivePicker": {
         "action": "Importer depuis Google Drive",
         "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
-        "otherAccount": "Utiliser un autre compte Google",
+        "otherAccount": "Ajouter depuis un autre compte",
         "switchAccount": "Changer de compte"
       },
       "imageUnavailable": "[Image non disponible : {{filename}}]",

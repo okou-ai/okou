@@ -1657,7 +1657,7 @@
       "googleDrivePicker": {
         "action": "Google Drive에서 업로드",
         "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
-        "otherAccount": "다른 Google 계정 사용",
+        "otherAccount": "다른 계정에서 추가",
         "switchAccount": "계정 전환"
       },
       "imageUnavailable": "[이미지 없음: {{filename}}]",

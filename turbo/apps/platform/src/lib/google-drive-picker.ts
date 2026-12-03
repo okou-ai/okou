@@ -173,13 +173,6 @@ export async function loadGoogleDrivePicker(
     return false;
   }
   signal.throwIfAborted();
-  if (
-    (typeof google === "undefined" || !google.accounts?.oauth2) &&
-    !(await loadScript("https://accounts.google.com/gsi/client", signal))
-  ) {
-    return false;
-  }
-  signal.throwIfAborted();
   if (typeof google !== "undefined" && google.picker) {
     return true;
   }
@@ -204,6 +197,19 @@ export async function loadGoogleDrivePicker(
   return await loaded.promise;
 }
 
+export function hasGoogleDriveIdentity(): boolean {
+  return typeof google !== "undefined" && Boolean(google.accounts?.oauth2);
+}
+
+export async function loadGoogleDriveIdentity(
+  signal: AbortSignal,
+): Promise<boolean> {
+  return (
+    hasGoogleDriveIdentity() ||
+    (await loadScript("https://accounts.google.com/gsi/client", signal))
+  );
+}
+
 export interface GoogleDriveAuthorization {
   readonly accessToken: string;
   readonly expiresAt: number;
@@ -211,9 +217,8 @@ export interface GoogleDriveAuthorization {
 
 const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
-async function authorizeGoogleDrive(
+export async function authorizeGoogleDrive(
   clientId: string,
-  accountEmail: string | undefined,
   signal: AbortSignal,
 ): Promise<GoogleDriveAuthorization | null> {
   const authorization = createDeferredPromise<GoogleDriveAuthorization | null>(
@@ -229,7 +234,6 @@ async function authorizeGoogleDrive(
     client_id: clientId,
     scope: DRIVE_FILE_SCOPE,
     include_granted_scopes: false,
-    ...(accountEmail ? { login_hint: accountEmail } : {}),
     callback: (response) => {
       if (authorization.settled()) {
         return;
@@ -258,17 +262,14 @@ async function authorizeGoogleDrive(
       }
     },
   });
-  client.requestAccessToken({ prompt: accountEmail ? "" : "select_account" });
+  client.requestAccessToken({ prompt: "select_account" });
   return await authorization.promise;
 }
 
-async function verifyGoogleDriveAccount(
-  accountEmail: string,
+export async function readGoogleDriveAccountEmail(
   accessToken: string,
   signal: AbortSignal,
-): Promise<void> {
-  // The Google login hint can be ignored. Verify the granted account before
-  // displaying its files or remembering it as the chosen connection.
+): Promise<string> {
   const response = await fetchResource(
     "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
     {
@@ -285,14 +286,14 @@ async function verifyGoogleDriveAccount(
   }
   const account: { readonly user?: { readonly emailAddress?: string } } =
     await response.json();
-  if (
-    account.user?.emailAddress?.toLowerCase() !== accountEmail.toLowerCase()
-  ) {
-    throw new Error("Google Drive authorized a different account");
+  const email = account.user?.emailAddress;
+  if (!email) {
+    throw new Error("Google Drive did not identify the authorized account");
   }
+  return email;
 }
 
-async function openGoogleDriveFilePicker(
+export async function openGoogleDriveFilePicker(
   config: GoogleDrivePickerConfig,
   locale: SupportedLocale,
   accessToken: string,
@@ -358,41 +359,4 @@ async function openGoogleDriveFilePicker(
   picker.setVisible(true);
   onOpen?.();
   return await selected.promise;
-}
-
-export async function pickGoogleDriveFiles(
-  config: GoogleDrivePickerConfig,
-  locale: SupportedLocale,
-  account:
-    | {
-        readonly email: string;
-        readonly authorization?: GoogleDriveAuthorization;
-        readonly onOpen: (authorization: GoogleDriveAuthorization) => void;
-      }
-    | undefined,
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const authorization =
-    account?.authorization ??
-    (await authorizeGoogleDrive(config.clientId, account?.email, signal));
-  if (!authorization) {
-    return null;
-  }
-  const { accessToken } = authorization;
-  if (account) {
-    await verifyGoogleDriveAccount(account.email, accessToken, signal);
-  }
-  signal.throwIfAborted();
-  const files = await openGoogleDriveFilePicker(
-    config,
-    locale,
-    accessToken,
-    account &&
-      (() => {
-        account.onOpen(authorization);
-      }),
-    signal,
-  );
-  return files ? { files, accessToken } : null;
 }
