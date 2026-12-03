@@ -666,6 +666,9 @@ export function createComposerSignals(
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
+      if (!options.forwardComposer) {
+        set(create.restoreCheckout$);
+      }
       set(voice.setup$, signal);
       set(submission.presentationFormatSetup.setup$, signal);
       set(connectorCompletion.registerConnectHost$, signal);

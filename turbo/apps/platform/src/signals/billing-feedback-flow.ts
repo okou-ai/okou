@@ -6,6 +6,7 @@ import {
   clearBillingEntry$,
   recordBillingEntry$,
   type BillingEntryPoint,
+  type BillingUpgradeEntry,
   type BillingCheckoutAttribution,
   type BillingCheckoutKind,
 } from "./billing-attribution.ts";
@@ -50,11 +51,14 @@ export const consumeBillingFeedback$ = command(({ get, set }, id: string) => {
 
 /** Logical dialog actions own the attempt, independently of React ref replays. */
 export const beginBillingUpgrade$ = command(
-  ({ get, set }, entryPoint: BillingEntryPoint) => {
+  ({ get, set }, entry: BillingUpgradeEntry) => {
     if (get(upgrade$)) {
       return;
     }
-    const attribution = set(recordBillingEntry$, entryPoint);
+    const attribution = set(
+      recordBillingEntry$,
+      typeof entry === "string" ? entry : entry.entryPoint,
+    );
     const id = attribution.billing_attempt_id;
     set(upgrade$, {
       id,
@@ -64,6 +68,9 @@ export const beginBillingUpgrade$ = command(
     });
     captureBillingFunnelEvent("billing_upgrade_dialog_opened", {
       ...attribution,
+      ...(typeof entry !== "string" && {
+        presentation_slide_count: entry.slideCount,
+      }),
     });
   },
 );

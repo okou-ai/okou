@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
   click,
@@ -7,6 +8,10 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import {
+  billingPlanCapabilities,
+  defaultBillingStatus,
+} from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
@@ -122,6 +127,51 @@ test.each([
       },
       { type: "text", text: prompt },
     ]);
+  },
+);
+
+test.each([
+  { label: "12–16 slides" },
+  { label: "16–20 slides" },
+  { label: "20–24 slides" },
+])(
+  "A free user selecting $label sees the plan dialog without losing the draft",
+  async ({ label }) => {
+    context.mocks.api(billingStatusContract.get, ({ respond }) => {
+      return respond(200, {
+        ...defaultBillingStatus(),
+        ...billingPlanCapabilities("limited-free-1"),
+        tier: "limited-free-1",
+        credits: 500,
+        hasSubscription: false,
+        onboardingPaymentPending: false,
+      });
+    });
+    await setupPage({ context, path: "/", host: "app.okou.ai" });
+    await selectPresentation();
+    const editor = await findComposerEditor();
+    const prompt = "Prepare a 20-page launch deck";
+    await fill(editor, prompt);
+    const trigger = screen.getByRole("combobox", { name: "Slide count" });
+    click(trigger);
+    click(await screen.findByRole("option", { name: "8–12 slides" }));
+    click(trigger);
+    const restricted = await screen.findByRole("option", { name: label });
+    expect(
+      screen.queryByRole("dialog", { name: "Choose a plan" }),
+    ).not.toBeInTheDocument();
+
+    click(restricted);
+    const plans = await screen.findByRole("dialog", { name: "Choose a plan" });
+    click(button("Close", plans));
+    await waitFor(() => {
+      expect(plans).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveTextContent("8–12 slides");
+    expect(editor).toHaveTextContent(prompt);
+    click(trigger);
+    click(await screen.findByRole("option", { name: "Auto" }));
+    expect(trigger).toHaveTextContent("Auto");
   },
 );
 

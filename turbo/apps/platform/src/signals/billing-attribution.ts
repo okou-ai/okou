@@ -17,6 +17,7 @@ const entryPointSchema = enum_([
   "hosted_site_banner",
   "hosted_site_domain",
   "model_selection",
+  "presentation_slide_count",
   "voice_quota",
   "workflow_webhook",
   "member_invitation",
@@ -31,6 +32,13 @@ const entryPointSchema = enum_([
 ]);
 
 export type BillingEntryPoint = Infer<typeof entryPointSchema>;
+
+export type BillingUpgradeEntry =
+  | BillingEntryPoint
+  | {
+      readonly entryPoint: "presentation_slide_count";
+      readonly slideCount: string;
+    };
 
 const checkoutSchema = object({
   billing_attempt_id: uuid(),

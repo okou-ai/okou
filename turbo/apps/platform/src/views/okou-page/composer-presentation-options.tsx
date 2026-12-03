@@ -9,6 +9,8 @@ import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { PRESENTATION_SLIDE_COUNTS } from "../../signals/okou-page/composer-create.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 
 export function ComposerPresentationOptions({
   signals,
@@ -18,7 +20,8 @@ export function ComposerPresentationOptions({
   const { t } = useTranslation();
   const mode = useGet(signals.create.mode$);
   const slideCount = useGet(signals.create.presentationSlideCount$);
-  const setSlideCount = useSet(signals.create.setPresentationSlideCount$);
+  const selectSlideCount = useSet(signals.create.selectPresentationSlideCount$);
+  const pageSignal = useGet(pageSignal$);
 
   if (mode !== "presentation") {
     return null;
@@ -48,7 +51,7 @@ export function ComposerPresentationOptions({
       items={items}
       value={slideCount}
       onValueChange={(value) => {
-        setSlideCount(value);
+        detach(selectSlideCount(value, pageSignal), Reason.DomCallback);
       }}
     >
       <SelectTrigger

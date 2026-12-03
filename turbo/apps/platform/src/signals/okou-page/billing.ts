@@ -38,6 +38,8 @@ import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import { capturePresentationCheckoutReturn$ } from "./presentation-checkout-return.ts";
 import { completePaidCheckout$ } from "../bootstrap/paid-checkout.ts";
 import {
   markBillingCheckoutStarted$,
@@ -396,6 +398,14 @@ export const billingStatusAsync$ = computed(async (get) => {
   return result.body;
 });
 
+export const isFreeBillingPlan$ = computed(async (get) => {
+  if (!get(authenticatedSessionKey$)) {
+    return false;
+  }
+  const billing = await get(billingStatusAsync$);
+  return billing.tier === "limited-free-1";
+});
+
 export const usagePackCreditsAsync$ = computed(async (get) => {
   get(billingReload$);
   get(accountMenuUsagePackCreditsReload$);
@@ -572,6 +582,7 @@ export const handleBillingRedirect$ = command(
     const credits = searchParams.get("credits");
     const concurrency = searchParams.get("concurrency");
     const attribution = readBillingReturnAttribution(searchParams);
+    set(capturePresentationCheckoutReturn$);
     if (!billing && !credits && !concurrency && !attribution) {
       return;
     }
@@ -701,24 +712,29 @@ export const startUsagePackCheckout$ = command(
       "usage_pack",
       args.tier,
     );
-    const currentUrl = window.location.href;
+    const currentUrl = new URL(window.location.href);
+    if (attribution.entry_point === "presentation_slide_count") {
+      // Return to the composer instead of reopening the plans.
+      currentUrl.searchParams.delete("settings");
+      currentUrl.searchParams.delete("billingView");
+    }
     const successUrl = attributeBillingReturnUrl(
       new URL(currentUrl),
       attribution,
     );
     successUrl.searchParams.set("billing", args.tier);
     successUrl.searchParams.set("billing_session_id", "{CHECKOUT_SESSION_ID}");
+    const cancelUrl = attributeBillingReturnUrl(
+      new URL(currentUrl),
+      attribution,
+    );
+    cancelUrl.searchParams.set("billing", "canceled");
     const stripeSuccessUrl = successUrl
       .toString()
       .replace(
         "billing_session_id=%7BCHECKOUT_SESSION_ID%7D",
         "billing_session_id={CHECKOUT_SESSION_ID}",
       );
-    const cancelUrl = attributeBillingReturnUrl(
-      new URL(currentUrl),
-      attribution,
-    );
-    cancelUrl.searchParams.set("billing", "canceled");
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackCheckoutContract);
     const request: UsagePackCheckoutRequest = {
