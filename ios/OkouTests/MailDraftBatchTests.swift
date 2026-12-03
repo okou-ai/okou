@@ -62,7 +62,10 @@ final class MailDraftBatchParsingTests: XCTestCase {
       // The legacy draft can demand HTTP in either state.
       try await eventually { review.fixture.readCount(legacy) > 0 }
       if !streaming {
-        try await eventually {
+        try await eventually(
+          message:
+            "Durable review GET counts: \([first, second, legacy].map(review.fixture.readCount))"
+        ) {
           review.fixture.readCount(first) > 0 && review.fixture.readCount(second) > 0
         }
       }

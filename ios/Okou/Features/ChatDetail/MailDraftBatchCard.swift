@@ -30,7 +30,8 @@ private struct MailDraftBatchGate: View {
   }
 
   var body: some View {
-    Group {
+    // Keep the loading task mounted while the enabled card has no store to display.
+    VStack(alignment: .leading, spacing: 0) {
       if enabled.data == true {
         if let store {
           MailDraftBatchCard(store: store, loadsState: loadsState)
