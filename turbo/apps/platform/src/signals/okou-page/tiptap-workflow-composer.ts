@@ -1416,7 +1416,7 @@ function buildWorkflowDecorations(
 
 const DRIVE_LINK_CHIP_CLASS = cn(
   inlineReferenceVariants(),
-  "inline-block max-w-[min(100%,18rem)] truncate leading-[26px]",
+  "inline-block max-w-[min(calc(100%_-_0.25rem),18rem)] overflow-clip text-ellipsis whitespace-nowrap leading-[26px]",
 );
 
 function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
