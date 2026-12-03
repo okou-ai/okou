@@ -827,9 +827,8 @@ test.each([
     await waitFor(() => {
       expect(card.querySelector(githubIcon)).toBeInTheDocument();
     });
-    if (!initiallyAllowed) {
-      expect(within(card).getByText("Allow across your chats.")).toBeVisible();
-    }
+    const scope = within(card).queryByText("Allow across your chats.");
+    expect(scope !== null).toBe(!initiallyAllowed);
     click(
       await findEnabledButton(
         initiallyAllowed ? "Continue" : "Allow for 1h",

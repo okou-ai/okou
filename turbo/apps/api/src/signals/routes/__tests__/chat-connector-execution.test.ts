@@ -213,13 +213,13 @@ describe("Chat connector execution", () => {
       }),
       [200],
     );
-    expect(await inventory(left.headers)).toContainEqual(
+    await expect(inventory(left.headers)).resolves.toContainEqual(
       expect.objectContaining({
         connectionId: requested.id,
         isCurrent: true,
       }),
     );
-    expect(await inventory(right.headers)).toContainEqual(
+    await expect(inventory(right.headers)).resolves.toContainEqual(
       expect.objectContaining({
         connectionId: siblingAccount.id,
         isCurrent: true,
