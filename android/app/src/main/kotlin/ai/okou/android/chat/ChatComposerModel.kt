@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
@@ -54,6 +55,7 @@ class ChatComposerModel(
         )
     private val owner = store.attach(identity, connection)
     val uiState = owner.uiState
+    internal val firstSendFeedback = connection.firstSendFeedback
     internal var draftImageVisit by mutableStateOf<ChatDraftImageVisit?>(null)
         private set
 
@@ -159,6 +161,12 @@ class ChatComposerModel(
 
     internal fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
         owner.selectDestination(connection, target, destination)
+
+    internal fun showFirstSendFeedbackFor(targetKey: String?) =
+        connection.showFirstSendFeedbackFor(targetKey)
+
+    internal fun dismissFirstSendFailure(receipt: FeedbackReceipt<Int>) =
+        connection.dismissFirstSendFailure(receipt)
 
     internal fun acknowledgeProjectChildren(ids: Set<String>) =
         owner.acknowledgeProjectChildren(connection, ids)

@@ -196,6 +196,8 @@ internal fun WorkspaceChatFeedback(
     onFocusedConversationUndo: () -> Unit,
     provisionalChats: List<ProvisionalChat>,
     visibleConversationId: String?,
+    firstSendFailure: FeedbackReceipt<Int>?,
+    dismissFirstSendFailure: (FeedbackReceipt<Int>) -> Unit,
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
     runControls: ConversationRunControls?,
@@ -300,6 +302,17 @@ internal fun WorkspaceChatFeedback(
     PaneFeedback(
         errors =
             listOf(
+                firstSendFailure?.let { error ->
+                    PaneFeedbackError(error.order) {
+                        PaneFeedbackFailure(
+                            conversationSnackbar,
+                            error,
+                            stringResource(error.value),
+                        ) {
+                            dismissFirstSendFailure(error)
+                        }
+                    }
+                },
                 conversationError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
                         ChatRowFailureFeedback(chats, list, error, conversationSnackbar)

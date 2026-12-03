@@ -436,7 +436,6 @@ internal fun OkouApp(
     if (chatArtifacts != null && !showChatArtifactPane) {
         LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
     }
-    val conversationSnackbar = remember(chats) { SnackbarHostState() }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
     val renderContext = LocalContext.current.applicationContext
@@ -1402,20 +1401,41 @@ internal fun OkouApp(
         if (inlineArtifactLink != null && conversationMissing) closeResources()
     }
     val actionableThread = thread.takeUnless { conversationMissing }
+    val detailPaneVisible =
+        settings == null &&
+            !showWorkflows &&
+            !showingConnectors &&
+            !showArtifacts &&
+            resourcesId == null &&
+            inlineArtifactLink == null &&
+            codeVisit == null &&
+            !showingFind &&
+            (listWidth != null || !searchActive)
     val visibleConversationId =
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
-            ?.takeIf {
-                settings == null &&
-                    !showWorkflows &&
-                    !showingConnectors &&
-                    !showArtifacts &&
-                    resourcesId == null &&
-                    inlineArtifactLink == null &&
-                    codeVisit == null &&
-                    !showingFind &&
-                    (listWidth != null || !searchActive)
+            ?.takeIf { detailPaneVisible }
+    // The original draft owns feedback even while its provisional transcript is displayed.
+    val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
+    val conversationSnackbar =
+        remember(
+            chats,
+            firstSendFeedbackTarget,
+            composer.takeIf { firstSendFeedbackTarget != null },
+        ) {
+            SnackbarHostState()
+        }
+    DisposableEffect(composer, firstSendFeedbackTarget) {
+        composer?.showFirstSendFeedbackFor(firstSendFeedbackTarget)
+        onDispose { composer?.showFirstSendFeedbackFor(null) }
+    }
+    val firstSendFailure =
+        if (composer != null && firstSendFeedbackTarget != null)
+            key(composer, firstSendFeedbackTarget) {
+                val feedback by composer.firstSendFeedback.collectAsStateWithLifecycle()
+                feedback.takeIf { it.targetKey == firstSendFeedbackTarget }?.failures?.firstOrNull()
             }
+        else null
     // The transcript and complete source are destinations within the same live visit.
     val conversationReadVisit =
         if (
@@ -1515,6 +1535,8 @@ internal fun OkouApp(
             onFocusedConversationUndo = { resourcesFocus.requestFocus() },
             provisionalChats = provisionalChats,
             visibleConversationId = visibleConversationId,
+            firstSendFailure = firstSendFailure,
+            dismissFirstSendFailure = { composer?.dismissFirstSendFailure(it) },
             navigationError =
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
@@ -2699,47 +2721,69 @@ internal fun OkouApp(
                                         }
                                     is WorkspaceTarget.NewChat,
                                     WorkspaceTarget.List -> {
-                                        if (provisionalId != null) {
-                                            conversations.Content(provisionalId) {
-                                                ConversationRoute(
-                                                    checkNotNull(chats).history,
-                                                    provisionalId,
-                                                    listState.value,
-                                                    Modifier.weight(1f),
-                                                    composer = composer,
-                                                    historyAvailable = provisionalChat != null,
-                                                    controls = runActions,
-                                                    stopPlacement = stopPlacement,
-                                                    feedback =
-                                                        conversationSnackbar.takeIf {
-                                                            visibleConversationId == provisionalId
+                                        val destinationClearance =
+                                            composerDestinationHeadroom(interactive = true) -
+                                                ChatComposerTopInset
+                                        val newChatFeedback = conversationSnackbar.takeIf {
+                                            firstSendFeedbackTarget != null &&
+                                                !conversationFeedbackInOptions
+                                        }
+                                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                                            if (provisionalId != null) {
+                                                conversations.Content(provisionalId) {
+                                                    ConversationRoute(
+                                                        checkNotNull(chats).history,
+                                                        provisionalId,
+                                                        listState.value,
+                                                        Modifier.fillMaxSize(),
+                                                        composer = composer,
+                                                        historyAvailable = provisionalChat != null,
+                                                        controls = runActions,
+                                                        stopPlacement = stopPlacement,
+                                                        feedback =
+                                                            conversationSnackbar.takeIf {
+                                                                visibleConversationId ==
+                                                                    provisionalId
+                                                            },
+                                                        restorePaneFocus = {
+                                                            resourcesFocus.requestFocus()
                                                         },
-                                                    restorePaneFocus = {
-                                                        resourcesFocus.requestFocus()
-                                                    },
-                                                    artifactActions =
-                                                        conversationArtifactActions(provisionalId),
-                                                    queueOpen = queueOpen,
-                                                    queuePosition = queuePosition,
-                                                    dismissQueue = {
-                                                        queueOpenState?.value = false
-                                                    },
+                                                        artifactActions =
+                                                            conversationArtifactActions(
+                                                                provisionalId,
+                                                            ),
+                                                        queueOpen = queueOpen,
+                                                        queuePosition = queuePosition,
+                                                        dismissQueue = {
+                                                            queueOpenState?.value = false
+                                                        },
+                                                    )
+                                                }
+                                            } else if (newTarget != null) {
+                                                val welcome =
+                                                    contentWidth
+                                                        .align(Alignment.TopCenter)
+                                                        .then(
+                                                            if (wideWelcome)
+                                                                Modifier.testTag(
+                                                                    "workspace_new_chat",
+                                                                )
+                                                            else Modifier,
+                                                        )
+                                                NewConversationWelcome(
+                                                    welcome.padding(bottom = destinationClearance),
                                                 )
                                             }
-                                        } else {
-                                            Box(contentWidth.weight(1f)) {
-                                                if (newTarget != null) {
-                                                    val welcome =
-                                                        if (wideWelcome)
-                                                            Modifier.testTag("workspace_new_chat")
-                                                        else Modifier
-                                                    NewConversationWelcome(
-                                                        welcome.padding(
-                                                            bottom =
-                                                                composerDestinationHeadroom(
-                                                                    interactive = true,
-                                                                ) - ChatComposerTopInset,
-                                                        ),
+                                            if (newChatFeedback != null) {
+                                                Box(Modifier.align(Alignment.BottomCenter)) {
+                                                    WorkspaceFeedbackHost(
+                                                        newChatFeedback,
+                                                        Modifier.padding(
+                                                                bottom =
+                                                                    destinationClearance + 8.dp,
+                                                            )
+                                                            .testTag("conversation_feedback"),
+                                                        manageTimeout = false,
                                                     )
                                                 }
                                             }
@@ -2789,12 +2833,12 @@ internal fun OkouApp(
                                             conversationModel = conversationModel,
                                             conversationSnackbar =
                                                 conversationSnackbar.takeIf {
-                                                    chatTarget != null &&
-                                                        visibleConversationId == chatTarget.id
+                                                    firstSendFeedbackTarget != null ||
+                                                        chatTarget != null &&
+                                                            visibleConversationId == chatTarget.id
                                                 },
                                             onOptionsFeedbackInOverlay = {
-                                                if (chatTarget != null)
-                                                    conversationFeedbackInOptions = it
+                                                conversationFeedbackInOptions = it
                                             },
                                             attachmentPicker = attachmentPicker,
                                             openUploadedAttachment = openComposerAttachment,

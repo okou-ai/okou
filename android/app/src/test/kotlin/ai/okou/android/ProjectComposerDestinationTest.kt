@@ -236,6 +236,45 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun unavailableProjectKeepsSendDisabledAfterTheSnackbarExpires() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        val fallback = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            if (request.method == "POST" && request.requestUrl?.encodedPath == "/api/chat/events") {
+                jsonResponse(
+                        """{"error":{"code":"PROJECT_DESTINATION_UNAVAILABLE","message":"The selected Project is unavailable"}}""",
+                    )
+                    .setResponseCode(404)
+            } else fallback(request)
+        }
+        app.contextGate.countDown()
+        openProjectDraft("Research")
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+
+        val prompt = "Keep my Project draft"
+        input.performTextInput(prompt)
+        val send = compose.onNodeWithContentDescription("Send")
+        send.assertIsEnabled().performClick()
+        val message = app.getString(R.string.composer_project_target_unavailable)
+        val inFeedback = hasText(message) and hasAnyAncestor(hasTestTag("conversation_feedback"))
+        compose.waitUntilExactlyOneExists(inFeedback, 10_000)
+        val notice = compose.onNode(inFeedback).assertIsDisplayed()
+        assertDestination("Research")
+        input.assertTextContains(prompt)
+        send.assertIsNotEnabled()
+
+        compose.mainClock.advanceTimeBy(5_500)
+        notice.assertDoesNotExist()
+        send.assertIsNotEnabled()
+        hint.assertIsEnabled().performTouchInput { click() }
+        compose.onNodeWithText("Outside Projects").performClick()
+        assertDestination("Outside Projects")
+        input.assertTextContains(prompt)
+        send.assertIsEnabled()
+    }
+
+    @Test
     fun anExpiredReplayLeavesTheEditorUsableUntilTheOriginalHistoryConfirms() {
         val app = compose.activity.application as ProjectComposerRootApplication
         val fixture = app.fixture

@@ -255,6 +255,10 @@ Undo timer and the remaining time resumes after dismissal. An ordinary
 result can be omitted while an error or Undo is present. Other local
 status and refresh overlays can coexist. Leaving the originating pane's
 view dismisses its hint, while a visible pane in two-pane layout keeps it.
+A definitive [new-chat first-send rejection](../features/composer.md#first-send-confirmation)
+belongs to its originating detail pane through the transition from the pending
+transcript back to the editor. Announce each rejection once while that pane
+is visible.
 
 Use a Material 3 inverse Snackbar: `InverseSurface`, `InverseOnSurface`,
 `InversePrimary` action, 4dp corners and 6dp elevation. Inset at least
