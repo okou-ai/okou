@@ -203,8 +203,16 @@ internal constructor(
                                 throw ApiFailure.IncompatibleResponse()
                             snapshots.add(reminder.position.toInt(), reminder.item)
                         }
-                        val cards = snapshots.mapNotNull { it.toForYouCard() }
                         requireCurrent()
+                        // A lagging feed read can still offer an input we already confirmed.
+                        val entries = composer.uiState.value.journal?.entries.orEmpty()
+                        val cards = snapshots.mapNotNull { snapshot ->
+                            val card = snapshot.toForYouCard() ?: return@mapNotNull null
+                            val attempt = entries[ComposerTarget(suggestionId = card.id).key]
+                            card.takeUnless {
+                                attempt?.suggestionOption == "custom" && attempt.receipt != null
+                            }
+                        }
                         acknowledgeSettledDirections(composer, page.receipts.orEmpty())
                         mutable.update { it.withCards(cards).copy(refreshFailure = null) }
                         null
@@ -339,6 +347,7 @@ internal constructor(
         val state = mutable.value
         val card = state.current?.takeIf { it.id == cardId } ?: return
         if (!authorized() || !visible || !foreground || state.busy) return
+        if (action is ForYouAction.SendDirection && state.direction?.cardId != cardId) return
         // Keep the interrupted refresh pending until this action settles.
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
@@ -346,6 +355,7 @@ internal constructor(
         mutable.value = state.copy(busy = true, notice = null)
         viewModelScope.launch {
             val composer = composerReady.await()
+            var sendingDirection = action is ForYouAction.SendDirection
             try {
                 val attempt =
                     if (action is ForYouAction.Source) ComposerEntry()
@@ -390,39 +400,13 @@ internal constructor(
                                     )
                             }
                         mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
+                        if (pending != null || attempt.receipt != null) {
+                            sendingDirection = true
+                            sendDirection(composer, suggestion, attempt, skip = null)
+                        }
                     }
-                    is ForYouAction.SendDirection -> {
-                        val suggestion = card as ForYouCard.Suggestion
-                        val target = ComposerTarget(suggestionId = card.id)
-                        val draft = composer.uiState.value
-                        val note = draft.entry(target).text
-                        val files = draft.attachments(target).mapNotNull { it.reference }
-                        val chat =
-                            if (attempt.pending == null && attempt.receipt == null)
-                                suggestion.content.customOption.threadId?.let { source(it) }
-                            else null
-                        requireCurrent()
-                        if (attempt.pending == null && attempt.receipt == null)
-                            mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
-                        check(
-                            attempt.pending != null ||
-                                attempt.receipt != null ||
-                                draft.canSend(target) &&
-                                    draft.attachmentSkip(target) == action.skip,
-                        )
-                        check(
-                            composer.sendSuggestion(
-                                target,
-                                chat?.id,
-                                suggestion.content.title,
-                                "custom",
-                            ) {
-                                suggestion.customMessage(note, files)
-                            } != null,
-                        )
-                        // The input acceptance path consumes custom directions.
-                        remove(card)
-                    }
+                    is ForYouAction.SendDirection ->
+                        sendDirection(composer, card as ForYouCard.Suggestion, attempt, action.skip)
                     is ForYouAction.Choose ->
                         choose(composer, card as ForYouCard.Suggestion, action.option, attempt)
                     is ForYouAction.Respond -> {
@@ -460,14 +444,16 @@ internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 report(error)
-                if (
-                    action is ForYouAction.SendDirection &&
-                        composer.uiState.value
-                            .entry(ComposerTarget(suggestionId = card.id))
-                            .pending == null
-                )
-                    deckDirty = true
                 if (authorized()) {
+                    if (sendingDirection) {
+                        val target = ComposerTarget(suggestionId = card.id)
+                        val attempt = composer.uiState.value.entry(target)
+                        if (attempt.pending == null && attempt.receipt == null) {
+                            deckDirty = true
+                            announce(R.string.composer_first_send_rejected, cardId = card.id)
+                        }
+                        return@launch
+                    }
                     val creditAcknowledgement =
                         card is ForYouCard.CreditExpiry && action == ForYouAction.DismissEvent
                     val message =
@@ -492,6 +478,35 @@ internal constructor(
                 }
             }
         }
+    }
+
+    private suspend fun sendDirection(
+        composer: ChatComposerModel,
+        card: ForYouCard.Suggestion,
+        attempt: ComposerEntry,
+        skip: AttachmentSkip?,
+    ) {
+        val target = ComposerTarget(suggestionId = card.id)
+        val draft = composer.uiState.value
+        val newSubmission = attempt.pending == null && attempt.receipt == null
+        val chat =
+            if (newSubmission) card.content.customOption.threadId?.let { source(it) } else null
+        requireCurrent()
+        if (newSubmission) {
+            mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
+            check(draft.canSend(target) && draft.attachmentSkip(target) == skip)
+        }
+        check(
+            composer.sendSuggestion(target, chat?.id, card.content.title, "custom") {
+                card.customMessage(
+                    draft.entry(target).text,
+                    draft.attachments(target).mapNotNull {
+                        it.reference
+                    },
+                )
+            } != null,
+        )
+        remove(card, retainReceipt = true)
     }
 
     private suspend fun choose(
@@ -607,9 +622,15 @@ internal constructor(
         if (visible) mutable.update { it.copy(openChat = source.id) }
     }
 
-    private suspend fun remove(card: ForYouCard, message: Int? = null) {
+    private suspend fun remove(
+        card: ForYouCard,
+        message: Int? = null,
+        retainReceipt: Boolean = false,
+    ) {
         requireCurrent()
-        composerReady.await().finishSuggestion(ComposerTarget(suggestionId = card.id))
+        composerReady
+            .await()
+            .finishSuggestion(ComposerTarget(suggestionId = card.id), retainReceipt)
         feedbackIds.keys.removeAll { it.first == card.id }
         mutable.update { state ->
             state

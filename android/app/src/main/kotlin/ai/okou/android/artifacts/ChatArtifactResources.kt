@@ -283,16 +283,11 @@ internal fun ChatArtifactResources(
             else -> result?.items?.any { it.id == restoreRow } == true
         }
     val canChooseAlternative = focusReturn.pending?.previousIndex != null && !targetAvailable
-    LaunchedEffect(result, reading, failure) {
-        if (result?.nextCursor != null && reading == null && failure == null) {
-            snapshotFlow {
-                val layout = position.layoutInfo
-                val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                last >= 0 && last >= result.items.size - 3
-            }
-                .collect { nearEnd -> if (nearEnd) model.loadNext() }
-        }
-    }
+    LoadNextArtifactPage(
+        position,
+        result.takeIf { reading == null && failure == null },
+        model::loadNext,
+    )
     Column(
         Modifier.fillMaxSize()
             .restoreDirectoryFocus(

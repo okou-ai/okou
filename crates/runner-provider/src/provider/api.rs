@@ -87,7 +87,7 @@ struct ApiErrorBody {
 const HEARTBEAT_DEGRADED_AFTER: Duration = Duration::from_secs(30);
 // The full catalog is multi-megabyte. This budget covers connection setup,
 // response headers and the entire body, rather than restarting for each chunk.
-const BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT: Duration = Duration::from_secs(60);
+const BUILTIN_FIREWALL_CATALOG_GET_TIMEOUT: Duration = Duration::from_secs(60);
 
 // Diagnostic bytes only, before UTF8-lossy conversion. Successful payloads and
 // the builtin catalog retain their own contracts and response-body limits.
@@ -726,7 +726,7 @@ impl ApiClient {
         let request = self
             .http
             .request_route(routes::runners::builtin_firewalls::GET, &self.token)
-            .timeout(BUILTIN_FIREWALL_CATALOG_RESOLVE_TIMEOUT)
+            .timeout(BUILTIN_FIREWALL_CATALOG_GET_TIMEOUT)
             .idempotent();
         let request = match validator {
             Some(validator) => request.header(IF_NONE_MATCH.as_str(), validator.clone()),

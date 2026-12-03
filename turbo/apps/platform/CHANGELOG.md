@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1222.0](https://github.com/okou-ai/okou/compare/app-v0.1221.0...app-v0.1222.0) (2026-12-03)
+
+
+### Features
+
+* add artifact library action to start a chat ([#53248](https://github.com/okou-ai/okou/issues/53248)) ([8a8b3fd](https://github.com/okou-ai/okou/commit/8a8b3fdcdb2265b8e8eedaf4e592b835f9429d9f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.162.0
+    * @okouai/core bumped to 8.906.2
+    * @okouai/ui bumped to 1.24.2
+
 ## [0.1221.0](https://github.com/okou-ai/okou/compare/app-v0.1220.0...app-v0.1221.0) (2026-12-03)
 
 

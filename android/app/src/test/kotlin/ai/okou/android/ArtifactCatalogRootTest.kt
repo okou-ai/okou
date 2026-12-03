@@ -1030,6 +1030,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
                 openChatResources(fixture.sourceTitle)
                 awaitText(fixture.summary.title)
                 val chatResources = ready.chatArtifacts
+                val list = compose.onNodeWithTag("chat_resources_list")
+                list.performScrollToKey(fixture.site.id)
                 // The related-chats skeleton also changes the list's scroll limit.
                 compose.waitUntil("held append and confirmed related chats", 10_000) {
                     shadowOf(Looper.getMainLooper()).idle()
@@ -1038,7 +1040,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
                         related?.created != null &&
                         related.communicating != null
                 }
-                val list = compose.onNodeWithTag("chat_resources_list")
                 list.performScrollToKey("resource-page-feedback")
                 compose.waitUntil("chat resources list reaches the bottom", 10_000) {
                     val axis =
