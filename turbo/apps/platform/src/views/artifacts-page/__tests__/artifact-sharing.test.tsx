@@ -4,7 +4,7 @@ import {
   type ArtifactVisibilityValue,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -34,7 +34,7 @@ function permissions(
   };
 }
 
-async function openOwnerMenu(audience: "private" | "public") {
+async function openOwnerMenu(audience: "private" | "public", roles = false) {
   const file = "https://media.example.test/coast.png";
   context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
     return respond(200, {
@@ -48,7 +48,10 @@ async function openOwnerMenu(audience: "private" | "public") {
     });
   });
   context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {
-    return respond(200, permissions(audience));
+    return respond(200, {
+      ...permissions(audience),
+      ...(roles ? { audienceRole: "viewer" as const } : {}),
+    });
   });
   await setupPage({
     context,
@@ -146,4 +149,58 @@ test("artifact-sharing-002 The owner copies the canonical link across all audien
     });
   }
   expect(amendments).toStrictEqual(["organization", "public", "private"]);
+});
+
+test("public links have one role and switching back restores the invitation controls", async () => {
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, {
+      shares: [
+        { userId: "invitee", email: "invitee@example.test", role: "editor" },
+      ],
+    });
+  });
+  const changes: unknown[] = [];
+  context.mocks.api(
+    artifactAccessContract.updateVisibility,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(200, {
+        ...permissions(body.visibility),
+        audienceRole: body.audienceRole ?? "viewer",
+      });
+    },
+  );
+  const menu = within(await openOwnerMenu("private", true));
+  await expect(
+    screen.findByLabelText("Invitation role"),
+  ).resolves.toBeVisible();
+  const recipient = screen.getByLabelText("Share with people");
+  expect(recipient).toBeVisible();
+  expect(
+    recipient.closest('[data-slot="command-input-wrapper"]'),
+  ).toContainElement(screen.getByLabelText("Invitation role"));
+  await expect(
+    screen.findByLabelText("invitee@example.test"),
+  ).resolves.toHaveValue("editor");
+  click(menu.getByLabelText("Workspace"));
+  await expect(screen.findByText("Acme members")).resolves.toBeVisible();
+  expect(screen.getByLabelText("Invitation role")).toBeVisible();
+  click(menu.getByLabelText("Anyone"));
+  const publicRole = await screen.findByRole("combobox", { name: "Anyone" });
+  expect(publicRole).toHaveValue("viewer");
+  expect(screen.queryByLabelText("Invitation role")).toBeNull();
+  expect(screen.queryByText("Acme members")).toBeNull();
+  expect(screen.queryByText("invitee@example.test")).toBeNull();
+  fireEvent.change(publicRole, { target: { value: "editor" } });
+  await waitFor(() => {
+    return expect(changes).toContainEqual({
+      visibility: "public",
+      audienceRole: "editor",
+      expectedVisibility: "public",
+    });
+  });
+  click(menu.getByLabelText("Invited people"));
+  await expect(
+    screen.findByLabelText("invitee@example.test"),
+  ).resolves.toHaveValue("editor");
 });

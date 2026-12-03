@@ -4,6 +4,7 @@ import {
   presentationOutputSchema,
   type PresentationDeliveryAction,
 } from "@okouai/api-contracts/contracts/presentation-delivery";
+import { replaceArtifactFile } from "../../lib/api/domains/artifact-edits";
 import { uploadWebFile } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { createArtifactPresentation } from "../shared/artifact-return";
@@ -16,6 +17,8 @@ import {
 
 interface UploadFileOptions {
   readonly file: string;
+  readonly replace?: string;
+  readonly baseRevision?: string;
   readonly contentType?: string;
   readonly json?: boolean;
   readonly visibility?: ArtifactVisibility;
@@ -24,11 +27,63 @@ interface UploadFileOptions {
   readonly presentationSource?: string;
 }
 
+async function uploadNewFile(options: UploadFileOptions) {
+  const presentationOutput =
+    options.presentationAction || options.presentationSource
+      ? presentationOutputSchema.safeParse({
+          kind: "action",
+          action: options.presentationAction,
+          sourceEventId: options.presentationSource,
+        })
+      : presentationOutputSchema.safeParse({ kind: "deck" });
+  if (
+    !presentationOutput.success ||
+    (options.presentationOutput && options.presentationSource)
+  ) {
+    throw new InvalidArgumentError(
+      "Pass --presentation-action with the --presentation-source delivery event UUID.",
+    );
+  }
+  const requirePrivateArtifact = await prepareArtifactVisibility(
+    options.visibility,
+  );
+  const uploaded = await uploadWebFile(options.file, {
+    contentType: options.contentType,
+    purpose: "artifact",
+    requirePrivateArtifact,
+    presentationOutput:
+      options.presentationOutput || options.presentationAction
+        ? presentationOutput.data
+        : undefined,
+  });
+  return applyArtifactVisibility(
+    uploaded,
+    { kind: "file", id: uploaded.id },
+    options.visibility,
+  );
+}
+
 export const uploadFileCommand = new Command()
   .name("upload-file")
   .description("Upload a local file and print artifact presentation context")
   .requiredOption("-f, --file <path>", "Local file path to upload")
   .option("--content-type <mime>", "Override inferred content type")
+  .addOption(
+    new Option(
+      "--replace <artifact>",
+      "Publish to the original file artifact by link or catalog ID",
+    ).conflicts([
+      "visibility",
+      "contentType",
+      "presentationOutput",
+      "presentationAction",
+      "presentationSource",
+    ]),
+  )
+  .option(
+    "--base-revision <revision>",
+    "Revision of the source downloaded with --for-edit; required with --replace",
+  )
   .option("--json", "Output metadata and Markdown return forms as JSON")
   .addOption(createArtifactVisibilityOption())
   .addOption(
@@ -51,6 +106,7 @@ export const uploadFileCommand = new Command()
     `
 Examples:
   Upload a file:           okou web upload-file -f /tmp/report.pdf
+  Update an original:      okou web upload-file -f ./edited.png --replace /artifacts/abc123def4.png --base-revision <revision> --json
   Override content-type:   okou web upload-file -f /tmp/data --content-type text/csv
   Machine-readable output: okou web upload-file -f /tmp/report.pdf --json
   Share to organization:   okou web upload-file -f /tmp/report.pdf --visibility org
@@ -60,6 +116,7 @@ Output:
   With --json, prints metadata plus inlineMarkdownLink, previewMarkdownBlock, and artifactPresentationContext.
 
 Notes:
+  - For an in-place edit, download with okou artifact download <artifact> --for-edit first. --replace requires current edit access and the downloaded revision, preserves the original link and sharing, and fails on a concurrent change.
   - This delivers a file; it does not publish a static site or user-openable HTML artifact view. Use okou host for that
   - Upload when the user needs the file itself or no hosted, email, cloud-document, or other destination already provides access
   - Avoid duplicate delivery unless the channels serve distinct needs (for example, a live view plus its source file)
@@ -80,39 +137,22 @@ Notes:
   )
   .action(
     withErrorHandler(async (options: UploadFileOptions) => {
-      const presentationOutput =
-        options.presentationAction || options.presentationSource
-          ? presentationOutputSchema.safeParse({
-              kind: "action",
-              action: options.presentationAction,
-              sourceEventId: options.presentationSource,
-            })
-          : presentationOutputSchema.safeParse({ kind: "deck" });
       if (
-        !presentationOutput.success ||
-        (options.presentationOutput && options.presentationSource)
+        (options.replace === undefined) !==
+        (options.baseRevision === undefined)
       ) {
         throw new InvalidArgumentError(
-          "Pass --presentation-action with the --presentation-source delivery event UUID.",
+          "Pass both --replace and --base-revision to update an original file.",
         );
       }
-      const requirePrivateArtifact = await prepareArtifactVisibility(
-        options.visibility,
-      );
-      const uploaded = await uploadWebFile(options.file, {
-        contentType: options.contentType,
-        purpose: "artifact",
-        requirePrivateArtifact,
-        presentationOutput:
-          options.presentationOutput || options.presentationAction
-            ? presentationOutput.data
-            : undefined,
-      });
-      const result = await applyArtifactVisibility(
-        uploaded,
-        { kind: "file", id: uploaded.id },
-        options.visibility,
-      );
+      const result =
+        options.replace !== undefined && options.baseRevision !== undefined
+          ? await replaceArtifactFile(
+              options.replace,
+              options.file,
+              options.baseRevision,
+            )
+          : await uploadNewFile(options);
       const presentation = createArtifactPresentation(
         result.filename,
         result.url,
@@ -123,7 +163,9 @@ Notes:
       }
       console.log(
         [
-          "The artifact upload completed successfully.",
+          options.replace
+            ? "Saved to the original artifact."
+            : "The artifact upload completed successfully.",
           "",
           presentation.text,
         ].join("\n"),

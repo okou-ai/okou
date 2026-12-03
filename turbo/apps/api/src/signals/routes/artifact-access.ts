@@ -1,3 +1,4 @@
+import { artifactContentEditRoutes } from "./artifact-content-edits";
 import { command, computed } from "ccstate";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
@@ -9,6 +10,7 @@ import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   addArtifactShare$,
+  changeArtifactShareRole$,
   getArtifactVisibility$,
   listArtifactShares$,
   removeArtifactShare$,
@@ -26,7 +28,9 @@ const searchAccounts$ = hostedSiteWorkspaceAccounts(
   computed((get) => {
     return {
       orgId: get(organizationAuthContext$).orgId,
-      query: get(queryOf(artifactAccessContract.searchShareAccounts)).query,
+      query:
+        get(queryOf(artifactAccessContract.searchShareAccounts)).query ||
+        undefined,
     };
   }),
 );
@@ -98,7 +102,7 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
       artifactId,
       userId: auth.userId,
       orgId: auth.orgId,
-      visibility: parsed.data.visibility,
+      ...parsed.data,
     },
     signal,
   );
@@ -142,6 +146,15 @@ const searchShareAccounts$ = command(
     );
     if (!target || target.targetKind === "legacy-html-deployment") {
       return notFound("Artifact not found");
+    }
+    if (target.audienceRole && target.currentVisibility === "public") {
+      return notFound("Artifact not found");
+    }
+    if (
+      !target.audienceRole &&
+      !get(queryOf(artifactAccessContract.searchShareAccounts)).query
+    ) {
+      return badRequestMessage("Search requires at least two characters");
     }
     const limited = await set(
       sharingAdmission$,
@@ -221,6 +234,7 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
       userId: auth.userId,
       orgId: auth.orgId,
       recipient,
+      role: input.data.role,
     },
     signal,
   );
@@ -268,6 +282,7 @@ const writeAuth = {
 } as const;
 
 export const artifactAccessRoutes: readonly RouteEntry[] = [
+  ...artifactContentEditRoutes,
   {
     route: artifactAccessContract.getVisibility,
     handler: authRoute(readAuth, getVisibility$),
@@ -287,6 +302,39 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
   {
     route: artifactAccessContract.addShare,
     handler: authRoute(writeAuth, addShare$),
+  },
+  {
+    route: artifactAccessContract.updateShareRole,
+    handler: authRoute(
+      writeAuth,
+      command(async ({ get, set }, signal: AbortSignal) => {
+        const auth = get(organizationAuthContext$);
+        const { artifactId, userId } = get(
+          pathParamsOf(artifactAccessContract.updateShareRole),
+        );
+        const parsed = await get(
+          bodyResultOf(artifactAccessContract.updateShareRole),
+        );
+        signal.throwIfAborted();
+        if (!parsed.ok) {
+          return parsed.response;
+        }
+        const share = await set(
+          changeArtifactShareRole$,
+          {
+            artifactId,
+            userId: auth.userId,
+            orgId: auth.orgId,
+            targetUserId: userId,
+            role: parsed.data.role,
+          },
+          signal,
+        );
+        return share
+          ? { status: 200 as const, body: share }
+          : notFound("Share not found");
+      }),
+    ),
   },
   {
     route: artifactAccessContract.removeShare,

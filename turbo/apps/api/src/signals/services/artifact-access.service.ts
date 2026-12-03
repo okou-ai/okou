@@ -1,14 +1,32 @@
+import {
+  artifactSharingRolesEnabled,
+  audienceRoleChanges,
+  currentAudienceRole,
+} from "./artifact-editor-access";
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
-import { int, object } from "zod";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  ne,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
+import { object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import type {
-  ArtifactAccessKind,
-  ArtifactShareAccount,
-  ArtifactUserShareEntry,
-  ArtifactVisibilityResponse,
-  ArtifactVisibilityValue,
+import {
+  artifactShareRoleSchema,
+  type ArtifactAccessKind,
+  type ArtifactShareAccount,
+  type ArtifactShareRole,
+  type ArtifactUserShareEntry,
+  type ArtifactVisibilityResponse,
+  type ArtifactVisibilityValue,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import type { ArtifactCatalogKind } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
@@ -68,6 +86,7 @@ type ResolvedArtifactAccessTarget =
       readonly siteId: string;
       readonly publicSlug: string;
       readonly currentVisibility: ArtifactVisibilityValue;
+      readonly audienceRole?: ArtifactShareRole;
     }
   | {
       readonly artifactId: string;
@@ -77,6 +96,7 @@ type ResolvedArtifactAccessTarget =
       readonly targetKind: "file";
       readonly fileId: string;
       readonly currentVisibility: ArtifactVisibilityValue;
+      readonly audienceRole?: ArtifactShareRole;
     }
   | {
       readonly artifactId: string;
@@ -124,6 +144,8 @@ function effectiveArtifactAccessKind(row: {
 }
 
 interface OwnedArtifactRow {
+  readonly rolesEnabled: boolean;
+  readonly audienceRole: ArtifactShareRole;
   readonly id: string;
   readonly kind: ArtifactCatalogKind;
   readonly displayKind: ArtifactCatalogKind | null;
@@ -135,6 +157,8 @@ interface OwnedArtifactRow {
 }
 
 const OWNED_ARTIFACT_SELECTION = {
+  rolesEnabled: artifactSharingRolesEnabled(),
+  audienceRole: currentAudienceRole(),
   id: artifacts.id,
   kind: artifacts.kind,
   displayKind: artifacts.displayKind,
@@ -201,6 +225,7 @@ const resolveSiteAccessTarget$ = command(
       siteId: site.id,
       publicSlug: site.publicSlug,
       currentVisibility: row.visibility,
+      ...(row.rolesEnabled ? { audienceRole: row.audienceRole } : {}),
     };
   },
 );
@@ -242,6 +267,7 @@ const resolveFileAccessTarget$ = command(
       targetKind: "file",
       fileId,
       currentVisibility: row.visibility,
+      ...(row.rolesEnabled ? { audienceRole: row.audienceRole } : {}),
     };
   },
 );
@@ -530,6 +556,9 @@ export const getArtifactVisibility$ = command(
         artifactId: resolved.artifactId,
         kind: resolved.kind,
         visibility: policy.visibility,
+        ...(resolved.audienceRole
+          ? { audienceRole: resolved.audienceRole }
+          : {}),
         ownerUrl: siteUrl,
         shareUrl: policy.visibility === "private" ? null : siteUrl,
         shortUrl: policy.visibility === "private" ? null : siteUrl,
@@ -578,6 +607,7 @@ export const getArtifactVisibility$ = command(
       artifactId: resolved.artifactId,
       kind: resolved.kind,
       visibility: resolved.currentVisibility,
+      ...(resolved.audienceRole ? { audienceRole: resolved.audienceRole } : {}),
       ownerUrl,
       shareUrl: resolved.currentVisibility === "private" ? null : ownerUrl,
       shortUrl: resolved.currentVisibility === "private" ? null : ownerUrl,
@@ -596,6 +626,7 @@ const updateSiteArtifactVisibility$ = command(
       >;
       readonly visibility: ArtifactVisibilityValue;
       readonly expectedPolicy?: ChannelSharingPolicy;
+      readonly audienceRole?: ArtifactShareRole;
     },
     signal: AbortSignal,
   ): Promise<
@@ -625,6 +656,7 @@ const updateSiteArtifactVisibility$ = command(
         visibility: args.visibility,
         expectedRevision: current.revision,
         expectedPolicy: args.expectedPolicy,
+        audienceRole: args.audienceRole,
       },
       signal,
     );
@@ -643,6 +675,9 @@ const updateSiteArtifactVisibility$ = command(
         artifactId: resolved.artifactId,
         kind: resolved.kind,
         visibility: updated.body.visibility,
+        ...(resolved.audienceRole
+          ? { audienceRole: updated.body.audienceRole }
+          : {}),
         ownerUrl: siteUrl,
         shareUrl: updated.body.visibility === "private" ? null : siteUrl,
         shortUrl: updated.body.visibility === "private" ? null : siteUrl,
@@ -658,6 +693,7 @@ export const updateArtifactVisibility$ = command(
     args: OwnedArtifactOwner & {
       readonly visibility: ArtifactVisibilityValue;
       readonly expectedPolicy?: ChannelSharingPolicy;
+      readonly audienceRole?: ArtifactShareRole;
     },
     signal: AbortSignal,
   ): Promise<
@@ -671,6 +707,17 @@ export const updateArtifactVisibility$ = command(
       return { status: "not_found" };
     }
 
+    if (
+      args.audienceRole &&
+      (resolved.targetKind === "legacy-html-deployment" ||
+        !resolved.audienceRole ||
+        args.visibility === "private")
+    ) {
+      return {
+        status: "bad_request",
+        message: "This audience does not support roles",
+      };
+    }
     if (resolved.targetKind === "site") {
       return await set(
         updateSiteArtifactVisibility$,
@@ -678,6 +725,7 @@ export const updateArtifactVisibility$ = command(
           resolved,
           visibility: args.visibility,
           expectedPolicy: args.expectedPolicy,
+          audienceRole: args.audienceRole,
         },
         signal,
       );
@@ -723,19 +771,28 @@ export const updateArtifactVisibility$ = command(
     }
     const [changed] = await set(writeDb$)
       .update(artifacts)
-      .set({ visibility: args.visibility, updatedAt: nowDate() })
+      .set({
+        ...audienceRoleChanges(args.visibility, args.audienceRole),
+        updatedAt: nowDate(),
+      })
       .where(
         and(
           eq(artifacts.id, resolved.artifactId),
           isNull(artifacts.deletedAt),
           args.expectedPolicy &&
             matchesChannelSharingPolicy(args.expectedPolicy),
+          args.audienceRole ? artifactSharingRolesEnabled() : undefined,
         ),
       )
-      .returning({ visibility: artifacts.visibility });
+      .returning({
+        visibility: artifacts.visibility,
+        role: currentAudienceRole(),
+      });
     signal.throwIfAborted();
     if (!changed) {
-      return { status: args.expectedPolicy ? "conflict" : "not_found" };
+      return {
+        status: args.expectedPolicy ? "conflict" : "not_found",
+      };
     }
     const [ownerUrl, organization] = await Promise.all([
       set(
@@ -752,6 +809,7 @@ export const updateArtifactVisibility$ = command(
         artifactId: resolved.artifactId,
         kind: resolved.kind,
         visibility: changed.visibility,
+        ...(resolved.audienceRole ? { audienceRole: changed.role } : {}),
         ownerUrl,
         shareUrl: changed.visibility === "private" ? null : ownerUrl,
         shortUrl: changed.visibility === "private" ? null : ownerUrl,
@@ -771,10 +829,14 @@ export const listArtifactShares$ = command(
     if (!resolved || resolved.targetKind === "legacy-html-deployment") {
       return null;
     }
+    if (resolved.audienceRole && resolved.currentVisibility === "public") {
+      return [];
+    }
     const userShares = await get(db$)
       .select({
         userId: artifactShares.userId,
         email: artifactShares.email,
+        role: artifactShares.role,
       })
       .from(artifactShares)
       .where(
@@ -797,20 +859,98 @@ export const listArtifactShares$ = command(
       return {
         userId: share.userId,
         email: share.email,
+        ...(resolved.audienceRole ? { role: share.role } : {}),
         name: names.get(share.userId) ?? null,
       };
     });
   },
 );
 
+function artifactInvitations(
+  recipientsToInvite: readonly ArtifactShareAccount[],
+  target: ResolvedArtifactAccessTarget,
+  inviterName: string,
+  resourceUrl: string,
+) {
+  const recipients = [
+    ...new Map(
+      recipientsToInvite.map((recipient) => {
+        return [recipient.userId, recipient] as const;
+      }),
+    ).values(),
+  ];
+  return recipients.map(({ userId, email }) => {
+    return {
+      user_id: userId,
+      email,
+      outbox_id: shareOutboxId(target.artifactId, target.orgId, userId),
+      template:
+        target.targetKind === "site"
+          ? {
+              template: "hosted-site-invitation",
+              props: { inviterName, email, siteUrl: resourceUrl },
+            }
+          : {
+              template: "artifact-invitation",
+              props: { inviterName, email, artifactUrl: resourceUrl },
+            },
+    };
+  });
+}
+
+interface ShareOptions {
+  readonly role?: ArtifactShareRole;
+  readonly expectedPolicy?: ChannelSharingPolicy;
+}
+
+function invitationGrantsQuery(
+  resolved: ResolvedArtifactAccessTarget,
+  args: ShareOptions,
+  invitations: ReturnType<typeof artifactInvitations>,
+) {
+  const site = resolved.targetKind === "site";
+  const allowed = and(
+    eq(artifacts.id, resolved.artifactId),
+    eq(artifacts.orgId, resolved.orgId),
+    eq(artifacts.authorUserId, resolved.userId),
+    isNull(artifacts.deletedAt),
+    args.role ? artifactSharingRolesEnabled() : undefined,
+    or(ne(artifacts.visibility, "public"), not(artifactSharingRolesEnabled())),
+    args.expectedPolicy && matchesChannelSharingPolicy(args.expectedPolicy),
+  );
+  return sql`WITH recipients AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(invitations)}::jsonb)
+        AS r(user_id text, email text, outbox_id uuid, template jsonb)
+    ), granted AS (
+      INSERT INTO ${artifactShares} (user_id, org_id, artifact_id, email, role)
+      SELECT r.user_id, ${artifacts.orgId}, ${artifacts.id}, r.email, ${args.role ?? "viewer"}
+      FROM ${artifacts} CROSS JOIN recipients r
+      WHERE ${allowed}
+      ORDER BY r.user_id
+      ON CONFLICT (user_id, org_id, artifact_id) DO UPDATE
+        SET email = EXCLUDED.email, role = coalesce(${args.role ?? null}::varchar, ${artifactShares.role})
+      RETURNING user_id, role
+    ), queued AS (
+      INSERT INTO ${emailOutbox} (id, from_address, to_addresses, subject, template, created_at)
+      SELECT r.outbox_id, ${site ? hostedSiteInvitationTemplate.from : artifactInvitationTemplate.from},
+        to_jsonb(r.email), CASE WHEN granted.role = 'editor'
+          THEN ${site ? "You’re invited to edit a website on Okou" : "You’re invited to edit a file on Okou"}::text
+          ELSE ${site ? hostedSiteInvitationTemplate.subject : artifactInvitationTemplate.subject}::text END,
+        CASE WHEN granted.role = 'editor' THEN jsonb_set(r.template, '{props,canEdit}', 'true'::jsonb)
+          ELSE r.template END, ${timestampWithoutTimeZone(nowDate())}::timestamp
+      FROM recipients r JOIN granted USING (user_id)
+      ORDER BY r.user_id
+      ON CONFLICT (id) DO NOTHING
+    )
+    SELECT user_id, role FROM granted`;
+}
+
 /** Resolve the owner and invitation link once; grants and notification rows commit together. */
 export const addArtifactShares$ = command(
   async (
     { get, set },
-    args: OwnedArtifactOwner & {
-      readonly recipients: readonly ArtifactShareAccount[];
-      readonly expectedPolicy?: ChannelSharingPolicy;
-    },
+    args: OwnedArtifactOwner &
+      ShareOptions & { readonly recipients: readonly ArtifactShareAccount[] },
     signal: AbortSignal,
   ) => {
     if (
@@ -823,6 +963,15 @@ export const addArtifactShares$ = command(
     const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
     if (!resolved || resolved.targetKind === "legacy-html-deployment") {
       return { status: "not_found" as const };
+    }
+
+    if (
+      (args.role && !resolved.audienceRole) ||
+      (resolved.audienceRole && resolved.currentVisibility === "public")
+    ) {
+      return {
+        status: args.expectedPolicy ? "conflict" : "not_found",
+      } as const;
     }
 
     let resourceUrl: string;
@@ -851,69 +1000,33 @@ export const addArtifactShares$ = command(
       [inviter?.firstName, inviter?.lastName].filter(Boolean).join(" ") ||
       "An Okou user";
 
-    const site = resolved.targetKind === "site";
-    const recipients = [
-      ...new Map(
-        args.recipients.map((recipient) => {
-          return [recipient.userId, recipient] as const;
-        }),
-      ).values(),
-    ];
-    const invitations = recipients.map(({ userId, email }) => {
-      return {
-        user_id: userId,
-        email,
-        outbox_id: shareOutboxId(resolved.artifactId, resolved.orgId, userId),
-        template: site
-          ? {
-              template: "hosted-site-invitation",
-              props: { inviterName, email, siteUrl: resourceUrl },
-            }
-          : {
-              template: "artifact-invitation",
-              props: { inviterName, email, artifactUrl: resourceUrl },
-            },
-      };
-    });
-    const allowed = and(
-      eq(artifacts.id, resolved.artifactId),
-      eq(artifacts.orgId, resolved.orgId),
-      eq(artifacts.authorUserId, resolved.userId),
-      isNull(artifacts.deletedAt),
-      args.expectedPolicy && matchesChannelSharingPolicy(args.expectedPolicy),
+    const invitations = artifactInvitations(
+      args.recipients,
+      resolved,
+      inviterName,
+      resourceUrl,
     );
-    const [outcome] = parseRawRows(
-      object({ count: int() }),
-      await set(writeDb$).execute(sql`WITH recipients AS (
-      SELECT * FROM jsonb_to_recordset(${JSON.stringify(invitations)}::jsonb)
-        AS r(user_id text, email text, outbox_id uuid, template jsonb)
-    ), granted AS (
-      INSERT INTO ${artifactShares} (user_id, org_id, artifact_id, email)
-      SELECT r.user_id, ${artifacts.orgId}, ${artifacts.id}, r.email
-      FROM ${artifacts} CROSS JOIN recipients r
-      WHERE ${allowed}
-      ORDER BY r.user_id
-      ON CONFLICT (user_id, org_id, artifact_id) DO UPDATE SET email = EXCLUDED.email
-      RETURNING user_id
-    ), queued AS (
-      INSERT INTO ${emailOutbox} (id, from_address, to_addresses, subject, template, created_at)
-      SELECT r.outbox_id, ${site ? hostedSiteInvitationTemplate.from : artifactInvitationTemplate.from},
-        to_jsonb(r.email), ${site ? "You’re invited to view a website on Okou" : "You’re invited to view a file on Okou"},
-        r.template, ${timestampWithoutTimeZone(nowDate())}::timestamp
-      FROM recipients r JOIN granted USING (user_id)
-      ORDER BY r.user_id
-      ON CONFLICT (id) DO NOTHING
-    )
-    SELECT count(*)::int AS count FROM granted`),
+    const grants = parseRawRows(
+      object({ user_id: string(), role: artifactShareRoleSchema }),
+      await set(writeDb$).execute(
+        invitationGrantsQuery(resolved, args, invitations),
+      ),
     );
     signal.throwIfAborted();
-    if (outcome?.count !== invitations.length) {
+    if (grants.length !== invitations.length) {
       return {
         status: args.expectedPolicy ? "conflict" : "not_found",
       } as const;
     }
     return {
       status: "ok" as const,
+      roles: resolved.audienceRole
+        ? new Map(
+            grants.map((grant) => {
+              return [grant.user_id, grant.role] as const;
+            }),
+          )
+        : undefined,
       outboxIds: invitations.map((invitation) => {
         return invitation.outbox_id;
       }),
@@ -924,7 +1037,10 @@ export const addArtifactShares$ = command(
 export const addArtifactShare$ = command(
   async (
     { set },
-    args: OwnedArtifactOwner & { readonly recipient: ArtifactShareAccount },
+    args: OwnedArtifactOwner & {
+      readonly recipient: ArtifactShareAccount;
+      readonly role?: ArtifactShareRole;
+    },
     signal: AbortSignal,
   ) => {
     const result = await set(
@@ -939,9 +1055,56 @@ export const addArtifactShare$ = command(
     }
     return {
       status: "ok" as const,
-      share: args.recipient,
+      share: {
+        ...args.recipient,
+        role: result.roles?.get(args.recipient.userId),
+      },
       outboxId: result.outboxIds[0]!,
     };
+  },
+);
+
+export const changeArtifactShareRole$ = command(
+  async (
+    { set },
+    args: OwnedArtifactOwner & {
+      targetUserId: string;
+      role: ArtifactShareRole;
+    },
+    signal: AbortSignal,
+  ) => {
+    const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
+    if (!resolved || resolved.targetKind === "legacy-html-deployment") {
+      return null;
+    }
+    const db = set(writeDb$);
+    const manageable = db
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(
+        and(
+          eq(artifacts.id, resolved.artifactId),
+          eq(artifacts.authorUserId, args.userId),
+          eq(artifacts.orgId, args.orgId),
+          isNull(artifacts.deletedAt),
+          ne(artifacts.visibility, "public"),
+          artifactSharingRolesEnabled(),
+        ),
+      );
+    const [share] = await db
+      .update(artifactShares)
+      .set({ role: args.role })
+      .where(
+        and(
+          eq(artifactShares.artifactId, resolved.artifactId),
+          eq(artifactShares.orgId, args.orgId),
+          eq(artifactShares.userId, args.targetUserId),
+          exists(manageable),
+        ),
+      )
+      .returning({ role: artifactShares.role });
+    signal.throwIfAborted();
+    return share ?? null;
   },
 );
 
@@ -955,13 +1118,34 @@ export const removeArtifactShare$ = command(
     if (!resolved || resolved.targetKind === "legacy-html-deployment") {
       return null;
     }
-    const removed = await set(writeDb$)
+    if (resolved.audienceRole && resolved.currentVisibility === "public") {
+      return null;
+    }
+    const db = set(writeDb$);
+    const removed = await db
       .delete(artifactShares)
       .where(
         and(
           eq(artifactShares.artifactId, resolved.artifactId),
           eq(artifactShares.orgId, resolved.orgId),
           eq(artifactShares.userId, args.targetUserId),
+          exists(
+            db
+              .select({ id: artifacts.id })
+              .from(artifacts)
+              .where(
+                and(
+                  eq(artifacts.id, resolved.artifactId),
+                  eq(artifacts.orgId, resolved.orgId),
+                  eq(artifacts.authorUserId, resolved.userId),
+                  isNull(artifacts.deletedAt),
+                  or(
+                    ne(artifacts.visibility, "public"),
+                    not(artifactSharingRolesEnabled()),
+                  ),
+                ),
+              ),
+          ),
         ),
       )
       .returning({ userId: artifactShares.userId });

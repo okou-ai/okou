@@ -98,15 +98,17 @@ function CommandDialog({
 
 interface CommandInputProps extends Autocomplete.Input.Props {
   readonly wrapperClassName?: string | undefined;
+  readonly suffix?: React.ReactNode;
 }
 
 const CommandInput = React.forwardRef<HTMLInputElement, CommandInputProps>(
-  ({ className, wrapperClassName, ...props }, ref) => {
+  ({ className, wrapperClassName, suffix, ...props }, ref) => {
     return (
       <div
         data-slot="command-input-wrapper"
         className={cn(
           "flex h-9 items-center gap-2 rounded-lg border border-[hsl(var(--gray-400))] bg-input px-3 py-2 text-sm transition-colors focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/10",
+          suffix !== undefined && "py-0 pr-1",
           wrapperClassName,
         )}
       >
@@ -121,10 +123,12 @@ const CommandInput = React.forwardRef<HTMLInputElement, CommandInputProps>(
           // notched.
           className={cn(
             "flex h-full w-full rounded-none bg-transparent text-sm text-foreground placeholder:text-sm placeholder:text-muted-foreground outline-none disabled:cursor-not-allowed disabled:opacity-50",
+            suffix !== undefined && "min-w-0 flex-1",
             className,
           )}
           {...props}
         />
+        {suffix}
       </div>
     );
   },

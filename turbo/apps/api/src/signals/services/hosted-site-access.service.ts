@@ -1,3 +1,9 @@
+import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
+import {
+  artifactSharingRolesEnabled,
+  audienceRoleChanges,
+  currentAudienceRole,
+} from "./artifact-editor-access";
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, desc, eq, exists, isNull, sql } from "drizzle-orm";
@@ -369,6 +375,7 @@ export const updateHostedSiteVisibility$ = command(
     args: Owner & {
       readonly visibility: zInfer<typeof hostedSiteVisibilitySchema>;
       readonly expectedRevision: string | null;
+      readonly audienceRole?: ArtifactShareRole;
       readonly expectedPolicy?: ChannelSharingPolicy;
     },
     signal: AbortSignal,
@@ -387,7 +394,7 @@ export const updateHostedSiteVisibility$ = command(
     const [changed] = await database
       .update(artifacts)
       .set({
-        visibility: args.visibility,
+        ...audienceRoleChanges(args.visibility, args.audienceRole),
         updatedAt: nowDate(),
       })
       .where(
@@ -396,6 +403,7 @@ export const updateHostedSiteVisibility$ = command(
           args.expectedPolicy &&
             matchesChannelSharingPolicy(args.expectedPolicy),
           isNull(artifacts.deletedAt),
+          args.audienceRole ? artifactSharingRolesEnabled() : undefined,
           current.rawXmin !== null
             ? sql`"artifacts"."xmin"::text = ${current.rawXmin}`
             : undefined,
@@ -404,6 +412,7 @@ export const updateHostedSiteVisibility$ = command(
       .returning({
         id: artifacts.id,
         visibility: artifacts.visibility,
+        role: currentAudienceRole(),
         xmin: sql`"artifacts"."xmin"::text`.mapWith(pgTextDecoder),
       });
     signal.throwIfAborted();
@@ -415,6 +424,7 @@ export const updateHostedSiteVisibility$ = command(
       body: {
         siteId: args.siteId,
         visibility: changed.visibility,
+        audienceRole: changed.role,
         revision: sitePolicyRevision(
           args.siteId,
           changed.id,

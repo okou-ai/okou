@@ -570,6 +570,12 @@
       "success": "Artifact deleted",
       "title": "Delete {{title}}?"
     },
+    "editor": {
+      "edit": "Edit original",
+      "filePrompt": "Help me edit the original file. Download it, make my changes in the original format, and save back to the same artifact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
+      "sitePrompt": "Help me edit the original site {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
+      "unavailable": "Editing is unavailable for this artifact."
+    },
     "favorites": {
       "add": "Add to favorites",
       "added": "Added to favorites",
@@ -680,15 +686,21 @@
     "people": {
       "accounts": "Matching workspace members",
       "anyone": "Anyone",
+      "canEdit": "Can edit",
+      "canView": "Can view",
       "invitationProcessed": "Sharing invitation processed",
+      "invitePeople": "Invite people",
+      "inviteRole": "Invitation role",
       "label": "Share with people",
       "noAccounts": "No workspace matches. Enter a full email to invite.",
       "owner": "Owner",
       "placeholder": "Name or email address",
       "remove": "Remove access for {{email}}",
+      "removeAccess": "Remove access",
       "removed": "Access removed",
       "restricted": "Invited people",
       "restrictedDescription": "Only you and invited people",
+      "scope": "Share with",
       "searching": "Searching workspace members…",
       "searchUnavailable": "Member search is temporarily unavailable. Try again shortly.",
       "share": "Invite",
@@ -697,6 +709,8 @@
       "workspace": "Workspace",
       "workspaceDescription": "{{organization}} members and invited people",
       "workspaceDescriptionUnnamed": "Workspace members and invited people",
+      "workspaceInherited": "Workspace members can still edit.",
+      "workspaceMembers": "{{organization}} members",
       "you": "{{name}} (you)"
     },
     "preview": {

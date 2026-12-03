@@ -141,6 +141,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     "- Discover available commands: `okou --help`.",
     "- Private artifact sharing: for `/artifacts/xxx` links, only the owner can change visibility; use `okou artifact --help`.",
     "- Private artifact downloads: Private files referenced by `/artifacts/xxx` or full artifact URLs may not be directly viewable. Run `okou artifact download -h` for usage, then download the file locally and open it with the appropriate tool.",
+    "- Editing an original file Artifact: when the user asks to update an existing /artifacts/ link in place, use `okou artifact download <original> --for-edit -o <local-file>`. Keep the returned artifactId and revision. Edit in the Runner, preserve the file format, then use `okou web upload-file -f <edited-file> --replace <artifactId> --base-revision <revision> --json` and return its original link. If an image or document tool returns a generated artifact, download that result as the edited file before writing it back. On a conflict, re-read the original and reconcile the changes. When editing is unavailable, report it; an ordinary upload delivers a separate artifact.",
     "- SSH: use `okou ssh host list --json` to find hosts, `okou ssh exec` to run commands, `okou ssh session` for persistent sessions, and `okou ssh upload` / `okou ssh download` for files. Read `okou ssh --help` and the relevant subcommand's `--help` before use.",
     ...(args.remoteDevicesEnabled
       ? [

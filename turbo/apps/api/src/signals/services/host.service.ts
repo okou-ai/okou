@@ -1,3 +1,8 @@
+import { mapConcurrent } from "../../lib/map-concurrent";
+import {
+  artifactEditorAccess,
+  type ArtifactEditorIdentity,
+} from "./artifact-editor-access";
 import {
   hostedSiteDomains,
   hostedSiteDomainSettings,
@@ -88,6 +93,7 @@ import {
 } from "./hosted-site-publication-migration.service";
 import { upsertHostedSiteArtifact$ } from "./artifact-catalog.service";
 import { artifacts } from "@okouai/db/schema/artifact";
+import { artifactContentEdits } from "@okouai/db/schema/artifact-share";
 import {
   completeHostedPreview$,
   prepareHostedPreview$,
@@ -230,7 +236,15 @@ export const readHostedSiteDeliveryPolicy$ = command(
   },
 );
 
+interface HostedContentEdit {
+  readonly editId: string;
+  readonly artifactId: string;
+  readonly baseRevision: string;
+  readonly editor: ArtifactEditorIdentity | null;
+}
+
 interface CompleteDeploymentArgs {
+  readonly edit?: HostedContentEdit;
   readonly orgId: string;
   readonly userId: string;
   readonly deploymentId: string;
@@ -266,6 +280,7 @@ type PrepareDeploymentResult =
         readonly uploads: readonly {
           readonly path: string;
           readonly uploadUrl: string;
+          readonly headers?: Readonly<Record<string, string>>;
         }[];
         readonly preview?: {
           readonly uploadUrl: string;
@@ -694,6 +709,52 @@ const createHostedSiteDeployment$ = command(
   },
 );
 
+const prepareHostedFiles$ = command(
+  async (
+    { get },
+    args: PrepareDeploymentArgs,
+    deployment: HostedDeploymentRow,
+    bucket: string,
+    signal: AbortSignal,
+  ) => {
+    const uploadFiles = Object.values(deployment.manifest.files);
+    const uploads = await mapConcurrent(uploadFiles, 12, async (file) => {
+      const key = fileKey(deployment.r2Prefix, file.path);
+      const checksum = Buffer.from(file.sha256, "hex").toString("base64");
+      const uploadUrl = await get(
+        generateHostedSitesPresignedPutUrl(
+          bucket,
+          key,
+          file.contentType,
+          true,
+          args.editSiteId
+            ? {
+                contentLength: file.size,
+                immutableChecksum: checksum,
+              }
+            : undefined,
+        ),
+      );
+      return {
+        path: file.path,
+        uploadUrl,
+        ...(args.editSiteId
+          ? {
+              headers: {
+                "content-type": file.contentType,
+                "if-none-match": "*",
+                "x-amz-checksum-sha256": checksum,
+              },
+            }
+          : {}),
+      };
+    });
+    signal.throwIfAborted();
+
+    return uploads;
+  },
+);
+
 export const prepareHostedSiteDeployment$ = command(
   async (
     { get, set },
@@ -767,27 +828,14 @@ export const prepareHostedSiteDeployment$ = command(
       return visibility;
     }
 
-    const uploadRequests = [];
-    for (const file of Object.values(
-      siteAndDeployment.deployment.manifest.files,
-    )) {
-      uploadRequests.push(
-        (async () => {
-          const uploadUrl = await get(
-            generateHostedSitesPresignedPutUrl(
-              hostedR2.config.bucket,
-              fileKey(siteAndDeployment.deployment.r2Prefix, file.path),
-              file.contentType,
-              true,
-            ),
-          );
-          return { path: file.path, uploadUrl };
-        })(),
-      );
-    }
-    const uploads = await Promise.all(uploadRequests);
+    const uploads = await set(
+      prepareHostedFiles$,
+      args,
+      siteAndDeployment.deployment,
+      hostedR2.config.bucket,
+      signal,
+    );
     signal.throwIfAborted();
-
     const preview = previewRequest
       ? await set(
           prepareHostedPreview$,
@@ -876,6 +924,8 @@ function activeSitePointerForDeployment(
 }
 
 interface HostedSiteBindingArgs {
+  readonly previewUrl?: string;
+  readonly edit?: HostedContentEdit;
   readonly bucket: string;
   readonly deployment: HostedDeploymentRow;
   readonly orgId: string;
@@ -1045,6 +1095,159 @@ const commitHostedSiteDeployment$ = command(
   },
 );
 
+// Delivery falls back to SQL when the mutable storage pointer is absent or stale.
+// Publish a ready deployment and its receipt atomically after the immutable files exist.
+const commitHostedContentEdit$ = command(
+  async (
+    { set },
+    args: HostedSiteBindingArgs,
+    edit: HostedContentEdit,
+    site: HostedSiteRow,
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    const authorized = db
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(
+        and(
+          eq(artifacts.id, edit.artifactId),
+          eq(artifacts.orgId, args.orgId),
+          siteArtifactIdentityPredicate(site.id),
+          artifactEditorAccess(edit.editor),
+        ),
+      );
+    const deployment = args.deployment;
+    const candidate = and(
+      eq(hostedDeployments.id, deployment.id),
+      eq(hostedDeployments.siteId, site.id),
+      eq(hostedDeployments.userId, site.userId),
+      eq(hostedDeployments.orgId, site.orgId),
+      inArray(hostedDeployments.status, ["uploading", "ready"]),
+    );
+    const bound = db.$with("bound_edit_site").as(
+      db
+        .update(hostedSites)
+        .set({ activeDeploymentId: deployment.id, updatedAt: args.readyAt })
+        .where(
+          and(
+            eq(hostedSites.id, site.id),
+            eq(hostedSites.userId, site.userId),
+            isNull(hostedSites.deletedAt),
+            inArray(hostedSites.activeDeploymentId, [
+              edit.baseRevision,
+              deployment.id,
+            ]),
+            exists(authorized),
+            exists(
+              db
+                .select({ id: hostedDeployments.id })
+                .from(hostedDeployments)
+                .where(candidate),
+            ),
+          ),
+        )
+        .returning({ id: hostedSites.id }),
+    );
+    const ready = db.$with("ready_edit_deployment").as(
+      db
+        .update(hostedDeployments)
+        .set(hostedDeploymentReadyValues(args.readyAt))
+        .where(and(candidate, exists(db.select().from(bound))))
+        .returning({ id: hostedDeployments.id }),
+    );
+    const catalog = db.$with("published_edit_artifact").as(
+      db
+        .update(artifacts)
+        .set({
+          sourceUrl: deployment.url,
+          thumbnail: args.previewUrl ? { url: args.previewUrl } : null,
+          updatedAt: args.readyAt,
+        })
+        .where(
+          and(
+            eq(artifacts.id, edit.artifactId),
+            exists(db.select().from(ready)),
+          ),
+        )
+        .returning({ id: artifacts.id }),
+    );
+    const [receipt] = await db
+      .with(bound, ready, catalog)
+      .update(artifactContentEdits)
+      .set({ committedAt: args.readyAt })
+      .where(
+        and(
+          eq(artifactContentEdits.id, edit.editId),
+          eq(artifactContentEdits.targetId, deployment.id),
+          exists(db.select().from(catalog)),
+        ),
+      )
+      .returning({ id: artifactContentEdits.id });
+    signal.throwIfAborted();
+    if (!receipt) {
+      throw new ArtifactDeliveryAliasConflict("Content or edit access changed");
+    }
+  },
+);
+
+const readBindingVersion$ = command(
+  async ({ get }, site: HostedSiteRow, signal: AbortSignal) => {
+    const db = get(db$);
+    let activeDeploymentVersion: number | null = null;
+    if (site.activeDeploymentId !== null) {
+      const [active] = await db
+        .select({
+          version:
+            sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
+              nullableDriverValueDecoder(pgIntegerDecoder),
+            ),
+        })
+        .from(hostedDeployments)
+        .where(activeHostedBindingCondition(site.activeDeploymentId, site.id))
+        .limit(1);
+      signal.throwIfAborted();
+      activeDeploymentVersion = activeHostedBindingVersion(active);
+    }
+    signal.throwIfAborted();
+    return activeDeploymentVersion;
+  },
+);
+
+function editedSitePromotion(
+  published: HostedSitePointer | null,
+  args: HostedSiteBindingArgs,
+  site: HostedSiteRow,
+) {
+  if (!published) {
+    throw new ArtifactDeliveryAliasConflict("A newer version was published");
+  }
+  return {
+    publicSlug: site.publicSlug,
+    activeDeploymentId: args.deployment.id,
+    activeDeploymentVersion: legacyHostedDeploymentVersion(
+      args.deployment.manifest,
+    ),
+  };
+}
+const rejectDeletedHostedDeployment$ = command(
+  async (
+    { get },
+    args: HostedSiteBindingArgs,
+    signal: AbortSignal,
+  ): Promise<never> => {
+    await get(
+      deleteHostedSitesS3Objects(
+        args.bucket,
+        deletedHostedVersionKeys(args.deployment),
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    throw new ArtifactDeliveryAliasConflict("Hosted deployment is deleted");
+  },
+);
+
 const bindHostedSiteDeployment$ = command(
   async (
     { get, set },
@@ -1069,33 +1272,26 @@ const bindHostedSiteDeployment$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (current?.status === "deleted") {
-      await get(
-        deleteHostedSitesS3Objects(
-          args.bucket,
-          deletedHostedVersionKeys(args.deployment),
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      throw new ArtifactDeliveryAliasConflict("Hosted deployment is deleted");
+      return set(rejectDeletedHostedDeployment$, args, signal);
     }
-    let activeDeploymentVersion: number | null = null;
-    if (site.activeDeploymentId !== null) {
-      const [active] = await db
-        .select({
-          version:
-            sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
-              nullableDriverValueDecoder(pgIntegerDecoder),
-            ),
-        })
-        .from(hostedDeployments)
-        .where(activeHostedBindingCondition(site.activeDeploymentId, site.id))
-        .limit(1);
-      signal.throwIfAborted();
-      activeDeploymentVersion = activeHostedBindingVersion(active);
-    }
+    const activeDeploymentVersion = await set(
+      readBindingVersion$,
+      site,
+      signal,
+    );
     signal.throwIfAborted();
     let published: HostedSitePointer | null = null;
+    if (
+      args.edit &&
+      current?.status === "ready" &&
+      site.activeDeploymentId !== args.deployment.id
+    ) {
+      return {
+        publicSlug: site.publicSlug,
+        activeDeploymentId: site.activeDeploymentId,
+        activeDeploymentVersion,
+      };
+    }
     if (shouldBindHostedDeployment(args.deployment, activeDeploymentVersion)) {
       const publication = await set(
         readHostedPointerPublication$,
@@ -1128,6 +1324,14 @@ const bindHostedSiteDeployment$ = command(
         await set(preserveHostedSnapshotToken$, snapshot, signal);
       }
       signal.throwIfAborted();
+      if (args.edit) {
+        if (publication.pointer.deploymentId !== args.deployment.id) {
+          throw new ArtifactDeliveryAliasConflict(
+            "A newer version was published",
+          );
+        }
+        await set(commitHostedContentEdit$, args, args.edit, site, signal);
+      }
       published = await set(
         writeHostedPointerPublication$,
         publication,
@@ -1135,6 +1339,9 @@ const bindHostedSiteDeployment$ = command(
       );
     }
     signal.throwIfAborted();
+    if (args.edit) {
+      return editedSitePromotion(published, args, site);
+    }
     const promotion = await set(
       commitHostedSiteDeployment$,
       args,
@@ -1149,15 +1356,7 @@ const bindHostedSiteDeployment$ = command(
         .where(eq(deploymentTable.id, args.deployment.id));
       signal.throwIfAborted();
       if (latest?.status === "deleted") {
-        await get(
-          deleteHostedSitesS3Objects(
-            args.bucket,
-            deletedHostedVersionKeys(args.deployment),
-            signal,
-          ),
-        );
-        signal.throwIfAborted();
-        throw new ArtifactDeliveryAliasConflict("Hosted deployment is deleted");
+        return set(rejectDeletedHostedDeployment$, args, signal);
       }
       throw new ArtifactDeliveryAliasConflict(
         "Hosted deployment changed during publication",
@@ -1205,6 +1404,8 @@ const publishHostedSiteDeploymentPointers$ = command(
       readonly deployment: HostedDeploymentRow;
       readonly orgId: string;
       readonly pointer: HostedSitePointer;
+      readonly previewUrl?: string;
+      readonly edit?: HostedContentEdit;
       readonly readyAt: Date;
     },
     signal: AbortSignal,
@@ -1394,6 +1595,8 @@ export const completeHostedSiteDeployment$ = command(
           deployment,
           orgId: args.orgId,
           pointer,
+          edit: args.edit,
+          previewUrl: preview?.url,
           readyAt,
         },
         signal,
@@ -1426,12 +1629,13 @@ export const completeHostedSiteDeployment$ = command(
     const promotion = promoted.value;
     signal.throwIfAborted();
 
-    await set(
-      recordCompletedHostedSiteArtifact$,
-      { deployment, publicSlug: promotion.publicSlug, preview },
-      signal,
-    );
-
+    if (!args.edit) {
+      await set(
+        recordCompletedHostedSiteArtifact$,
+        { deployment, publicSlug: promotion.publicSlug, preview },
+        signal,
+      );
+    }
     return completedHostedSiteResponse(deployment, promotion, preview);
   },
 );

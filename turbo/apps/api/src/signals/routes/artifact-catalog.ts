@@ -109,6 +109,7 @@ const getArtifactCatalogEntryInner$ = command(
     const artifact = await set(
       getArtifactCatalogEntry$,
       {
+        includeEditors: !query.sourceKind && !query.chatThreadId,
         artifactId: params.artifactId,
         sourceKind: query.sourceKind,
         orgId: auth.orgId,

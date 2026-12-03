@@ -11,6 +11,7 @@ export type SharingQuotaRequest = {
   readonly userId: string;
   readonly orgId: string;
 } & (
+  | { readonly kind: "content-edit"; readonly artifactId: string }
   | { readonly kind: "search" }
   | { readonly kind: "share"; readonly email: string }
   | { readonly kind: "user-share"; readonly recipientKey: string }
@@ -37,6 +38,12 @@ function quota(
 }
 
 function quotas(args: SharingQuotaRequest): readonly Quota[] {
+  if (args.kind === "content-edit") {
+    return [
+      quota(["edit", args.artifactId, args.userId], 10, 60_000),
+      quota(["edit", args.orgId], 120, 60_000),
+    ];
+  }
   if (args.kind === "search") {
     return [
       quota(["search", "user", args.userId], 30, 60_000),

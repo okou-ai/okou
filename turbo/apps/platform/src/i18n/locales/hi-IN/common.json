@@ -570,6 +570,12 @@
       "success": "आर्टिफ़ैक्ट हटा दिया गया",
       "title": "{{title}} हटाएँ?"
     },
+    "editor": {
+      "edit": "मूल फ़ाइल संपादित करें",
+      "filePrompt": "मूल फ़ाइल संपादित करने में मेरी मदद करें। इसे डाउनलोड करें, मेरे बताए बदलाव मूल फ़ॉर्मैट में करें और उसी आर्टिफ़ैक्ट में सेव करें।\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
+      "sitePrompt": "मूल साइट {{site}} को संपादित करने में मेरी मदद करें।\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
+      "unavailable": "इस आर्टिफ़ैक्ट का संपादन उपलब्ध नहीं है।"
+    },
     "favorites": {
       "add": "पसंदीदा में जोड़ें",
       "added": "पसंदीदा में जोड़ दिया गया",
@@ -680,15 +686,21 @@
     "people": {
       "accounts": "मेल खाने वाले कार्यक्षेत्र सदस्य",
       "anyone": "कोई भी",
+      "canEdit": "संपादित कर सकते हैं",
+      "canView": "देख सकते हैं",
       "invitationProcessed": "साझा करने का आमंत्रण संसाधित किया गया",
+      "invitePeople": "लोगों को आमंत्रित करें",
+      "inviteRole": "आमंत्रण की भूमिका",
       "label": "लोगों के साथ साझा करें",
       "noAccounts": "कोई सदस्य नहीं मिला। आमंत्रित करने के लिए पूरा ईमेल दर्ज करें।",
       "owner": "स्वामी",
       "placeholder": "नाम या ईमेल पता",
       "remove": "{{email}} का ऐक्सेस हटाएँ",
+      "removeAccess": "ऐक्सेस हटाएँ",
       "removed": "ऐक्सेस हटाया गया",
       "restricted": "आमंत्रित लोग",
       "restrictedDescription": "केवल आप और आमंत्रित लोग",
+      "scope": "किसके साथ शेयर करें",
       "searching": "कार्यक्षेत्र के सदस्य खोजे जा रहे हैं…",
       "searchUnavailable": "सदस्यों की खोज अस्थायी रूप से उपलब्ध नहीं है। कुछ देर बाद फिर कोशिश करें।",
       "share": "आमंत्रित करें",
@@ -697,6 +709,8 @@
       "workspace": "कार्यक्षेत्र",
       "workspaceDescription": "{{organization}} के सदस्य और आमंत्रित लोग",
       "workspaceDescriptionUnnamed": "कार्यक्षेत्र के सदस्य और आमंत्रित लोग",
+      "workspaceInherited": "वर्कस्पेस के सदस्य अब भी संपादित कर सकते हैं।",
+      "workspaceMembers": "{{organization}} के सदस्य",
       "you": "{{name}} (आप)"
     },
     "preview": {

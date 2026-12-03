@@ -8,6 +8,7 @@ import {
   literal,
   number,
   object,
+  record,
   string,
   url,
   uuid,
@@ -199,8 +200,10 @@ export const hostedSitePrepareRequestSchema = object({
   requirePrivateArtifact: boolean().optional(),
   visibility: hostedSiteVisibilitySchema.optional(),
   site: hostedSiteSlugSchema,
-  /** Initial display name. */
-  title: hostedSiteTitleSchema,
+  /** Publish to this existing site only if the cloned deployment is still active. */
+  baseDeploymentId: uuid().optional(),
+  /** Required when creating a site. A pinned update retains the catalog title. */
+  title: hostedSiteTitleSchema.optional(),
   slugSuffix: hostedSiteSlugSuffixSchema.optional(),
   artifactKind: hostedArtifactKindSchema.default("hosted-site"),
   spaFallback: boolean().default(false),
@@ -208,6 +211,13 @@ export const hostedSitePrepareRequestSchema = object({
   /** Uploaded separately to private storage, never into the public bundle. */
   preview: hostedSitePreviewSchema.optional(),
 }).superRefine((value, ctx) => {
+  if (value.title === undefined && !value.baseDeploymentId) {
+    ctx.addIssue({
+      code: ZodIssueCode.custom,
+      path: ["title"],
+      message: "A site title is required for publication",
+    });
+  }
   const suffixLength = value.slugSuffix?.length ?? RANDOM_SLUG_SUFFIX_LENGTH;
   const publicSlugLength =
     value.site.length +
@@ -228,10 +238,13 @@ export const hostedSitePrepareRequestSchema = object({
 export const hostedSiteUploadSchema = object({
   path: string(),
   uploadUrl: url(),
+  headers: record(string(), string()).optional(),
 });
 
 export const hostedSitePrepareResponseSchema = object({
   siteId: uuid(),
+  /** Confirms that prepare targeted the existing revision before uploading. */
+  baseDeploymentId: uuid().optional(),
   /** Acknowledges the site policy before uploads or publication can start. */
   visibility: hostedSiteVisibilitySchema.optional(),
   /** The site's current catalog title, or the supplied title on first publish. */
@@ -316,6 +329,7 @@ const creationRoute = {
     402: apiErrorSchema,
     403: apiErrorSchema,
     409: apiErrorSchema,
+    429: apiErrorSchema,
     500: apiErrorSchema,
   },
   summary: "Prepare a static hosted-site deployment",

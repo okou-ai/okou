@@ -569,6 +569,12 @@
       "success": "Artefak dihapus",
       "title": "Hapus {{title}}?"
     },
+    "editor": {
+      "edit": "Edit versi asli",
+      "filePrompt": "Bantu saya mengedit file asli. Unduh file, terapkan perubahan saya dalam format aslinya, lalu simpan kembali ke artefak yang sama.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
+      "sitePrompt": "Bantu saya mengedit situs asli {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
+      "unavailable": "Artefak ini tidak dapat diedit."
+    },
     "favorites": {
       "add": "Tambahkan ke favorit",
       "added": "Ditambahkan ke favorit",
@@ -679,15 +685,21 @@
     "people": {
       "accounts": "Anggota ruang kerja yang cocok",
       "anyone": "Siapa saja",
+      "canEdit": "Dapat mengedit",
+      "canView": "Dapat melihat",
       "invitationProcessed": "Undangan berbagi telah diproses",
+      "invitePeople": "Undang orang",
+      "inviteRole": "Peran undangan",
       "label": "Bagikan dengan orang",
       "noAccounts": "Tidak ada anggota yang cocok. Masukkan email lengkap untuk mengundang.",
       "owner": "Pemilik",
       "placeholder": "Nama atau alamat email",
       "remove": "Hapus akses {{email}}",
+      "removeAccess": "Hapus akses",
       "removed": "Akses dihapus",
       "restricted": "Orang yang diundang",
       "restrictedDescription": "Hanya Anda dan orang yang diundang",
+      "scope": "Bagikan kepada",
       "searching": "Mencari anggota ruang kerja…",
       "searchUnavailable": "Pencarian anggota sementara tidak tersedia. Coba lagi sebentar.",
       "share": "Undang",
@@ -696,6 +708,8 @@
       "workspace": "Ruang kerja",
       "workspaceDescription": "Anggota {{organization}} dan orang yang diundang",
       "workspaceDescriptionUnnamed": "Anggota ruang kerja dan orang yang diundang",
+      "workspaceInherited": "Anggota ruang kerja tetap dapat mengedit.",
+      "workspaceMembers": "Anggota {{organization}}",
       "you": "{{name}} (Anda)"
     },
     "preview": {

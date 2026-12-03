@@ -585,6 +585,12 @@
       "success": "Artefact supprimé",
       "title": "Supprimer {{title}} ?"
     },
+    "editor": {
+      "edit": "Modifier l’original",
+      "filePrompt": "Aide-moi à modifier le fichier original. Télécharge-le, applique mes modifications en conservant son format et enregistre-le dans le même artefact.\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
+      "sitePrompt": "Aide-moi à modifier le site d’origine {{site}}.\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
+      "unavailable": "La modification de cet artefact est indisponible."
+    },
     "favorites": {
       "add": "Ajouter aux favoris",
       "added": "Ajouté aux favoris",
@@ -696,15 +702,21 @@
     "people": {
       "accounts": "Membres correspondants de l’espace de travail",
       "anyone": "Tout le monde",
+      "canEdit": "Peut modifier",
+      "canView": "Peut consulter",
       "invitationProcessed": "Invitation de partage traitée",
+      "invitePeople": "Inviter des personnes",
+      "inviteRole": "Rôle de l’invitation",
       "label": "Partager avec des personnes",
       "noAccounts": "Aucun membre correspondant. Saisissez une adresse e-mail complète pour inviter.",
       "owner": "Propriétaire",
       "placeholder": "Nom ou adresse e-mail",
       "remove": "Retirer l’accès de {{email}}",
+      "removeAccess": "Retirer l’accès",
       "removed": "Accès retiré",
       "restricted": "Personnes invitées",
       "restrictedDescription": "Vous et les personnes invitées uniquement",
+      "scope": "Partager avec",
       "searching": "Recherche de membres de l’espace de travail…",
       "searchUnavailable": "La recherche de membres est temporairement indisponible. Réessayez dans un instant.",
       "share": "Inviter",
@@ -713,6 +725,8 @@
       "workspace": "Espace de travail",
       "workspaceDescription": "Membres de {{organization}} et personnes invitées",
       "workspaceDescriptionUnnamed": "Membres de l’espace de travail et personnes invitées",
+      "workspaceInherited": "Les membres de l’espace de travail peuvent toujours modifier le contenu.",
+      "workspaceMembers": "Membres de {{organization}}",
       "you": "{{name}} (vous)"
     },
     "preview": {

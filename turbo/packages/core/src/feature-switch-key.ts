@@ -35,6 +35,7 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
+  ArtifactSharingRoles = "artifactSharingRoles",
   ArtifactLibrary = "artifactLibrary",
   LarkOfficialBot = "larkOfficialBot",
   FeishuIntegration = "_feishuIntegration",

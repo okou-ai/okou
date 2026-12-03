@@ -86,6 +86,8 @@ Examples:
   Organization:       okou artifact /artifacts/abc123def4.pdf --visibility org
   Public:             okou artifact /artifacts/abc123def4.html --visibility public
   Download a file:    okou artifact download /artifacts/abc123def4.pdf -o /tmp/report.pdf
+  Edit a file:        okou artifact download /artifacts/abc123def4.png --for-edit -o ./original.png
+                      okou web upload-file -f ./original.png --replace /artifacts/abc123def4.png --base-revision <revision>
   Download a site:    okou artifact download /artifacts/abc123def4.html -o /tmp/site
   Use a file ID:      okou artifact <file-id> --kind file --visibility org
   Use a deployment:   okou artifact <deployment-id> --kind html --visibility public

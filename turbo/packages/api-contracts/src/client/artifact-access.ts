@@ -7,6 +7,60 @@ import type { ClientDescriptor } from "./types";
 export const artifactAccessContract: ClientDescriptor<
   typeof OriginalArtifactAccessContract
 > = {
+  getEditableContent: {
+    method: "GET",
+    path: "/api/artifacts/:artifactId/editable-content",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      500: true,
+    },
+  },
+  visitEditorLink: {
+    method: "POST",
+    path: "/api/artifacts/:artifactId/editor-visits",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      500: true,
+    },
+  },
+  prepareContentEdit: {
+    method: "POST",
+    path: "/api/artifacts/:artifactId/content-edits",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      409: true,
+      429: true,
+      500: true,
+    },
+  },
+  commitContentEdit: {
+    method: "POST",
+    path: "/api/artifacts/:artifactId/content-edits/:editId/commit",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      409: true,
+      500: true,
+    },
+  },
   getVisibility: {
     method: "GET",
     path: "/api/artifacts/:artifactId/visibility",
@@ -67,6 +121,18 @@ export const artifactAccessContract: ClientDescriptor<
       403: true,
       404: true,
       429: true,
+      500: true,
+    },
+  },
+  updateShareRole: {
+    method: "PATCH",
+    path: "/api/artifacts/:artifactId/shares/:userId",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
       500: true,
     },
   },

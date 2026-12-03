@@ -569,6 +569,12 @@
       "success": "作品已删除",
       "title": "删除{{title}}？"
     },
+    "editor": {
+      "edit": "编辑原件",
+      "filePrompt": "帮我编辑这份原文件。请先下载，按我的要求修改，保留原格式并保存回同一个 Artifact。\n\nokou artifact download {{artifactId}} --for-edit -o ./original{{extension}}\nokou web upload-file -f ./original{{extension}} --replace {{artifactId}} --base-revision {{revision}} --json",
+      "sitePrompt": "帮我修改原网站 {{site}}。\n\nokou host clone {{site}} ./site --json\nokou host ./site --site {{site}} --base-deployment {{revision}}",
+      "unavailable": "当前无法编辑这份成果。"
+    },
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
@@ -679,15 +685,21 @@
     "people": {
       "accounts": "匹配的工作区成员",
       "anyone": "任何人",
+      "canEdit": "可编辑",
+      "canView": "可查看",
       "invitationProcessed": "分享邀请已处理",
+      "invitePeople": "单独邀请",
+      "inviteRole": "邀请权限",
       "label": "分享给指定用户",
       "noAccounts": "未找到匹配的工作区成员。请输入完整邮箱邀请。",
       "owner": "所有者",
       "placeholder": "姓名或邮箱地址",
       "remove": "移除 {{email}} 的访问权限",
+      "removeAccess": "移除权限",
       "removed": "已移除访问权限",
       "restricted": "受邀人员",
       "restrictedDescription": "仅你和受邀人员",
+      "scope": "分享范围",
       "searching": "正在搜索工作区成员…",
       "searchUnavailable": "成员搜索暂时不可用，请稍后重试。",
       "share": "邀请",
@@ -696,6 +708,8 @@
       "workspace": "工作区",
       "workspaceDescription": "{{organization}} 成员和受邀人员",
       "workspaceDescriptionUnnamed": "工作区成员和受邀人员",
+      "workspaceInherited": "工作区成员仍可通过工作区权限编辑。",
+      "workspaceMembers": "{{organization}} 工作区成员",
       "you": "{{name}}（你）"
     },
     "preview": {
