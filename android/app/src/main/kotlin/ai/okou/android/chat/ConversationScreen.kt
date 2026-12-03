@@ -791,7 +791,8 @@ internal fun ConversationRoute(
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
                                     trackSize.padding(top = 20.dp),
-                                    onFollowup,
+                                    completedAtMillis = entry.completedAtMillis,
+                                    onFollowup = onFollowup,
                                 )
                             is ConversationActivityRow ->
                                 Column(

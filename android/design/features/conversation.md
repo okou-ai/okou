@@ -236,6 +236,13 @@ below the preceding item. Use the official 16dp four-petal Okou mark in
 `OnSurface` at 60% opacity, with 18dp × 1dp `OutlineVariant` lines and 9dp gaps
 on both sides in a 24dp-high row. The mark is decorative.
 
+Place the normal completion event's local date and time 8dp after the
+trailing line. Keep the finish mark centered and the work summary in
+its existing layout. Use 12/16sp regular `OnSurfaceVariant` text, the app
+locale, device time zone, and system hour cycle. When the timestamp does
+not fit beside the mark, center it below the mark with a 4dp gap. Omit
+the timestamp when the completion event has no time.
+
 Render zero or one suggestion from the nullable `followup` result,
 beginning 4dp below the mark. Use the full-width inline text action with
 14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
@@ -249,16 +256,18 @@ line if needed, or select the same complete line if already there.
 Preserve attachments and references, focus input, and wait for send.
 The mark appears as soon as the turn normally completes. Add a late
 suggestion beneath the same mark, preserving the reading anchor, input
-focus, draft and expansion. Keep the mark by itself while waiting, when
-there is no suggestion, or when generation fails. Remove the mark and suggestion on the next in-progress
-send, queued message or new turn. Stop, failure and confirmation use
-their own feedback.
+focus, draft and expansion. Keep the finish mark and any timestamp while
+waiting, when there is no suggestion, or when generation fails. Remove
+the footer on the next in-progress send, queued message or new turn.
+Stop, failure and confirmation use their own feedback.
 
 Verify the inbox draft icon on a finished reply with a text suggestion.
 Verify a finished reply with no suggestion, with a failed suggestion request,
 and with a delayed suggestion while reading or editing.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
+Verify the timestamp beside and below the mark, including a missing time
+and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 

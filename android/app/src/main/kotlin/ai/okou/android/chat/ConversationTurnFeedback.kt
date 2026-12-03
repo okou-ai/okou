@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.updates.updateFocusOutline
 import android.content.res.Resources
+import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,8 +39,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
@@ -51,8 +54,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -60,6 +65,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 @Composable
@@ -212,29 +220,87 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
 internal fun ConversationCompletionRow(
     followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
+    completedAtMillis: Long? = null,
     onFollowup: ((String) -> Unit)?,
 ) {
     val suggestion = followup.takeIf { onFollowup != null }
-    val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().testTag(ConversationCompletionKey)) {
-        Row(
-            Modifier.fillMaxWidth().height(24.dp).testTag("conversation_finish_mark"),
-            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
-            Icon(
-                painterResource(R.drawable.okou_logomark),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = colors.onSurface.copy(alpha = 0.6f),
-            )
-            HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
-        }
+        ConversationFinishMark(completedAtMillis)
         if (onFollowup != null && suggestion != null) {
             Spacer(Modifier.height(4.dp))
             ConversationFollowupRow(suggestion) { onFollowup(suggestion.prompt) }
         }
+    }
+}
+
+@Composable
+private fun ConversationFinishMark(completedAtMillis: Long?) {
+    val colors = MaterialTheme.colorScheme
+    val time = completedAtMillis?.let { completionTimeLabel(it) }
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            Row(
+                Modifier.height(24.dp).testTag("conversation_finish_mark"),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
+                Icon(
+                    painterResource(R.drawable.okou_logomark),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.onSurface.copy(alpha = 0.6f),
+                )
+                HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
+            }
+            if (time != null) {
+                Text(
+                    time,
+                    Modifier.testTag("conversation_finish_time"),
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    style =
+                        MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = null,
+                        ),
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val mark = measurables.first().measure(loose)
+        val timestamp = measurables.getOrNull(1)?.measure(loose)
+        val markStart = (width - mark.width) / 2
+        val timeStart = markStart + mark.width + 8.dp.roundToPx()
+        val stacked = timestamp != null && timestamp.width > width - timeStart
+        val gap = 4.dp.roundToPx()
+        val timeHeight = timestamp?.height ?: 0
+        val height = if (stacked) mark.height + gap + timeHeight else maxOf(mark.height, timeHeight)
+        layout(width, constraints.constrainHeight(height)) {
+            mark.placeRelative(markStart, if (stacked) 0 else (height - mark.height) / 2)
+            timestamp?.let {
+                if (stacked) it.placeRelative((width - it.width) / 2, mark.height + gap)
+                else it.placeRelative(timeStart, (height - it.height) / 2)
+            }
+        }
+    }
+}
+
+@Composable
+private fun completionTimeLabel(completedAtMillis: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val twentyFourHours = DateFormat.is24HourFormat(LocalContext.current)
+    val timeZoneId = TimeZone.getDefault().id
+    return remember(completedAtMillis, locale, twentyFourHours, timeZoneId) {
+        val skeleton = if (twentyFourHours) "MMMdHm" else "MMMdhm"
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+            .apply { timeZone = TimeZone.getTimeZone(timeZoneId) }
+            .format(Date(completedAtMillis))
     }
 }
 
