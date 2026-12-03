@@ -35,9 +35,10 @@ final class MessageTableBodyTests: XCTestCase {
         ["City", "Owner", "Revenue"], ["Tokyo", "Aiko", "$1,200"],
         ["Kuala Lumpur", "Aisyah", "$640,000"]
       ])
-    XCTAssertTrue(table.rows.joined().allSatisfy { cell in
-      cell.runs.allSatisfy { $0.presentationIntent == nil }
-    })
+    XCTAssertTrue(
+      table.rows.joined().allSatisfy { cell in
+        cell.runs.allSatisfy { $0.presentationIntent == nil }
+      })
     XCTAssertEqual(
       table.rows[1][1].runs.first?.inlinePresentationIntent, .stronglyEmphasized)
     XCTAssertEqual(
