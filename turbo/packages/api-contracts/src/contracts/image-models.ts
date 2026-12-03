@@ -112,3 +112,14 @@ export const PUBLIC_IMAGE_MODELS = [
 
 /** Global fallback when no more specific image model default exists. */
 export const DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare" satisfies ImageModelId;
+
+/** Free workspaces can generate with the catalog default. */
+export function isImageModelRestrictedForPlan(
+  model: ImageModelId,
+  planKey: string | null,
+): boolean {
+  return (
+    model !== DEFAULT_IMAGE_MODEL &&
+    (planKey === null || planKey === "limited-free-1")
+  );
+}

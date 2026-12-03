@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import {
+  isImageModelId,
+  isImageModelRestrictedForPlan,
+} from "@okouai/api-contracts/contracts/image-models";
 import { DEFAULT_IMAGE_MODEL } from "@okouai/core/image-model-catalog";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -40,6 +43,7 @@ import {
   openAiImageOrchestrationPricing$,
   submitOpenAiImageJob$,
 } from "../services/openai-image-generation.service";
+import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import {
   completeRunBuiltInAdmission$,
   isRunBuiltInAdmissionError,
@@ -233,7 +237,7 @@ const startImageProviderJob$ = command(
   },
 );
 
-const prepareImageRequest$ = command(async ({ get }, signal: AbortSignal) => {
+const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const db = get(db$);
   const bodyResult = await get(imageBody$);
@@ -282,7 +286,20 @@ const prepareImageRequest$ = command(async ({ get }, signal: AbortSignal) => {
         ).selectedImageModel
       : null;
   signal.throwIfAborted();
-  const model = runImageModel ?? memberImageModel ?? DEFAULT_IMAGE_MODEL;
+  const preferredModel =
+    runImageModel ?? memberImageModel ?? DEFAULT_IMAGE_MODEL;
+  // Recheck at submission so a preference or run captured before downgrade
+  // cannot use a paid model after the workspace moves to Free.
+  const plan =
+    preferredModel === DEFAULT_IMAGE_MODEL
+      ? null
+      : await set(loadOrgPlanCapabilities$, orgId, signal);
+  const model = isImageModelRestrictedForPlan(
+    preferredModel,
+    plan?.planKey ?? null,
+  )
+    ? DEFAULT_IMAGE_MODEL
+    : preferredModel;
   const options = parseImageOptions(bodyResult.data, { model });
   if ("status" in options) {
     return options;
@@ -292,7 +309,7 @@ const prepareImageRequest$ = command(async ({ get }, signal: AbortSignal) => {
 });
 
 const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const prepared = await set(prepareImageRequest$, signal);
+  const prepared = await set(prepareImage$, signal);
   if ("status" in prepared) {
     return prepared;
   }

@@ -16,11 +16,12 @@ import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
+import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
-async function openTools() {
+async function openTools(role: "admin" | "member" = "member") {
   const research = { id: "org_default", name: "Research team" };
-  context.mocks.data.org({ ...research, role: "member" });
+  context.mocks.data.org({ ...research, role });
   await setupPage({
     context,
     path: "/?settings=preference",
@@ -225,6 +226,47 @@ test.each([
       return expect(picker).toHaveTextContent(label);
     });
     expect(picker).toBeEnabled();
+  },
+);
+test.each([
+  { role: "admin", dialogName: "Choose a plan" },
+  { role: "member", dialogName: "Upgrade to Pro" },
+] as const)(
+  "a Free workspace $role can open the upgrade dialog without changing the image preference",
+  async ({ role, dialogName }) => {
+    setBilling(context, () => {
+      return billing("limited-free-1");
+    });
+    storedModel("gpt-image-2.5-sunburst");
+    const writes: unknown[] = [];
+    context.mocks.api(
+      userModelPreferenceContract.update,
+      ({ body, respond }) => {
+        writes.push(body);
+        return respond(500, {
+          error: { code: "SAVE_FAILED", message: "Unexpected write" },
+        });
+      },
+    );
+    const settings = await openTools(role);
+    const picker = await within(settings).findByRole("combobox", {
+      name: "Model",
+    });
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+      expect(picker).toHaveTextContent("GPT Image 2.5 Flare");
+    });
+    click(picker);
+    await expect(
+      screen.findByRole("option", { name: /GPT Image 2\.5 Flare/u }),
+    ).resolves.not.toHaveTextContent("Pro");
+    const sunburst = await screen.findByRole("option", {
+      name: /GPT Image 2\.5 Sunburst/u,
+    });
+    click(within(sunburst).getByText("Pro"));
+
+    await screen.findByRole("dialog", { name: dialogName });
+    expect(writes).toStrictEqual([]);
   },
 );
 test("paid-tools-settings-017 enabling image generation restores the picker with the member’s Ideogram choice", async () => {

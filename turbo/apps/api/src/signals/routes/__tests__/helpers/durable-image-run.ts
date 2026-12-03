@@ -1,4 +1,8 @@
 import { builtInGenerationResponseSchema } from "@okouai/api-contracts/contracts/built-in-generation";
+import {
+  DEFAULT_IMAGE_MODEL,
+  type ImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
@@ -10,7 +14,10 @@ import { createRouteMocks } from "./route-test";
 
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
-export async function createDurableImageFixture(context: TestContext) {
+export async function createDurableImageFixture(
+  context: TestContext,
+  selectedImageModel: ImageModelId = DEFAULT_IMAGE_MODEL,
+) {
   const preferences = setupApp({ context, routes: userModelPreferenceRoutes });
   mockEnv("CRON_SECRET", "image-reconciliation-secret");
   mockEnv("OPENAI_API_KEY", "test-openai-key");
@@ -28,7 +35,7 @@ export async function createDurableImageFixture(context: TestContext) {
         body: {
           selectedModel: null,
           serviceTier: null,
-          selectedImageModel: "gpt-image-2.5-flare",
+          selectedImageModel,
         },
       }),
       [200],

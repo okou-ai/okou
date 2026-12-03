@@ -17,10 +17,10 @@ import { createPublicBillingZeroFixture } from "./public-billing-zero-fixture";
 import { purchaseToolCredits } from "./public-tool-actor";
 import { createRouteMocks } from "./route-test";
 
-/** A paid member built from ordinary checkout metadata, with case-owned provider work. */
+/** A member with ordinary checkout metadata and case-owned provider work. */
 export async function createPublicImageMember(
   context: TestContext,
-  options: { readonly credits: number },
+  options: { readonly credits: number; readonly plan?: "pro" },
 ) {
   const actor = createBddApi(context).user({ orgRole: "org:admin" });
   if (!actor.orgId) {
@@ -129,25 +129,27 @@ export async function createPublicImageMember(
   }
   restorePurchase = undefined;
   await owner.run(async () => {
-    await webhooks.postStripeEvent(
-      {
-        id: `evt_image_plan_deleted_${randomUUID()}`,
-        type: "customer.subscription.deleted",
-        created: Math.floor(now() / 1000),
-        data: {
-          object: {
-            id: owner.subscriptionId,
-            customer: owner.customerId,
-            status: "canceled",
-            metadata: {},
-            items: { data: [{ price: { id: "price_bdd_pro" } }] },
+    if (options.plan !== "pro") {
+      await webhooks.postStripeEvent(
+        {
+          id: `evt_image_plan_deleted_${randomUUID()}`,
+          type: "customer.subscription.deleted",
+          created: Math.floor(now() / 1000),
+          data: {
+            object: {
+              id: owner.subscriptionId,
+              customer: owner.customerId,
+              status: "canceled",
+              metadata: {},
+              items: { data: [{ price: { id: "price_bdd_pro" } }] },
+            },
           },
         },
-      },
-      [200],
-      owner.run,
-    );
-    await flushWaitUntilForTest();
+        [200],
+        owner.run,
+      );
+      await flushWaitUntilForTest();
+    }
     createRouteMocks(context).clerk.session(actor.userId, orgId, actor.orgRole);
     const status = await accept(
       setupApp({ context, routes: billingStatusRoutes })(
@@ -156,7 +158,7 @@ export async function createPublicImageMember(
       [200],
     );
     expect(status.body).toMatchObject({
-      tier: "limited-free-1",
+      tier: options.plan ?? "limited-free-1",
       status: "active",
       credits: options.credits,
     });

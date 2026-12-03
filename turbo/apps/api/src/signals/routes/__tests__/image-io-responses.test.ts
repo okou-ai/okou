@@ -157,8 +157,8 @@ describe("durable OpenAI Responses image generation", () => {
     });
   });
 
-  it("delivers the provider-backed tool ledger through owner refresh and settles exactly once", async () => {
-    const fixture = await createFixture();
+  it("uses and bills the Free default when a workspace retains a paid image model preference", async () => {
+    const fixture = await createDurableImageFixture(context, "gpt-image-1");
     await fixture.actor.run(async () => {
       const provider = mockOpenAiImageResponses();
       const response = await fixture.generate();

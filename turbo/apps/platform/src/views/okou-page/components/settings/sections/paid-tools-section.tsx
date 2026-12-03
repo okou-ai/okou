@@ -1,9 +1,16 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
-import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@okouai/ui/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -13,7 +20,9 @@ import {
 } from "@okouai/ui/components/ui/select";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { IMAGE_MODEL_PRICE_TIER } from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-models";
 import {
+  DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   PUBLIC_IMAGE_MODELS,
   resolveImageModel,
@@ -28,9 +37,15 @@ import {
   type PaidToolSettings,
 } from "../../../../../signals/okou-page/settings/paid-tools.ts";
 import { currentOrgInfo$ } from "../../../../../signals/auth.ts";
-import { settingsActionSignal$ } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
+import { billingStatusAsync$ } from "../../../../../signals/okou-page/billing.ts";
+import {
+  openSettingsBillingPlans$,
+  settingsActionSignal$,
+} from "../../../../../signals/okou-page/settings/settings-dialog.ts";
+import { isOrgAdmin$ } from "../../../../../signals/org.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
+import { ProBadge } from "../../model-provider-picker.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { getMediaModelPriceTierLabel } from "../provider-ui-config.ts";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
@@ -155,6 +170,8 @@ interface ImageModelOption {
   readonly label: string;
 }
 
+const IMAGE_MODEL_PICKER_ID = "image-model-picker";
+
 function imageModelOption(model: ImageModel): ImageModelOption {
   return { value: model, label: IMAGE_MODEL_CONFIGS[model].label };
 }
@@ -173,6 +190,72 @@ function imageModelOptions(selected: ImageModel | null): ImageModelOption[] {
   return options;
 }
 
+function ImageModelItems({
+  options,
+  planKey,
+}: {
+  readonly options: readonly ImageModelOption[];
+  readonly planKey: string | null;
+}) {
+  return options.map((option) => {
+    const tier = IMAGE_MODEL_PRICE_TIER[option.value];
+    return (
+      <SelectItem key={option.value} value={option.value}>
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate">{option.label}</span>
+          <span
+            className="shrink-0 text-xs font-medium text-muted-foreground"
+            aria-description={getMediaModelPriceTierLabel(tier)}
+          >
+            {tier}
+          </span>
+          {isImageModelRestrictedForPlan(option.value, planKey) && <ProBadge />}
+        </span>
+      </SelectItem>
+    );
+  });
+}
+
+function ImageModelUpgradeDialog({
+  open,
+  onOpenChange,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        maxWidth="sm"
+        finalFocus={() => {
+          return document.getElementById(IMAGE_MODEL_PICKER_ID);
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {t(
+              ($) => {
+                return $.billing.plans.upgradeTo;
+              },
+              {
+                plan: t(($) => {
+                  return $.billing.plans.pro.name;
+                }),
+              },
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {t(($) => {
+              return $.workflows.automations.webhook.upgrade.adminHint;
+            })}
+          </DialogDescription>
+        </DialogHeader>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ImageModelRow({
   imageModel,
   toolEnabled,
@@ -186,14 +269,27 @@ function ImageModelRow({
   const draft = useGet(imageModel.draft$);
   const [save, update] = useLoadableSet(imageModel.update$);
   const signal = useGet(settingsActionSignal$);
+  const billing = useLoadable(billingStatusAsync$);
+  const admin = useLoadable(isOrgAdmin$);
+  const openBillingPlans = useSet(openSettingsBillingPlans$);
+  const showUpgrade = useGet(imageModel.upgradeDialogOpen$);
+  const setShowUpgrade = useSet(imageModel.upgradeDialogOpen$);
   const label = t(($) => {
     return $.settings.paidTools.imageModel.label;
   });
   const pending = save.state === "loading";
   // The unsaved choice stays visible independently of the request lifecycle.
   // A successful save reconciles it with the stored preference.
-  const current =
+  const preferred =
     draft ?? (selected.state === "hasData" ? selected.data : null);
+  const planKey =
+    billing.state === "hasData"
+      ? (billing.data.planKey ?? billing.data.tier)
+      : null;
+  const current =
+    preferred && isImageModelRestrictedForPlan(preferred, planKey)
+      ? DEFAULT_IMAGE_MODEL
+      : preferred;
   const options = imageModelOptions(current);
   const submit = (model: ImageModel) => {
     if (signal) {
@@ -209,7 +305,18 @@ function ImageModelRow({
       details.cancel();
       return;
     }
-    if (model === current && details.reason === "none") {
+    if (
+      model === current &&
+      (details.reason === "none" || current !== preferred)
+    ) {
+      return;
+    }
+    if (isImageModelRestrictedForPlan(model, planKey)) {
+      if (admin.state === "hasData" && admin.data) {
+        openBillingPlans("model_selection");
+      } else {
+        setShowUpgrade(true);
+      }
       return;
     }
     submit(model);
@@ -245,6 +352,7 @@ function ImageModelRow({
           value={current}
           disabled={
             current === null ||
+            billing.state !== "hasData" ||
             enabled.state !== "hasData" ||
             !enabled.data ||
             pending ||
@@ -253,30 +361,21 @@ function ImageModelRow({
           }
           onValueChange={handleChange}
         >
-          <SelectTrigger aria-label={label} variant="neutral">
+          <SelectTrigger
+            id={IMAGE_MODEL_PICKER_ID}
+            aria-label={label}
+            variant="neutral"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="max-h-72">
-            {options.map((option) => {
-              const tier = IMAGE_MODEL_PRICE_TIER[option.value];
-              return (
-                <SelectItem key={option.value} value={option.value}>
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate">
-                      {option.label}
-                    </span>
-                    <span
-                      className="shrink-0 text-xs font-medium text-muted-foreground"
-                      aria-description={getMediaModelPriceTierLabel(tier)}
-                    >
-                      {tier}
-                    </span>
-                  </span>
-                </SelectItem>
-              );
-            })}
+            <ImageModelItems options={options} planKey={planKey} />
           </SelectContent>
         </Select>
+        <ImageModelUpgradeDialog
+          open={showUpgrade}
+          onOpenChange={setShowUpgrade}
+        />
       </div>
     </div>
   );

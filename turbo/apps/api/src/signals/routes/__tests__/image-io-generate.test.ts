@@ -153,7 +153,10 @@ async function publicFundedImageFixture({
 }: {
   readonly credits?: number;
 }) {
-  const fixture = await createPublicImageMember(context, { credits });
+  const fixture = await createPublicImageMember(context, {
+    credits,
+    plan: "pro",
+  });
   // Only generation requests belong to this suite's object-upload assertions.
   context.mocks.s3.send.mockReset();
   context.mocks.s3.send.mockResolvedValue({});

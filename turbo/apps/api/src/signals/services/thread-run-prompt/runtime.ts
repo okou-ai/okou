@@ -1,10 +1,14 @@
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import {
+  isImageModelId,
+  isImageModelRestrictedForPlan,
+} from "@okouai/api-contracts/contracts/image-models";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
+import type { ExecutionOrgPlan } from "../execution-org-context.service";
 import type { ExecutionMemberMetadata } from "../execution-member-metadata.service";
 import type { RunPrompt } from "../run-prompt-and-skills";
 
@@ -37,6 +41,7 @@ function builtInImageModelPrompt(model: ImageModel): string {
 export function createRuntimePrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
+  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
 ): Computed<
   Promise<{
     readonly prompt: RunPrompt;
@@ -49,9 +54,17 @@ export function createRuntimePrompt(
     if (!disabledPaidTools.includes("image-generation")) {
       const stored = (await get(memberMetadata$)).preferences
         ?.selectedImageModel;
-      selectedImageModel = isImageModelId(stored)
+      const preferredModel = isImageModelId(stored)
         ? stored
         : DEFAULT_IMAGE_MODEL;
+      const plan =
+        preferredModel === DEFAULT_IMAGE_MODEL ? null : await get(plan$);
+      selectedImageModel = isImageModelRestrictedForPlan(
+        preferredModel,
+        plan?.planKey ?? null,
+      )
+        ? DEFAULT_IMAGE_MODEL
+        : preferredModel;
     }
     return {
       selectedImageModel,
