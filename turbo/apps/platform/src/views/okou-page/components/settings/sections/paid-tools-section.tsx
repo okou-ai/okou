@@ -296,9 +296,7 @@ function ImageModelRow({
   const preferred =
     draft ?? (selected.state === "hasData" ? selected.data : null);
   const planKey =
-    billing.state === "hasData"
-      ? (billing.data.planKey ?? billing.data.tier)
-      : null;
+    billing.state === "hasData" ? (billing.data.planKey ?? null) : null;
   const isRestricted = (model: ImageModel) => {
     return paywallEnabled && isImageModelRestrictedForPlan(model, planKey);
   };

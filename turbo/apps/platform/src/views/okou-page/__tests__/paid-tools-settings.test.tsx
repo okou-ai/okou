@@ -21,7 +21,10 @@ import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
 async function openTools(role: "admin" | "member" = "member", paywall = false) {
-  const research = { id: "org_default", name: "Research team" };
+  const research = {
+    id: paywall ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_default",
+    name: "Research team",
+  };
   context.mocks.data.org({ ...research, role });
   await setupPage({
     context,
@@ -231,13 +234,18 @@ test.each([
   },
 );
 test.each([
-  { role: "admin", dialogName: "Choose a plan" },
-  { role: "member", dialogName: "Upgrade to Pro" },
+  {
+    role: "admin",
+    dialogName: "Choose a plan",
+    tier: "limited-free-1",
+    planKey: "limited-free-1",
+  },
+  { role: "member", dialogName: "Upgrade to Pro", tier: "pro", planKey: null },
 ] as const)(
-  "a Free workspace $role can open the upgrade dialog without changing the image preference",
-  async ({ role, dialogName }) => {
+  "a $role without a paid entitlement can open the upgrade dialog without changing the image preference",
+  async ({ role, dialogName, tier, planKey }) => {
     setBilling(context, () => {
-      return billing("limited-free-1");
+      return billing(tier, { planKey });
     });
     storedModel("gpt-image-2.5-sunburst");
     const writes: unknown[] = [];
@@ -256,7 +264,7 @@ test.each([
     });
     await waitFor(() => {
       expect(picker).toBeEnabled();
-      expect(picker).toHaveTextContent("GPT Image 2");
+      expect(picker).toHaveTextContent(/^GPT Image 2$/u);
     });
     click(picker);
     await expect(
