@@ -1676,7 +1676,7 @@
       "attach": "Allega",
       "fileTooLarge": "{{filename}} supera il limite di 5 GB",
       "googleDrivePicker": {
-        "action": "Google Drive (demo)",
+        "action": "Aggiungi da Google Drive",
         "authorizationError": "Impossibile aprire Google Drive. Controlla le autorizzazioni dei popup e le impostazioni delle origini consentite in Google Cloud, poi riprova.",
         "description": "Prova il selettore di file ufficiale di Google. Questa demo mostra solo i file selezionati e non li importa nella chat.",
         "selected": "File selezionati"

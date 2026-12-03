@@ -1651,7 +1651,7 @@
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
       "googleDrivePicker": {
-        "action": "Google Drive (डेमो)",
+        "action": "Google Drive से जोड़ें",
         "authorizationError": "Google Drive नहीं खुल सका। पॉप-अप की अनुमतियाँ और Google Cloud में अनुमति प्राप्त ऑरिजिन की सेटिंग जाँचें, फिर दोबारा कोशिश करें।",
         "description": "Google का आधिकारिक फ़ाइल चयनकर्ता आज़माएँ। यह डेमो केवल चुनी गई फ़ाइलें दिखाता है; यह उन्हें आपकी चैट में इंपोर्ट नहीं करता।",
         "selected": "चुनी गई फ़ाइलें"
