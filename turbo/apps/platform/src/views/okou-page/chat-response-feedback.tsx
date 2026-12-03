@@ -417,7 +417,7 @@ export function ChatResponseFeedbackActions({
                   pending={liking.state === "loading"}
                   aria-label={feedbackLabel}
                   aria-description={ratingLabel}
-                  className="text-muted-foreground/60"
+                  className="group/feedback text-muted-foreground/60"
                 >
                   {!celebrating &&
                     (rating === "up" ? (
@@ -425,9 +425,14 @@ export function ChatResponseFeedbackActions({
                     ) : rating === "down" ? (
                       <ThumbsDown aria-hidden />
                     ) : (
-                      <span className="relative size-4" aria-hidden>
-                        <ThumbsUp className="absolute left-0 top-0 origin-top-left scale-65" />
-                        <ThumbsDown className="absolute bottom-0 right-0 origin-bottom-right scale-65" />
+                      // Dim the pair as one icon and preserve the stroke width
+                      // of the surrounding toolbar icons after scaling.
+                      <span
+                        className="relative size-4 text-muted-foreground opacity-60 transition-[color,opacity] group-hover/feedback:text-foreground group-hover/feedback:opacity-100 [&_svg]:scale-65 [&_svg]:stroke-[length:calc(var(--stroke-width-icon)/0.65)]"
+                        aria-hidden
+                      >
+                        <ThumbsUp className="absolute left-0 top-0 origin-top-left" />
+                        <ThumbsDown className="absolute bottom-0 right-0 origin-bottom-right" />
                       </span>
                     ))}
                 </Button>
