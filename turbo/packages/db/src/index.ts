@@ -122,7 +122,6 @@ import * as composerDraftSchema from "./schema/composer-draft";
 import * as chatThreadDraftSchema from "./schema/chat-thread-draft";
 import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
-import * as claimedWorkflowAttachmentSchema from "./schema/claimed-workflow-attachment";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
 import * as computerUseHostSchema from "./schema/computer-use-host";
@@ -305,7 +304,6 @@ export const schema = {
   ...chatThreadDraftSchema,
   ...builtInModelKeySchema,
   ...workflowSchema,
-  ...claimedWorkflowAttachmentSchema,
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
   ...computerUseHostSchema,
