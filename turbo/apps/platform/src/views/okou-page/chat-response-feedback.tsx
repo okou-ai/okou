@@ -428,7 +428,7 @@ export function ChatResponseFeedbackActions({
                       // Dim the pair as one icon and preserve the stroke width
                       // of the surrounding toolbar icons after scaling.
                       <span
-                        className="relative size-4 text-muted-foreground opacity-60 transition-[color,opacity] group-hover/feedback:text-foreground group-hover/feedback:opacity-100 [&_svg]:scale-65 [&_svg]:stroke-[length:calc(var(--stroke-width-icon)/0.65)]"
+                        className="relative size-4 text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100 [&_svg]:scale-65 [&_svg]:stroke-[length:calc(var(--stroke-width-icon)/0.65)]"
                         aria-hidden
                       >
                         <ThumbsUp className="absolute left-0 top-0 origin-top-left" />
