@@ -246,7 +246,7 @@ content clears that anchor.
 Use JDK 21, Python 3.9+, curl and unzip on Linux/macOS. The build targets JVM 17.
 Versions are pinned in `gradle/libs.versions.toml` and
 `gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.3, Kotlin/Compose compiler
-2.4.21, AGP 9.5.3 with built-in Kotlin, Compose BOM 2026.12.00 and Clerk 1.5.1.
+2.5.0, AGP 9.5.3 with built-in Kotlin, Compose BOM 2026.12.00 and Clerk 1.5.1.
 Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and supports API 24
 (Android 7.0). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
