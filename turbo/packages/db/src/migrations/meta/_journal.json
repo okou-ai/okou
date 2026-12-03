@@ -4215,6 +4215,13 @@
       "when": 1796291879533,
       "tag": "1680_daily_check_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 1681,
+      "version": "7",
+      "when": 1796294862706,
+      "tag": "1681_drop_claimed_workflow_attachments",
+      "breakpoints": true
     }
   ]
 }
