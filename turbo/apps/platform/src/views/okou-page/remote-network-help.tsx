@@ -1,3 +1,4 @@
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,10 +17,20 @@ import {
   type NetworkGuideProvider,
 } from "../../signals/remote-network-guide.ts";
 
-export function useRemoteNetworkSaveLabel() {
+export function useRemoteNetworkSubmitLabel(
+  kind: "create" | "edit" | "delete" | undefined,
+  saving: boolean,
+) {
   const { t } = useTranslation();
   return t(($) => {
-    return $.remoteNetworkGuide.saveNetwork;
+    if (saving) {
+      return $.connectors.actions.saving;
+    }
+    return kind === "delete"
+      ? $.remoteControlSetup.deleteNetwork
+      : kind === "create"
+        ? $.remoteControlSetup.addNetwork
+        : $.ssh.save;
   });
 }
 interface GuideStep {
@@ -45,7 +56,11 @@ function useGuideSteps(
   tags: string,
 ): readonly GuideStep[] {
   const { t } = useTranslation();
-  const saveAction = useRemoteNetworkSaveLabel();
+  const params = useGet(searchParams$);
+  const saveAction = useRemoteNetworkSubmitLabel(
+    params.has("networkEdit") ? "edit" : "create",
+    false,
+  );
   const values = {
     tags,
     tagNames: tags
@@ -446,20 +461,13 @@ function GuideFooter({
   const close = useSet(closeRemoteNetworkGuide$);
   const lastStep = step === count - 1;
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
+    <RemoteDialogFooter>
       {step > 0 ? (
-        <Button
-          type="button"
-          variant="quiet"
-          className="min-h-10 whitespace-normal text-left"
+        <RemoteBackButton
           onClick={() => {
-            move(-1);
+            return move(-1);
           }}
-        >
-          {t(($) => {
-            return $.remoteNetworkGuide.previous;
-          })}
-        </Button>
+        />
       ) : (
         <GuideFirstStepSkip step={step} />
       )}
@@ -485,7 +493,7 @@ function GuideFooter({
             })}
         {!lastStep && <ArrowRight size={14} aria-hidden />}
       </Button>
-    </footer>
+    </RemoteDialogFooter>
   );
 }
 function GuideFirstStepSkip({ step }: { readonly step: number }) {

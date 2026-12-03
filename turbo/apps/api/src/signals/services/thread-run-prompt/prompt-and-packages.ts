@@ -287,10 +287,14 @@ export function createPromptAndPackageSignals(
     threadContext,
     actor,
   );
+  const plan$ = computed((get) => {
+    return get(bootstrap.plan$);
+  });
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
     cloudBrowserEnabled$,
     disabledPaidTools$,
+    plan$,
   );
   const suggestionsPrompt$ = createSuggestionsPrompt(
     bootstrap,
@@ -307,6 +311,7 @@ export function createPromptAndPackageSignals(
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
     disabledPaidTools$,
+    bootstrap,
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);

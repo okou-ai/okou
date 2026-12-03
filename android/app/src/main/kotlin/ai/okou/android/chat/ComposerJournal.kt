@@ -28,6 +28,7 @@ data class PendingText(
     @Transient val attachmentReferences: List<ChatAttachmentReference> = emptyList(),
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
+    val directionDispatchAtMillis: Long? = null,
 )
 
 @Serializable
@@ -349,8 +350,16 @@ internal val PendingText.displayText: String
     get() = send.prompt.takeUnless { send.hasTextContent == false }.orEmpty()
 
 // The retention sweep may remove the write's deduplication evidence at 30 days.
+private val SendReplayWindow = 30.days
+
 internal fun PendingText.canReplayExistingSend(): Boolean =
-    started?.elapsedNow()?.let { it < 30.days } == true
+    started?.elapsedNow()?.let { it < SendReplayWindow } == true
+
+internal fun PendingText.canReplayDirection(wallMillis: Long): Boolean {
+    // Older saved attempts may already have a sent input without a known replay window.
+    val dispatched = directionDispatchAtMillis ?: return false
+    return wallMillis - dispatched in 0L until SendReplayWindow.inWholeMilliseconds
+}
 
 internal fun PendingText.preview(
     disposition: TextDisposition? = null,

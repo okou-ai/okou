@@ -11,6 +11,84 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.170.0](https://github.com/okou-ai/okou/compare/api-v2.169.0...api-v2.170.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** enable gift redemption for all workspaces ([#53398](https://github.com/okou-ai/okou/issues/53398)) ([32b36af](https://github.com/okou-ai/okou/commit/32b36af6b01dc47ed622eb01987e1af2729a42e6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/db bumped to 2.81.1
+    * @okouai/pi-agent-runtime bumped to 1.52.154
+
+## [2.169.0](https://github.com/okou-ai/okou/compare/api-v2.168.0...api-v2.169.0) (2026-12-03)
+
+
+### Features
+
+* record daily check-ins independently of reward delivery ([#52989](https://github.com/okou-ai/okou/issues/52989)) ([ffbbeca](https://github.com/okou-ai/okou/commit/ffbbeca2547db41401a49a5b3763408e9a28d9d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.163.0
+    * @okouai/core bumped to 8.907.0
+    * @okouai/db bumped to 2.81.0
+    * @okouai/pi-agent-runtime bumped to 1.52.153
+
+## [2.168.0](https://github.com/okou-ai/okou/compare/api-v2.167.1...api-v2.168.0) (2026-12-03)
+
+
+### Features
+
+* add artifact library action to start a chat ([#53248](https://github.com/okou-ai/okou/issues/53248)) ([8a8b3fd](https://github.com/okou-ai/okou/commit/8a8b3fdcdb2265b8e8eedaf4e592b835f9429d9f))
+
+
+### Refactoring
+
+* **runner:** name the builtin firewall catalog get directly ([#53251](https://github.com/okou-ai/okou/issues/53251)) ([9c98e97](https://github.com/okou-ai/okou/commit/9c98e9722cf924163100414f76a4122e57d6fe77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.162.0
+    * @okouai/core bumped to 8.906.2
+    * @okouai/db bumped to 2.80.2
+    * @okouai/pi-agent-runtime bumped to 1.52.152
+
+## [2.167.1](https://github.com/okou-ai/okou/compare/api-v2.167.0...api-v2.167.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* remove edit-original shortcuts from artifacts ([#53241](https://github.com/okou-ai/okou/issues/53241)) ([b1d9c58](https://github.com/okou-ai/okou/commit/b1d9c58d0628b01b3519518969afda014ec95423))
+
+
+### Refactoring
+
+* **api:** retire history hash from completion retries ([#53175](https://github.com/okou-ai/okou/issues/53175)) ([2ebf64c](https://github.com/okou-ai/okou/commit/2ebf64c43d5c9d2497aceb0950ddbd2f62bb992d))
+* **runner:** retire the legacy firewall catalog endpoint ([#53236](https://github.com/okou-ai/okou/issues/53236)) ([b7ff274](https://github.com/okou-ai/okou/commit/b7ff274cc27c03ec89a519a933c21eabd6b8a6e0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.1
+    * @okouai/core bumped to 8.906.1
+    * @okouai/db bumped to 2.80.1
+    * @okouai/pi-agent-runtime bumped to 1.52.151
+
 ## [2.167.0](https://github.com/okou-ai/okou/compare/api-v2.166.2...api-v2.167.0) (2026-12-03)
 
 

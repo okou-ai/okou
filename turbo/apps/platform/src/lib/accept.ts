@@ -1,4 +1,3 @@
-import { CLIENT_FORCE_UPGRADE_STATUS } from "@okouai/api-contracts/contracts/client-headers";
 import { CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES } from "@okouai/api-contracts/validators/custom-connectors";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
@@ -156,8 +155,8 @@ interface AcceptOptions {
 /**
  * Awaits a typed API response and returns it if the status code is in `codes`.
  * Otherwise throws an `ApiError` and, by default, shows a toast. A 401
- * propagates without a toast or request replay. A force-upgrade response is
- * presented by the blocking update dialog instead of a toast.
+ * propagates without a toast or request replay. A force-upgrade response (426)
+ * aborts the root lifecycle before reaching `accept()`.
  *
  * Browser network failures propagate without showing their raw error message.
  *
@@ -202,7 +201,6 @@ async function accept<
     show:
       showErrorToast &&
       result.status !== 401 &&
-      result.status !== CLIENT_FORCE_UPGRADE_STATUS &&
       (!expected || options.showExpectedErrorToast !== false),
   });
   throw new ApiError(

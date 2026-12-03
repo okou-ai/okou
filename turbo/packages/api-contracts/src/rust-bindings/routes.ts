@@ -7,7 +7,7 @@ import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
-  runnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract,
   runnersHeartbeatContract,
   runnersSteerContract,
 } from "../contracts/runners";
@@ -119,7 +119,7 @@ export const rustRouteBindings = [
     rustConstName: "SYNC",
   },
   {
-    route: runnersBuiltinFirewallsResolveContract.get,
+    route: runnersBuiltinFirewallCatalogContract.get,
     rustModulePath: ["runners", "builtin_firewalls"],
     rustConstName: "GET",
   },

@@ -32,6 +32,9 @@ import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings
 import {
   checkInGetStarted$,
   checkinRequest$,
+  dailyCheckin$,
+  withDailyCheckin,
+  summarizeGetStarted,
   getStartedMenuOpen$,
   getStartedQuests$,
   getStartedSummary$,
@@ -361,10 +364,18 @@ function QuestRowBody({
         {/* What it pays leads the second line; a finished quest keeps the
             figure, because the row is still worth what it earned. */}
         <span className="mt-0.5 flex min-w-0 items-center truncate text-xs">
-          <QuestReward amount={quest.rewardAmount} earned={done} />
+          {quest.rewardAmount > 0 && (
+            <QuestReward amount={quest.rewardAmount} earned={done} />
+          )}
           {state !== null && (
-            <span className="ml-1.5 truncate text-muted-foreground">
-              · {state}
+            <span
+              className={cn(
+                "truncate text-muted-foreground",
+                quest.rewardAmount > 0 && "ml-1.5",
+              )}
+            >
+              {quest.rewardAmount > 0 && "· "}
+              {state}
             </span>
           )}
         </span>
@@ -535,10 +546,12 @@ function RewardsNote() {
 }
 
 function GetStartedPanel({
+  hasCampaign,
   quests,
   summary,
   handoffs,
 }: {
+  hasCampaign: boolean;
   quests: readonly GetStartedQuest[];
   summary: GetStartedSummary;
   handoffs: ReturnType<typeof useQuestHandoffs>;
@@ -583,14 +596,16 @@ function GetStartedPanel({
   // matched the balance.
   return (
     <DropdownMenuContent align="end" className="w-[420px] rounded-[16px] p-2">
-      <p className="min-w-0 truncate px-3 pb-2 pt-1.5 text-[13px] font-semibold tabular-nums">
-        {t(
-          ($) => {
-            return $.chat.homePage.getStarted.toGo;
-          },
-          { amount: numberFormat.format(summary.remainingCredits) },
-        )}
-      </p>
+      {hasCampaign && (
+        <p className="min-w-0 truncate px-3 pb-2 pt-1.5 text-[13px] font-semibold tabular-nums">
+          {t(
+            ($) => {
+              return $.chat.homePage.getStarted.toGo;
+            },
+            { amount: numberFormat.format(summary.remainingCredits) },
+          )}
+        </p>
+      )}
       <div>
         {orderedQuests.map((quest) => {
           return (
@@ -608,7 +623,7 @@ function GetStartedPanel({
           );
         })}
       </div>
-      <RewardsNote />
+      {hasCampaign && <RewardsNote />}
     </DropdownMenuContent>
   );
 }
@@ -629,8 +644,42 @@ export function GetStartedEntry() {
   );
 }
 
+function GetStartedEntrySkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div
+      aria-busy="true"
+      className={cn(
+        buttonVariants({ variant: "quiet", size: "sm" }),
+        ENTRY_CLASS_NAME,
+        "pointer-events-none",
+      )}
+    >
+      <QuestRing completed={0} total={1} />
+      <span className="text-[13px] font-medium">
+        {t(($) => {
+          return $.chat.homePage.getStarted.title;
+        })}
+      </span>
+      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
+      <Skeleton aria-hidden="true" className="h-3 rounded">
+        <span className="invisible text-xs font-semibold tabular-nums">
+          {t(
+            ($) => {
+              return $.chat.homePage.getStarted.stepCount;
+            },
+            { completed: 0, total: 0 },
+          )}
+        </span>
+      </Skeleton>
+    </div>
+  );
+}
+
 function GetStartedMenu() {
   const { t } = useTranslation();
+  const native = useLoadable(dailyCheckin$);
+  const receipt = native.state === "hasData" ? native.data : null;
   const questsLoadable = useLastLoadable(getStartedQuests$);
   const summaryLoadable = useLastLoadable(getStartedSummary$);
   const menuOpen = useGet(getStartedMenuOpen$);
@@ -652,49 +701,33 @@ function GetStartedMenu() {
   });
 
   if (
-    questsLoadable.state === "hasError" ||
-    summaryLoadable.state === "hasError"
+    !receipt &&
+    (questsLoadable.state === "hasError" ||
+      summaryLoadable.state === "hasError")
   ) {
     return null;
   }
   if (
-    questsLoadable.state !== "hasData" ||
-    summaryLoadable.state !== "hasData"
+    !receipt &&
+    (questsLoadable.state !== "hasData" || summaryLoadable.state !== "hasData")
   ) {
-    return (
-      <div
-        aria-busy="true"
-        className={cn(
-          buttonVariants({ variant: "quiet", size: "sm" }),
-          ENTRY_CLASS_NAME,
-          "pointer-events-none",
-        )}
-      >
-        <QuestRing completed={0} total={1} />
-        <span className="text-[13px] font-medium">
-          {t(($) => {
-            return $.chat.homePage.getStarted.title;
-          })}
-        </span>
-        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
-        <Skeleton aria-hidden="true" className="h-3 rounded">
-          <span className="invisible text-xs font-semibold tabular-nums">
-            {t(
-              ($) => {
-                return $.chat.homePage.getStarted.stepCount;
-              },
-              { completed: 0, total: 0 },
-            )}
-          </span>
-        </Skeleton>
-      </div>
-    );
+    return <GetStartedEntrySkeleton />;
   }
-  const summary = summaryLoadable.data;
+  const otherQuests =
+    questsLoadable.state === "hasData" ? questsLoadable.data : [];
+  const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
+  const campaignStreak =
+    summaryLoadable.state === "hasData"
+      ? summaryLoadable.data.checkinStreak
+      : 0;
+  const summary = summarizeGetStarted(
+    quests,
+    receipt?.streak ?? campaignStreak,
+  );
   if (summary.total === 0) {
     return null;
   }
-  const imessageQuest = questsLoadable.data.find((quest) => {
+  const imessageQuest = quests.find((quest) => {
     return quest.key === "imessage";
   });
 
@@ -730,7 +763,8 @@ function GetStartedMenu() {
           </span>
         </DropdownMenuTrigger>
         <GetStartedPanel
-          quests={questsLoadable.data}
+          hasCampaign={otherQuests.length > 0}
+          quests={quests}
           summary={summary}
           handoffs={handoffs}
         />

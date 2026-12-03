@@ -149,7 +149,7 @@ test("creates an empty device and moves an existing connection from the director
     within(createDialog).getByRole("textbox", { name: "Device name" }),
     "Personal Mac",
   );
-  const create = await findFastControl("button", "Create device", createDialog);
+  const create = await findFastControl("button", "Add device", createDialog);
   click(create);
   await waitFor(() => {
     expect(createdIds).toHaveLength(1);
@@ -186,7 +186,7 @@ test("creates an empty device and moves an existing connection from the director
       sourceDialog,
     ),
   );
-  await user.click(await findFastControl("menuitem", "Move"));
+  await user.click(await findFastControl("menuitem", "Move to device…"));
   const moveDialog = await screen.findByRole("dialog", {
     name: "Move Build login to another device",
   });
@@ -194,7 +194,9 @@ test("creates an empty device and moves an existing connection from the director
     within(moveDialog).getByRole("combobox", { name: "Destination device" }),
   ).toHaveTextContent("Personal Mac · Off");
   expect(moves).toStrictEqual([]);
-  await user.click(await findFastControl("button", "Move", moveDialog));
+  await user.click(
+    await findFastControl("button", "Move connection", moveDialog),
+  );
   const destination = await screen.findByRole("dialog", {
     name: "Personal Mac",
   });
@@ -426,7 +428,7 @@ test("deletes a device from the detail header only after confirming", async () =
   const trigger = await findFastControl("button", "More options for Build Mac");
   const user = userEvent.setup({ delay: null });
   await user.click(trigger);
-  await user.click(await findFastControl("menuitem", "Delete"));
+  await user.click(await findFastControl("menuitem", "Delete device…"));
   const confirmation = await screen.findByRole("dialog", {
     name: "Delete Build Mac?",
   });
@@ -442,11 +444,11 @@ test("deletes a device from the detail header only after confirming", async () =
   expect(deleted).toStrictEqual([]);
 
   await user.click(trigger);
-  await user.click(await findFastControl("menuitem", "Delete"));
+  await user.click(await findFastControl("menuitem", "Delete device…"));
   const reopened = await screen.findByRole("dialog", {
     name: "Delete Build Mac?",
   });
-  await user.click(await findFastControl("button", "Delete", reopened));
+  await user.click(await findFastControl("button", "Delete device", reopened));
   await waitFor(() => {
     return expect(deleted).toStrictEqual([deviceId]);
   });

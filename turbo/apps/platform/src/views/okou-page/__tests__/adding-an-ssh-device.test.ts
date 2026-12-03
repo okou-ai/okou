@@ -342,18 +342,18 @@ test("an SSH connection added inside a device saves to that device and opens its
     ),
   );
   const actions = await screen.findByRole("menu");
-  expect(queryFastControl("menuitem", "Move", actions)).toBeNull();
+  expect(queryFastControl("menuitem", "Move to device…", actions)).toBeNull();
   const edit = await findFastControl("menuitem", "Edit connection", actions);
   await waitFor(() => {
     expect(edit).not.toHaveAttribute("aria-disabled", "true");
   });
   await user.click(edit);
   const editor = await screen.findByRole("dialog", { name: "Edit connection" });
-  await user.click(await findFastControl("button", "Close", editor));
+  await user.click(await findFastControl("button", "Back", editor));
   const details = await screen.findByRole("dialog", {
     name: "Connection details",
   });
-  click(await findFastControl("button", "Close", details));
+  click(await findFastControl("button", "Back", details));
   const owner = await screen.findByRole("dialog", { name: "Studio Mac" });
   await user.click(
     await findFastControl("button", "More options for Editing station", owner),

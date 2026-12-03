@@ -207,6 +207,7 @@ readonly OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_PATH=turbo/packages/db/src/mi
 readonly OFFICIAL_WORKFLOW_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1638_retire_official_workflow_installation_state.sql
 readonly ARTIFACT_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1658_drop_retired_artifact_tables_and_rename_shares.sql
 readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrations/1660_retire_legacy_workflow_attachment_ownership.sql
+readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
 
 fail() {
@@ -816,6 +817,17 @@ if [[ ! "$workflow_backfill_runtime_retirement_commit" =~ ^[0-9a-f]{40}$ ]]; the
 fi
 if ! git merge-base --is-ancestor "$workflow_backfill_runtime_retirement_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Workflow backfill runtime retirement: ${workflow_backfill_runtime_retirement_commit}."
+fi
+
+# The 1677 release removed every claimed_workflow_attachments statement, which a
+# later migration drops. Earlier APIs delete from it in every Run completion.
+claimed_workflow_attachment_removal_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH" | sed -n '1p')
+if [[ ! "$claimed_workflow_attachment_removal_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged claimed Workflow attachment removal on main."
+fi
+if ! git merge-base --is-ancestor "$claimed_workflow_attachment_removal_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the claimed Workflow attachment removal: ${claimed_workflow_attachment_removal_commit}."
 fi
 
 # The first API release with archive readers only prepares storage. Physical

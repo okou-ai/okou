@@ -27,6 +27,7 @@ export interface AdmittedExecutionFacts {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
   };
   readonly okouToken: string;
+  readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly realAgentInPreview: boolean | undefined;
   readonly apiStartTime: number | undefined;

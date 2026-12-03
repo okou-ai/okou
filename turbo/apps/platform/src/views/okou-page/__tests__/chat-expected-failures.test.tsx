@@ -13,7 +13,8 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
-test("chat-expected-failures-001 a headerless client upgrade response during chat startup shows the update dialog", async () => {
+test("chat-expected-failures-001 a headerless client upgrade response during chat startup aborts and reloads", async () => {
+  const reload = vi.spyOn(window.location, "reload");
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
   context.mocks.http.get("*/api/chat-threads/:threadId/event-rows", () => {
     return HttpResponse.json(
@@ -24,11 +25,10 @@ test("chat-expected-failures-001 a headerless client upgrade response during cha
     );
   });
   await expect(setupPage({ context, path: RUN_PATH })).rejects.toMatchObject({
-    status: 426,
+    name: "AbortError",
   });
-  await expect(
-    screen.findByRole("dialog", { name: "Update required" }),
-  ).resolves.toBeInTheDocument();
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
 });
 
 test("chat-expected-failures-003 the user can retry a reported microphone denial without losing their notes", async () => {

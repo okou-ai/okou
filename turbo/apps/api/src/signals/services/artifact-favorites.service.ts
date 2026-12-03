@@ -17,6 +17,7 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
 import { readFavoriteArtifact$ } from "./artifact-favorite-access.service";
+import { readArtifactChatReferences$ } from "./artifact-mention.service";
 
 interface CollectionOwner {
   readonly orgId: string;
@@ -144,7 +145,8 @@ export const removeArtifactFavorite$ = command(
 export const listArtifactFavorites$ = command(
   async (
     { get, set },
-    args: CollectionOwner & ArtifactFavoritesListQuery,
+    args: CollectionOwner &
+      ArtifactFavoritesListQuery & { readonly includeChatReferences: boolean },
     signal: AbortSignal,
   ) => {
     const limit = args.limit ?? 20;
@@ -207,16 +209,31 @@ export const listArtifactFavorites$ = command(
       }),
     );
     signal.throwIfAborted();
+    const references = args.includeChatReferences
+      ? await set(
+          readArtifactChatReferences$,
+          args,
+          hydrated.flatMap(({ current }) => {
+            return current?.detail.isOwner ? [current.detail.id] : [];
+          }),
+          signal,
+        )
+      : undefined;
     const favorites: ArtifactFavorite[] = [];
     for (const { row, current } of hydrated) {
       if (!matchesFavoriteFilters(args, current)) {
         continue;
       }
+      const chatReference = references?.get(row.artifactId);
       favorites.push({
         artifactId: row.artifactId,
         createdAt: row.createdAt.toISOString(),
         artifact: current
-          ? { ...favoriteSummary(current.detail), category: current.category }
+          ? {
+              ...favoriteSummary(current.detail),
+              category: current.category,
+              ...(chatReference ? { chatReference } : {}),
+            }
           : null,
       });
     }

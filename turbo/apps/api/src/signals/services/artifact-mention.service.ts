@@ -1,4 +1,10 @@
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
+import type { ArtifactChatReference } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   artifacts,
@@ -18,13 +24,14 @@ import {
   eq,
   exists,
   inArray,
+  isNotNull,
   isNull,
   notLike,
   or,
   sql,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
-import { computed, type Computed } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import { env } from "../../lib/env";
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import {
@@ -37,37 +44,61 @@ import {
   type UserMessageReferences,
 } from "./chat-user-message.service";
 
-export interface ArtifactMentionInput {
+interface ArtifactMentionActor {
   readonly orgId: string;
   readonly userId: string;
+}
+
+export function canUseArtifactLibraryReferences(
+  isSession: boolean,
+  context: FeatureSwitchContext,
+) {
+  return (
+    isSession && isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
+  );
+}
+
+type ArtifactMentionDestination =
+  { readonly threadId: string } | { readonly projectId: string | null };
+
+export interface ArtifactMentionInput extends ArtifactMentionActor {
   readonly document: UserMessageDocument;
-  readonly destination:
-    { readonly threadId: string } | { readonly projectId: string };
+  readonly destination: ArtifactMentionDestination;
+  readonly allowStandalone?: boolean;
 }
 
 const destinationThread = alias(chatThreads, "artifact_mention_destination");
 
-function artifactMentionDestinationPredicate(input: ArtifactMentionInput) {
+function artifactMentionDestinationPredicate(
+  actor: ArtifactMentionActor,
+  destination: ArtifactMentionDestination | undefined,
+) {
+  if (!destination) {
+    return or(isNull(chatThreads.projectId), eq(projects.archived, false));
+  }
+  if ("projectId" in destination) {
+    return destination.projectId === null
+      ? isNull(chatThreads.projectId)
+      : and(
+          eq(projects.id, destination.projectId),
+          eq(projects.archived, false),
+        );
+  }
   const qb = new QueryBuilder();
-  return "threadId" in input.destination
-    ? exists(
-        qb
-          .select({ id: destinationThread.id })
-          .from(destinationThread)
-          .where(
-            and(
-              eq(destinationThread.id, input.destination.threadId),
-              eq(destinationThread.userId, input.userId),
-              eq(destinationThread.orgId, input.orgId),
-              eq(destinationThread.hidden, false),
-              eq(destinationThread.projectId, projects.id),
-            ),
-          ),
-      )
-    : and(
-        eq(projects.id, input.destination.projectId),
-        eq(projects.archived, false),
-      );
+  return exists(
+    qb
+      .select({ id: destinationThread.id })
+      .from(destinationThread)
+      .where(
+        and(
+          eq(destinationThread.id, destination.threadId),
+          eq(destinationThread.userId, actor.userId),
+          eq(destinationThread.orgId, actor.orgId),
+          eq(destinationThread.hidden, false),
+          sql`${destinationThread.projectId} is not distinct from ${chatThreads.projectId}`,
+        ),
+      ),
+  );
 }
 
 function artifactMentionResourceSelection() {
@@ -75,6 +106,7 @@ function artifactMentionResourceSelection() {
   // subquery; catalog, file, Site and deployment UUIDs are never interchangeable.
   return {
     artifactId: sql`${artifacts.id}`.mapWith(artifacts.id).as("artifact_id"),
+    projectId: chatThreads.projectId,
     kind: artifacts.kind,
     fileId: sql`${files.id}`
       .mapWith(nullableDriverValueDecoder(pgTextDecoder))
@@ -105,14 +137,13 @@ function artifactMentionResourceSelection() {
   };
 }
 
-/** A query, not a grant: source membership and backing ownership are read live. */
-export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
+function artifactMentionRowsQuery(
+  actor: ArtifactMentionActor,
+  ids: readonly string[],
+  destination?: ArtifactMentionDestination,
+  allowStandalone = true,
+) {
   const qb = new QueryBuilder();
-  const ids = userMessageReferences(input.document).artifacts.map(
-    (reference) => {
-      return reference.artifactId;
-    },
-  );
   return qb
     .select(artifactMentionResourceSelection())
     .from(artifacts)
@@ -120,17 +151,17 @@ export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
       chatThreads,
       and(
         eq(chatThreads.id, artifacts.chatThreadId),
-        eq(chatThreads.userId, input.userId),
-        eq(chatThreads.orgId, input.orgId),
+        eq(chatThreads.userId, actor.userId),
+        eq(chatThreads.orgId, actor.orgId),
         eq(chatThreads.hidden, false),
       ),
     )
-    .innerJoin(
+    .leftJoin(
       projects,
       and(
         eq(projects.id, chatThreads.projectId),
-        eq(projects.userId, input.userId),
-        eq(projects.orgId, input.orgId),
+        eq(projects.userId, actor.userId),
+        eq(projects.orgId, actor.orgId),
       ),
     )
     .leftJoin(
@@ -147,8 +178,8 @@ export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
           and(eq(artifacts.kind, "file"), eq(files.id, artifacts.entityId)),
           and(eq(artifacts.kind, "image"), eq(files.id, imageArtifacts.fileId)),
         ),
-        eq(files.ownerUserId, input.userId),
-        eq(files.orgId, input.orgId),
+        eq(files.ownerUserId, actor.userId),
+        eq(files.orgId, actor.orgId),
         isNull(files.deletedAt),
       ),
     )
@@ -172,8 +203,8 @@ export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
             eq(hostedSites.id, presentationArtifacts.hostedSiteId),
           ),
         ),
-        eq(hostedSites.userId, input.userId),
-        eq(hostedSites.orgId, input.orgId),
+        eq(hostedSites.userId, actor.userId),
+        eq(hostedSites.orgId, actor.orgId),
         isNull(hostedSites.deletedAt),
       ),
     )
@@ -182,15 +213,15 @@ export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
       and(
         eq(hostedDeployments.id, hostedSites.activeDeploymentId),
         eq(hostedDeployments.siteId, hostedSites.id),
-        eq(hostedDeployments.orgId, input.orgId),
+        eq(hostedDeployments.orgId, actor.orgId),
       ),
     )
     .leftJoin(
       privateHostedDeployments,
       and(
         eq(privateHostedDeployments.siteId, hostedSites.id),
-        eq(privateHostedDeployments.userId, input.userId),
-        eq(privateHostedDeployments.orgId, input.orgId),
+        eq(privateHostedDeployments.userId, actor.userId),
+        eq(privateHostedDeployments.orgId, actor.orgId),
         or(
           eq(privateHostedDeployments.url, artifacts.sourceUrl),
           eq(privateHostedDeployments.artifactUrl, artifacts.sourceUrl),
@@ -200,13 +231,31 @@ export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
     .where(
       and(
         inArray(artifacts.id, ids),
-        eq(artifacts.orgId, input.orgId),
-        eq(artifacts.authorUserId, input.userId),
+        eq(artifacts.orgId, actor.orgId),
+        eq(artifacts.authorUserId, actor.userId),
         notLike(artifacts.logicalKey, "shared-thread:%"),
         isNull(artifacts.deletedAt),
-        artifactMentionDestinationPredicate(input),
+        allowStandalone
+          ? or(isNull(chatThreads.projectId), isNotNull(projects.id))
+          : isNotNull(projects.id),
+        artifactMentionDestinationPredicate(actor, destination),
       ),
     );
+}
+
+/** Source membership and backing ownership are checked on send and on read. */
+export function artifactMentionResourcesQuery(input: ArtifactMentionInput) {
+  const ids = userMessageReferences(input.document).artifacts.map(
+    (reference) => {
+      return reference.artifactId;
+    },
+  );
+  return artifactMentionRowsQuery(
+    input,
+    ids,
+    input.destination,
+    input.allowStandalone,
+  );
 }
 
 interface ResourceRow {
@@ -236,6 +285,54 @@ export interface MaterializedArtifactMention {
   } | null;
 }
 
+function artifactMentionResource(
+  row: ResourceRow | undefined,
+): MaterializedArtifactMention["resource"] {
+  if (row?.fileId && row.storageKey && row.filename) {
+    const reference = row.storageKey.startsWith("private-artifacts/")
+      ? new URL(artifactReferencePath(row.fileId, row.filename), env("APP_URL"))
+          .href
+      : new URL(`/api/web/file-url?file_id=${row.fileId}`, apiBackendUrl())
+          .href;
+    return {
+      kind: row.kind,
+      reference,
+      filename: row.filename,
+      contentType: row.contentType ?? "application/octet-stream",
+    };
+  }
+  if (!row?.siteId) {
+    return null;
+  }
+  if (row.activeDeploymentId !== null && !row.deploymentId) {
+    throw new Error("Hosted site has an invalid public deployment binding");
+  }
+  // Re-resolve the current backing publication for every input.
+  if (
+    row.privateDeploymentId &&
+    row.privateDeploymentAccess !== "owner-private-v1"
+  ) {
+    throw new Error("Private hosted deployment has an invalid access policy");
+  }
+  const deploymentId = row.privateDeploymentId
+    ? row.privateDeploymentStatus === "ready"
+      ? row.privateDeploymentId
+      : null
+    : row.deploymentStatus === "ready"
+      ? row.deploymentId
+      : null;
+  return deploymentId
+    ? {
+        kind: row.kind,
+        reference: new URL(
+          artifactReferencePath(deploymentId, "index.html"),
+          env("APP_URL"),
+        ).href,
+        contentType: "text/html",
+      }
+    : null;
+}
+
 /** Use backing identities accepted by the existing download authorization paths. */
 export function materializeArtifactMentionRows(
   references: UserMessageReferences["artifacts"],
@@ -247,63 +344,59 @@ export function materializeArtifactMentionRows(
     }),
   );
   return references.map((reference) => {
-    const row = available.get(reference.artifactId);
-    if (row?.fileId && row.storageKey && row.filename) {
-      const downloadReference = row.storageKey.startsWith("private-artifacts/")
-        ? new URL(
-            artifactReferencePath(row.fileId, row.filename),
-            env("APP_URL"),
-          ).href
-        : new URL(`/api/web/file-url?file_id=${row.fileId}`, apiBackendUrl())
-            .href;
-      return {
-        ...reference,
-        resource: {
-          kind: row.kind,
-          reference: downloadReference,
-          filename: row.filename,
-          contentType: row.contentType ?? "application/octet-stream",
-        },
-      };
-    }
-    if (row?.siteId) {
-      if (row.activeDeploymentId !== null && !row.deploymentId) {
-        throw new Error("Hosted site has an invalid public deployment binding");
-      }
-      // Re-resolve the current backing publication for every input, never pin
-      // bytes or copy signed delivery URLs into the persisted message.
-      if (
-        row.privateDeploymentId &&
-        row.privateDeploymentAccess !== "owner-private-v1"
-      ) {
-        throw new Error(
-          "Private hosted deployment has an invalid access policy",
-        );
-      }
-      const deploymentId = row.privateDeploymentId
-        ? row.privateDeploymentStatus === "ready"
-          ? row.privateDeploymentId
-          : null
-        : row.deploymentStatus === "ready"
-          ? row.deploymentId
-          : null;
-      if (deploymentId) {
-        return {
-          ...reference,
-          resource: {
-            kind: row.kind,
-            reference: new URL(
-              artifactReferencePath(deploymentId, "index.html"),
-              env("APP_URL"),
-            ).href,
-            contentType: "text/html",
-          },
-        };
-      }
-    }
-    return { ...reference, resource: null };
+    return {
+      ...reference,
+      resource: artifactMentionResource(available.get(reference.artifactId)),
+    };
   });
 }
+
+export const artifactMentionResourcesAvailable$ = command(
+  async (
+    { get },
+    input: ArtifactMentionInput,
+    references: UserMessageReferences["artifacts"],
+    signal: AbortSignal,
+  ) => {
+    const rows = await get(db$)
+      .select()
+      .from(
+        artifactMentionResourcesQuery(input).as("artifact_mention_resources"),
+      );
+    signal.throwIfAborted();
+    return materializeArtifactMentionRows(references, rows).every(
+      ({ resource }) => {
+        return resource !== null;
+      },
+    );
+  },
+);
+
+export const readArtifactChatReferences$ = command(
+  async (
+    { get },
+    actor: ArtifactMentionActor,
+    ids: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, ArtifactChatReference>> => {
+    const references = new Map<string, ArtifactChatReference>();
+    if (ids.length === 0) {
+      return references;
+    }
+    const rows = await get(db$)
+      .select()
+      .from(
+        artifactMentionRowsQuery(actor, ids).as("artifact_chat_references"),
+      );
+    signal.throwIfAborted();
+    for (const row of rows) {
+      if (artifactMentionResource(row)) {
+        references.set(row.artifactId, { projectId: row.projectId });
+      }
+    }
+    return references;
+  },
+);
 
 export function artifactMentionPrompt(
   mentions: readonly MaterializedArtifactMention[],

@@ -17,7 +17,10 @@ import {
   type ScopedCloudflareAccessConfig,
 } from "@okouai/api-contracts/contracts/cloudflare-access";
 import userEvent from "@testing-library/user-event";
-import { getConnectorAction } from "./connector-page-test-helpers.ts";
+import {
+  remoteMenuItem,
+  getConnectorAction,
+} from "./connector-page-test-helpers.ts";
 
 const context = testContext();
 
@@ -49,7 +52,7 @@ test("connectors-cloudflare-access-001 Private network offers management for the
   await within(networks).findByText(name);
   await expect(findFastControl("button", "Add network")).resolves.toBeEnabled();
   await expect(
-    findNamedLink("Manage Protected applications", networks),
+    findNamedLink("Protected applications", networks),
   ).resolves.toBeInTheDocument();
 });
 
@@ -88,9 +91,9 @@ function impact(
 async function openNetwork(name: string): Promise<void> {
   await setupPage({ context, path: "/connectors?scope=private-network" });
   await waitFor(() => {
-    expect(getConnectorAction("link", `Manage ${name}`)).toBeInTheDocument();
+    expect(getConnectorAction("link", name)).toBeInTheDocument();
   });
-  click(getConnectorAction("link", `Manage ${name}`));
+  click(getConnectorAction("link", name));
   await expect(
     screen.findByRole("heading", { name, level: 2 }),
   ).resolves.toBeInTheDocument();
@@ -107,9 +110,9 @@ async function acknowledgeSharedDeletion(preview: {
     return respond(200, preview.current);
   });
   await openNetwork("Team gateway");
-  click(getConnectorAction("button", "Delete Cloudflare Access"));
+  click(await remoteMenuItem("Team gateway", "Delete network"));
   const dialog = await screen.findByRole("dialog", {
-    name: "Delete Cloudflare Access",
+    name: "Delete network",
   });
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Affected: 1 member and 2 hosts.",
@@ -117,7 +120,7 @@ async function acknowledgeSharedDeletion(preview: {
   await userEvent.setup({ delay: null }).click(acknowledgement(dialog));
   await waitFor(() => {
     expect(
-      getConnectorAction("button", "Delete Cloudflare Access", dialog),
+      getConnectorAction("button", "Delete network", dialog),
     ).toBeEnabled();
   });
   return dialog;
@@ -137,16 +140,16 @@ test("An unchanged save returns to details without updating the configuration", 
     });
   });
   await openNetwork("Protected applications");
-  click(getConnectorAction("button", "Edit settings"));
+  click(getConnectorAction("button", "Edit network"));
   await fill(
     await screen.findByLabelText("Network name"),
     "  Protected applications  ",
   );
 
-  click(getConnectorAction("button", "Save network"));
+  click(getConnectorAction("button", "Save"));
 
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit settings")).toBeEnabled();
+    expect(getConnectorAction("button", "Edit network")).toBeEnabled();
   });
   expect(
     screen.getByRole("heading", { name: "Protected applications", level: 2 }),
@@ -170,9 +173,7 @@ test("Shared deletion refreshes changed impact on cloudflare-access:changed and 
     );
   });
   expect(acknowledgement(dialog)).toHaveAttribute("aria-checked", "false");
-  expect(
-    getConnectorAction("button", "Delete Cloudflare Access", dialog),
-  ).toBeDisabled();
+  expect(getConnectorAction("button", "Delete network", dialog)).toBeDisabled();
 });
 
 test("Shared deletion keeps confirmation when a refreshed impact snapshot is unchanged", async () => {
@@ -190,7 +191,5 @@ test("Shared deletion keeps confirmation when a refreshed impact snapshot is unc
     within(dialog).findByText("Morgan Rivera"),
   ).resolves.toBeInTheDocument();
   expect(acknowledgement(dialog)).toHaveAttribute("aria-checked", "true");
-  expect(
-    getConnectorAction("button", "Delete Cloudflare Access", dialog),
-  ).toBeEnabled();
+  expect(getConnectorAction("button", "Delete network", dialog)).toBeEnabled();
 });

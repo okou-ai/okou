@@ -56,23 +56,27 @@ content. Ordinary chat references remain inline.
 
 ## Read-only artifact references
 
-In received structured user messages and feedback notes, recognize an artifact
-reference only when it has exactly `type: "artifact"`, a catalog UUID in
-`artifactId`, and a nonempty string in `titleSnapshot`. Render the snapshot
-verbatim as selectable, static reference text using the existing supporting-text
-presentation. Do not interpret
-the title as Markdown, construct a catalog URL, fetch artifact details, or add a
-navigation target, menu, or composer picker. The snapshot is not access evidence.
-Keep malformed artifact parts and unfamiliar parts on the existing unsupported
-path, retaining their raw JSON in history.
+In received chat messages and feedback notes, show each artifact title verbatim
+as selectable plain text. Keep each reference in its original position in the
+message. In feedback, show the quote first and keep the note content in its
+original order.
 
-Acceptance: a message containing text, an artifact reference, and another
-reference retains their order and shows the full artifact title as literal text.
-An artifact-only input remains visible without an action. Feedback shows its
-quote followed by artifact titles in note order; other opaque note parts keep
-their current behavior. URL-looking titles remain static literal text. Invalid
-identifiers, empty or non-string titles, and extra fields retain their
-unsupported part and round-trip unchanged with the rest of the event.
+Keep a message visible when it contains only artifact references. Display titles
+that look like URLs or Markdown literally. References are non-clickable and have
+no action to open the artifact.
+
+### Artifact reference acceptance
+
+- Read a message with text, artifact references, and another reference. Verify
+  that the content stays in order and the full, original titles can be selected.
+- Read a message containing only artifact references. Verify that the message
+  and its titles are visible.
+- Read feedback with a quote and several artifact references. Verify that the
+  quote appears first and the original titles appear in note order as selectable
+  plain text.
+- Check URL-like and Markdown-like titles in chat and feedback. Verify that they
+  appear literally, have no clickable target, and offer no action to open the
+  artifact.
 
 ## Reading and live history
 
@@ -200,8 +204,10 @@ Center icon, status and action vertically. Use a supporting-color clock
 for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
-Use `stop_circle` at 20dp in a circular 48 × 48dp target and
-`OnSurface` with default ripple. Its accessible name is `Stop task`.
+Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
+ripple. Tint the inline glyph with the same `OnSurfaceVariant` as the
+activity text. Use the default Material 3 `IconButton` foreground in
+the app bar. The accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
@@ -263,27 +269,36 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-Render zero or one suggestion from the nullable `followup` result,
-beginning 4dp below the finish row. Use the full-width inline text action with
-14/20sp text at weight 400 and a 16dp icon, both in `OnSurfaceVariant`.
-Use the inbox draft icon (`edit_note`) for talk, `inventory_2` for
-generation, `account_tree` for workflows and `mail` for email.
-Align the icon to the first line.
-Show up to two lines and expose the full suggestion to accessibility.
+Show up to one suggestion for the latest eligible normally completed reply.
+Request it once per eligible reply during a visit. Align the chip to the start
+of the footer, with its touch target 4dp below the finish row. It scrolls with
+the transcript. Use the standard outlined Material 3 `SuggestionChip` and
+the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
+style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
+4dp at the top and bottom inside the border for both single-line and
+multiline labels. Keep the native touch target and 32dp minimum visible
+height. At default text size, a single line stays at 32dp and two lines
+measure about 48dp. Let the chip grow with the measured content at larger
+text sizes.
+Ellipsize after two lines and expose the full suggestion to accessibility.
 
-On tap insert the full suggestion into the draft, append on a new
-line if needed, or select the same complete line if already there.
-Preserve attachments and references, focus input, and wait for send.
-The mark appears as soon as the turn normally completes. Add a late
-suggestion beneath the same mark, preserving the reading anchor, input
-focus, draft and expansion. Keep the finish mark and any timestamp while
-waiting, when there is no suggestion, or when generation fails. Remove
-the footer on the next in-progress send, queued message or new turn.
-Stop, failure and confirmation use their own feedback.
+On tap, append the full suggestion to the draft on a new line when needed,
+or select an existing complete-line match. Preserve attachments and
+references, focus the editor, and wait for an explicit Send.
 
-Verify the inbox draft icon on a finished reply with a text suggestion.
-Verify a finished reply with no suggestion, with a failed suggestion request,
-and with a delayed suggestion while reading or editing.
+Show the finish mark and any timestamp as soon as the reply normally
+completes. Keep them while waiting for a suggestion and when the result is
+empty or unavailable. At the end of the transcript, keep a late suggestion
+visible as the footer grows. While reading above the end, preserve the visible
+message and its viewport offset. Keep the draft, input focus, and expanded work
+summary when the chip appears. Remove the footer on the next in-progress send,
+queued message or new turn. Stop, failure and confirmation use their own feedback.
+
+Verify the finish row with and without a suggestion, including a failed request.
+Verify single-line and two-line chip layout at default and large text sizes.
+Verify a delayed suggestion at the end of a long transcript and while anchored
+above it. Verify that tapping the chip fills and focuses the draft and that
+tapping again selects the existing text.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow
@@ -291,14 +306,13 @@ widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 
-Use for summary expansion, follow-up suggestions and artifact source
-conversation. At rest use transparent surface and `OnSurfaceVariant`
+Use for summary expansion and artifact source conversation.
+At rest use transparent surface and `OnSurfaceVariant`
 text and icon. Use a 12dp clip for native ripple and hover, and a 2dp
 focus outline inset 3dp. Use 48 × 48dp minimum touch, 8dp horizontal
 and 4dp vertical padding. Extend its outline 8dp towards start to align
 the content with surrounding text. Use a 16dp icon and 8dp text gap.
-Summary and source fit their content while suggestions fill the column
-including the extension. Check text 4.5:1 and icon and focus 3:1.
+Fit the content including the extension. Check text 4.5:1 and icon and focus 3:1.
 
 ## Failed replies and recovery
 
@@ -658,6 +672,9 @@ turns. Page at the end without moving the anchor.
 Below it list accessible origins, workflows and automations, and
 related chats if present. Use confirmed per-chat persisted cache
 immediately and sync on open, fetching uncached pages as needed.
+When updates arrive during a Related Chats read, finish that read and
+keep its feedback in place. Refresh once more for pending updates in
+the same conversation.
 Show ordinary first-page, top bar, and paging feedback. Preview failure
 belongs in the preview. Show full empty only when every section is
 confirmed empty, and `No artifacts yet` when only the artifact section is
@@ -667,8 +684,14 @@ Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
 spacing. Use shared Material 3 `ListItem` with a 40dp leading area
 and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item
-focus and scrolling, then the original conversation anchor. Messages
-and turns are reached through Find.
+focus and scrolling, then the original conversation anchor. Closing an
+artifact preview returns to the artifact that opened it, including after
+paging. Keep its original position in the viewport when possible and
+scroll it into view if the window became shorter or a pending refresh
+moves it. If the artifact is gone, focus the nearest visible artifact
+or the toolbar Back button.
+Honor focus moves made while the return is pending. Messages and turns
+are reached through Find.
 
 ## Acceptance scenarios
 
@@ -682,6 +705,8 @@ and turns are reached through Find.
   pending confirmation, completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
+- In light and dark appearance, verify the enabled inline Stop glyph
+  and its activity text share the active palette's `OnSurfaceVariant`.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
@@ -693,3 +718,9 @@ and turns are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- Open an artifact from Conversation Resources and page the preview.
+  Verify the opening row, scroll position and focus on Back after
+  shrinking the window or refreshing the list to move the opening row
+  past the previous viewport. Repeat with the refresh completing
+  after Back, with the opening row removed, and with a manual focus
+  move while a refresh is pending.

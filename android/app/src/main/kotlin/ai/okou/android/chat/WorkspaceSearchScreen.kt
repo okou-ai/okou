@@ -11,6 +11,7 @@ import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactPageFailureNotice
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
@@ -850,10 +851,7 @@ private fun SearchResults(
                         }
                     }
                     if (showArtifactPageFailure) {
-                        ContentReadFeedback(
-                            R.string.artifact_catalog_page_failed,
-                            Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp),
-                        )
+                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 12.dp))
                     }
                 }
             }

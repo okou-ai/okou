@@ -17,6 +17,10 @@ import {
 import { ownedGoogleDriveThreadContext$ } from "../services/artifact-google-drive-authorization.service";
 import { googleDriveArtifactDetailStatus$ } from "../services/google-drive-artifact-sync.service";
 import { deleteArtifact$ } from "../services/artifact-deletion.service";
+import {
+  canUseArtifactLibraryReferences,
+  readArtifactChatReferences$,
+} from "../services/artifact-mention.service";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -56,10 +60,24 @@ const listArtifactCatalogInner$ = command(
       return resourceUnavailable("Artifact cursor does not match this query");
     }
 
+    const references =
+      query.direction !== undefined && auth.tokenType === "session"
+        ? await set(
+            readArtifactChatReferences$,
+            auth,
+            result.artifacts.map(({ id }) => {
+              return id;
+            }),
+            signal,
+          )
+        : undefined;
     return {
       status: 200 as const,
       body: {
-        artifacts: [...result.artifacts],
+        artifacts: result.artifacts.map((artifact) => {
+          const chatReference = references?.get(artifact.id);
+          return chatReference ? { ...artifact, chatReference } : artifact;
+        }),
         nextCursor: result.nextCursor,
       },
     };
@@ -122,6 +140,34 @@ const getArtifactCatalogEntryInner$ = command(
       return notFound("Artifact not found");
     }
 
+    if (query.forChat) {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      const featureContext = await set(
+        loadUserFeatureSwitchContext$,
+        auth.orgId,
+        auth.userId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (
+        !canUseArtifactLibraryReferences(
+          auth.tokenType === "session",
+          featureContext,
+        )
+      ) {
+        return resourceUnavailable("Artifact reference is unavailable");
+      }
+      const references = await set(
+        readArtifactChatReferences$,
+        auth,
+        [artifact.id],
+        signal,
+      );
+      const chatReference = references.get(artifact.id);
+      return chatReference
+        ? { status: 200 as const, body: { ...artifact, chatReference } }
+        : notFound("Artifact reference is unavailable");
+    }
     if (!query.chatThreadId) {
       return { status: 200 as const, body: artifact };
     }

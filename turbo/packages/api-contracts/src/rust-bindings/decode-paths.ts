@@ -2,7 +2,7 @@ import type { ZodType } from "zod";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import {
   runnersCancellationContract,
-  runnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
   executionContextSchema,
   runnersSteerContract,
@@ -55,8 +55,8 @@ export const rustDecodePathBindings = [
     rustDoc: ["Decode-path schema for the connector runtime sync response."],
   },
   {
-    schema: runnersBuiltinFirewallsResolveContract.get.responses[200],
-    rustModulePath: ["runners", "builtin_firewalls", "resolve"],
+    schema: runnersBuiltinFirewallCatalogContract.get.responses[200],
+    rustModulePath: ["runners", "builtin_firewalls"],
     rustConstName: "RESPONSE",
     rustDoc: ["Decode-path schema for the builtin firewall catalog response."],
   },

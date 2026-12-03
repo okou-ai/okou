@@ -85,6 +85,11 @@ and [update check/download](../features/app-updates.md#check-and-download-states
 Forms reuse Save whenever the current edit can be submitted. Access and
 verification actions continue from their original feature controls.
 
+[For You custom directions](../features/for-you.md#directions-and-send-outcomes)
+use the shared backoff while checking an unresolved send. A definitive
+failure restores editing and the ordinary Send action with an actionless
+Snackbar in the originating pane.
+
 ## Content reads
 
 | State                                     | Presentation                                                                                                                                                                                                                                                                              |

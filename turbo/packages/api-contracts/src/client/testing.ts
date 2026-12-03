@@ -644,14 +644,14 @@ import { runnersRunStartupContract } from "./runner-startup";
 import { runnerVncContract as OriginalRunnerVncContract } from "../contracts/runner-vnc";
 import { runnerVncContract } from "./runner-vnc";
 import {
-  runnersBuiltinFirewallsResolveContract as OriginalRunnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract as OriginalRunnersHeartbeatContract,
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import {
-  runnersBuiltinFirewallsResolveContract,
+  runnersBuiltinFirewallCatalogContract,
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract,
@@ -1307,8 +1307,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],
   [
-    runnersBuiltinFirewallsResolveContract,
-    OriginalRunnersBuiltinFirewallsResolveContract,
+    runnersBuiltinFirewallCatalogContract,
+    OriginalRunnersBuiltinFirewallCatalogContract,
   ],
   [runnersCancellationContract, OriginalRunnersCancellationContract],
   [

@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import {
   customConnectorsContract,
   customConnectorByIdContract,
@@ -20,6 +21,7 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
+  remoteMenuItem,
   customConnector,
   mcpCustomConnector,
   chooseConnectorAuthentication,
@@ -338,9 +340,10 @@ test.each([
         gateway.id,
     });
     await expect(
-      findFastControl("button", "Delete Cloudflare Access"),
-    ).resolves.toBeDisabled();
-    click(await findFastControl("button", "Edit settings"));
+      remoteMenuItem(gateway.name, "Delete network"),
+    ).resolves.toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    click(await findFastControl("button", "Edit network"));
     await screen.findByRole("radiogroup", { name: "Who can use this" });
     click(await findFastControl("link", api.displayName));
     const form = await screen.findByRole("dialog");
@@ -357,15 +360,15 @@ test.each([
     });
     click(await findFastControl("radio", "Remote access"));
     click(await findFastControl("link", /^Private networks/i));
-    click(await findFastControl("link", "Manage Corporate gateway"));
-    click(await findFastControl("button", "Edit settings"));
+    click(await findFastControl("link", "Corporate gateway"));
+    click(await findFastControl("button", "Edit network"));
     const scope = await screen.findByRole("radiogroup", {
       name: "Who can use this",
     });
     const personal = within(scope).getByText("Only me").closest("label")!;
     click(personal);
     expect(queryAllByRoleFast("radio", personal)[0]).toBeChecked();
-    click(await findFastControl("button", "Save network"));
+    click(await findFastControl("button", "Save"));
     const confirm = await screen.findByRole("dialog", { name: /only to you/i });
     click(await findFastControl("button", "Make personal", confirm));
     await waitFor(() => {
@@ -373,7 +376,7 @@ test.each([
     });
     await screen.findByRole("heading", { name: gateway.name });
     await expect(
-      findFastControl("button", "Delete Cloudflare Access"),
-    ).resolves.toBeEnabled();
+      remoteMenuItem(gateway.name, "Delete network"),
+    ).resolves.not.toHaveAttribute("aria-disabled", "true");
   },
 );

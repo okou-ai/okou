@@ -4212,8 +4212,29 @@
     {
       "idx": 1680,
       "version": "7",
-      "when": 1796286052134,
-      "tag": "1680_add_ios_live_activities",
+      "when": 1796291879533,
+      "tag": "1680_daily_check_ins",
+      "breakpoints": true
+    },
+    {
+      "idx": 1681,
+      "version": "7",
+      "when": 1796294862706,
+      "tag": "1681_drop_claimed_workflow_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 1682,
+      "version": "7",
+      "when": 1796298090746,
+      "tag": "1682_free_image_quotas",
+      "breakpoints": true
+    },
+    {
+      "idx": 1683,
+      "version": "7",
+      "when": 1796306285561,
+      "tag": "1683_add_ios_live_activities",
       "breakpoints": true
     }
   ]

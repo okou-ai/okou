@@ -91,6 +91,13 @@ class _AliasExitState:
         """An unreachable exit contributes the empty identity to conservative joins."""
         return set() if self.aliases is None else self.aliases
 
+    def join_fallthrough(self, aliases: set[str], falls_through: bool) -> tuple[set[str], bool]:
+        """Combine reachable aliases without modifying the collector."""
+        joined = set(self.collected_aliases())
+        if falls_through:
+            joined.update(aliases)
+        return joined, falls_through or self.aliases is not None
+
     def discard(self, name: str) -> None:
         if self.aliases is not None:
             self.aliases.discard(name)
@@ -593,15 +600,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
                 loop_control_state.continues.record(set(transfer.continues))
         return set(transfer.aliases), transfer.falls_through
 
+    def _visit_except_handler_body(self, handler: ast.ExceptHandler) -> bool:
+        if handler.name is not None:
+            self._metadata_aliases.discard(handler.name)
+        return self._visit_current_scope_body(handler.body)
+
     def _visit_except_handler_branch(
         self, handler: ast.ExceptHandler, aliases: set[str]
     ) -> tuple[set[str], bool]:
         with self._metadata_alias_scope(set(aliases)):
             if handler.type is not None:
                 self.visit(handler.type)
-            if handler.name is not None:
-                self._metadata_aliases.discard(handler.name)
-            falls_through = self._visit_current_scope_body(handler.body)
+            falls_through = self._visit_except_handler_body(handler)
             result = set(self._metadata_aliases)
         return result, falls_through
 
@@ -1111,10 +1121,9 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         loop_control_state = _LoopControlAliasState()
         with self._loop_control_alias_scope(loop_control_state):
             body_aliases, body_falls_through = self._visit_branch_body(body, aliases)
-        backedge_aliases = set(loop_control_state.continues.collected_aliases())
-        if body_falls_through:
-            backedge_aliases.update(body_aliases)
-        may_repeat = body_falls_through or loop_control_state.continues.aliases is not None
+        backedge_aliases, may_repeat = loop_control_state.continues.join_fallthrough(
+            body_aliases, body_falls_through
+        )
         return backedge_aliases, may_repeat, loop_control_state
 
     def _visit_zero_iteration_loop_else(self, orelse: list[ast.stmt], aliases: set[str]) -> bool:
@@ -1129,11 +1138,11 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         loop_control_state: _LoopControlAliasState,
     ) -> bool:
         orelse_aliases, orelse_falls_through = self._visit_branch_body(orelse, exhaustion_aliases)
-        loop_exit_aliases = set(loop_control_state.breaks.collected_aliases())
-        if orelse_falls_through:
-            loop_exit_aliases.update(orelse_aliases)
+        loop_exit_aliases, may_exit = loop_control_state.breaks.join_fallthrough(
+            orelse_aliases, orelse_falls_through
+        )
         self._replace_current_aliases(loop_exit_aliases)
-        return loop_control_state.breaks.aliases is not None or orelse_falls_through
+        return may_exit
 
     def _visit_for_statement(self, node: ast.For | ast.AsyncFor) -> bool:
         self.visit(node.iter)
@@ -1239,9 +1248,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             self.visit(node.type)
         base_aliases = set(self._metadata_aliases)
         with self._metadata_alias_scope(base_aliases):
-            if node.name is not None:
-                self._metadata_aliases.discard(node.name)
-            self._visit_current_scope_body(node.body)
+            self._visit_except_handler_body(node)
             result_aliases = set(self._metadata_aliases)
         self._replace_current_aliases(base_aliases | result_aliases)
 

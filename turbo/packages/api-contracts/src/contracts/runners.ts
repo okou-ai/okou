@@ -368,7 +368,7 @@ const runnerBuiltinFirewallNameSchema = string()
   .min(1)
   .max(128)
   .regex(/^(?:[a-z0-9][a-z0-9-]*|model-provider:[a-z0-9][a-z0-9-]*)$/);
-const runnerBuiltinFirewallsResolveResponseSchema = object({
+const runnerBuiltinFirewallCatalogResponseSchema = object({
   catalogDigest: string().regex(/^sha256:[a-f0-9]{64}$/),
   catalogVersion: string().min(1),
   firewalls: record(
@@ -1184,7 +1184,7 @@ export const runnersConnectorRuntimeSyncContract = c.router({
   },
 });
 
-export const runnersBuiltinFirewallsResolveContract = c.router({
+export const runnersBuiltinFirewallCatalogContract = c.router({
   get: {
     method: "GET",
     path: "/api/runners/builtin-firewalls",
@@ -1192,7 +1192,7 @@ export const runnersBuiltinFirewallsResolveContract = c.router({
       "if-none-match": string().optional(),
     }),
     responses: {
-      200: runnerBuiltinFirewallsResolveResponseSchema,
+      200: runnerBuiltinFirewallCatalogResponseSchema,
       304: c.noBody(),
       401: apiErrorSchema,
       500: apiErrorSchema,
@@ -1262,8 +1262,8 @@ export type RunnersSteerContract = typeof runnersSteerContract;
 export type RunnersConnectorRuntimeSyncContract =
   typeof runnersConnectorRuntimeSyncContract;
 export type RunnersHeartbeatContract = typeof runnersHeartbeatContract;
-export type RunnersBuiltinFirewallsResolveContract =
-  typeof runnersBuiltinFirewallsResolveContract;
+export type RunnersBuiltinFirewallCatalogContract =
+  typeof runnersBuiltinFirewallCatalogContract;
 export type RunnerPreference = zInfer<typeof runnerPreferenceSchema>;
 export type ActiveReuseProducer = zInfer<typeof activeReuseProducerSchema>;
 export type HeldSandboxState = zInfer<typeof heldSandboxStateSchema>;
@@ -1301,8 +1301,8 @@ export type ConnectorRuntimeCustomAbsentReason = zInfer<
 export type ConnectorRuntimeSyncResult = zInfer<
   typeof connectorRuntimeSyncResultSchema
 >;
-export type RunnerBuiltinFirewallsResolveResponse = zInfer<
-  typeof runnerBuiltinFirewallsResolveResponseSchema
+export type RunnerBuiltinFirewallCatalogResponse = zInfer<
+  typeof runnerBuiltinFirewallCatalogResponseSchema
 >;
 export type SecretConnectorMetadata = zInfer<
   typeof secretConnectorMetadataSchema

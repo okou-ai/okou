@@ -642,6 +642,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Tambahkan ke chat",
       "categories": {
         "all": "Semua",
         "audio": "Audio",
@@ -2062,7 +2063,6 @@
         "installTitle": "Instal dan masuk",
         "permissionsDescription": "Izinkan Accessibility dan Screen Recording, lalu biarkan aplikasi desktop tetap online.",
         "permissionsTitle": "Izinkan akses dan tetap online",
-        "previous": "Sebelumnya",
         "thisMac": "Mac ini"
       },
       "unsupportedIntelMac": "Memerlukan Mac Apple silicon",
@@ -3033,7 +3033,6 @@
     "connectorRemoval": "Cloudflare Access akan dihapus saat disimpan",
     "connectorUnavailable": "Konfigurasi ini tidak tersedia. Pilih konfigurasi lain atau hapus persyaratan akses.",
     "customConnectors": "Konektor kustom",
-    "delete": "Hapus Cloudflare Access",
     "deleteHelp": "Hapus Cloudflare Access ini? Service Token yang tersimpan tidak dapat dipulihkan. Hubungkan kembali host milik Anda terlebih dahulu.",
     "deleteUncertain": "Penghapusan tidak dapat dipastikan.",
     "edit": "Edit Cloudflare Access",
@@ -5531,9 +5530,6 @@
     "appleGroup": "Berbagi layar Apple",
     "automaticNameHelp": "Kosongkan untuk menggunakan alamat perangkat sebagai nama.",
     "back": "Kembali",
-    "backToConnections": "Kembali ke koneksi jarak jauh",
-    "backToNetworks": "Kembali ke jaringan privat",
-    "cancel": "Kembali ke koneksi",
     "catalogDescription": "Hubungkan aplikasi, perangkat, dan jaringan privat Anda.",
     "certificateGroup": "VNC berbasis sertifikat",
     "cfAddressActions": "Di dasbor Cloudflare, buka Zero Trust → Access controls → Applications. Pilih aplikasi perangkat, lalu salin hostname-nya.",
@@ -5546,9 +5542,9 @@
     "connectionDetails": "Detail koneksi",
     "connectionMethod": "Metode koneksi",
     "connectionSettings": "Pengaturan koneksi",
-    "continueEditing": "Lanjutkan mengedit",
     "credentialsDescription": "Kelola informasi login yang dapat digunakan kembali untuk koneksi jarak jauh Anda.",
     "deleteConnection": "Hapus koneksi",
+    "deleteNetwork": "Hapus jaringan",
     "deviceAddress": "Alamat perangkat",
     "deviceHeading": "Perangkat",
     "direct": "Koneksi langsung",
@@ -5556,6 +5552,7 @@
     "directHelp": "Gunakan alamat internet dari penyedia server atau administrator.",
     "directTitle": "Hubungkan komputer atau server",
     "editConnection": "Edit koneksi",
+    "editNetwork": "Edit jaringan",
     "emptyTitle": "Belum ada perangkat yang ditambahkan",
     "entryDescription": "Pilih cara Okou berinteraksi dengan perangkat.",
     "entryTitle": "Tambahkan koneksi jarak jauh",
@@ -5575,8 +5572,6 @@
     "network": "Jaringan tersimpan",
     "networkCloudflareHelp": "Akses perangkat dengan Cloudflare Access",
     "networkCredentials": "Kredensial koneksi",
-    "networkDeleteInfo": "Mengapa saya tidak dapat menghapus jaringan ini?",
-    "networkEditSettings": "Edit pengaturan",
     "networkEmptyTitle": "Belum ada jaringan yang ditambahkan",
     "networkManagementHelp": "Tambahkan jaringan di “Jaringan pribadi” untuk memilihnya di sini.",
     "networkProviderHelp": "Pilih jaringan yang digunakan perangkat Anda.",
@@ -5655,9 +5650,8 @@
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
     "continueTask": "Lanjutkan tugas",
-    "create": "Buat perangkat",
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
-    "deleteDevice": "Hapus",
+    "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
     "destination": "Perangkat tujuan",
     "empty": "Belum ada perangkat jarak jauh.",
@@ -5668,9 +5662,10 @@
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "manage": "Kelola perangkat",
     "moreOptions": "Opsi lainnya untuk {{name}}",
-    "move": "Pindahkan",
+    "move": "Pindahkan koneksi",
     "moveConnection": "Pindahkan {{connection}} ke perangkat lain",
     "moveHelp": "Koneksi ini milik {{device}}. Setelah dipindahkan, pengaturan akses perangkat tujuan akan berlaku.",
+    "moveToDevice": "Pindahkan ke perangkat",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
     "noMatches": "Tidak ada perangkat yang cocok",
@@ -5723,9 +5718,7 @@
     "openCloudflare": "Buka dasbor Cloudflare",
     "openPolicy": "Buka Access controls di tab lain",
     "openTailscale": "Buka Trust credentials",
-    "previous": "Sebelumnya",
     "returnToForm": "Kembali ke formulir",
-    "saveNetwork": "Simpan jaringan",
     "selector": "Include → Selector",
     "serviceAuth": "Service Auth",
     "serviceToken": "Service Token",
@@ -5760,7 +5753,6 @@
     "find": "Cari jaringan privat",
     "impactVisibility": "Detail koneksi anggota lain tetap pribadi.",
     "keepEditing": "Lanjutkan mengedit",
-    "manage": "Kelola",
     "members": "Anggota organisasi",
     "networkName": "Nama jaringan",
     "networkNameHelp": "Beri nama yang mudah dikenali saat menambahkan perangkat.",
@@ -5780,8 +5772,7 @@
     "scopeSaved": "Pengaturan berbagi jaringan tersimpan. Perubahan lain belum disimpan. Simpan perubahan tersebut atau kembali ke detail jaringan.",
     "scopeUnavailable": "Jaringan ini tidak tersedia atau Anda tidak lagi memiliki izin administrator yang diperlukan.",
     "scopeUncertain": "Kami tidak dapat mengonfirmasi perubahan. Pengaturan yang tersimpan belum diverifikasi.",
-    "unknownOrganization": "organisasi Anda",
-    "view": "Lihat"
+    "unknownOrganization": "organisasi Anda"
   },
   "runErrors": {
     "actions": {
@@ -6551,10 +6542,6 @@
       "help": "Kami siap membantu",
       "title": "Ups! Ada yang salah"
     },
-    "forceUpgrade": {
-      "description": "Kami telah merilis fitur baru di {{brandName}}. Muat ulang untuk menggunakan versi terbaru.",
-      "title": "Pembaruan diperlukan"
-    },
     "mermaid": {
       "diagramLabel": "Diagram",
       "expand": "Perbesar diagram",
@@ -6721,7 +6708,6 @@
   },
   "tailscale": {
     "changed": "Jaringan Tailscale ini berubah. Perubahan Anda tidak disimpan; draf Anda tetap tersimpan.",
-    "delete": "Hapus Tailscale",
     "deleteHelp": "Hapus jaringan ini? Kredensial tersimpan tidak dapat dipulihkan. Hubungkan ulang host Anda terlebih dahulu.",
     "edit": "Edit Tailscale",
     "failed": "Perubahan Tailscale tidak dapat disimpan.",

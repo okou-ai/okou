@@ -21,6 +21,8 @@ import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal enum class ArtifactProblem {
@@ -159,9 +162,8 @@ internal constructor(
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private var catalogWrite: Job? = null
-    private var relatedRead: Job? = null
-    private var workflowRead: Job? = null
-    private var workflowRefreshPending = false
+    private val relatedRefresh = ResourceRefresh(viewModelScope)
+    private val workflowRefresh = ResourceRefresh(viewModelScope)
     private var workflowReferences: Pair<String, Set<String>>? = null
     private val previewJobs = mutableMapOf<String, Job>()
     private var previewPageJob: Job? = null
@@ -228,8 +230,8 @@ internal constructor(
         } else {
             catalogJob?.cancel()
             cancelPreviewReads()
-            relatedRead?.cancel()
-            cancelWorkflowRefresh()
+            relatedRefresh.cancel()
+            workflowRefresh.cancel()
             mutable.update {
                 it.copy(
                     reading = null,
@@ -251,8 +253,8 @@ internal constructor(
     internal fun query(next: ArtifactQuery, debounce: Boolean) {
         if (next == mutable.value.query) return
         catalogJob?.cancel()
-        relatedRead?.cancel()
-        cancelWorkflowRefresh()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
         mutable.update {
             it.copy(
                 query = next,
@@ -274,7 +276,7 @@ internal constructor(
         val previous = workflowReferences
         if (previous?.first == threadId && previous.second == ids) return
         workflowReferences = threadId to ids
-        cancelWorkflowRefresh()
+        workflowRefresh.cancel()
         if (mutable.value.query.chatThreadId == threadId) {
             mutable.update {
                 it.copy(
@@ -606,8 +608,7 @@ internal constructor(
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
         if (!catalogVisible || threadId == missingThread) return
-        relatedRead?.cancel()
-        relatedRead = viewModelScope.launch {
+        relatedRefresh.request {
             val startedAt = wallMillis()
             val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
@@ -656,6 +657,7 @@ internal constructor(
                 }
             } catch (_: RelatedChatAccessLost) {
                 currentCoroutineContext().ensureActive()
+                relatedRefresh.discardPending()
                 cache?.let { lease -> storeCatalog { lease.saveRelatedResources(threadId, null) } }
                 mutable.update {
                     it.copy(
@@ -709,22 +711,7 @@ internal constructor(
                 current.failedRead == ArtifactCatalogFailure.ChatUnavailable
         )
             return
-        if (workflowRead?.isActive == true) {
-            workflowRefreshPending = true
-            return
-        }
-        workflowRead = viewModelScope.launch {
-            do {
-                workflowRefreshPending = false
-                readWorkflows(threadId, ids)
-            } while (workflowRefreshPending)
-        }
-    }
-
-    private fun cancelWorkflowRefresh() {
-        workflowRead?.cancel()
-        workflowRead = null
-        workflowRefreshPending = false
+        workflowRefresh.request { readWorkflows(threadId, ids) }
     }
 
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
@@ -925,8 +912,8 @@ internal constructor(
         }
         if (mutable.value.query != query) return
         catalogJob?.cancel()
-        relatedRead?.cancel()
-        cancelWorkflowRefresh()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
         if (catalogVisible) {
             cancelPreviewReads()
             val state = mutable.value
@@ -958,8 +945,8 @@ internal constructor(
 
     internal fun evictDeniedCatalogs() {
         catalogJob?.cancel()
-        relatedRead?.cancel()
-        cancelWorkflowRefresh()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
         previewVisit?.denyAccess()
         cancelPreviewReads()
         catalogs.clear()
@@ -1330,6 +1317,38 @@ internal constructor(
 
     internal fun linkEditor(source: ArtifactLinkSource) =
         ArtifactLinkEditor(source, service.links, viewModelScope, ::handleSessionFailure)
+}
+
+/** Coalesces invalidations into one follow-up for the current resource scope. */
+private class ResourceRefresh(private val scope: CoroutineScope) {
+    private var job: Job? = null
+    private var pending = false
+
+    fun request(read: suspend () -> Unit) {
+        if (job?.isActive == true) {
+            pending = true
+            return
+        }
+        val refresh =
+            scope.launch(start = CoroutineStart.LAZY) {
+                do {
+                    pending = false
+                    read()
+                } while (isActive && pending)
+            }
+        job = refresh
+        refresh.start()
+    }
+
+    fun discardPending() {
+        pending = false
+    }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+        discardPending()
+    }
 }
 
 private fun artifactProblem(error: Exception): ArtifactProblem =

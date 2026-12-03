@@ -1,3 +1,4 @@
+import { restoreRemoteFormDraft$ } from "./remote-form-draft.ts";
 import { resetRemoteLogin$ } from "./remote-login.ts";
 import { command, computed, state } from "ccstate";
 import type {
@@ -480,6 +481,16 @@ export const vncProfile$ = computed((get) => {
 export const vncTransport$ = computed((get) => {
   return get(editor$).transport;
 });
+export const vncEndpointDraftRoute$ = computed((get) => {
+  const { transport, sshConnectionId, networkConfigId } = get(editor$);
+  if (transport === "direct") {
+    return transport;
+  }
+  return [
+    transport,
+    transport === "ssh" ? sshConnectionId : networkConfigId,
+  ].join(":");
+});
 export const vncDestinationHost$ = computed((get) => {
   return get(editor$).destinationHost;
 });
@@ -877,6 +888,10 @@ export const closeVncCredentialDialog$ = command(({ get, set }) => {
 export const mountVncForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     const mountedDialog = get(dialog$);
+    const host = set(restoreRemoteFormDraft$, form, mountedDialog);
+    if (host !== undefined) {
+      set(editVncDestinationHost$, host);
+    }
     const mountedSession = get(authenticatedSessionKey$);
     signal.addEventListener(
       "abort",

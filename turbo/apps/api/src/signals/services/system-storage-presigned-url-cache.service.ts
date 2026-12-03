@@ -27,7 +27,6 @@ import { joinAll, settle } from "../utils";
 const L = logger("StoragePresignedUrlCache");
 
 type StoragePresignedUrlCacheScope =
-  | "system_storage"
   | "readonly_storage"
   | "presentation_template_preview"
   | "private_artifact_preview"

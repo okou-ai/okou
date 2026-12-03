@@ -1,10 +1,12 @@
 import {
   artifactAccessContract,
+  type ArtifactUserShareEntry,
   type ArtifactVisibilityResponse,
   type ArtifactVisibilityValue,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -151,6 +153,65 @@ test("artifact-sharing-002 The owner copies the canonical link across all audien
   expect(amendments).toStrictEqual(["organization", "public", "private"]);
 });
 
+test("an owner can paste an address, choose the invitation role and manage the resulting grant", async () => {
+  const account = {
+    userId: "sam",
+    name: "Sam Chen",
+    email: "sam@example.test",
+  };
+  let shares: ArtifactUserShareEntry[] = [];
+  context.mocks.api(
+    artifactAccessContract.searchShareAccounts,
+    ({ respond }) => {
+      return respond(200, { accounts: [account] });
+    },
+  );
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares });
+  });
+  context.mocks.api(artifactAccessContract.addShare, ({ body, respond }) => {
+    expect(body).toStrictEqual({ userId: account.userId, role: "editor" });
+    const share = { ...account, role: body.role };
+    shares = [share];
+    return respond(200, { share });
+  });
+  context.mocks.api(
+    artifactAccessContract.removeShare,
+    ({ params, respond }) => {
+      shares = [];
+      return respond(200, { removed: params.userId });
+    },
+  );
+  await openOwnerMenu("private", true);
+  const input = await screen.findByLabelText("Share with people");
+  const role = getButtonByName("Invitation role");
+  const user = userEvent.setup();
+  input.focus();
+  await user.paste(account.email);
+  await screen.findByText(account.name);
+  role.focus();
+  await user.keyboard("{Enter}");
+  const invitation = within(
+    await screen.findByRole("menu", { name: "Invitation role" }),
+  );
+  expect(invitation.getByText("Can view")).toBeChecked();
+  click(invitation.getByText("Can edit"));
+  expect(input).toHaveValue(account.email);
+  expect(role).toHaveTextContent("Can edit");
+  click(getButtonByName("Invite"));
+  const member = await screen.findByLabelText(account.email);
+  expect(member).toHaveTextContent("Can edit");
+  click(member);
+  const access = within(
+    await screen.findByRole("menu", { name: account.email }),
+  );
+  expect(access.getByText("Can edit")).toBeChecked();
+  click(access.getByText("Remove access"));
+  await waitFor(() => {
+    expect(screen.queryByText(account.email)).not.toBeInTheDocument();
+  });
+});
+
 test("public links have one role and switching back restores the invitation controls", async () => {
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, {
@@ -171,27 +232,31 @@ test("public links have one role and switching back restores the invitation cont
     },
   );
   const menu = within(await openOwnerMenu("private", true));
-  await expect(
-    screen.findByLabelText("Invitation role"),
-  ).resolves.toBeVisible();
+  const inviteRole = await screen.findByLabelText("Invitation role");
   const recipient = screen.getByLabelText("Share with people");
   expect(recipient).toBeVisible();
   expect(
     recipient.closest('[data-slot="command-input-wrapper"]'),
-  ).toContainElement(screen.getByLabelText("Invitation role"));
+  ).toContainElement(inviteRole);
   await expect(
     screen.findByLabelText("invitee@example.test"),
-  ).resolves.toHaveValue("editor");
+  ).resolves.toHaveTextContent("Can edit");
   click(menu.getByLabelText("Workspace"));
   await expect(screen.findByText("Acme members")).resolves.toBeVisible();
-  expect(screen.getByLabelText("Invitation role")).toBeVisible();
+  expect(inviteRole).toBeVisible();
   click(menu.getByLabelText("Anyone"));
-  const publicRole = await screen.findByRole("combobox", { name: "Anyone" });
-  expect(publicRole).toHaveValue("viewer");
+  const publicRole = await waitFor(() => {
+    return getButtonByName("Anyone");
+  });
+  expect(publicRole).toHaveTextContent("Can view");
   expect(screen.queryByLabelText("Invitation role")).toBeNull();
   expect(screen.queryByText("Acme members")).toBeNull();
   expect(screen.queryByText("invitee@example.test")).toBeNull();
-  fireEvent.change(publicRole, { target: { value: "editor" } });
+  click(publicRole);
+  const publicMenu = within(
+    await screen.findByRole("menu", { name: "Anyone" }),
+  );
+  click(publicMenu.getByText("Can edit"));
   await waitFor(() => {
     return expect(changes).toContainEqual({
       visibility: "public",
@@ -202,5 +267,5 @@ test("public links have one role and switching back restores the invitation cont
   click(menu.getByLabelText("Invited people"));
   await expect(
     screen.findByLabelText("invitee@example.test"),
-  ).resolves.toHaveValue("editor");
+  ).resolves.toHaveTextContent("Can edit");
 });

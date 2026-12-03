@@ -1,5 +1,53 @@
 # Changelog
 
+## [1.11.4](https://github.com/okou-ai/okou/compare/host-worker-v1.11.3...host-worker-v1.11.4) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/ui bumped to 1.24.4
+
+## [1.11.3](https://github.com/okou-ai/okou/compare/host-worker-v1.11.2...host-worker-v1.11.3) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.163.0
+    * @okouai/core bumped to 8.907.0
+    * @okouai/ui bumped to 1.24.3
+
+## [1.11.2](https://github.com/okou-ai/okou/compare/host-worker-v1.11.1...host-worker-v1.11.2) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.162.0
+    * @okouai/core bumped to 8.906.2
+    * @okouai/ui bumped to 1.24.2
+
+## [1.11.1](https://github.com/okou-ai/okou/compare/host-worker-v1.11.0...host-worker-v1.11.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* remove edit-original shortcuts from artifacts ([#53241](https://github.com/okou-ai/okou/issues/53241)) ([b1d9c58](https://github.com/okou-ai/okou/commit/b1d9c58d0628b01b3519518969afda014ec95423))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.161.1
+    * @okouai/core bumped to 8.906.1
+    * @okouai/ui bumped to 1.24.1
+
 ## [1.11.0](https://github.com/okou-ai/okou/compare/host-worker-v1.10.82...host-worker-v1.11.0) (2026-12-03)
 
 

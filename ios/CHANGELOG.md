@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.86.0](https://github.com/okou-ai/okou/compare/ios-v0.85.1...ios-v0.86.0) (2026-12-03)
+
+
+### Features
+
+* mention project artifacts in chat ([#53066](https://github.com/okou-ai/okou/issues/53066)) ([7cf3475](https://github.com/okou-ai/okou/commit/7cf3475b1ab59536e3894435818ceee3478ac24a))
+
 ## [0.85.1](https://github.com/okou-ai/okou/compare/ios-v0.85.0...ios-v0.85.1) (2026-12-03)
 
 

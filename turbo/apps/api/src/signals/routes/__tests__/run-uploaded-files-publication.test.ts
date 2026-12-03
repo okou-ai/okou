@@ -251,18 +251,12 @@ async function setPresentationDeliverySwitch(
 }
 
 test.each([
-  { audience: "staff default", orgId: staffOrgId, enabled: false },
+  { audience: "staff default", orgId: staffOrgId, enabled: true },
   {
     audience: "staff opted out",
     orgId: staffOrgId,
     switchOverride: false,
     enabled: false,
-  },
-  {
-    audience: "staff opted in",
-    orgId: staffOrgId,
-    switchOverride: true,
-    enabled: true,
   },
   {
     audience: "external with an override",

@@ -1,6 +1,5 @@
-import { command, computed } from "ccstate";
-import { authenticatedSessionKey$ } from "../auth.ts";
-import { billingStatusAsync$ } from "./billing.ts";
+import { command } from "ccstate";
+import { isFreeBillingPlan$ } from "./billing.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 
 /**
@@ -8,13 +7,7 @@ import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
  * banner as upgrade prompts. The API enforces the same rule; this only decides
  * which affordance the App renders.
  */
-export const artifactPaywallLocked$ = computed(async (get) => {
-  if (!get(authenticatedSessionKey$)) {
-    return false;
-  }
-  const billing = await get(billingStatusAsync$);
-  return billing.tier === "limited-free-1";
-});
+export const artifactPaywallLocked$ = isFreeBillingPlan$;
 
 /**
  * Resolve whether a paywalled action may proceed, opening the plans dialog

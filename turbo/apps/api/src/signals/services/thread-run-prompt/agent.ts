@@ -1,5 +1,11 @@
 import { AGENT_EXECUTION_TIMEOUT_SECONDS } from "@okouai/api-contracts/contracts/runners";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { FREE_PRESENTATION_SLIDE_INSTRUCTION } from "@okouai/core/presentation-generation-instructions";
+import type { ExecutionOrgPlan } from "../execution-org-context.service";
 import { computed, type Computed } from "ccstate";
 import { OKOU_IDENTITY_PROMPT } from "../personal-scope-prompt";
 import {
@@ -24,6 +30,7 @@ export function createAgentPrompt(
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
   cloudBrowserEnabled$: Computed<Promise<boolean>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
+  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
     const [featureSwitchContext, cloudBrowserEnabled, disabledPaidTools] =
@@ -32,17 +39,27 @@ export function createAgentPrompt(
         get(cloudBrowserEnabled$),
         get(disabledPaidTools$),
       ]);
+    const presentationLimitApplies =
+      isFeatureEnabled(
+        FeatureSwitchKey.PresentationSlideCountPaywall,
+        featureSwitchContext,
+      ) && (await get(plan$))?.planKey === "limited-free-1";
     return {
       systemPromptVariables: {
         agentIdentity: OKOU_IDENTITY_PROMPT,
         executionLimit: buildExecutionTimeLimitPrompt(),
-        tools: buildAgentToolsPrompt(
-          buildAgentToolsPromptInputs({
-            featureSwitchContext,
-            cloudBrowserEnabled,
-            disabledPaidTools,
-          }),
-        ),
+        tools: [
+          buildAgentToolsPrompt(
+            buildAgentToolsPromptInputs({
+              featureSwitchContext,
+              cloudBrowserEnabled,
+              disabledPaidTools,
+            }),
+          ),
+          ...(presentationLimitApplies
+            ? [FREE_PRESENTATION_SLIDE_INSTRUCTION]
+            : []),
+        ].join("\n"),
       },
       userPromptVariables: {},
     };

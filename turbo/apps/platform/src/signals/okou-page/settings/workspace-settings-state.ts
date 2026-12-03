@@ -2,7 +2,7 @@ import {
   attributeBillingReturnUrl,
   billingCheckoutAttribution$,
   recordBillingEntry$,
-  type BillingEntryPoint,
+  type BillingUpgradeEntry,
   type BillingCheckoutAttribution,
 } from "../../billing-attribution.ts";
 import { captureBillingFunnelEvent } from "../../../lib/posthog.ts";
@@ -203,12 +203,12 @@ export const setBillingPlansStandalone$ = command(({ set }, value: boolean) => {
 });
 
 export const setBillingSubPage$ = command(
-  ({ set }, value: boolean, entryPoint?: BillingEntryPoint) => {
+  ({ set }, value: boolean, entry?: BillingUpgradeEntry) => {
     if (value) {
-      if (!entryPoint) {
+      if (!entry) {
         throw new Error("Billing plans have no entry attribution");
       }
-      set(beginBillingUpgrade$, entryPoint);
+      set(beginBillingUpgrade$, entry);
     } else {
       set(finishBillingUpgrade$);
     }

@@ -2529,6 +2529,11 @@ enum class ArtifactCatalogArtifactsItemVariant1Visibility {
 }
 
 @Serializable
+data class ArtifactCatalogArtifactsItemVariant1ChatReference(
+    val `projectId`: String?,
+)
+
+@Serializable
 enum class ArtifactCatalogArtifactsItemVariant1Category {
     @SerialName("document") DOCUMENT,
     @SerialName("presentation") PRESENTATION,
@@ -2557,6 +2562,7 @@ data class ArtifactCatalogArtifactsItemVariant1(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String,
     val `visibility`: ArtifactCatalogArtifactsItemVariant1Visibility? = null,
+    val `chatReference`: ArtifactCatalogArtifactsItemVariant1ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `category`: ArtifactCatalogArtifactsItemVariant1Category? = null,
@@ -2590,6 +2596,11 @@ enum class ArtifactCatalogArtifactsItemVariant2Visibility {
 }
 
 @Serializable
+data class ArtifactCatalogArtifactsItemVariant2ChatReference(
+    val `projectId`: String?,
+)
+
+@Serializable
 enum class ArtifactCatalogArtifactsItemVariant2Category {
     @SerialName("document") DOCUMENT,
     @SerialName("presentation") PRESENTATION,
@@ -2618,6 +2629,7 @@ data class ArtifactCatalogArtifactsItemVariant2(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
     val `visibility`: ArtifactCatalogArtifactsItemVariant2Visibility? = null,
+    val `chatReference`: ArtifactCatalogArtifactsItemVariant2ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `category`: ArtifactCatalogArtifactsItemVariant2Category? = null,
@@ -2712,6 +2724,11 @@ enum class ArtifactDetailVariant1Visibility {
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
+
+@Serializable
+data class ArtifactDetailVariant1ChatReference(
+    val `projectId`: String?,
+)
 
 @Serializable(with = ArtifactDetailVariant1GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant1GoogleDriveSync
@@ -2991,6 +3008,7 @@ data class ArtifactDetailVariant1(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
     val `visibility`: ArtifactDetailVariant1Visibility? = null,
+    val `chatReference`: ArtifactDetailVariant1ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3020,6 +3038,11 @@ enum class ArtifactDetailVariant2Visibility {
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
+
+@Serializable
+data class ArtifactDetailVariant2ChatReference(
+    val `projectId`: String?,
+)
 
 @Serializable(with = ArtifactDetailVariant2GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant2GoogleDriveSync
@@ -3299,6 +3322,7 @@ data class ArtifactDetailVariant2(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
     val `visibility`: ArtifactDetailVariant2Visibility? = null,
+    val `chatReference`: ArtifactDetailVariant2ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3330,6 +3354,11 @@ enum class ArtifactDetailVariant3Visibility {
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
+
+@Serializable
+data class ArtifactDetailVariant3ChatReference(
+    val `projectId`: String?,
+)
 
 @Serializable(with = ArtifactDetailVariant3GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant3GoogleDriveSync
@@ -3609,6 +3638,7 @@ data class ArtifactDetailVariant3(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
     val `visibility`: ArtifactDetailVariant3Visibility? = null,
+    val `chatReference`: ArtifactDetailVariant3ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3640,6 +3670,11 @@ enum class ArtifactDetailVariant4Visibility {
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
+
+@Serializable
+data class ArtifactDetailVariant4ChatReference(
+    val `projectId`: String?,
+)
 
 @Serializable(with = ArtifactDetailVariant4GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant4GoogleDriveSync
@@ -3920,6 +3955,7 @@ data class ArtifactDetailVariant4(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
     val `visibility`: ArtifactDetailVariant4Visibility? = null,
+    val `chatReference`: ArtifactDetailVariant4ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -3949,6 +3985,11 @@ enum class ArtifactDetailVariant5Visibility {
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
+
+@Serializable
+data class ArtifactDetailVariant5ChatReference(
+    val `projectId`: String?,
+)
 
 @Serializable(with = ArtifactDetailVariant5GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant5GoogleDriveSync
@@ -4229,6 +4270,7 @@ data class ArtifactDetailVariant5(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String? = null,
     val `visibility`: ArtifactDetailVariant5Visibility? = null,
+    val `chatReference`: ArtifactDetailVariant5ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -4258,6 +4300,11 @@ enum class ArtifactDetailVariant6Visibility {
     @SerialName("organization") ORGANIZATION,
     @SerialName("public") PUBLIC,
 }
+
+@Serializable
+data class ArtifactDetailVariant6ChatReference(
+    val `projectId`: String?,
+)
 
 @Serializable(with = ArtifactDetailVariant6GoogleDriveSyncSerializer::class)
 sealed interface ArtifactDetailVariant6GoogleDriveSync
@@ -4532,6 +4579,7 @@ data class ArtifactDetailVariant6(
     val `aliasUrl`: String? = null,
     val `sharedThreadId`: String,
     val `visibility`: ArtifactDetailVariant6Visibility? = null,
+    val `chatReference`: ArtifactDetailVariant6ChatReference? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `sourceChatThreadId`: String? = null,
@@ -17569,9 +17617,15 @@ enum class ArtifactDetailQuerySourceKind {
 }
 
 @Serializable
+enum class ArtifactDetailQueryForChat {
+    @SerialName("1") VALUE_1,
+}
+
+@Serializable
 data class ArtifactDetailQuery(
     val `sourceKind`: ArtifactDetailQuerySourceKind? = null,
     val `chatThreadId`: String? = null,
+    val `forChat`: ArtifactDetailQueryForChat? = null,
 )
 
 @Serializable

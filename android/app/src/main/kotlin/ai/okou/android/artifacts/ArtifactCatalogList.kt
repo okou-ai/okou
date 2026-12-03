@@ -65,14 +65,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -166,7 +164,7 @@ internal fun ArtifactCatalogList(
     val rowStartPadding =
         ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
     val returnRow = returnRequest?.let { request ->
-        request.refreshFocusKey?.let { groups.returnRow(it, null) }
+        request.refreshRow?.let { groups.returnRow(it.key, null) }
             ?: groups.returnRow(
                 request.rowKey,
                 request.previousIndex.takeIf { request.rowOffset != null },
@@ -175,15 +173,12 @@ internal fun ArtifactCatalogList(
     val canChooseAlternative =
         returnRequest != null && returnRow == null && page?.items?.isNotEmpty() == true
 
-    LaunchedEffect(model, page, failure, reading) {
-        if (page?.nextCursor != null && failure == null && reading == null) {
-            snapshotFlow {
-                val layout = position.layoutInfo
-                val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                last >= 0 && last >= layout.totalItemsCount - 5
-            }
-                .collect { if (it) model?.loadNext() }
-        }
+    if (model != null) {
+        LoadNextArtifactPage(
+            position,
+            page.takeIf { failure == null && reading == null },
+            model::loadNext,
+        )
     }
     Column(
         modifier
@@ -289,24 +284,14 @@ internal fun ArtifactCatalogList(
                         val focusModifier =
                             when {
                                 returnRequest != null && item.id == returnRow?.key ->
-                                    PreserveCatalogRowPosition.focusRequester(rowFocus)
-                                        .onFocusChanged {
-                                            if (
-                                                !it.hasFocus &&
-                                                    returnRequest.refreshFocusKey == item.id
-                                            ) {
-                                                val latest = model?.state?.value
-                                                // A removed row still needs a focus handoff.
-                                                if (
-                                                    latest?.query == query &&
-                                                        latest.page?.items?.any { row ->
-                                                            row.id == item.id
-                                                        } == true
-                                                ) {
-                                                    returnFocus.finish(returnRequest)
-                                                }
-                                            }
-                                        }
+                                    Modifier.artifactReturnRowFocus(
+                                        returnFocus,
+                                        returnRequest,
+                                        rowFocus,
+                                        item.id,
+                                        model,
+                                        query,
+                                    )
                                 canChooseAlternative ->
                                     with(returnFocus) {
                                         PreserveCatalogRowPosition.alternativeRow(item.id)
@@ -327,15 +312,7 @@ internal fun ArtifactCatalogList(
                             val visit =
                                 groups.values
                                     .flatten()
-                                    .artifactVisit(
-                                        item.id,
-                                        query,
-                                        page?.nextCursor,
-                                        openingRowOffset =
-                                            position.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == item.id }
-                                                ?.offset,
-                                    )
+                                    .artifactVisit(item.id, query, page?.nextCursor)
                             onSelect(item, visit)
                         }
                     }
@@ -377,6 +354,24 @@ private fun Map<ArtifactDay, List<ArtifactItem>>.returnRow(
     }
     return nearest
 }
+
+internal fun Modifier.artifactReturnRowFocus(
+    returnFocus: DirectoryReturnFocus,
+    request: DirectoryReturnFocus.Request,
+    requester: FocusRequester,
+    rowKey: String,
+    model: ArtifactCatalogModel?,
+    query: ArtifactQuery,
+): Modifier =
+    then(PreserveCatalogRowPosition).focusRequester(requester).onFocusChanged {
+        if (!it.hasFocus && request.refreshRow?.key == rowKey) {
+            val latest = model?.state?.value
+            // A row removed by refresh still needs a focus handoff.
+            if (latest?.query == query && latest.page?.items?.any { it.id == rowKey } == true) {
+                returnFocus.finish(request)
+            }
+        }
+    }
 
 // Return targets are already visible. Keep their position until the focus request is consumed.
 internal data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
@@ -497,10 +492,8 @@ internal fun ArtifactRowPlaceholder(
     if (pageFailed) {
         // Reserve the same space after a failed page so the lower scroll bound stays stable.
         Box(bounds) {
-            ArtifactReadNotice(
-                ArtifactCatalogFailure.More.label(),
-                Modifier.padding(horizontal = if (chatResources) 0.dp else 16.dp)
-                    .padding(top = 12.dp),
+            ArtifactPageFailureNotice(
+                Modifier.padding(horizontal = if (chatResources) 0.dp else 16.dp),
             )
         }
         return

@@ -601,24 +601,13 @@ pub(super) fn deadline_after(
 }
 
 impl GuestControlClient {
-    /// Send a request and wait for a response with matching sequence number.
-    async fn request(
-        &self,
-        msg_type: u8,
-        payload: &[u8],
-        timeout: Duration,
-    ) -> io::Result<RawMessage> {
-        request_on_shared(&self.shared, msg_type, payload, timeout).await
-    }
-
     async fn lifecycle_request(
         &self,
         request_type: u8,
         expected_response_type: u8,
-        response_payload_name: &'static str,
         timeout: Duration,
-    ) -> io::Result<()> {
-        let response = self.request(request_type, &[], timeout).await?;
+    ) -> io::Result<RawMessage> {
+        let response = request_on_shared(&self.shared, request_type, &[], timeout).await?;
         if response.msg_type == MSG_ERROR {
             return Err(guest_error_from_response(&response));
         }
@@ -631,6 +620,19 @@ impl GuestControlClient {
                 ),
             ));
         }
+        Ok(response)
+    }
+
+    async fn lifecycle_ack(
+        &self,
+        request_type: u8,
+        expected_response_type: u8,
+        response_payload_name: &'static str,
+        timeout: Duration,
+    ) -> io::Result<()> {
+        let response = self
+            .lifecycle_request(request_type, expected_response_type, timeout)
+            .await?;
         validate_empty_lifecycle_response(&response, response_payload_name)
     }
 
@@ -662,7 +664,7 @@ impl GuestControlClient {
     /// lifecycle error. An unexpected response type or non-empty
     /// acknowledgement returns [`io::ErrorKind::InvalidData`].
     pub async fn quiesce_operations(&self, timeout: Duration) -> io::Result<()> {
-        self.lifecycle_request(
+        self.lifecycle_ack(
             MSG_QUIESCE_OPERATIONS,
             MSG_OPERATIONS_QUIESCED,
             "operations_quiesced payload must be empty",
@@ -678,19 +680,9 @@ impl GuestControlClient {
     /// guest rejects it unless operation admission is fenced and no operations
     /// remain pending.
     pub async fn memory_snapshot(&self, timeout: Duration) -> io::Result<MemorySnapshot> {
-        let response = self.request(MSG_MEMORY_SNAPSHOT, &[], timeout).await?;
-        if response.msg_type == MSG_ERROR {
-            return Err(guest_error_from_response(&response));
-        }
-        if response.msg_type != MSG_MEMORY_SNAPSHOT_RESULT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "unexpected lifecycle response type: expected 0x{MSG_MEMORY_SNAPSHOT_RESULT:02X}, got 0x{:02X}",
-                    response.msg_type,
-                ),
-            ));
-        }
+        let response = self
+            .lifecycle_request(MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT, timeout)
+            .await?;
         guest_control_proto::decode_memory_snapshot(&response.payload)
             .map_err(protocol_error::invalid_data)
     }
@@ -714,7 +706,7 @@ impl GuestControlClient {
     /// response type or non-empty acknowledgement returns
     /// [`io::ErrorKind::InvalidData`].
     pub async fn resume_operations(&self, timeout: Duration) -> io::Result<()> {
-        self.lifecycle_request(
+        self.lifecycle_ack(
             MSG_RESUME_OPERATIONS,
             MSG_OPERATIONS_RESUMED,
             "operations_resumed payload must be empty",
@@ -754,7 +746,7 @@ impl GuestControlClient {
     /// the error's source is [`crate::ConnectionClosedAtAdmission`], retaining
     /// the first close facts. Failures after registration do not use that marker.
     pub async fn shutdown(&self, timeout: Duration) -> io::Result<()> {
-        self.lifecycle_request(
+        self.lifecycle_ack(
             MSG_SHUTDOWN,
             MSG_SHUTDOWN_ACK,
             "shutdown_ack payload must be empty",

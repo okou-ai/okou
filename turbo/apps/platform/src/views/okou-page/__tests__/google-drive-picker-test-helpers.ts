@@ -11,11 +11,9 @@ export function installGoogleSdk(
   {
     loaded = true,
     token = "picker-account-b",
-    accountTokens,
   }: {
     readonly loaded?: boolean;
     readonly token?: string;
-    readonly accountTokens?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const picked: google.picker.ResponseObject = {
@@ -124,11 +122,10 @@ export function installGoogleSdk(
         requestAccessToken(
           options?: google.accounts.oauth2.OverridableTokenClientConfig,
         ) {
-          expect(options?.prompt).toBe(
-            config.login_hint ? "" : "select_account",
-          );
+          expect(options?.prompt).toBe("select_account");
           config.callback?.({
-            access_token: accountTokens?.[config.login_hint ?? ""] ?? token,
+            access_token: token,
+            expires_in: "3600",
           } as google.accounts.oauth2.TokenResponse);
         },
       };

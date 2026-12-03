@@ -1,29 +1,40 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.ChatChanges
+import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -102,6 +113,206 @@ class ChatResourcesRefreshTest {
             }
         }
 
+    @Test
+    fun relatedChatInvalidationsKeepTheActiveRoundAndRunOneFollowUp() =
+        runTest(timeout = 15.seconds) {
+            withResources { api, model, changes ->
+                val paths = relationPaths(CHAT_PERSONAL)
+                val started = Channel<String>(Channel.UNLIMITED)
+                val releaseFirst = CountDownLatch(1)
+                val releaseFollowUp = CountDownLatch(1)
+                api.commandResponse = { request ->
+                    val path = request.requestUrl?.encodedPath
+                    if (path in paths) {
+                        val firstRound = releaseFirst.count != 0L
+                        check(started.trySend(checkNotNull(path)).isSuccess)
+                        val gate = if (firstRound) releaseFirst else releaseFollowUp
+                        check(gate.await(8, TimeUnit.SECONDS))
+                        if (firstRound || path.endsWith("/children")) jsonResponse(EmptyRelations)
+                        else jsonResponse(UpdatedCommunications)
+                    } else null
+                }
+                try {
+                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    started.awaitPaths(paths)
+                    val originalStart = checkNotNull(model.state.value.relatedChats.readStart)
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+                    repeat(3) {
+                        changes.emit(ChatChanges(list = true))
+                        runCurrent()
+                    }
+                    assertEquals(originalStart, model.state.value.relatedChats.readStart)
+                    assertTrue(started.tryReceive().isFailure)
+
+                    releaseFirst.countDown()
+                    started.awaitPaths(paths)
+                    val followUp = model.state.value.relatedChats
+                    assertNotEquals(originalStart, followUp.readStart)
+                    assertEquals(emptyList<RelatedChatResource>(), followUp.confirmed?.rows())
+
+                    releaseFollowUp.countDown()
+                    val completed = model.state.first { !it.relatedChats.checking }.relatedChats
+                    assertEquals(
+                        "Updated related chat",
+                        completed.confirmed?.rows()?.single()?.title,
+                    )
+                    runCurrent()
+                    assertFalse(model.state.value.relatedChats.checking)
+                    assertTrue(started.tryReceive().isFailure)
+                } finally {
+                    releaseFirst.countDown()
+                    releaseFollowUp.countDown()
+                }
+            }
+        }
+
+    @Test
+    fun changingConversationRetiresTheActiveAndPendingRelatedReads() =
+        runTest(timeout = 15.seconds) {
+            withResources { api, model, changes ->
+                val originalPaths = relationPaths(CHAT_PERSONAL)
+                val newPaths = relationPaths(CHAT_IN_PROJECT)
+                val started = Channel<String>(Channel.UNLIMITED)
+                val originalReleased = Channel<Unit>(originalPaths.size)
+                val releaseOriginal = CountDownLatch(1)
+                api.commandResponse = { request ->
+                    val path = request.requestUrl?.encodedPath
+                    when (path) {
+                        in originalPaths -> {
+                            check(started.trySend(checkNotNull(path)).isSuccess)
+                            check(releaseOriginal.await(8, TimeUnit.SECONDS))
+                            check(originalReleased.trySend(Unit).isSuccess)
+                            if (path.endsWith("/children")) jsonResponse(EmptyRelations)
+                            else jsonResponse(UpdatedCommunications)
+                        }
+                        in newPaths -> {
+                            check(started.trySend(checkNotNull(path)).isSuccess)
+                            jsonResponse(EmptyRelations)
+                        }
+                        else -> null
+                    }
+                }
+                try {
+                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    started.awaitPaths(originalPaths)
+                    changes.emit(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
+                    runCurrent()
+
+                    val next = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    model.query(next, debounce = false)
+                    started.awaitPaths(newPaths)
+                    val confirmed =
+                        model.state.first {
+                            it.query == next &&
+                                it.relatedChats.confirmed != null &&
+                                !it.relatedChats.checking
+                        }
+                    releaseOriginal.countDown()
+                    repeat(originalPaths.size) { originalReleased.receive() }
+                    runCurrent()
+
+                    assertTrue(started.tryReceive().isFailure)
+                    assertEquals(next, model.state.value.query)
+                    assertEquals(confirmed.relatedChats, model.state.value.relatedChats)
+                    assertEquals(
+                        emptyList<RelatedChatResource>(),
+                        confirmed.relatedChats.confirmed?.rows(),
+                    )
+                } finally {
+                    releaseOriginal.countDown()
+                }
+            }
+        }
+
+    @Test
+    fun deniedRelatedReadDropsPendingDemandAndAllowsANewRefresh() =
+        runTest(timeout = 15.seconds) {
+            withResources { api, model, changes ->
+                val paths = relationPaths(CHAT_PERSONAL)
+                val started = Channel<String>(Channel.UNLIMITED)
+                val releaseDenial = CountDownLatch(1)
+                api.commandResponse = { request ->
+                    val path = request.requestUrl?.encodedPath
+                    if (path in paths) {
+                        val relation = checkNotNull(path)
+                        val deny = releaseDenial.count != 0L && relation.endsWith("/communications")
+                        check(started.trySend(relation).isSuccess)
+                        if (deny) {
+                            check(releaseDenial.await(8, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(403)
+                        } else jsonResponse(EmptyRelations)
+                    } else null
+                }
+                try {
+                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    started.awaitPaths(paths)
+                    changes.emit(ChatChanges(list = true))
+                    runCurrent()
+
+                    releaseDenial.countDown()
+                    val denied =
+                        model.state.first {
+                            it.relatedChats.failure == RelatedChatReadFailure.AccessLost
+                        }
+                    assertNull(denied.relatedChats.confirmed)
+                    runCurrent()
+                    assertEquals(denied.relatedChats, model.state.value.relatedChats)
+                    assertTrue(started.tryReceive().isFailure)
+
+                    changes.emit(ChatChanges(list = true))
+                    started.awaitPaths(paths)
+                    val recovered =
+                        model.state.first {
+                            !it.relatedChats.checking && it.relatedChats.confirmed != null
+                        }
+                    assertEquals(
+                        emptyList<RelatedChatResource>(),
+                        recovered.relatedChats.confirmed?.rows(),
+                    )
+                } finally {
+                    releaseDenial.countDown()
+                }
+            }
+        }
+
+    private suspend fun TestScope.withResources(
+        verify:
+            suspend (
+                ChatListApiFixture,
+                ArtifactCatalogModel,
+                MutableSharedFlow<ChatChanges>,
+            ) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            ChatListApiFixture().use { api ->
+                val changes = MutableSharedFlow<ChatChanges>()
+                val model =
+                    ArtifactCatalogModel(api.service.artifacts, catalogChanges = changes) {
+                        throw AssertionError("Unexpected session failure", it)
+                    }
+                val owners = ViewModelStore().apply { put("artifactCatalog", model) }
+                try {
+                    verify(api, model, changes)
+                } finally {
+                    owners.clear()
+                }
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun relationPaths(threadId: String) =
+        setOf(
+            "/api/chat-threads/$threadId/relations/children",
+            "/api/chat-threads/$threadId/relations/communications",
+        )
+
+    private suspend fun Channel<String>.awaitPaths(expected: Set<String>) {
+        assertEquals(expected, List(expected.size) { receive() }.toSet())
+    }
+
     private suspend fun ArtifactCatalogModel.awaitConfirmedResources() = state.first {
         it.page != null &&
             it.reading == null &&
@@ -111,3 +322,8 @@ class ChatResourcesRefreshTest {
             !it.workflows.checking
     }
 }
+
+private const val EmptyRelations = """{"items":[]}"""
+
+private const val UpdatedCommunications =
+    """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Updated related chat","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""

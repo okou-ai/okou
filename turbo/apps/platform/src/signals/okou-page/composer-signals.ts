@@ -658,6 +658,7 @@ export function createComposerSignals(
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const connectorCompletion = createComposerConnectorCompletion(connector);
   const googleDrivePicker = createGoogleDrivePickerSignals({
+    threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
     saveDraft$: options.draft.save$,
   });
@@ -666,6 +667,7 @@ export function createComposerSignals(
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
+      set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
       set(submission.presentationFormatSetup.setup$, signal);
       set(connectorCompletion.registerConnectHost$, signal);
@@ -758,6 +760,7 @@ function createComposerLifecycleRef(
   return onRef<HTMLElement>(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       set(taskChips.home.layout.mount$, element, signal);
+      detach(set(googleDrivePicker.preload$, signal), Reason.DomCallback);
       signal.addEventListener(
         "abort",
         () => {

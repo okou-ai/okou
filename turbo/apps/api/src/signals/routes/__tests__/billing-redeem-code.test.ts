@@ -15,6 +15,7 @@ import { createRouteMocks } from "./helpers/route-test";
 import { billingRedeemCodeRoutes } from "../billing-redeem-code";
 import { ClerkUserNotFoundTestError } from "./helpers/clerk-users";
 import { createBddApi } from "./helpers/api-bdd";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { postSubscriptionInvoicePaid } from "./helpers/stripe-billing-webhook";
 import { billingStatusRoutes } from "../billing-status";
 import { now } from "../../../lib/time";
@@ -25,8 +26,6 @@ const mocks = createRouteMocks(context);
 const ATOM_URL = "https://atom.example.test";
 const ATOM_MACHINE_SECRET_KEY = "msk_test_atom";
 const ATOM_M2M_TOKEN = "mt_test_atom";
-// Tests using the rollout's staff workspace need their own case-isolated database.
-const GIFT_PILOT_ORG = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 
 interface SessionFixture {
   readonly userId: string;
@@ -50,13 +49,11 @@ function expectValueFree(payload: string, values: readonly string[]): void {
   }
 }
 
-async function setAdminSession(
-  orgId = `org_${randomUUID()}`,
-): Promise<SessionFixture> {
+async function setAdminSession(): Promise<SessionFixture> {
   const userId = `user_${randomUUID()}`;
   const fixture = {
     userId,
-    orgId,
+    orgId: `org_${randomUUID()}`,
     email: `${userId}@example.test`,
   };
   await createBddApi(context).provisionWorkspace({
@@ -86,9 +83,12 @@ describe("POST /api/billing/redeem-code", () => {
   });
 
   it.each(["pro", "team"] as const)(
-    "leaves a %s plan and the redeem code unchanged",
+    "does not consume a code for a %s workspace when usage pack gifts are disabled",
     async (tier) => {
       const fixture = await setAdminSession();
+      await updateFeatureSwitchesForUser(context, fixture, {
+        usagePackGiftCodes: false,
+      });
       await postSubscriptionInvoicePaid(context.signal, {
         ...fixture,
         tier,
@@ -127,14 +127,13 @@ describe("POST /api/billing/redeem-code", () => {
   );
 
   it.each(["pro", "team"] as const)(
-    "redeems only a member pack for a %s workspace in the pilot",
+    "redeems only a member pack for a %s workspace by default",
     async (tier) => {
-      const app = await setupApp({
+      const app = setupApp({
         context,
         routes: [...billingRedeemCodeRoutes, ...billingStatusRoutes],
-        isolatePg: true,
       });
-      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      const fixture = await setAdminSession();
       await postSubscriptionInvoicePaid(context.signal, {
         ...fixture,
         tier,
@@ -579,6 +578,7 @@ describe("POST /api/billing/redeem-code", () => {
       expect(requestedAuthorization).toBe(`Bearer ${ATOM_M2M_TOKEN}`);
       expect(requestedBody).toStrictEqual({
         code: "YUMA-123",
+        allowUsagePackOnly: true,
         email: fixture.email,
         org_id: fixture.orgId,
         user_id: fixture.userId,
@@ -609,8 +609,11 @@ describe("POST /api/billing/redeem-code", () => {
     expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
   });
 
-  it("does not consume a gift for a workspace outside the gift-page pilot", async () => {
+  it("does not consume a gift when the user has disabled the gift page", async () => {
     const fixture = await setAdminSession();
+    await updateFeatureSwitchesForUser(context, fixture, {
+      giftRedemptionPage: false,
+    });
     const client = setupApp({ context, routes: billingRedeemCodeRoutes })(
       billingRedeemCodeContract,
     );
@@ -642,12 +645,11 @@ describe("POST /api/billing/redeem-code", () => {
   ])(
     "returns only the intended workspace's public gift details (%j)",
     async (planId, duration, storedFields) => {
-      const app = await setupApp({
+      const app = setupApp({
         context,
         routes: billingRedeemCodeRoutes,
-        isolatePg: true,
       });
-      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      const fixture = await setAdminSession();
       const gift = {
         planId,
         creditAmount: 5000,
@@ -695,12 +697,11 @@ describe("POST /api/billing/redeem-code", () => {
   ])(
     "never exposes another workspace’s grant or retries a completed redemption without a receipt",
     async (atomBody) => {
-      const app = await setupApp({
+      const app = setupApp({
         context,
         routes: billingRedeemCodeRoutes,
-        isolatePg: true,
       });
-      const fixture = await setAdminSession(GIFT_PILOT_ORG);
+      const fixture = await setAdminSession();
       let consumed = 0;
       server.use(
         http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {

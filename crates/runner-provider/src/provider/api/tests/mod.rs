@@ -177,7 +177,7 @@ async fn api_client_sync_requires_complete_terminal_diagnostics() {
 }
 
 #[tokio::test]
-async fn api_client_resolves_builtin_firewall_catalog() {
+async fn api_client_gets_builtin_firewall_catalog() {
     let server = MockServer::start_async().await;
     let mock = server
             .mock_async(|when, then| {
@@ -210,8 +210,8 @@ async fn api_client_resolves_builtin_firewall_catalog() {
             .await;
     let api = api_client_for_server(&server);
 
-    let BuiltinFirewallCatalogResolveOutcome::Full { catalog, validator } =
-        api.resolve_builtin_firewall_catalog(None).await.unwrap()
+    let BuiltinFirewallCatalogOutcome::Full { catalog, validator } =
+        api.get_builtin_firewall_catalog(None).await.unwrap()
     else {
         panic!("expected a full catalog");
     };
@@ -243,16 +243,13 @@ async fn api_client_rejects_trailing_builtin_firewall_catalog_data() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response("200 OK", body))]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api
-        .resolve_builtin_firewall_catalog(None)
-        .await
-        .unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
     let ProviderError::Api(message) = error else {
         panic!("expected ProviderError::Api, got {error:?}");
     };
     assert!(
         message.starts_with(
-            "builtin firewall catalog resolve decode: failed at <root>: trailing characters; syntax error at line "
+            "builtin firewall catalog GET decode: failed at <root>: trailing characters; syntax error at line "
         ),
         "unexpected error: {message}"
     );
@@ -285,10 +282,7 @@ async fn api_client_rejects_builtin_firewall_catalog_key_name_mismatch() {
             .await;
     let api = api_client_for_server(&server);
 
-    let error = api
-        .resolve_builtin_firewall_catalog(None)
-        .await
-        .unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::Api(message) => assert!(
@@ -305,7 +299,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
     let max_bytes = BUILTIN_FIREWALL_CATALOG_MAX_BYTES;
     let max_bytes_usize = usize::try_from(max_bytes).unwrap();
     let expected_error =
-        format!("builtin firewall catalog resolve response body exceeds {max_bytes} bytes");
+        format!("builtin firewall catalog GET response body exceeds {max_bytes} bytes");
 
     let declared_oversized_response = format!(
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -316,10 +310,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(declared_oversized_response)]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api
-        .resolve_builtin_firewall_catalog(None)
-        .await
-        .unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::Api(message) => assert!(
@@ -347,10 +338,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(exact_limit_response)]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api
-        .resolve_builtin_firewall_catalog(None)
-        .await
-        .unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::ApiStatus(error) => {
@@ -380,10 +368,7 @@ async fn api_client_bounds_builtin_firewall_catalog_response_body() {
         RawHttpTestServer::spawn(vec![RawHttpAction::Respond(chunked_oversized_response)]).await;
     let api = api_client_for_url(server.url());
 
-    let error = api
-        .resolve_builtin_firewall_catalog(None)
-        .await
-        .unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
 
     match error {
         ProviderError::Api(message) => assert!(
@@ -1128,10 +1113,7 @@ async fn api_client_builtin_catalog_decode_path_redacts_firewall_map_keys() {
             })
             .await;
     let api = api_client_for_server(&server);
-    let error = api
-        .resolve_builtin_firewall_catalog(None)
-        .await
-        .unwrap_err();
+    let error = api.get_builtin_firewall_catalog(None).await.unwrap_err();
     let ProviderError::Api(error) = error else {
         panic!("expected ProviderError::Api");
     };

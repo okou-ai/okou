@@ -261,6 +261,40 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
+    fun readHonorsRetryAfterAndStopsWhenTheOwnerRetiresDuringBackoff() = runTest {
+        ChatListApiFixture().use { api ->
+            val reads = mutableListOf<Long>()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun emailSubscription(): EmailSubscription {
+                        reads += currentTime
+                        throw ApiFailure.Http(429, null, null, 1)
+                    }
+                }
+            var authorized = true
+            val model = model(api, service, authorized = { authorized })
+            model.visible(true)
+            runCurrent()
+            assertEquals(listOf(0L), reads)
+
+            advanceTimeBy(999)
+            runCurrent()
+            assertEquals(listOf(0L), reads)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf(0L, 1_000L), reads)
+
+            authorized = false
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals(listOf(0L, 1_000L), reads)
+            val settled = model.state.value.read
+            assertNull(settled.initialReadStartedAt)
+            assertFalse(settled.unavailable)
+        }
+    }
+
+    @Test
     fun retiredOwnerCannotPublishALateRecipientAndSuppressedDeliveryCannotBeToggled() = runTest {
         ChatListApiFixture().use { api ->
             val fixture = SettingsApiFixture(api)

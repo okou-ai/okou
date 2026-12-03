@@ -96,6 +96,7 @@ internal fun ChatDraftAttachments(
     openLocalImage: (DraftChatAttachment, () -> Unit) -> Unit,
     restoreImage: String?,
     onImageFocusRestored: () -> Unit,
+    canRemove: Boolean = true,
 ) {
     var previewKey by rememberDraftAttachmentPreview()
     val preview = attachments.firstOrNull { it.key == previewKey }
@@ -137,6 +138,7 @@ internal fun ChatDraftAttachments(
                         else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
+                    canRemove = canRemove,
                 )
             }
         }
@@ -218,6 +220,7 @@ private fun ChatDraftAttachmentCard(
     onFocusRestored: () -> Unit,
     recover: () -> Unit,
     remove: () -> Unit,
+    canRemove: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -344,6 +347,7 @@ private fun ChatDraftAttachmentCard(
             }
             IconButton(
                 onClick = remove,
+                enabled = canRemove,
                 modifier =
                     Modifier.align(Alignment.TopEnd)
                         .minimumInteractiveComponentSize()
@@ -412,7 +416,7 @@ private fun ChatDraftAttachmentCard(
                         )
                     }
                 }
-                IconButton(onClick = remove, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = remove, enabled = canRemove, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(20.dp))
                 }
             }

@@ -1,7 +1,7 @@
 import {
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
-  runnersBuiltinFirewallsResolveContract,
-  type RunnerBuiltinFirewallsResolveResponse,
+  runnersBuiltinFirewallCatalogContract,
+  type RunnerBuiltinFirewallCatalogResponse,
 } from "@okouai/api-contracts/contracts/runners";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "@okouai/api-contracts/contracts/model-provider-firewalls";
 import {
@@ -49,7 +49,7 @@ function compareStrings(a: string, b: string): number {
 
 function client() {
   return setupAppWithRoutes({ context, routes: runnersRoutes })(
-    runnersBuiltinFirewallsResolveContract,
+    runnersBuiltinFirewallCatalogContract,
   );
 }
 
@@ -57,7 +57,7 @@ function rawApp() {
   return createAppWithRoutes({ signal: context.signal, routes: runnersRoutes });
 }
 
-describe("runner builtin firewall resolver", () => {
+describe("runner builtin firewall catalog", () => {
   it("validates a full catalog against both the active generation and the serving build", async () => {
     mockEnv("GIT_COMMIT_SHA", "a".repeat(40));
     const headers = { authorization: OFFICIAL_RUNNER_AUTHORIZATION };
@@ -122,14 +122,14 @@ describe("runner builtin firewall resolver", () => {
     expect(get.body.error.code).toBe("UNAUTHORIZED");
   });
 
-  it("resolves connector and model-provider builtin firewalls", async () => {
+  it("includes connector and model-provider builtin firewalls", async () => {
     const response = await accept(
       client().get({
         headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
       }),
       [200],
     );
-    const body: RunnerBuiltinFirewallsResolveResponse = response.body;
+    const body: RunnerBuiltinFirewallCatalogResponse = response.body;
 
     expect(body.catalogDigest).toBe(
       EXPECTED_RUNNER_FIREWALL_CATALOG.catalogDigest,
@@ -193,7 +193,7 @@ describe("runner builtin firewall resolver", () => {
     ]);
   });
 
-  it("handles concurrent full generated builtin firewall catalog resolves", async () => {
+  it("handles concurrent full generated builtin firewall catalog GETs", async () => {
     const responses = await Promise.all(
       Array.from({ length: 3 }, () => {
         return accept(
@@ -206,7 +206,7 @@ describe("runner builtin firewall resolver", () => {
     );
 
     for (const response of responses) {
-      const body: RunnerBuiltinFirewallsResolveResponse = response.body;
+      const body: RunnerBuiltinFirewallCatalogResponse = response.body;
       expect(body.catalogDigest).toBe(
         EXPECTED_RUNNER_FIREWALL_CATALOG.catalogDigest,
       );
@@ -221,7 +221,7 @@ describe("runner builtin firewall resolver", () => {
 
   it("keeps the complete serialized builtin firewall catalog within the Runner byte budget", async () => {
     const response = await rawApp().request(
-      runnersBuiltinFirewallsResolveContract.get.path,
+      runnersBuiltinFirewallCatalogContract.get.path,
       {
         headers: {
           authorization: OFFICIAL_RUNNER_AUTHORIZATION,
@@ -231,10 +231,9 @@ describe("runner builtin firewall resolver", () => {
 
     expect(response.status).toBe(200);
     const bodyBytes = Buffer.from(await response.arrayBuffer());
-    const body =
-      runnersBuiltinFirewallsResolveContract.get.responses[200].parse(
-        JSON.parse(bodyBytes.toString("utf8")),
-      );
+    const body = runnersBuiltinFirewallCatalogContract.get.responses[200].parse(
+      JSON.parse(bodyBytes.toString("utf8")),
+    );
     expect(body.firewalls.github?.name).toBe("github");
     expect(body.firewalls["model-provider:claude-code-oauth-token"]?.name).toBe(
       "model-provider:claude-code-oauth-token",
@@ -244,14 +243,14 @@ describe("runner builtin firewall resolver", () => {
     );
   });
 
-  it("resolves the full generated builtin firewall catalog via GET", async () => {
+  it("serves the full generated builtin firewall catalog", async () => {
     const response = await accept(
       client().get({
         headers: { authorization: OFFICIAL_RUNNER_AUTHORIZATION },
       }),
       [200],
     );
-    const body: RunnerBuiltinFirewallsResolveResponse = response.body;
+    const body: RunnerBuiltinFirewallCatalogResponse = response.body;
 
     expect(body.catalogDigest).toBe(
       EXPECTED_RUNNER_FIREWALL_CATALOG.catalogDigest,
@@ -260,7 +259,7 @@ describe("runner builtin firewall resolver", () => {
       EXPECTED_RUNNER_FIREWALL_CATALOG.catalogVersion,
     );
     expect(
-      runnersBuiltinFirewallsResolveContract.get.responses[200].safeParse(body)
+      runnersBuiltinFirewallCatalogContract.get.responses[200].safeParse(body)
         .success,
     ).toBeTruthy();
     expect(Object.keys(body.firewalls).sort(compareStrings)).toStrictEqual([

@@ -41,7 +41,10 @@ class ProactiveSettingsModelTest {
 
             model.visible(true)
             assertEquals(false, model.morningBrief.state.first { it.confirmed != null }.enabled)
-            model.suggestions.state.first { it.hidden }
+            val unavailable = model.suggestions.state.first { it.hidden }
+            assertNull(unavailable.confirmed)
+            assertFalse(unavailable.readFailed)
+            assertEquals(1, fixture.reads.count { it == "suggestions" })
             assertTrue(fixture.reads.containsAll(listOf("morning-brief", "suggestions")))
 
             fixture.suggestionsEligible = true

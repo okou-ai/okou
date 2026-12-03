@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.24.15](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.14...runner-provider-v0.24.15) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** name the firewall catalog get timeout ([#53321](https://github.com/okou-ai/okou/issues/53321)) ([82aacec](https://github.com/okou-ai/okou/commit/82aacecf58faf04263d02a314640cce23390a836))
+
+## [0.24.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.13...runner-provider-v0.24.14) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** name the builtin firewall catalog get directly ([#53251](https://github.com/okou-ai/okou/issues/53251)) ([9c98e97](https://github.com/okou-ai/okou/commit/9c98e9722cf924163100414f76a4122e57d6fe77))
+
+## [0.24.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.12...runner-provider-v0.24.13) (2026-12-03)
+
+
+### Refactoring
+
+* **runner:** retire the legacy firewall catalog endpoint ([#53236](https://github.com/okou-ai/okou/issues/53236)) ([b7ff274](https://github.com/okou-ai/okou/commit/b7ff274cc27c03ec89a519a933c21eabd6b8a6e0))
+
 ## [0.24.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.11...runner-provider-v0.24.12) (2026-12-03)
 
 

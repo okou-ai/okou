@@ -73,6 +73,16 @@ class NativeRealtimeTest {
             Files.createTempDirectory(app.cacheDir.toPath(), "realtime-native-").toFile()
         val journal = ComposerJournalStore(app, directory)
         val fixture = ChatListApiFixture()
+        val followupPrompt = "Review the release."
+        fixture.followup = { request ->
+            val key =
+                Json.parseToJsonElement(request.body.clone().readUtf8())
+                    .jsonObject
+                    .getValue("userEventId")
+            jsonResponse(
+                """{"userEventId":$key,"followup":{"prompt":"$followupPrompt","kind":"talk"},"status":"available"}""",
+            )
+        }
         val external = TestRealtimeService()
         external.snapshot.value = RealtimeSnapshot(RealtimePhase.Connecting)
         app.chatService = fixture.service
@@ -239,6 +249,14 @@ class NativeRealtimeTest {
             editor.click()
             editor.text = "Keep this draft"
             ime(true)
+            val expectedDraft = "Keep this draft\n$followupPrompt"
+            step = "Tap the follow-up in the reply footer"
+            text(followupPrompt).click()
+            condition("The suggestion fills a new line and focuses the draft") {
+                val input =
+                    device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
+                input?.text == expectedDraft && input.isFocused
+            }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             ime(false)
             val replyBounds = checkNotNull(device.findObject(reply)).visibleBounds
@@ -311,12 +329,12 @@ class NativeRealtimeTest {
             // The queue can close without the accessibility event awaited by pressBack().
             assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             condition("System Back closes the queue") { !device.hasObject(label(queueTitle)) }
-            assertTrue(
+            assertEquals(
+                expectedDraft,
                 checkNotNull(
                         device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText")),
                     )
-                    .text
-                    .contains("Keep this draft"),
+                    .text,
             )
 
             reveal("Changed on another client")

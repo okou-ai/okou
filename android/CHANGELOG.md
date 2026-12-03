@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.86.0](https://github.com/okou-ai/okou/compare/android-v0.85.1...android-v0.86.0) (2026-12-03)
+
+
+### Features
+
+* **android:** move follow-up suggestions above the composer ([#53328](https://github.com/okou-ai/okou/issues/53328)) ([7ac220f](https://github.com/okou-ai/okou/commit/7ac220f81d904ff8b155ba5c42f6a7c0dc9f43d6))
+
+## [0.85.1](https://github.com/okou-ai/okou/compare/android-v0.85.0...android-v0.85.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** restore drafts after for you direction send failures ([#53317](https://github.com/okou-ai/okou/issues/53317)) ([a5c0107](https://github.com/okou-ai/okou/commit/a5c0107230016ee10c8ea0216be3e0d780b6e84c))
+* **android:** share artifact pagination at the section end ([#53314](https://github.com/okou-ai/okou/issues/53314)) ([da42269](https://github.com/okou-ai/okou/commit/da42269c3d56d70ae4b55b8a1b136af4c0af02a2))
+
+## [0.85.0](https://github.com/okou-ai/okou/compare/android-v0.84.1...android-v0.85.0) (2026-12-03)
+
+
+### Features
+
+* add artifact library action to start a chat ([#53248](https://github.com/okou-ai/okou/issues/53248)) ([8a8b3fd](https://github.com/okou-ai/okou/commit/8a8b3fdcdb2265b8e8eedaf4e592b835f9429d9f))
+
+
+### Documentation
+
+* **android:** clarify send destination chip order ([#53253](https://github.com/okou-ai/okou/issues/53253)) ([d6a5604](https://github.com/okou-ai/okou/commit/d6a5604e8e121cb3d60693b90a8d736a1958228c))
+* **android:** specify the low-space for you direction editor ([#53310](https://github.com/okou-ai/okou/issues/53310)) ([68839ec](https://github.com/okou-ai/okou/commit/68839ec82bb25f0f0b82865c3c850cc18745d24c))
+
+## [0.84.1](https://github.com/okou-ai/okou/compare/android-v0.84.0...android-v0.84.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **android:** align the for you direction composer width ([#53174](https://github.com/okou-ai/okou/issues/53174)) ([72a451c](https://github.com/okou-ai/okou/commit/72a451c168f598c5d9d284acea87481ab5556d46))
+* **android:** bind artifact refresh feedback to the visible pane ([#53243](https://github.com/okou-ai/okou/issues/53243)) ([4f19428](https://github.com/okou-ai/okou/commit/4f19428c0d7ce42aa9744fb48f81658d08c15372))
+* **android:** keep delayed follow-ups visible at the end of chat ([#53242](https://github.com/okou-ai/okou/issues/53242)) ([5e090e3](https://github.com/okou-ai/okou/commit/5e090e313f81bc51fef4ccf36757de2a1a925340))
+
 ## [0.84.0](https://github.com/okou-ai/okou/compare/android-v0.83.6...android-v0.84.0) (2026-12-03)
 
 

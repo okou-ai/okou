@@ -1,3 +1,4 @@
+import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -108,11 +109,11 @@ test.each([
         context,
         path: privatePage + "&remoteResource=" + provider + ":" + row.id,
       });
-      click(await findFastControl("button", "Edit settings"));
+      click(await findFastControl("button", "Edit network"));
       const name = await screen.findByLabelText("Network name");
       await fill(name, "Shared office draft");
       click(await screen.findByRole("radio", { name: /Organization members/ }));
-      click(await findFastControl("button", "Save network"));
+      click(await findFastControl("button", "Save"));
       await received.promise;
       expect(screen.getByRole("dialog")).toContainElement(name);
       transfer.resolve();
@@ -155,7 +156,7 @@ test.each([
       const name = await screen.findByLabelText("Network name");
       await fill(name, "Retained after sharing failure");
       click(await screen.findByRole("radio", { name: /Organization members/ }));
-      const save = await findFastControl("button", "Save network");
+      const save = await findFastControl("button", "Save");
       click(save);
       await received.promise;
       transfer.resolve();
@@ -182,25 +183,24 @@ test("remote-control-guided-setup-048 The deletion explanation identifies the li
     context,
     path: privatePage + "&remoteResource=tailscale:" + row.id,
   });
-  const remove = await findFastControl("button", "Delete Tailscale");
-  expect(remove).toBeDisabled();
-  const info = await findFastControl(
-    "button",
-    "Why can't I delete this network?",
-  );
-  click(info);
-  const explanation = await screen.findByRole("dialog", {
-    name: "Delete Tailscale",
+  const details = await screen.findByRole("dialog", {
+    name: "Private network settings",
   });
-  expect(explanation).toHaveTextContent(/SSH or VNC hosts/i);
-  expect(explanation).toHaveTextContent(/rebind|rebound/i);
+  const trigger = await findFastControl(
+    "button",
+    "More options for " + row.name,
+    details,
+  );
+  const remove = await remoteMenuItem(row.name, "Delete network", details);
+  expect(remove).toHaveAttribute("aria-disabled", "true");
+  expect(remove).toHaveAccessibleDescription(/SSH or VNC hosts.*rebind/i);
+  const explanation = await screen.findByRole("menu");
   expect(explanation).toHaveTextContent(/delet/i);
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await waitFor(() => {
-    return expect(explanation).not.toBeInTheDocument();
+    expect(explanation).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
-  expect(info).toHaveFocus();
-  expect(remove).toBeDisabled();
 });
 
 const remote = "/connectors?scope=remote-control",
