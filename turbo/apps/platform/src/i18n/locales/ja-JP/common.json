@@ -642,6 +642,7 @@
       "video": "ビデオ"
     },
     "library": {
+      "addToChat": "チャットに追加",
       "categories": {
         "all": "すべて",
         "audio": "音声",

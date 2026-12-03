@@ -642,6 +642,7 @@
       "video": "비디오"
     },
     "library": {
+      "addToChat": "채팅에 추가",
       "categories": {
         "all": "전체",
         "audio": "오디오",

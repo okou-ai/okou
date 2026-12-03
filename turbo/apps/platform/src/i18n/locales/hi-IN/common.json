@@ -643,6 +643,7 @@
       "video": "वीडियो"
     },
     "library": {
+      "addToChat": "चैट में जोड़ें",
       "categories": {
         "all": "सभी",
         "audio": "ऑडियो",

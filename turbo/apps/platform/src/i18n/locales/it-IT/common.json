@@ -659,6 +659,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Aggiungi alla chat",
       "categories": {
         "all": "Tutti",
         "audio": "Audio",

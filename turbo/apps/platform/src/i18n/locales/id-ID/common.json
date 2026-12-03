@@ -642,6 +642,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Tambahkan ke chat",
       "categories": {
         "all": "Semua",
         "audio": "Audio",

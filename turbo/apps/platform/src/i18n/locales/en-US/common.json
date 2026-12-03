@@ -643,6 +643,7 @@
       "video": "Video"
     },
     "library": {
+      "addToChat": "Add to chat",
       "categories": {
         "all": "All",
         "audio": "Audio",

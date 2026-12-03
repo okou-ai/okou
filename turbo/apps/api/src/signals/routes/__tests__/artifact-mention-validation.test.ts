@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -50,14 +50,18 @@ async function project(actor: ApiTestUser, name: string) {
   ).body;
 }
 
-async function setEnabled(actor: ApiTestUser, enabled: boolean) {
+async function setEnabled(
+  actor: ApiTestUser,
+  enabled: boolean,
+  key = FeatureSwitchKey.ProjectArtifactMentions,
+) {
   await accept(
     setupApp({ context, routes: featureSwitchesRoutes })(
       featureSwitchesContract,
     ).update({
       headers: fixture.sessionHeaders(actor),
       body: {
-        switches: { [FeatureSwitchKey.ProjectArtifactMentions]: enabled },
+        switches: { [key]: enabled },
       },
     }),
     [200],
@@ -72,17 +76,9 @@ function document(artifactId: string): UserMessageInputDocument {
   return { version: 1, parts: [mention(artifactId)] };
 }
 
-async function resource() {
-  const { actor } = await fixture.entitledNativeChatActor({
-    userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-  });
-  await setEnabled(actor, true);
-  const current = await project(actor, "Research");
-  const sourceThread = await fixture.chat.createThread(actor, {
-    projectId: current.id,
-  });
+async function report(actor: ApiTestUser, sourceThreadId: string) {
   const source = await fixture.sendChatRun(actor, {
-    threadId: sourceThread.id,
+    threadId: sourceThreadId,
     prompt: "Produce a report",
   });
   const { execution } = await fixture.runExecution(source.runId);
@@ -128,17 +124,28 @@ async function resource() {
     throw new Error("Expected the completed report in the catalog");
   }
   await fixture.cancelAndCompleteChatRun(actor, source.runId);
+  return { artifactId: artifact.id, fileId: upload.body.id, storage };
+}
+
+async function resource() {
+  const { actor } = await fixture.entitledNativeChatActor({
+    userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+  });
+  await setEnabled(actor, true);
+  const current = await project(actor, "Research");
+  const sourceThread = await fixture.chat.createThread(actor, {
+    projectId: current.id,
+  });
+  const uploaded = await report(actor, sourceThread.id);
   const destination = await fixture.chat.createThread(actor, {
     projectId: current.id,
   });
   return {
     actor,
     current,
-    sourceThreadId: source.threadId,
+    sourceThreadId: sourceThread.id,
     destinationId: destination.id,
-    artifactId: artifact.id,
-    fileId: upload.body.id,
-    storage,
+    ...uploaded,
   };
 }
 
@@ -153,6 +160,82 @@ async function deleteResource(actor: ApiTestUser, artifactId: string) {
     [200],
   );
 }
+
+test("offers a standalone Library reference and resolves it for the new chat only while authorized", async () => {
+  const { actor } = await fixture.entitledNativeChatActor();
+  await setEnabled(actor, true, FeatureSwitchKey.ArtifactLibrary);
+  const source = await fixture.chat.createThread(actor, {});
+  const { artifactId, fileId } = await report(actor, source.id);
+  const headers = fixture.sessionHeaders(actor);
+  const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
+    artifactCatalogContract,
+  );
+  const listed = await accept(
+    catalog.list({ headers, query: { direction: "desc" } }),
+    [200],
+  );
+  expect(listed.body.artifacts).toContainEqual(
+    expect.objectContaining({
+      id: artifactId,
+      chatReference: { projectId: null },
+    }),
+  );
+  const click = () => {
+    return catalog.get({
+      headers,
+      params: { artifactId },
+      query: { forChat: "1" },
+    });
+  };
+  expect((await accept(click(), [200])).body.chatReference).toStrictEqual({
+    projectId: null,
+  });
+
+  const send = (
+    destination: { kind: "outside" } | { kind: "project"; projectId: string },
+  ) => {
+    return fixture.chatEventsClient().send({
+      headers,
+      body: {
+        clientThreadId: operation(),
+        clientEventId: randomUUID(),
+        chatThreadEventId: operation(),
+        destination,
+        prompt: "Read the report",
+        hasTextContent: true,
+        userMessage: document(artifactId),
+      },
+    });
+  };
+  const projectId = (await project(actor, "Research")).id;
+  await accept(send({ kind: "project", projectId }), [403]);
+  const sent = await accept(send({ kind: "outside" }), [201]);
+  expect(sent.body.threadId).not.toBe(source.id);
+  const events = await fixture.waitForThreadMessages(
+    actor,
+    sent.body.threadId,
+    (items) => {
+      return items.some((event) => {
+        return event.eventType === "input.prompt" && !!event.runId;
+      });
+    },
+  );
+  const input = events.events.find((event) => {
+    return event.eventType === "input.prompt" && !!event.runId;
+  });
+  if (!input?.runId) {
+    throw new Error("Expected the new chat input to launch");
+  }
+  const prepared = await fixture.api.readRun(actor, input.runId);
+  expect(prepared.prompt).toContain(
+    artifactReferencePath(fileId, "report.pptx"),
+  );
+  await fixture.cancelAndCompleteChatRun(actor, input.runId);
+
+  await deleteResource(actor, artifactId);
+  await accept(click(), [404]);
+  await accept(send({ kind: "outside" }), [403]);
+});
 
 describe("Project artifact reference send and materialization", () => {
   it("keeps the document pure and resolves deduplicated main and note references to the backing file", async () => {

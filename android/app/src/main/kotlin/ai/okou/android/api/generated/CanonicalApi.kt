@@ -1174,7 +1174,7 @@ internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactDetailQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all { it in setOf("sourceKind", "chatThreadId") } &&
+                (value.keys.all { it in setOf("sourceKind", "chatThreadId", "forChat") } &&
                     (!value.containsKey("sourceKind") ||
                         value["sourceKind"].let { field ->
                             (field is JsonPrimitive &&
@@ -1189,6 +1189,10 @@ internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
                                         "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
                                     )
                                     .containsMatchIn(field.content))
+                        }) &&
+                    (!value.containsKey("forChat") ||
+                        value["forChat"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "1")
                         })),
             )
             .count { it } == 1,

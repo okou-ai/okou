@@ -4,6 +4,8 @@ import {
   type ArtifactCatalogKind,
   type ArtifactDetail,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
@@ -17,6 +19,14 @@ import {
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
+import {
+  continuityThread,
+  installContinuityWorkspace,
+} from "../../okou-page/__tests__/chat-continuity-test-helpers.ts";
+import { findEnabledButton } from "../../okou-page/__tests__/chat-run-test-fixtures.ts";
+import { mockChatLifecycle } from "../../okou-page/__tests__/chat-test-helpers.ts";
+import { project } from "../../okou-page/__tests__/project-editor-fixtures.ts";
 import {
   artifact,
   findArtifactAction,
@@ -88,6 +98,122 @@ function itemFor(title: string): HTMLElement {
   }
   return item;
 }
+
+test.each(["workspace", "project"] as const)(
+  "Add to chat prepares the selected Library artifact in a new %s conversation without sending it",
+  async (scope) => {
+    const collection = project("Research");
+    const projectId = scope === "project" ? collection.id : null;
+    const existing = continuityThread(950, 1, "Existing conversation");
+    const { pageOptions } = installContinuityWorkspace(context, {
+      caseId: 950,
+      threads: [existing],
+    });
+    const sent = context.mocks.deferred<UserMessageDocument | undefined>();
+    mockChatLifecycle(context, {
+      threadId: existing.id,
+      onSendRequest(body) {
+        sent.resolve(body.userMessage);
+      },
+    });
+    context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+      return respond(200, {
+        projects: [collection],
+        latestEventId: null,
+        latestSeqId: 0,
+      });
+    });
+
+    const title = "Quarterly report.txt";
+    const first = artifact({
+      id: FIRST_ID,
+      title,
+      chatReference: { projectId },
+    });
+    const second = artifact({
+      id: SECOND_ID,
+      title,
+      chatReference: { projectId },
+    });
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, { artifacts: [first, second], nextCursor: null });
+    });
+    context.mocks.api(
+      artifactCatalogContract.get,
+      ({ params, query, respond }) => {
+        expect(params.artifactId).toBe(SECOND_ID);
+        expect(query.forChat).toBe("1");
+        return respond(200, {
+          ...second,
+          kind: "file",
+          file: {
+            id: FOURTH_ID,
+            url: "https://artifacts.example.test/report.txt",
+            filename: title,
+            contentType: "text/plain",
+            size: 42,
+            previewImageUrl: null,
+          },
+        });
+      },
+    );
+    await setupPage({
+      context,
+      path: `/chats/${existing.id}`,
+      ...pageOptions,
+      featureSwitches: { [FeatureSwitchKey.ArtifactLibrary]: true },
+    });
+    click(linkByName("Artifacts", document.body));
+    const cards = await screen.findAllByRole("article", { name: title });
+    click(getButtonByName("More artifact actions", cards[1]!));
+    const menu = await screen.findByRole("menu");
+    click(menuItemByName("Add to chat", menu));
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(
+        projectId ? `/projects/${projectId}` : "/",
+      );
+    });
+    const editor = await findComposerEditor();
+    await waitFor(() => {
+      expect(editor.querySelector("[data-artifact-mention]")).toHaveAttribute(
+        "data-artifact-mention",
+        SECOND_ID,
+      );
+      expect(editor).toHaveTextContent(title);
+    });
+    expect(sent.settled()).toBeFalsy();
+    click(await findEnabledButton("Send"));
+    expect((await sent.promise)?.parts).toContainEqual({
+      type: "artifact",
+      artifactId: SECOND_ID,
+      titleSnapshot: title,
+    });
+  },
+);
+
+test("Add to chat stays in the Library when the selected reference has become unavailable", async () => {
+  const title = "Deleted report.txt";
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: [artifact({ title, chatReference: { projectId: null } })],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Artifact not found" },
+    });
+  });
+  await setupLibraryPage();
+  await findArtifactAction(title);
+  click(getButtonByName("More artifact actions", itemFor(title)));
+  click(menuItemByName("Add to chat", await screen.findByRole("menu")));
+  await expect(
+    screen.findByText("This artifact is no longer available."),
+  ).resolves.toBeInTheDocument();
+  expect(window.location.pathname).toBe("/artifacts");
+});
 
 const CATEGORIES = [
   {

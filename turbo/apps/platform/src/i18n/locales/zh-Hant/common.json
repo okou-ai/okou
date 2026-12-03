@@ -642,6 +642,7 @@
       "video": "影片"
     },
     "library": {
+      "addToChat": "新增至對話",
       "categories": {
         "all": "全部",
         "audio": "音訊",
