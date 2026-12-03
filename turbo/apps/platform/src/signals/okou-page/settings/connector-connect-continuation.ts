@@ -371,6 +371,10 @@ const finishConnectorConnect$ = command(
     } else if (surface === "directed-manual-grant-dialog") {
       set(setManualGrantDialogKey$, null, signal);
     }
+    if (plan.kind === "account" && plan.mode.kind === "reconnect") {
+      // The Picker must take focus after the account dialog has closed.
+      await plan.mode.resumePicker?.(connectionId, signal);
+    }
   },
 );
 
