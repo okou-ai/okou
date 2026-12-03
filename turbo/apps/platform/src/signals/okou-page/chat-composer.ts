@@ -216,9 +216,27 @@ function createPresentationTemplateThemeSignals() {
 export function createComposerUiSignals() {
   const internalAddMenuRestoreFocus$ = state(true);
   const accountMenuId$ = state<string | null>(null);
-  const setAccountMenuId$ = command(({ set }, id: string | null) => {
-    set(accountMenuId$, id);
-  });
+  const returnToAccountSwitch$ = state(false);
+  const setAccountMenuId$ = command(
+    ({ set }, id: string | null, restoreSwitch = false) => {
+      set(returnToAccountSwitch$, restoreSwitch);
+      set(accountMenuId$, id);
+    },
+  );
+  // Switching panels removes the focused item while the popup stays open.
+  const focusAccountBack$ = onRef(
+    command((_, element: HTMLElement) => {
+      element.focus();
+    }),
+  );
+  const focusAccountSwitch$ = onRef(
+    command(({ get, set }, element: HTMLElement) => {
+      if (get(returnToAccountSwitch$)) {
+        set(returnToAccountSwitch$, false);
+        element.focus();
+      }
+    }),
+  );
   const restoreFocus$ = command(({ get }) => {
     return get(internalAddMenuRestoreFocus$);
   });
@@ -234,6 +252,8 @@ export function createComposerUiSignals() {
       setRestoreFocus$,
       accountMenuId$,
       setAccountMenuId$,
+      focusAccountBack$,
+      focusAccountSwitch$,
     },
     template: {
       ...createTemplatePreviewSignals(presentation, document),

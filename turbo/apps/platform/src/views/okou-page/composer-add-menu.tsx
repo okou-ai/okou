@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefCallback } from "react";
 import { useGet, useSet } from "ccstate-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useTranslation } from "react-i18next";
@@ -73,10 +73,12 @@ function ComposerAddMenuItems({
   groups,
   setRestoreFocus,
   openAccountMenu,
+  focusAccountSwitch,
 }: {
   readonly groups: readonly ComposerAddMenuGroup[];
   readonly setRestoreFocus: (restore: boolean) => void;
   readonly openAccountMenu: (id: string) => void;
+  readonly focusAccountSwitch: RefCallback<HTMLElement>;
 }) {
   return (
     <>
@@ -113,6 +115,7 @@ function ComposerAddMenuItems({
                     <DropdownMenuItem
                       disabled={item.disabled}
                       closeOnClick={false}
+                      ref={focusAccountSwitch}
                       aria-label={split.label}
                       onClick={showAccounts}
                     >
@@ -181,6 +184,8 @@ export function ComposerAddMenu({
   const { t } = useTranslation();
   const accountMenuId = useGet(signals.accountMenuId$);
   const setAccountMenuId = useSet(signals.setAccountMenuId$);
+  const focusAccountBack = useSet(signals.focusAccountBack$);
+  const focusAccountSwitch = useSet(signals.focusAccountSwitch$);
   const splitItem = groups.flat().find((item) => {
     return "submenu" in item && item.split !== undefined;
   });
@@ -234,12 +239,13 @@ export function ComposerAddMenu({
         {accountMenu && "submenu" in accountMenu ? (
           <>
             <DropdownMenuItem
+              ref={focusAccountBack}
               closeOnClick={false}
               aria-label={t(($) => {
                 return $.chat.composer.slashActions.back;
               })}
               onClick={() => {
-                setAccountMenuId(null);
+                setAccountMenuId(null, true);
               }}
             >
               <ChevronLeft
@@ -255,6 +261,7 @@ export function ComposerAddMenu({
             groups={groups}
             setRestoreFocus={setRestoreFocus}
             openAccountMenu={setAccountMenuId}
+            focusAccountSwitch={focusAccountSwitch}
           />
         )}
       </DropdownMenuContent>

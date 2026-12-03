@@ -299,7 +299,15 @@ test("Drive remembers the last verified account and the right-side action switch
     "Switch account",
     menu,
   );
-  await userEvent.click(switchAccount);
+  switchAccount.focus();
+  await userEvent.keyboard("{Enter}");
+  const back = await findFastControl("menuitem", "Back", menu);
+  expect(back).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect(
+    findFastControl("menuitem", "Switch account", menu),
+  ).resolves.toHaveFocus();
+  await userEvent.keyboard("{Enter}");
   await expect(
     findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveAttribute("aria-checked", "true");
