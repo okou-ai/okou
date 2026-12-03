@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
@@ -22,6 +23,29 @@ import {
 } from "./template-submission-fixtures.ts";
 
 const context = testContext();
+const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+function staffAuth() {
+  return {
+    user: { id: "test-user-123", fullName: "Test User" },
+    organization: {
+      activeOrg: { id: staffOrgId, name: "Lab workspace" },
+      memberships: [{ id: staffOrgId }],
+    },
+  };
+}
+
+function mockFreePlan() {
+  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+    return respond(200, {
+      ...defaultBillingStatus(),
+      ...billingPlanCapabilities("limited-free-1"),
+      tier: "limited-free-1",
+      credits: 500,
+      hasSubscription: false,
+      onboardingPaymentPending: false,
+    });
+  });
+}
 const presentationMode =
   "Presentation mode: produce new content as a presentation; handle questions and revision requests as asked.";
 
@@ -112,10 +136,15 @@ test.each([
   async ({ option, setting }) => {
     context.mocks.data.userPreferences({ presentationFormat: "pptx" });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/" });
+    await setupPage({ context, path: "/", auth: staffAuth() });
     await selectPresentation();
     click(screen.getByRole("combobox", { name: "Slide count" }));
     click(await screen.findByRole("option", { name: option }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "Slide count" }),
+      ).toHaveTextContent(option);
+    });
     const prompt = "Prepare the launch deck";
     await fill(await findComposerEditor(), prompt);
     click(button("Send"));
@@ -137,17 +166,13 @@ test.each([
 ])(
   "A free user selecting $label sees the plan dialog without losing the draft",
   async ({ label }) => {
-    context.mocks.api(billingStatusContract.get, ({ respond }) => {
-      return respond(200, {
-        ...defaultBillingStatus(),
-        ...billingPlanCapabilities("limited-free-1"),
-        tier: "limited-free-1",
-        credits: 500,
-        hasSubscription: false,
-        onboardingPaymentPending: false,
-      });
+    mockFreePlan();
+    await setupPage({
+      context,
+      path: "/",
+      host: "app.okou.ai",
+      auth: staffAuth(),
     });
-    await setupPage({ context, path: "/", host: "app.okou.ai" });
     await selectPresentation();
     const editor = await findComposerEditor();
     const prompt = "Prepare a 20-page launch deck";
@@ -174,6 +199,25 @@ test.each([
     expect(trigger).toHaveTextContent("Auto");
   },
 );
+
+test("A free workspace can select a long range when the paywall switch is off", async () => {
+  mockFreePlan();
+  await setupPage({
+    context,
+    path: "/",
+    auth: staffAuth(),
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationSlideCountPaywall]: false,
+    },
+  });
+  await selectPresentation();
+  const trigger = screen.getByRole("combobox", { name: "Slide count" });
+  click(trigger);
+  click(await screen.findByRole("option", { name: "20–24 slides" }));
+  await waitFor(() => {
+    expect(trigger).toHaveTextContent("20–24 slides");
+  });
+});
 
 test.each(["html", "pptx"] as const)(
   "A restored explicit %s template selection keeps its format when sent",

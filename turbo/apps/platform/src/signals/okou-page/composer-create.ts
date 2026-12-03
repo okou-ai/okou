@@ -1,8 +1,10 @@
 import { command, computed, state } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { i18n } from "../../i18n/index.ts";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { isFreeBillingPlan$ } from "./billing.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import {
@@ -25,6 +27,14 @@ export const PRESENTATION_SLIDE_COUNTS = [
 export type PresentationSlideCount = (typeof PRESENTATION_SLIDE_COUNTS)[number];
 
 const MAX_FREE_PRESENTATION_SLIDE_COUNT = 13;
+
+const presentationSlideCountPaywallLocked$ = computed(async (get) => {
+  const switches = await get(featureSwitches$);
+  return (
+    switches[FeatureSwitchKey.PresentationSlideCountPaywall] &&
+    (await get(isFreeBillingPlan$))
+  );
+});
 
 export type ComposerCreateMode = (typeof COMPOSER_CREATE_MODES)[number];
 
@@ -74,9 +84,9 @@ function createPresentationSlideCountSignals() {
         slideCount !== "auto" &&
         Number(slideCount.split("-").at(-1)) > MAX_FREE_PRESENTATION_SLIDE_COUNT
       ) {
-        const isFreePlan = await get(isFreeBillingPlan$);
+        const locked = await get(presentationSlideCountPaywallLocked$);
         signal.throwIfAborted();
-        if (isFreePlan) {
+        if (locked) {
           const openPlans = set(
             openSettingsBillingPlansDialog$,
             { entryPoint: "presentation_slide_count", slideCount },

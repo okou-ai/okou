@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   EmailIntegration = "emailIntegration",
   MailBatchSend = "mailBatchSend",
   PresentationDeliveryActions = "presentationDeliveryActions",
+  PresentationSlideCountPaywall = "presentationSlideCountPaywall",
   ChatThreadFork = "chatThreadFork",
   ChatResponseFeedback = "chatResponseFeedback",
   HideEmptyForYou = "hideEmptyForYou",
