@@ -189,6 +189,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description: "Mention artifacts from the current Project in chat.",
     enabled: false,
+    enabledUserHashes: ["032a75d8"],
+    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",

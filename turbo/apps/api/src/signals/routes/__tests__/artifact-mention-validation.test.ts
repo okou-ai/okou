@@ -73,7 +73,9 @@ function document(artifactId: string): UserMessageInputDocument {
 }
 
 async function resource() {
-  const { actor } = await fixture.entitledNativeChatActor();
+  const { actor } = await fixture.entitledNativeChatActor({
+    userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+  });
   await setEnabled(actor, true);
   const current = await project(actor, "Research");
   const sourceThread = await fixture.chat.createThread(actor, {

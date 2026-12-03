@@ -140,8 +140,12 @@ describe("Project artifact mention candidates", () => {
 
   it("gates opt-in and verifies the Chat owner/workspace even without a Project", async () => {
     const orgId = createUniqueStaffOrgIdFixture();
-    const actor = bdd.user({ orgId });
+    const actor = bdd.user({
+      orgId,
+      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+    });
     const anchor = await chat.createThread(actor, { model: null });
+    await enable(actor, false);
     await accept(candidates(actor, anchor.id), [403]);
     await enable(actor);
     const empty = await accept(candidates(actor, anchor.id), [200]);
@@ -155,7 +159,7 @@ describe("Project artifact mention candidates", () => {
     await accept(candidates(actor, "not-a-chat-id"), [404]);
     const teammate = bdd.user({ orgId });
     await enable(teammate);
-    await accept(candidates(teammate, anchor.id), [404]);
+    await accept(candidates(teammate, anchor.id), [403]);
     const otherWorkspace = bdd.user({ userId: actor.userId });
     await enable(otherWorkspace);
     await accept(candidates(otherWorkspace, anchor.id), [404]);
@@ -165,7 +169,10 @@ describe("Project artifact mention candidates", () => {
 
   it("pages the current Project, binds cursor scope, and follows source moves and deletion", async () => {
     const orgId = createUniqueStaffOrgIdFixture();
-    const actor = bdd.user({ orgId });
+    const actor = bdd.user({
+      orgId,
+      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+    });
     const firstRun = await credentials.forActor(actor);
     const secondRun = await credentials.freshForActor(actor);
     const storage = callbacks.acceptChatObjectStorage();
@@ -250,17 +257,20 @@ describe("Project artifact mention candidates", () => {
       [400],
     );
 
-    const teammate = bdd.user({ orgId });
-    await enable(teammate);
-    const teammateProject = await project(teammate);
-    const teammateAnchor = await chat.createThread(teammate, {
+    const otherWorkspace = bdd.user({ userId: actor.userId });
+    await enable(otherWorkspace);
+    const otherWorkspaceProject = await project(otherWorkspace);
+    const otherWorkspaceAnchor = await chat.createThread(otherWorkspace, {
       model: null,
-      projectId: teammateProject.id,
+      projectId: otherWorkspaceProject.id,
     });
-    await accept(candidates(teammate, teammateAnchor.id, { cursor }), [400]);
+    await accept(
+      candidates(otherWorkspace, otherWorkspaceAnchor.id, { cursor }),
+      [400],
+    );
     expect(
-      (await accept(candidates(teammate, teammateAnchor.id), [200])).body
-        .artifacts,
+      (await accept(candidates(otherWorkspace, otherWorkspaceAnchor.id), [200]))
+        .body.artifacts,
     ).toStrictEqual([]);
 
     await move(actor, anchor.id, otherProject.id);
@@ -324,7 +334,10 @@ describe("Project artifact mention candidates", () => {
 
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
     const publications = captureAblyPublications(context);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const actor = bdd.user({
+      orgId: createUniqueStaffOrgIdFixture(),
+      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+    });
     const original = await credentials.forActor(actor);
     const later = await credentials.freshForActor(actor);
     const storage = callbacks.acceptChatObjectStorage();
