@@ -4616,6 +4616,8 @@
       "promptLabel": "オンボーディングプロンプト",
       "promptTitle": "タスクを自分に合わせて調整"
     },
+    "prefillSendFailed": "下書きを送信できませんでした。選択したファイルを確認して再試行してください。",
+    "prefillUnavailable": "リンクが無効か、有効期限が切れています。下の欄に新しい依頼を入力できます。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Okou でウェブを調べ、人を探し、画像を作れます。これらのツールは初期設定で有効になっており、今でも後からでも変更できます。",
@@ -6515,6 +6517,8 @@
       "toasts": {
         "deleted": "ワークスペースが削除されました",
         "invitationRevoked": "招待が取り消されました",
+        "invitationRevokeRateLimited": "招待の操作が集中しています。しばらくしてから、もう一度招待を取り消してください。",
+        "invitationSendRateLimited": "招待の操作が集中しています。しばらくしてから、もう一度招待を送信してください。",
         "invitationSent": "招待状が {{email}} に送信されました",
         "left": "ワークスペースを離れました",
         "memberRemoved": "{{email}} を削除しました",

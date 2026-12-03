@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  MarketingPrefill = "marketingPrefill",
   IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",

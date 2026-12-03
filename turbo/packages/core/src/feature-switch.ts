@@ -82,6 +82,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Internal cloud-controlled iOS device automation.",
     enabled: false,
   },
+  [FeatureSwitchKey.MarketingPrefill]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Review an editable task from a private Marketing prefill link.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteDevices]: {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote connections and access at the device level.",

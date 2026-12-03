@@ -4694,6 +4694,8 @@
       "promptLabel": "Prompt de incorporación",
       "promptTitle": "Haz tuya esta tarea"
     },
+    "prefillSendFailed": "No se pudo enviar el borrador. Revisa los archivos seleccionados e inténtalo de nuevo.",
+    "prefillUnavailable": "El enlace ha caducado o no es válido. Puedes escribir una nueva solicitud abajo.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Investiga en la web, encuentra personas y crea imágenes con Okou. Estas herramientas están activadas por defecto; puedes ajustarlas ahora o más adelante.",
@@ -6609,6 +6611,8 @@
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
         "invitationRevoked": "Invitación revocada",
+        "invitationRevokeRateLimited": "Hay demasiadas solicitudes de invitación. Vuelve a intentar revocar la invitación más tarde.",
+        "invitationSendRateLimited": "Hay demasiadas solicitudes de invitación. Vuelve a intentar enviar la invitación más tarde.",
         "invitationSent": "Invitación enviada a {{email}}",
         "left": "Has salido del espacio de trabajo",
         "memberRemoved": "Eliminado {{email}}",

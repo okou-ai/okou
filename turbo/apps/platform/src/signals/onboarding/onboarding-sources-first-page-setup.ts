@@ -1,3 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
 import { command, type Command } from "ccstate";
@@ -36,6 +39,7 @@ import { ROUTES, type RoutePath } from "../route-paths.ts";
 import { detach, Reason } from "../utils.ts";
 import { forwardOnboardedVisitor$ } from "./onboarding-actions.ts";
 import { trySkipOnboarding$ } from "./onboarding-entry.ts";
+import { setupPrefillReview$ } from "./prefill-review.ts";
 import { setupOnboardingPromptPage$ } from "./onboarding-page-setup.ts";
 import { watchOnboardingSkillImport$ } from "./onboarding-skill-import.ts";
 import { watchOnboardingRecommendation$ } from "./onboarding-recommendation.ts";
@@ -202,6 +206,26 @@ const setupOnboardingIndustryEntryPage$ = createSourcesFirstPageSetup({
 export const setupOnboardingEntryPage$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const searchParams = get(searchParams$);
+    if (searchParams.has("prefill")) {
+      if (resolvePlatformEnvironment() === "production") {
+        const features = await get(featureSwitches$);
+        signal.throwIfAborted();
+        if (!features[FeatureSwitchKey.MarketingPrefill]) {
+          const params = new URLSearchParams();
+          const redeemCode = searchParams.get("redeemCode");
+          if (redeemCode) {
+            params.set("redeemCode", redeemCode);
+          }
+          set(detachedNavigateTo$, ROUTES.onboarding, {
+            searchParams: params,
+            replace: true,
+          });
+          return;
+        }
+      }
+      await set(setupPrefillReview$, signal);
+      return;
+    }
     if (searchParams.get("handoff") || searchParams.get("prompt")?.trim()) {
       const status = await get(onboardingStatus$);
       signal.throwIfAborted();

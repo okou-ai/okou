@@ -4616,6 +4616,8 @@
       "promptLabel": "新手引導提示詞",
       "promptTitle": "依你的需求調整任務"
     },
+    "prefillSendFailed": "草稿傳送失敗。請檢查所選附件並重試。",
+    "prefillUnavailable": "連結已失效。你可以在下方重新輸入。",
     "sourcesFirst": {
       "capabilities": {
         "copy": "用 Okou 查資料、找人、產生圖片。這些工具預設開啟，你可以現在調整，也可以稍後再改。",
@@ -6515,6 +6517,8 @@
       "toasts": {
         "deleted": "工作區已刪除",
         "invitationRevoked": "邀請已撤銷",
+        "invitationRevokeRateLimited": "邀請操作過於頻繁，這次未能撤銷邀請。請稍後再試。",
+        "invitationSendRateLimited": "邀請操作過於頻繁，這次未能送出邀請。請稍後再試。",
         "invitationSent": "邀請已傳送至{{email}}",
         "left": "你已退出該工作區",
         "memberRemoved": "已移除{{email}}",

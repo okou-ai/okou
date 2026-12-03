@@ -110,7 +110,7 @@ const errors = {
   500: apiErrorSchema,
   503: apiErrorSchema,
 };
-const importedFileSchema = object({
+export const importedFileSchema = object({
   id: string(),
   filename: string(),
   contentType: string(),

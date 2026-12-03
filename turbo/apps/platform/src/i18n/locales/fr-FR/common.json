@@ -4694,6 +4694,8 @@
       "promptLabel": "Prompt d’onboarding",
       "promptTitle": "Adaptez cette tâche à vos besoins"
     },
+    "prefillSendFailed": "L’envoi a échoué. Vérifiez les fichiers sélectionnés et réessayez.",
+    "prefillUnavailable": "Ce lien a expiré ou est invalide. Vous pouvez saisir une nouvelle demande ci-dessous.",
     "sourcesFirst": {
       "capabilities": {
         "copy": "Faites des recherches sur le Web, trouvez des personnes et créez des images avec Okou. Ces outils sont activés par défaut ; vous pouvez les ajuster maintenant ou plus tard.",
@@ -6609,6 +6611,8 @@
       "toasts": {
         "deleted": "Espace de travail supprimé",
         "invitationRevoked": "Invitation révoquée",
+        "invitationRevokeRateLimited": "Trop de demandes d’invitation. Réessayez de révoquer l’invitation plus tard.",
+        "invitationSendRateLimited": "Trop de demandes d’invitation. Réessayez d’envoyer l’invitation plus tard.",
         "invitationSent": "Invitation envoyée à {{email}}",
         "left": "Vous avez quitté l'espace de travail",
         "memberRemoved": "{{email}} supprimé(e)",

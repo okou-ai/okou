@@ -1,7 +1,4 @@
-import type {
-  ArtifactShareRole,
-  ArtifactVisibilityValue,
-} from "@okouai/api-contracts/contracts/artifact-access";
+import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import {
   artifactSharingRolesEnabled,
   audienceRoleChanges,
@@ -27,6 +24,10 @@ import {
   nullableDriverValueDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
+import {
+  matchesChannelSharingPolicy,
+  type ChannelSharingPolicy,
+} from "./artifact-channel-policy";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
@@ -375,7 +376,7 @@ export const updateHostedSiteVisibility$ = command(
       readonly visibility: zInfer<typeof hostedSiteVisibilitySchema>;
       readonly expectedRevision: string | null;
       readonly audienceRole?: ArtifactShareRole;
-      readonly expectedVisibility?: ArtifactVisibilityValue;
+      readonly expectedPolicy?: ChannelSharingPolicy;
     },
     signal: AbortSignal,
   ) => {
@@ -399,11 +400,10 @@ export const updateHostedSiteVisibility$ = command(
       .where(
         and(
           eq(artifacts.id, current.artifactId),
+          args.expectedPolicy &&
+            matchesChannelSharingPolicy(args.expectedPolicy),
           isNull(artifacts.deletedAt),
           args.audienceRole ? artifactSharingRolesEnabled() : undefined,
-          args.expectedVisibility
-            ? eq(artifacts.visibility, args.expectedVisibility)
-            : undefined,
           current.rawXmin !== null
             ? sql`"artifacts"."xmin"::text = ${current.rawXmin}`
             : undefined,
