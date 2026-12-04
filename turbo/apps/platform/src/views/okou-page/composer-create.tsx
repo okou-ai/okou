@@ -57,7 +57,6 @@ export function ComposerChoiceChip({
   icon,
   label,
   labelClassName,
-  iconOnly = false,
   removeLabel,
   onRemove,
 }: {
@@ -65,19 +64,17 @@ export function ComposerChoiceChip({
   readonly icon: ReactNode;
   readonly label: string;
   readonly labelClassName: string;
-  readonly iconOnly?: boolean;
   readonly removeLabel: string;
   readonly onRemove: () => void;
 }) {
   return (
     <Button
       type="button"
-      variant={iconOnly ? "quiet" : "neutral"}
+      variant="neutral"
       className={cn(
         "group max-w-full",
         TASK_CONTROL_SHAPE,
         CREATE_CONTROL_FOCUS,
-        iconOnly && "size-8 p-0",
       )}
       aria-label={removeLabel}
       onClick={onRemove}
@@ -99,7 +96,7 @@ export function ComposerChoiceChip({
           aria-hidden
         />
       </span>
-      {!iconOnly && <span className={labelClassName}>{label}</span>}
+      <span className={labelClassName}>{label}</span>
     </Button>
   );
 }
@@ -107,11 +104,9 @@ export function ComposerChoiceChip({
 function ComposerSelectedTask({
   signals,
   task,
-  iconOnly,
 }: {
   readonly signals: ComposerSignals;
   readonly task: ComposerTask | HomeExploreKind;
-  readonly iconOnly: boolean;
 }) {
   const { t } = useTranslation();
   const selectTask = useSet(signals.taskChips.selectTask$);
@@ -133,10 +128,9 @@ function ComposerSelectedTask({
   const Icon = TASK_ICONS[task];
   return (
     <ComposerChoiceChip
-      iconOnly={iconOnly}
       icon={<Icon size={16} />}
       label={label}
-      labelClassName={TASK_CONTROL_LABEL}
+      labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
       removeLabel={t(
         ($) => {
           return $.chat.taskChips.removeTask;
@@ -171,11 +165,7 @@ export function ComposerTaskControls({
   return (
     <>
       <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
-      <ComposerSelectedTask
-        signals={signals}
-        task={task}
-        iconOnly={task === "presentation"}
-      />
+      <ComposerSelectedTask signals={signals} task={task} />
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
       )}
