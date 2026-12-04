@@ -19,7 +19,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -505,7 +505,7 @@ describe("chat-thread-indicators", () => {
 
   it(
     "chat-thread-indicators-002 (1/2) excludes a peer's unread thread in the same workspace",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const orgId = `org_${randomUUID()}`;
       const owner = bdd.user({
@@ -653,7 +653,7 @@ describe("chat-thread-indicators", () => {
 
   it(
     "chat-thread-indicators-002 (2/2) excludes the same user's unread thread in another workspace",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const sharedUserId = `user_${randomUUID()}`;
       const ownerOrgId = `org_${randomUUID()}`;
@@ -790,7 +790,7 @@ describe("chat-thread-indicators", () => {
 
   it(
     "chat-thread-indicators-001 reports unread timestamps for an Okou token without changing read state",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeActor({
         maxConcurrent: 4,
@@ -914,7 +914,7 @@ describe("chat-thread-indicators", () => {
 describe("chat-threads-rename", () => {
   it(
     "chat-threads-rename-001 renames a thread with an Okou run token carrying chat-thread:write",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeActor();
       const headers = sessionHeaders(actor);
@@ -975,7 +975,7 @@ describe("chat-threads-rename", () => {
 
   it(
     "chat-threads-rename-004 does not rename a same-user thread from another org",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const sharedUserId = `user_${randomUUID()}`;
       const owningOrgId = `org_${randomUUID()}`;

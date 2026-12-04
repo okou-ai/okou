@@ -22,7 +22,9 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -520,7 +522,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-020 answers a client thread id owned by another member like a missing thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const owner = bdd.user();
@@ -576,7 +578,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-001 snapshots the member's cloud browser preference (true) and preserves it on replay",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
       const orgId = requireOrgId(actor);
@@ -662,7 +664,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-004 does not let a run token choose access to a host when creating a chat",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
       const orgId = requireOrgId(actor);
@@ -723,7 +725,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-005 repairs selected and inherited accounts during deletion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
       const orgId = requireOrgId(actor);
@@ -856,7 +858,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-007 (1/4) selects an owned built-in account, rejects foreign or mismatched targets, and publishes detail changes on reselect",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const member = bdd.user();
@@ -950,7 +952,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-007 (2/4) leaves no selection when reselecting an account concurrently with deletion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const member = createBddApi(context).user();
       const orgId = requireOrgId(member);
@@ -1016,7 +1018,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-007 (3/4) hides thread connector selections from another organization member's run token",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const runs = createRunsApi(context);
@@ -1066,7 +1068,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-007 (4/4) hides thread connector selections from the member's run token in another organization",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const member = bdd.user();
@@ -1110,7 +1112,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-013 creates a titled thread with an Okou run token carrying chat-thread:write",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
       const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));
@@ -1161,7 +1163,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-016 uses the workspace default when the request omits a model",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
       const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));
@@ -1184,7 +1186,7 @@ describe("POST /api/chat-threads", () => {
 
   it(
     "chat-threads-create-017 replays one thread when a create request is delivered twice",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
       const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));

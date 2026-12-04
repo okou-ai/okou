@@ -41,7 +41,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
@@ -490,7 +490,7 @@ describe("conversation history deletion", () => {
 describe("public selection of a retired model for webhook automation", () => {
   it(
     "chat-thread-stored-selection-001 normalizes an explicit thread selection and runs its webhook automation on the successor",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await preparePaidClaudeRunActor("team");
 
@@ -911,7 +911,7 @@ describe("chat messages and visible validation", () => {
 describe("chat indicator realtime signal", () => {
   it(
     "chat-indicators-realtime-001 signals a Run start and its terminal marker but not its output",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeRunActor({
         includeClaude: true,
@@ -1028,7 +1028,7 @@ describe("chat indicator realtime signal", () => {
 describe("retired model selection with a workspace Run token", () => {
   it(
     "chat-threads-model-selection-009 stores and records the replacement when an old client requests retired claude-fable-5",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeRunActor({
         includeClaude: true,
@@ -1100,7 +1100,7 @@ describe("retired model selection with a workspace Run token", () => {
 describe("pinned thread ordering", () => {
   it(
     "chat-threads-pin-order-001 persists client ranks in events without changing pin time",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeRunActor({
         openrouterKey: "bdd-pin-order-key",

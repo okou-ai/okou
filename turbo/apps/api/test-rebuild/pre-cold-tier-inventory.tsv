@@ -1,26 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-020	600
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-001	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-004	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-005	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (1/4)	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (2/4)	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (3/4)	600
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-007 (4/4)	600
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-013	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-016	400
-src/signals/routes/__tests__/chat-threads-create.test.ts	chat-threads-create-017	400
-src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-003	600
-src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-002 (1/2)	600
-src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-002 (2/2)	600
-src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-thread-indicators-001	600
-src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-threads-rename-001	400
-src/signals/routes/__tests__/chat-threads-rename-and-indicators.test.ts	chat-threads-rename-004	400
-src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	conversation-history-deletion-001	600
-src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-thread-stored-selection-001	600
-src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-indicators-realtime-001	400
-src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-threads-model-selection-009	400
-src/signals/routes/__tests__/chat-threads-state-and-files.test.ts	chat-threads-pin-order-001	400
 src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-014	800
 src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-015	400
 src/signals/routes/__tests__/chat-threads.bdd.test.ts	chat-threads.bdd-016	600
